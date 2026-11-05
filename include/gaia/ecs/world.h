@@ -5567,6 +5567,40 @@ namespace gaia {
 				return inherited_id_owner(entity, object);
 			}
 
+			//! Resolves the owner of \a object for \a entity like id_owner_inter() and also returns its column.
+			//! The archetype scan that proves direct membership yields the column, so readers do not scan the chunk again.
+			//! Presence checks keep using id_owner_inter(), which measured faster when the column is not needed.
+			//! \param entity Entity being queried.
+			//! \param object Non-wildcard id being queried.
+			//! \param[out] compIdx Index of \a object in the archetype of \a entity when \a entity stores it there.
+			//!                     BadIndex for non-fragmenting pairs, direct sparse payloads, inherited owners, and absent
+			//!                     ids. Resolve those on the owner's chunk.
+			//! \return Direct owner, inherited owner, or EntityBad.
+			GAIA_NODISCARD Entity id_owner_col_inter(Entity entity, Entity object, uint32_t& compIdx) const {
+				GAIA_ASSERT(object != EntityBad);
+				GAIA_ASSERT(!is_wildcard(object));
+
+				compIdx = BadIndex;
+
+				const auto* pEc = try_live_record(entity);
+				if (pEc == nullptr)
+					return EntityBad;
+
+				if (object.pair()) {
+					if (has_nonfragmenting_relation_pair(entity, object))
+						return entity;
+				} else {
+					if (has_direct_sparse_component_inter(entity, object))
+						return entity;
+				}
+
+				compIdx = core::get_index(pEc->pArchetype->ids_view(), object);
+				if (compIdx != BadIndex)
+					return entity;
+
+				return inherited_id_owner(entity, object);
+			}
+
 			//! Checks whether prefab instantiation copies an id.
 			//! \param id Id to inspect.
 			//! \return True when the instantiation policy copies the id.
@@ -7262,7 +7296,8 @@ namespace gaia {
 				if (component == EntityBad)
 					return {};
 
-				const auto owner = id_owner_inter(entity, component);
+				uint32_t compIdx = BadIndex;
+				const auto owner = id_owner_col_inter(entity, component, compIdx);
 				if (owner == EntityBad)
 					return {};
 
@@ -7277,9 +7312,12 @@ namespace gaia {
 				}
 
 				const auto& ec = fetch(owner);
-				const auto compIdx = ec.pChunk->comp_idx(component);
-				if (compIdx == ComponentIndexBad)
-					return {};
+				// Inherited owners keep their own column layout
+				if (compIdx == BadIndex) {
+					compIdx = ec.pChunk->comp_idx(component);
+					if (compIdx == ComponentIndexBad)
+						return {};
+				}
 
 				const auto size = pItem->comp.size();
 				if (size == 0)
@@ -7336,7 +7374,8 @@ namespace gaia {
 				if (component == EntityBad)
 					return {};
 
-				const auto owner = id_owner_inter(entity, component);
+				uint32_t compIdx = BadIndex;
+				const auto owner = id_owner_col_inter(entity, component, compIdx);
 				if (owner == EntityBad)
 					return {};
 
@@ -7346,9 +7385,12 @@ namespace gaia {
 					return {};
 
 				const auto& ec = fetch(owner);
-				const auto compIdx = ec.pChunk->comp_idx(component);
-				if (compIdx == ComponentIndexBad)
-					return {};
+				// Inherited owners keep their own column layout
+				if (compIdx == BadIndex) {
+					compIdx = ec.pChunk->comp_idx(component);
+					if (compIdx == ComponentIndexBad)
+						return {};
+				}
 
 				const auto row = uint32_t(ec.row);
 				const auto capacity = ec.pChunk->capacity();
@@ -7551,10 +7593,15 @@ namespace gaia {
 						return pStore->get(owner);
 					return pStore->get_entity(owner);
 				} else {
-					const auto owner = id_owner_inter(entity, compEntity);
+					verify_comp<T>();
+					uint32_t compIdx = BadIndex;
+					const auto owner = id_owner_col_inter(entity, compEntity, compIdx);
 					GAIA_ASSERT(owner != EntityBad);
 					const auto& ec = cont(owner);
-					return ComponentGetter{*this, ec.pChunk, owner, ec.row}.template get<T>();
+					// Inherited owners keep their own column layout
+					if (compIdx == BadIndex)
+						compIdx = ec.pChunk->comp_idx(compEntity);
+					return ec.pChunk->template get_idx<T>(ec.row, compIdx);
 				}
 			}
 
@@ -7584,10 +7631,15 @@ namespace gaia {
 					GAIA_ASSERT(pStore != nullptr);
 					return pStore->get(owner);
 				} else {
-					const auto owner = id_owner_inter(source, compEntity);
+					verify_comp<T>();
+					uint32_t compIdx = BadIndex;
+					const auto owner = id_owner_col_inter(source, compEntity, compIdx);
 					GAIA_ASSERT(owner != EntityBad);
 					const auto& ec = fetch(owner);
-					return ComponentGetter{*this, ec.pChunk, owner, ec.row}.template get<T>();
+					// Inherited owners keep their own column layout
+					if (compIdx == BadIndex)
+						compIdx = ec.pChunk->comp_idx(compEntity);
+					return ec.pChunk->template get_idx<T>(ec.row, compIdx);
 				}
 			}
 
@@ -7609,10 +7661,15 @@ namespace gaia {
 					}
 				}
 
-				const auto owner = id_owner_inter(entity, object);
+				uint32_t compIdx = BadIndex;
+				const auto owner = id_owner_col_inter(entity, object, compIdx);
 				GAIA_ASSERT(owner != EntityBad);
 				const auto& ec = cont(owner);
-				return ComponentGetter{*this, ec.pChunk, owner, ec.row}.template get<T>(object);
+				// Inherited owners keep their own column layout
+				if (compIdx == BadIndex)
+					compIdx = ec.pChunk->comp_idx(object);
+				GAIA_ASSERT(ec.pChunk->comp_rec_view()[compIdx].pItem != nullptr);
+				return ec.pChunk->template get_idx<T>(ec.row, compIdx);
 			}
 
 			//! Returns a runtime-selected component value from an exact pair record.
@@ -7632,10 +7689,15 @@ namespace gaia {
 					}
 				}
 
-				const auto owner = id_owner_inter(source, object);
+				uint32_t compIdx = BadIndex;
+				const auto owner = id_owner_col_inter(source, object, compIdx);
 				GAIA_ASSERT(owner != EntityBad);
 				const auto& ec = fetch(owner);
-				return ComponentGetter{*this, ec.pChunk, owner, ec.row}.template get<T>(object);
+				// Inherited owners keep their own column layout
+				if (compIdx == BadIndex)
+					compIdx = ec.pChunk->comp_idx(object);
+				GAIA_ASSERT(ec.pChunk->comp_rec_view()[compIdx].pItem != nullptr);
+				return ec.pChunk->template get_idx<T>(ec.row, compIdx);
 			}
 
 			//----------------------------------------------------------------------
@@ -15125,12 +15187,13 @@ namespace gaia {
 
 		inline ComponentCursor World::cursor(Entity entity, Entity component) const {
 			if (component != EntityBad && valid(entity)) {
-				const auto owner = id_owner_inter(entity, component);
+				uint32_t compIdx = BadIndex;
+				const auto owner = id_owner_col_inter(entity, component, compIdx);
 				if (owner != EntityBad) {
 					const auto* pItem = component_item(owner, component);
 					if (pItem != nullptr && soa_field_supported(*pItem)) {
-						const auto& ec = fetch(owner);
-						if (ec.pChunk->comp_idx(component) != ComponentIndexBad)
+						// Inherited owners keep their own column layout
+						if (compIdx != BadIndex || fetch(owner).pChunk->comp_idx(component) != ComponentIndexBad)
 							return ComponentCursor::from_soa(*this, comp_cache(), owner, component, pItem->comp.size());
 					}
 				}
