@@ -370,7 +370,8 @@ Name entity</h3>
 <div class="line">...</div>
 <div class="line"><span class="comment">// After the user-managed string changed location and obtained a new pointer, you set the name again</span></div>
 <div class="line">w.name_raw(e, pUserManagedString);</div>
-</div><!-- fragment --><p>Hierarchical name lookup is also possible. </p><div class="fragment"><div class="line"><span class="keyword">auto</span> europe = wld.add();</div>
+</div><!-- fragment --><p>Names and aliases must be shorter than <span class="tt">ecs::ComponentCacheItem::MaxNameLength</span> (256) characters. Debug builds assert on a longer one, whether you pass the length or let Gaia measure it. Release builds keep the first 256 characters of a longer measured name.</p>
+<p>Hierarchical name lookup is also possible. </p><div class="fragment"><div class="line"><span class="keyword">auto</span> europe = wld.add();</div>
 <div class="line"><span class="keyword">auto</span> slovakia = wld.add();</div>
 <div class="line"><span class="keyword">auto</span> bratislava = wld.add();</div>
 <div class="line"> </div>

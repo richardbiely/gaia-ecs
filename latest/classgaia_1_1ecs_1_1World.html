@@ -1813,11 +1813,12 @@ template&lt;typename Func = TFunc_Void_With_Entity&gt; </div>
   <table class="params">
     <tr><td class="paramname">entity</td><td><a class="el" href="structgaia_1_1ecs_1_1Entity.html" title="Identifier of an entity or component instance in the world. Packs the entity index,...">Entity</a>. </td></tr>
     <tr><td class="paramname">alias</td><td>Alias to assign. Pass nullptr to clear the current alias. </td></tr>
-    <tr><td class="paramname">len</td><td>String length. If zero, the length is calculated. </td></tr>
+    <tr><td class="paramname">len</td><td>String length. If zero, the length is measured. </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>True when the alias metadata changed, false otherwise. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>The alias must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert on a longer one whether <em class="arg">len</em> is passed or measured. Release builds keep the first ComponentCacheItem::MaxNameLength characters of a longer measured alias. </dd></dl>
 
 </div>
 </div>
@@ -1858,11 +1859,12 @@ template&lt;typename Func = TFunc_Void_With_Entity&gt; </div>
   <table class="params">
     <tr><td class="paramname">entity</td><td><a class="el" href="structgaia_1_1ecs_1_1Entity.html" title="Identifier of an entity or component instance in the world. Packs the entity index,...">Entity</a>. </td></tr>
     <tr><td class="paramname">alias</td><td>Alias to assign. Pass nullptr to clear the current alias. </td></tr>
-    <tr><td class="paramname">len</td><td>String length. If zero, the length is calculated. </td></tr>
+    <tr><td class="paramname">len</td><td>String length. If zero, the length is measured. </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>True when the alias metadata changed, false otherwise. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>The alias must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert on a longer one whether <em class="arg">len</em> is passed or measured. Release builds keep the first ComponentCacheItem::MaxNameLength characters of a longer measured alias. </dd></dl>
 
 </div>
 </div>
@@ -6738,13 +6740,15 @@ template&lt;typename T&gt; </div>
   <table class="params">
     <tr><td class="paramname">entity</td><td><a class="el" href="structgaia_1_1ecs_1_1Entity.html" title="Identifier of an entity or component instance in the world. Packs the entity index,...">Entity</a> </td></tr>
     <tr><td class="paramname">name</td><td>A null-terminated string </td></tr>
-    <tr><td class="paramname">len</td><td>String length. If zero, the length is calculated </td></tr>
+    <tr><td class="paramname">len</td><td>String length. If zero, the length is measured. </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="section warning"><dt>Warning</dt><dd>It is expected <em class="arg">entity</em> is valid. Undefined behavior otherwise. </dd>
 <dd>
 Name is expected to be unique. If it is not this function does nothing. </dd>
+<dd>
+The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert on a longer one whether <em class="arg">len</em> is passed or measured. Release builds keep the first ComponentCacheItem::MaxNameLength characters of a longer measured name. </dd>
 <dd>
 The name can't contain the character '.'. This character is reserved for hierarchical lookups such as "parent.child.subchild". </dd></dl>
 
@@ -6822,13 +6826,15 @@ The name can't contain the character '.'. This character is reserved for hierarc
   <table class="params">
     <tr><td class="paramname">entity</td><td><a class="el" href="structgaia_1_1ecs_1_1Entity.html" title="Identifier of an entity or component instance in the world. Packs the entity index,...">Entity</a> </td></tr>
     <tr><td class="paramname">name</td><td>Pointer to a stable null-terminated string </td></tr>
-    <tr><td class="paramname">len</td><td>String length. If zero, the length is calculated </td></tr>
+    <tr><td class="paramname">len</td><td>String length. If zero, the length is measured. </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="section warning"><dt>Warning</dt><dd>It is expected <em class="arg">entity</em> is valid. Undefined behavior otherwise. </dd>
 <dd>
 The name is expected to be unique. If it is not this function does nothing. </dd>
+<dd>
+The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert on a longer one whether <em class="arg">len</em> is passed or measured. Release builds keep the first ComponentCacheItem::MaxNameLength characters of a longer measured name. </dd>
 <dd>
 The name can't contain the character '.'. This character is reserved for hierarchical lookups such as "parent.child.subchild". </dd>
 <dd>

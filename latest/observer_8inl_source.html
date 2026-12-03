@@ -676,50 +676,50 @@ $(function(){initNavTree('observer_8inl_source.html','',''); });
 <div class="line"><a id="l00583" name="l00583"></a><span class="lineno">  583</span>      ObserverBuilder&amp; depth_order();</div>
 <div class="line"><a id="l00584" name="l00584"></a><span class="lineno">  584</span> </div>
 <div class="line"><a id="l00585" name="l00585"></a><span class="lineno">  585</span>      <span class="comment">//------------------------------------------------</span></div>
-<div class="line"><a id="l00586" name="l00586"></a><span class="lineno">  586</span> </div>
-<div class="line"><a id="l00587" name="l00587"></a><span class="lineno">  587</span>      ObserverBuilder&amp; name(<span class="keyword">const</span> <span class="keywordtype">char</span>* name, uint32_t len = 0) {</div>
-<div class="line"><a id="l00588" name="l00588"></a><span class="lineno">  588</span>        m_world.name(m_entity, name, len);</div>
-<div class="line"><a id="l00589" name="l00589"></a><span class="lineno">  589</span>        <span class="keywordflow">return</span> *<span class="keyword">this</span>;</div>
-<div class="line"><a id="l00590" name="l00590"></a><span class="lineno">  590</span>      }</div>
-<div class="line"><a id="l00591" name="l00591"></a><span class="lineno">  591</span> </div>
-<div class="line"><a id="l00592" name="l00592"></a><span class="lineno">  592</span>      ObserverBuilder&amp; name_raw(<span class="keyword">const</span> <span class="keywordtype">char</span>* name, uint32_t len = 0) {</div>
-<div class="line"><a id="l00593" name="l00593"></a><span class="lineno">  593</span>        m_world.name_raw(m_entity, name, len);</div>
-<div class="line"><a id="l00594" name="l00594"></a><span class="lineno">  594</span>        <span class="keywordflow">return</span> *<span class="keyword">this</span>;</div>
-<div class="line"><a id="l00595" name="l00595"></a><span class="lineno">  595</span>      }</div>
-<div class="line"><a id="l00596" name="l00596"></a><span class="lineno">  596</span> </div>
-<div class="line"><a id="l00597" name="l00597"></a><span class="lineno">  597</span>      <span class="comment">//------------------------------------------------</span></div>
-<div class="line"><a id="l00598" name="l00598"></a><span class="lineno">  598</span> </div>
-<div class="line"><a id="l00599" name="l00599"></a><span class="lineno">  599</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Func, std::enable_if_t&lt;std::is_invocable_v&lt;Func, Iter&amp;&gt;, <span class="keywordtype">int</span>&gt; = 0&gt;</div>
-<div class="line"><a id="l00600" name="l00600"></a><span class="lineno">  600</span>      ObserverBuilder&amp; on_each(Func func) {</div>
-<div class="line"><a id="l00601" name="l00601"></a><span class="lineno">  601</span>        validate();</div>
-<div class="line"><a id="l00602" name="l00602"></a><span class="lineno">  602</span> </div>
-<div class="line"><a id="l00603" name="l00603"></a><span class="lineno">  603</span>        <span class="keyword">auto</span>&amp; ctx = runtime_data();</div>
-<div class="line"><a id="l00604" name="l00604"></a><span class="lineno">  604</span>        ctx.on_each_func = [func](Iter&amp; it) {</div>
-<div class="line"><a id="l00605" name="l00605"></a><span class="lineno">  605</span>          func(it);</div>
-<div class="line"><a id="l00606" name="l00606"></a><span class="lineno">  606</span>        };</div>
-<div class="line"><a id="l00607" name="l00607"></a><span class="lineno">  607</span> </div>
-<div class="line"><a id="l00608" name="l00608"></a><span class="lineno">  608</span>        <span class="keywordflow">return</span> (ObserverBuilder&amp;)*<span class="keyword">this</span>;</div>
-<div class="line"><a id="l00609" name="l00609"></a><span class="lineno">  609</span>      }</div>
-<div class="line"><a id="l00610" name="l00610"></a><span class="lineno">  610</span> </div>
-<div class="line"><a id="l00611" name="l00611"></a><span class="lineno">  611</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Func, std::enable_if_t&lt;!std::is_invocable_v&lt;Func, Iter&amp;&gt;, <span class="keywordtype">int</span>&gt; = 0&gt;</div>
-<div class="line"><a id="l00612" name="l00612"></a><span class="lineno">  612</span>      ObserverBuilder&amp; on_each(Func func);</div>
-<div class="line"><a id="l00613" name="l00613"></a><span class="lineno">  613</span> </div>
-<div class="line"><a id="l00614" name="l00614"></a><span class="lineno">  614</span>      GAIA_NODISCARD Entity entity()<span class="keyword"> const </span>{</div>
-<div class="line"><a id="l00615" name="l00615"></a><span class="lineno">  615</span>        <span class="keywordflow">return</span> m_entity;</div>
-<div class="line"><a id="l00616" name="l00616"></a><span class="lineno">  616</span>      }</div>
-<div class="line"><a id="l00617" name="l00617"></a><span class="lineno">  617</span> </div>
-<div class="line"><a id="l00618" name="l00618"></a><span class="lineno">  618</span>      <span class="keywordtype">void</span> exec(Iter&amp; iter, EntitySpan targets) {</div>
+<div class="line"><a id="l00586" name="l00586"></a><span class="lineno">  586</span></div>
+<div class="line"><a id="l00595" name="l00595"></a><span class="lineno">  595</span>      ObserverBuilder&amp; name(<span class="keyword">const</span> <span class="keywordtype">char</span>* name, uint32_t len = 0) {</div>
+<div class="line"><a id="l00596" name="l00596"></a><span class="lineno">  596</span>        m_world.name(m_entity, name, len);</div>
+<div class="line"><a id="l00597" name="l00597"></a><span class="lineno">  597</span>        <span class="keywordflow">return</span> *<span class="keyword">this</span>;</div>
+<div class="line"><a id="l00598" name="l00598"></a><span class="lineno">  598</span>      }</div>
+<div class="line"><a id="l00599" name="l00599"></a><span class="lineno">  599</span></div>
+<div class="line"><a id="l00608" name="l00608"></a><span class="lineno">  608</span>      ObserverBuilder&amp; name_raw(<span class="keyword">const</span> <span class="keywordtype">char</span>* name, uint32_t len = 0) {</div>
+<div class="line"><a id="l00609" name="l00609"></a><span class="lineno">  609</span>        m_world.name_raw(m_entity, name, len);</div>
+<div class="line"><a id="l00610" name="l00610"></a><span class="lineno">  610</span>        <span class="keywordflow">return</span> *<span class="keyword">this</span>;</div>
+<div class="line"><a id="l00611" name="l00611"></a><span class="lineno">  611</span>      }</div>
+<div class="line"><a id="l00612" name="l00612"></a><span class="lineno">  612</span> </div>
+<div class="line"><a id="l00613" name="l00613"></a><span class="lineno">  613</span>      <span class="comment">//------------------------------------------------</span></div>
+<div class="line"><a id="l00614" name="l00614"></a><span class="lineno">  614</span> </div>
+<div class="line"><a id="l00615" name="l00615"></a><span class="lineno">  615</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Func, std::enable_if_t&lt;std::is_invocable_v&lt;Func, Iter&amp;&gt;, <span class="keywordtype">int</span>&gt; = 0&gt;</div>
+<div class="line"><a id="l00616" name="l00616"></a><span class="lineno">  616</span>      ObserverBuilder&amp; on_each(Func func) {</div>
+<div class="line"><a id="l00617" name="l00617"></a><span class="lineno">  617</span>        validate();</div>
+<div class="line"><a id="l00618" name="l00618"></a><span class="lineno">  618</span> </div>
 <div class="line"><a id="l00619" name="l00619"></a><span class="lineno">  619</span>        <span class="keyword">auto</span>&amp; ctx = runtime_data();</div>
-<div class="line"><a id="l00620" name="l00620"></a><span class="lineno">  620</span>        ctx.exec(iter, targets, data().event);</div>
-<div class="line"><a id="l00621" name="l00621"></a><span class="lineno">  621</span>      }</div>
-<div class="line"><a id="l00622" name="l00622"></a><span class="lineno">  622</span>    };</div>
+<div class="line"><a id="l00620" name="l00620"></a><span class="lineno">  620</span>        ctx.on_each_func = [func](Iter&amp; it) {</div>
+<div class="line"><a id="l00621" name="l00621"></a><span class="lineno">  621</span>          func(it);</div>
+<div class="line"><a id="l00622" name="l00622"></a><span class="lineno">  622</span>        };</div>
 <div class="line"><a id="l00623" name="l00623"></a><span class="lineno">  623</span> </div>
-<div class="line"><a id="l00624" name="l00624"></a><span class="lineno">  624</span>  } <span class="comment">// namespace ecs</span></div>
-<div class="line"><a id="l00625" name="l00625"></a><span class="lineno">  625</span>} <span class="comment">// namespace gaia</span></div>
+<div class="line"><a id="l00624" name="l00624"></a><span class="lineno">  624</span>        <span class="keywordflow">return</span> (ObserverBuilder&amp;)*<span class="keyword">this</span>;</div>
+<div class="line"><a id="l00625" name="l00625"></a><span class="lineno">  625</span>      }</div>
 <div class="line"><a id="l00626" name="l00626"></a><span class="lineno">  626</span> </div>
-<div class="line"><a id="l00627" name="l00627"></a><span class="lineno">  627</span><span class="preprocessor">  #include &quot;gaia/ecs/observer_typed.inl&quot;</span></div>
-<div class="line"><a id="l00628" name="l00628"></a><span class="lineno">  628</span> </div>
-<div class="line"><a id="l00629" name="l00629"></a><span class="lineno">  629</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00627" name="l00627"></a><span class="lineno">  627</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Func, std::enable_if_t&lt;!std::is_invocable_v&lt;Func, Iter&amp;&gt;, <span class="keywordtype">int</span>&gt; = 0&gt;</div>
+<div class="line"><a id="l00628" name="l00628"></a><span class="lineno">  628</span>      ObserverBuilder&amp; on_each(Func func);</div>
+<div class="line"><a id="l00629" name="l00629"></a><span class="lineno">  629</span> </div>
+<div class="line"><a id="l00630" name="l00630"></a><span class="lineno">  630</span>      GAIA_NODISCARD Entity entity()<span class="keyword"> const </span>{</div>
+<div class="line"><a id="l00631" name="l00631"></a><span class="lineno">  631</span>        <span class="keywordflow">return</span> m_entity;</div>
+<div class="line"><a id="l00632" name="l00632"></a><span class="lineno">  632</span>      }</div>
+<div class="line"><a id="l00633" name="l00633"></a><span class="lineno">  633</span> </div>
+<div class="line"><a id="l00634" name="l00634"></a><span class="lineno">  634</span>      <span class="keywordtype">void</span> exec(Iter&amp; iter, EntitySpan targets) {</div>
+<div class="line"><a id="l00635" name="l00635"></a><span class="lineno">  635</span>        <span class="keyword">auto</span>&amp; ctx = runtime_data();</div>
+<div class="line"><a id="l00636" name="l00636"></a><span class="lineno">  636</span>        ctx.exec(iter, targets, data().event);</div>
+<div class="line"><a id="l00637" name="l00637"></a><span class="lineno">  637</span>      }</div>
+<div class="line"><a id="l00638" name="l00638"></a><span class="lineno">  638</span>    };</div>
+<div class="line"><a id="l00639" name="l00639"></a><span class="lineno">  639</span> </div>
+<div class="line"><a id="l00640" name="l00640"></a><span class="lineno">  640</span>  } <span class="comment">// namespace ecs</span></div>
+<div class="line"><a id="l00641" name="l00641"></a><span class="lineno">  641</span>} <span class="comment">// namespace gaia</span></div>
+<div class="line"><a id="l00642" name="l00642"></a><span class="lineno">  642</span> </div>
+<div class="line"><a id="l00643" name="l00643"></a><span class="lineno">  643</span><span class="preprocessor">  #include &quot;gaia/ecs/observer_typed.inl&quot;</span></div>
+<div class="line"><a id="l00644" name="l00644"></a><span class="lineno">  644</span> </div>
+<div class="line"><a id="l00645" name="l00645"></a><span class="lineno">  645</span><span class="preprocessor">#endif</span></div>
 <div class="ttc" id="aclassgaia_1_1ecs_1_1Archetype_html"><div class="ttname"><a href="classgaia_1_1ecs_1_1Archetype.html">gaia::ecs::Archetype</a></div><div class="ttdoc">Fixed-shape group of chunks storing entities that share the same component layout....</div><div class="ttdef"><b>Definition</b> archetype.h:97</div></div>
 <div class="ttc" id="aclassgaia_1_1ecs_1_1Chunk_html"><div class="ttname"><a href="classgaia_1_1ecs_1_1Chunk.html">gaia::ecs::Chunk</a></div><div class="ttdoc">Fixed-capacity archetype storage unit holding entities and their component columns.</div><div class="ttdef"><b>Definition</b> chunk.h:36</div></div>
 <div class="ttc" id="aclassgaia_1_1ecs_1_1Chunk_html_ad755e1bf254f1338033117148aea6160"><div class="ttname"><a href="classgaia_1_1ecs_1_1Chunk.html#ad755e1bf254f1338033117148aea6160">gaia::ecs::Chunk::finish_write</a></div><div class="ttdeci">void finish_write(uint32_t compIdx, uint16_t from, uint16_t to)</div><div class="ttdoc">Finishes a raw write over a chunk range by updating versions, running set hooks once,...</div><div class="ttdef"><b>Definition</b> chunk.h:321</div></div>
@@ -727,13 +727,13 @@ $(function(){initNavTree('observer_8inl_source.html','',''); });
 <div class="ttc" id="aclassgaia_1_1ecs_1_1World_html"><div class="ttname"><a href="classgaia_1_1ecs_1_1World.html">gaia::ecs::World</a></div><div class="ttdoc">Owns entities, components, archetypes, queries, observers, and systems.</div><div class="ttdef"><b>Definition</b> world.h:80</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_a66fde302673973c0d12853c8df480b14"><div class="ttname"><a href="namespacegaia_1_1core.html#a66fde302673973c0d12853c8df480b14">gaia::core::get_index</a></div><div class="ttdeci">constexpr auto get_index(const C &amp;arr, typename C::const_reference item)</div><div class="ttdoc">Returns the index of item in arr or BadIndex when the item is not present.</div><div class="ttdef"><b>Definition</b> utility.h:1279</div></div>
 <div class="ttc" id="anamespacegaia_1_1ecs_html"><div class="ttname"><a href="namespacegaia_1_1ecs.html">gaia::ecs</a></div><div class="ttdef"><b>Definition</b> api.h:12</div></div>
-<div class="ttc" id="anamespacegaia_1_1ecs_html_a3a5bd8adfe8e06229c75e08a5de0323c"><div class="ttname"><a href="namespacegaia_1_1ecs.html#a3a5bd8adfe8e06229c75e08a5de0323c">gaia::ecs::world_finish_write</a></div><div class="ttdeci">void world_finish_write(World &amp;world, Entity term, Entity entity)</div><div class="ttdoc">Finishes a cursor write through the owning world.</div><div class="ttdef"><b>Definition</b> world.h:17496</div></div>
+<div class="ttc" id="anamespacegaia_1_1ecs_html_a3a5bd8adfe8e06229c75e08a5de0323c"><div class="ttname"><a href="namespacegaia_1_1ecs.html#a3a5bd8adfe8e06229c75e08a5de0323c">gaia::ecs::world_finish_write</a></div><div class="ttdeci">void world_finish_write(World &amp;world, Entity term, Entity entity)</div><div class="ttdoc">Finishes a cursor write through the owning world.</div><div class="ttdef"><b>Definition</b> world.h:17526</div></div>
 <div class="ttc" id="anamespacegaia_1_1ecs_html_a5027ff5a8fbe4d037e4ec4d32944dec0"><div class="ttname"><a href="namespacegaia_1_1ecs.html#a5027ff5a8fbe4d037e4ec4d32944dec0">gaia::ecs::ComponentIndexBad</a></div><div class="ttdeci">static constexpr uint16_t ComponentIndexBad</div><div class="ttdoc">Sentinel indicating that a component column index is unavailable.</div><div class="ttdef"><b>Definition</b> query_common.h:165</div></div>
 <div class="ttc" id="anamespacegaia_1_1ecs_html_a5964faa2a04cc9e1e1632715e78ac30e"><div class="ttname"><a href="namespacegaia_1_1ecs.html#a5964faa2a04cc9e1e1632715e78ac30e">gaia::ecs::query_term_maps_to_current_archetype</a></div><div class="ttdeci">GAIA_NODISCARD bool query_term_maps_to_current_archetype(const QueryTerm &amp;term)</div><div class="ttdoc">Checks whether a query term may map to a column owned by the currently iterated archetype.</div><div class="ttdef"><b>Definition</b> query_common.h:854</div></div>
-<div class="ttc" id="anamespacegaia_1_1ecs_html_af65b18c83920af905b064aea2a8e8d47"><div class="ttname"><a href="namespacegaia_1_1ecs.html#af65b18c83920af905b064aea2a8e8d47">gaia::ecs::world_component_index_comp_idx</a></div><div class="ttdeci">GAIA_NODISCARD uint32_t world_component_index_comp_idx(const World &amp;world, const Archetype &amp;archetype, Entity term)</div><div class="ttdoc">Returns the cached component index of term inside archetype.</div><div class="ttdef"><b>Definition</b> world.h:16940</div></div>
+<div class="ttc" id="anamespacegaia_1_1ecs_html_af65b18c83920af905b064aea2a8e8d47"><div class="ttname"><a href="namespacegaia_1_1ecs.html#af65b18c83920af905b064aea2a8e8d47">gaia::ecs::world_component_index_comp_idx</a></div><div class="ttdeci">GAIA_NODISCARD uint32_t world_component_index_comp_idx(const World &amp;world, const Archetype &amp;archetype, Entity term)</div><div class="ttdoc">Returns the cached component index of term inside archetype.</div><div class="ttdef"><b>Definition</b> world.h:16970</div></div>
 <div class="ttc" id="anamespacegaia_1_1ecs_html_af6e28fa07b4f520ba2bb87c350ae3b54"><div class="ttname"><a href="namespacegaia_1_1ecs.html#af6e28fa07b4f520ba2bb87c350ae3b54">gaia::ecs::MAX_ITEMS_IN_QUERY</a></div><div class="ttdeci">static constexpr uint32_t MAX_ITEMS_IN_QUERY</div><div class="ttdoc">Number of items that can be a part of Query.</div><div class="ttdef"><b>Definition</b> query_common.h:74</div></div>
 <div class="ttc" id="anamespacegaia_1_1ecs_html_afab963d6343241afb85bfae2b541c776"><div class="ttname"><a href="namespacegaia_1_1ecs.html#afab963d6343241afb85bfae2b541c776">gaia::ecs::query_trav_has</a></div><div class="ttdeci">GAIA_NODISCARD constexpr bool query_trav_has(QueryTravKind value, QueryTravKind bit)</div><div class="ttdoc">Tests whether a traversal filter contains a requested bit.</div><div class="ttdef"><b>Definition</b> query_common.h:140</div></div>
-<div class="ttc" id="anamespacegaia_1_1ecs_html_afd257b76446b6d891cf3069fe8868516"><div class="ttname"><a href="namespacegaia_1_1ecs.html#afd257b76446b6d891cf3069fe8868516">gaia::ecs::world_component_uses_sparse_storage</a></div><div class="ttdeci">GAIA_NODISCARD bool world_component_uses_sparse_storage(const World &amp;world, Entity component)</div><div class="ttdoc">Returns whether component uses sparse instance storage.</div><div class="ttdef"><b>Definition</b> world.h:16689</div></div>
+<div class="ttc" id="anamespacegaia_1_1ecs_html_afd257b76446b6d891cf3069fe8868516"><div class="ttname"><a href="namespacegaia_1_1ecs.html#afd257b76446b6d891cf3069fe8868516">gaia::ecs::world_component_uses_sparse_storage</a></div><div class="ttdeci">GAIA_NODISCARD bool world_component_uses_sparse_storage(const World &amp;world, Entity component)</div><div class="ttdoc">Returns whether component uses sparse instance storage.</div><div class="ttdef"><b>Definition</b> world.h:16719</div></div>
 <div class="ttc" id="anamespacegaia_html"><div class="ttname"><a href="namespacegaia.html">gaia</a></div><div class="ttdef"><b>Definition</b> bitset.h:9</div></div>
 <div class="ttc" id="anamespacegaia_html_af64083bad9dffeca6c16b532da4a4d18"><div class="ttname"><a href="namespacegaia.html#af64083bad9dffeca6c16b532da4a4d18">gaia::BadIndex</a></div><div class="ttdeci">constexpr uint32_t BadIndex</div><div class="ttdoc">Sentinel index value returned by helpers when a lookup fails.</div><div class="ttdef"><b>Definition</b> utility.h:20</div></div>
 <div class="ttc" id="astructgaia_1_1ecs_1_1Entity_html"><div class="ttname"><a href="structgaia_1_1ecs_1_1Entity.html">gaia::ecs::Entity</a></div><div class="ttdoc">Identifier of an entity or component instance in the world. Packs the entity index,...</div><div class="ttdef"><b>Definition</b> id.h:231</div></div>

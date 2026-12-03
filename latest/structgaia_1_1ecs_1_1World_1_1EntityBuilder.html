@@ -473,10 +473,11 @@ template&lt;typename T&gt; </div>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">alias</td><td>A null-terminated string. </td></tr>
-    <tr><td class="paramname">len</td><td>String length. If zero, the length is calculated. </td></tr>
+    <tr><td class="paramname">len</td><td>String length. If zero, the length is measured. </td></tr>
   </table>
   </dd>
 </dl>
+<dl class="section warning"><dt>Warning</dt><dd>The alias must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert on a longer one whether <em class="arg">len</em> is passed or measured. Release builds keep the first ComponentCacheItem::MaxNameLength characters of a longer measured alias. </dd></dl>
 
 </div>
 </div>
@@ -511,10 +512,11 @@ template&lt;typename T&gt; </div>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">alias</td><td>Pointer to a stable null-terminated string. </td></tr>
-    <tr><td class="paramname">len</td><td>String length. If zero, the length is calculated. </td></tr>
+    <tr><td class="paramname">len</td><td>String length. If zero, the length is measured. </td></tr>
   </table>
   </dd>
 </dl>
+<dl class="section warning"><dt>Warning</dt><dd>The alias must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert on a longer one whether <em class="arg">len</em> is passed or measured. Release builds keep the first ComponentCacheItem::MaxNameLength characters of a longer measured alias. </dd></dl>
 
 </div>
 </div>
@@ -788,11 +790,13 @@ template&lt;typename T&gt; </div>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">name</td><td>A null-terminated string. </td></tr>
-    <tr><td class="paramname">len</td><td>String length. If zero, the length is calculated. </td></tr>
+    <tr><td class="paramname">len</td><td>String length. If zero, the length is measured. </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="section warning"><dt>Warning</dt><dd>Name is expected to be unique. If it is not this function does nothing. </dd>
+<dd>
+The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert on a longer one whether <em class="arg">len</em> is passed or measured. Release builds keep the first ComponentCacheItem::MaxNameLength characters of a longer measured name. </dd>
 <dd>
 The name can't contain the character '.'. This character is reserved for hierarchical lookups such as "parent.child.subchild". </dd></dl>
 
@@ -829,11 +833,13 @@ The name can't contain the character '.'. This character is reserved for hierarc
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">name</td><td>Pointer to a stable null-terminated string. </td></tr>
-    <tr><td class="paramname">len</td><td>String length. If zero, the length is calculated. </td></tr>
+    <tr><td class="paramname">len</td><td>String length. If zero, the length is measured. </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="section warning"><dt>Warning</dt><dd>The name is expected to be unique. If it is not this function does nothing. </dd>
+<dd>
+The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert on a longer one whether <em class="arg">len</em> is passed or measured. Release builds keep the first ComponentCacheItem::MaxNameLength characters of a longer measured name. </dd>
 <dd>
 The name can't contain the character '.'. This character is reserved for hierarchical lookups such as "parent.child.subchild". </dd>
 <dd>
