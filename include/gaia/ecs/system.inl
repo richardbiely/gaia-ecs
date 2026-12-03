@@ -467,6 +467,9 @@ namespace gaia {
 			//! \warning The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
 			//!          on a longer one whether \a len is passed or measured. Release builds keep the first
 			//!          ComponentCacheItem::MaxNameLength characters of a longer measured name.
+			//! \warning The name can't contain the character '.', which lookups use to step down the hierarchy
+			//!          ("parent.child.subchild"). Debug builds assert on a '.' whether \a len is passed or
+			//!          measured. Release builds ignore the request.
 			SystemBuilder& name(const char* name, uint32_t len = 0) {
 				m_world.name(m_entity, name, len);
 				return *this;
@@ -479,6 +482,9 @@ namespace gaia {
 			//! \warning The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
 			//!          on a longer one whether \a len is passed or measured. Release builds keep the first
 			//!          ComponentCacheItem::MaxNameLength characters of a longer measured name.
+			//! \warning The name can't contain the character '.', which lookups use to step down the hierarchy
+			//!          ("parent.child.subchild"). Debug builds assert on a '.' whether \a len is passed or
+			//!          measured. Release builds ignore the request.
 			SystemBuilder& name_raw(const char* name, uint32_t len = 0) {
 				m_world.name_raw(m_entity, name, len);
 				return *this;

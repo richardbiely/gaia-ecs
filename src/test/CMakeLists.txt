@@ -205,7 +205,9 @@ add_test(NAME gaia_test_entity_name_assert_valid COMMAND gaia_test_entity_name_a
 foreach(scenario IN ITEMS
 	name-measured-256 name-measured-1024 name-raw-measured-256 name-raw-measured-1024
 	alias-measured-256 alias-measured-1024 alias-raw-measured-256 alias-raw-measured-1024
-	name-passed-256 alias-passed-256)
+	name-passed-256 alias-passed-256
+	name-dotted-measured name-raw-dotted-measured alias-dotted-measured alias-raw-dotted-measured
+	builder-name-dotted-measured builder-alias-dotted-measured name-dotted-passed alias-dotted-passed)
 	add_test(
 		NAME gaia_test_entity_name_assert_${scenario}
 		COMMAND ${CMAKE_COMMAND}
@@ -218,3 +220,4 @@ target_link_libraries(gaia_test_entity_name_release PRIVATE Threads::Threads)
 target_include_directories(gaia_test_entity_name_release PRIVATE ${PROJECT_SOURCE_DIR}/include)
 target_compile_definitions(gaia_test_entity_name_release PRIVATE GAIA_TEST_ENTITY_NAME_RELEASE=1)
 add_test(NAME gaia_test_entity_name_release_truncates COMMAND gaia_test_entity_name_release release-truncates)
+add_test(NAME gaia_test_entity_name_release_ignores_dots COMMAND gaia_test_entity_name_release release-ignores-dots)

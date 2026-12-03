@@ -3481,8 +3481,7 @@ TEST_CASE("Serialization - world json rejects unnamed runtime pair target") {
 
 TEST_CASE("Serialization - runtime schema manifest") {
 	TestWorld twld;
-	const auto positionSemantic = wld.add();
-	wld.name(positionSemantic, "app.semantic.vector3");
+	const auto positionSemantic = wld.module("app.semantic.vector3");
 	ecs::RuntimeFieldInit fields[] = {
 			{util::str_view("x"), ecs::F32, (uint32_t)offsetof(RuntimeSchemaPosition, x), 0},
 			{util::str_view("y"), ecs::F32, (uint32_t)offsetof(RuntimeSchemaPosition, y), 0},
@@ -3539,7 +3538,7 @@ TEST_CASE("Serialization - runtime schema manifest") {
 	CHECK(json.find("\"hash\":\"") != BadIndex);
 	CHECK(json.find("\"symbol\":\"RuntimeSchemaPosition\"") != BadIndex);
 	CHECK(json.find("\"kind\":\"struct\"") != BadIndex);
-	CHECK(json.find("\"semantic\":{\"name\":\"app.semantic.vector3\"") != BadIndex);
+	CHECK(json.find("\"semantic\":{\"name\":\"vector3\",\"path\":\"app.semantic.vector3\"") != BadIndex);
 	CHECK(json.find("\"jsonEncoding\":\"default\"") != BadIndex);
 	CHECK(json.find("\"storage\":\"table\"") != BadIndex);
 	CHECK(json.find("\"layout\":\"aos\"") != BadIndex);
@@ -3566,8 +3565,7 @@ TEST_CASE("Serialization - runtime schema manifest") {
 	auto addRuntimeTypes = [](ecs::World& world, bool reverse) {
 		if (reverse)
 			(void)world.add();
-		const auto semanticScope = world.add();
-		world.name(semanticScope, "app.semantic");
+		const auto semanticScope = world.module("app.semantic");
 		const auto semantic = world.add();
 		world.name(semantic, "hash-test");
 		world.add(semantic, ecs::Pair(ecs::ChildOf, semanticScope));
@@ -3599,8 +3597,7 @@ TEST_CASE("Serialization - runtime schema manifest") {
 
 	auto semanticPathHash = [](const char* scopeName) {
 		ecs::World world;
-		const auto semanticScope = world.add();
-		world.name(semanticScope, scopeName);
+		const auto semanticScope = world.module(scopeName);
 		const auto semantic = world.add();
 		world.name(semantic, "shared");
 		world.add(semantic, ecs::Pair(ecs::ChildOf, semanticScope));
@@ -3617,39 +3614,10 @@ TEST_CASE("Serialization - runtime schema manifest") {
 		return world.runtime_schema_hash();
 	};
 	CHECK(semanticPathHash("app.semantic.first") != semanticPathHash("app.semantic.second"));
-	auto semanticSegmentHash = [](bool splitScope) {
-		ecs::World world;
-		const auto scope = world.add();
-		world.name(scope, splitScope ? "app" : "app.semantic");
-		auto parent = scope;
-		if (splitScope) {
-			const auto nested = world.add();
-			world.name(nested, "semantic");
-			world.add(nested, ecs::Pair(ecs::ChildOf, scope));
-			parent = nested;
-		}
-		const auto semantic = world.add();
-		world.name(semantic, "shared");
-		world.add(semantic, ecs::Pair(ecs::ChildOf, parent));
-		const ecs::RuntimeFieldInit fields[] = {{util::str_view("value"), ecs::F32, 0, 0}};
-		ecs::ComponentDesc desc{};
-		desc.name = util::str_view("Runtime_Semantic_Segments");
-		desc.size = sizeof(float);
-		desc.alig = alignof(float);
-		desc.runtimeType.typeKind = ecs::RuntimeTypeKind::Struct;
-		desc.runtimeType.semantic = semantic;
-		desc.runtimeType.fields = fields;
-		desc.runtimeType.fieldCount = 1;
-		(void)world.add(desc);
-		return world.runtime_schema_hash();
-	};
-	CHECK(semanticSegmentHash(false) != semanticSegmentHash(true));
 
 	auto addScopedRuntimeTypes = [](ecs::World& world, bool reverse) {
-		const auto firstScope = world.add();
-		world.name(firstScope, "app.first");
-		const auto secondScope = world.add();
-		world.name(secondScope, "app.second");
+		const auto firstScope = world.module("app.first");
+		const auto secondScope = world.module("app.second");
 		const ecs::RuntimeFieldInit fields[] = {{util::str_view("value"), ecs::F32, 0, 0}};
 		ecs::RuntimeTypeDesc schema{};
 		schema.fields = fields;
@@ -3915,8 +3883,7 @@ TEST_CASE("Serialization - runtime json value of the wrong kind names its field"
 
 TEST_CASE("Serialization - runtime UTF-8 semantic string") {
 	TestWorld twld;
-	const auto stringSemantic = wld.add();
-	wld.name(stringSemantic, "app.semantic.localization-key");
+	const auto stringSemantic = wld.module("app.semantic.localization-key");
 	ecs::RuntimeSequenceAdapter sequenceAdapter{};
 	sequenceAdapter.count = [](void*, const ecs::RuntimeSequenceScope& sequence, uint32_t& count) {
 		if (sequence.data == nullptr || sequence.size != sizeof(gaia::cnt::darray<char>))
@@ -3979,7 +3946,9 @@ TEST_CASE("Serialization - runtime UTF-8 semantic string") {
 	const auto& item = wld.add<RuntimeDynamicString>(stringSchema);
 	const auto manifest = wld.save_runtime_schema_json();
 	CHECK(manifest.find("\"symbol\":\"Runtime_Type_String\"") != BadIndex);
-	CHECK(manifest.find("\"semantic\":{\"name\":\"app.semantic.localization-key\"") != BadIndex);
+	CHECK(
+			manifest.find("\"semantic\":{\"name\":\"localization-key\",\"path\":\"app.semantic.localization-key\"") !=
+			BadIndex);
 	CHECK(manifest.find("\"jsonEncoding\":\"utf8-string\"") != BadIndex);
 	CHECK(manifest.find("\"encoding\":\"utf-8\"") != BadIndex);
 	CHECK(manifest.find("\"resizable\":true") != BadIndex);
@@ -4015,8 +3984,7 @@ TEST_CASE("Serialization - runtime UTF-8 semantic string") {
 
 TEST_CASE("Serialization - validated runtime component patch") {
 	TestWorld twld;
-	const auto nameSemantic = wld.add();
-	wld.name(nameSemantic, "app.semantic.name");
+	const auto nameSemantic = wld.module("app.semantic.name");
 	const ecs::RuntimeFieldInit nestedFields[] = {
 			{util::str_view("value"), ecs::F32, offsetof(RuntimePatchNested, value), 0}};
 	ecs::RuntimeTypeDesc nestedSchema{};

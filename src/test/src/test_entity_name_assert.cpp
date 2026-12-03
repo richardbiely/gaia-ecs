@@ -148,6 +148,58 @@ int main(int argc, char** argv) {
 		expectedAssertion = nullptr;
 		return 0;
 	}
+
+	// Misuse: a name or alias holding '.', which only a lookup may use to step down the hierarchy. A debug build
+	// asserts whether the caller passes the length or lets Gaia measure it.
+	struct DotScenario {
+		const char* name;
+		bool passLength;
+		void (*apply)(ecs::World& world, ecs::Entity entity, const char* text, uint32_t len);
+	};
+	static const DotScenario dotScenarios[] = {
+			{"name-dotted-measured", false,
+			 [](ecs::World& w, ecs::Entity e, const char* s, uint32_t l) {
+				 w.name(e, s, l);
+			 }},
+			{"name-raw-dotted-measured", false,
+			 [](ecs::World& w, ecs::Entity e, const char* s, uint32_t l) {
+				 w.name_raw(e, s, l);
+			 }},
+			{"alias-dotted-measured", false,
+			 [](ecs::World& w, ecs::Entity e, const char* s, uint32_t l) {
+				 (void)w.alias(e, s, l);
+			 }},
+			{"alias-raw-dotted-measured", false,
+			 [](ecs::World& w, ecs::Entity e, const char* s, uint32_t l) {
+				 (void)w.alias_raw(e, s, l);
+			 }},
+			{"builder-name-dotted-measured", false,
+			 [](ecs::World& w, ecs::Entity e, const char* s, uint32_t l) {
+				 w.build(e).name(s, l);
+			 }},
+			{"builder-alias-dotted-measured", false,
+			 [](ecs::World& w, ecs::Entity e, const char* s, uint32_t l) {
+				 w.build(e).alias(s, l);
+			 }},
+			{"name-dotted-passed", true,
+			 [](ecs::World& w, ecs::Entity e, const char* s, uint32_t l) {
+				 w.name(e, s, l);
+			 }},
+			{"alias-dotted-passed", true,
+			 [](ecs::World& w, ecs::Entity e, const char* s, uint32_t l) {
+				 (void)w.alias(e, s, l);
+			 }},
+	};
+	for (const auto& scenario: dotScenarios) {
+		if (!is(scenario.name))
+			continue;
+
+		static const char dotted[] = "eur.ope";
+		expectedAssertion = "Character '.'";
+		scenario.apply(world, entity, dotted, scenario.passLength ? (uint32_t)sizeof(dotted) - 1 : 0);
+		expectedAssertion = nullptr;
+		return 0;
+	}
 #else
 	// Release builds keep their behaviour: a measured name or alias that is too long is cut to its first
 	// MaxNameLength characters.
@@ -162,6 +214,48 @@ int main(int argc, char** argv) {
 		(void)world.alias(entity, aliasText);
 		if (!view_equals(world.alias(entity), aliasText, MaxLen) || world.alias(aliasText, MaxLen) != entity)
 			return 4;
+		return 0;
+	}
+
+	// Release builds ignore a request to set a name or alias holding '.', whether the length is passed or measured.
+	// Lookups still treat the dot as a step down the hierarchy.
+	if (is("release-ignores-dots")) {
+		static const char dotted[] = "eur.ope";
+		constexpr uint32_t dottedLen = (uint32_t)sizeof(dotted) - 1;
+		world.name(entity, dotted);
+		if (!world.name(entity).empty() || world.get(dotted) != ecs::EntityBad)
+			return 3;
+		world.name_raw(entity, dotted);
+		if (!world.name(entity).empty() || world.get(dotted) != ecs::EntityBad)
+			return 4;
+		world.name(entity, dotted, dottedLen);
+		if (!world.name(entity).empty() || world.get(dotted) != ecs::EntityBad)
+			return 5;
+		(void)world.alias(entity, dotted);
+		if (!world.alias(entity).empty() || world.alias(dotted) != ecs::EntityBad)
+			return 6;
+		(void)world.alias_raw(entity, dotted);
+		if (!world.alias(entity).empty() || world.alias(dotted) != ecs::EntityBad)
+			return 7;
+		(void)world.alias(entity, dotted, dottedLen);
+		if (!world.alias(entity).empty() || world.alias(dotted) != ecs::EntityBad)
+			return 8;
+
+		// The same text is a valid lookup path once "eur" and its child "ope" exist.
+		const auto eur = world.add();
+		world.name(eur, "eur");
+		world.name(entity, "ope");
+		world.child(entity, eur);
+		if (world.get(dotted) != entity)
+			return 9;
+
+		// A flat "app.semantic" beside a nested app > semantic chain is refused, so the dotted text names only the
+		// nested chain.
+		const auto nested = world.module("app.semantic");
+		const auto flat = world.add();
+		world.name(flat, "app.semantic");
+		if (!world.name(flat).empty() || world.get("app.semantic") != nested)
+			return 10;
 		return 0;
 	}
 #endif

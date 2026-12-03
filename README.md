@@ -300,10 +300,15 @@ Hierarchical entity lookup follows direct `ChildOf` links and direct non-fragmen
 when the hierarchy should participate in archetype identity, and use `Parent` when you need non-fragmenting hierarchy
 edges.
 
-Character '.' (dot) is used as a separator. Therefore, dots can not be used inside entity names.
+Character '.' (dot) is used as a separator in lookups. Therefore, an entity name or alias can never contain a dot,
+whichever setter you call and whether you pass the length or not. To give an entity a dotted path, build the
+hierarchy and name each step, for example with `World::module`.
 ```cpp
 auto e = wld.add();
 wld.name(e, "eur.ope"); // invalid name, the naming request is going to be ignored
+
+auto ope = wld.module("eur.ope"); // entity "ope", a child of entity "eur"
+auto same = wld.get("eur.ope");   // returns ope
 ```
 
 ### Names and lookup

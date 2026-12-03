@@ -210,10 +210,8 @@ TEST_CASE("Component cache - runtime metadata") {
 	static_assert(std::is_trivially_copyable_v<ecs::RuntimeConstantDesc>);
 
 	TestWorld twld;
-	const auto vectorSemantic = wld.add();
-	wld.name(vectorSemantic, "app.semantic.vector3");
-	const auto labelSemantic = wld.add();
-	wld.name(labelSemantic, "app.semantic.label");
+	const auto vectorSemantic = wld.module("app.semantic.vector3");
+	const auto labelSemantic = wld.module("app.semantic.label");
 	char componentName[] = "Runtime_Component_Metadata";
 	char xName[] = "x";
 	char unitName[] = "m";
@@ -340,8 +338,7 @@ TEST_CASE("Component cache - runtime metadata") {
 
 TEST_CASE("Component cache - typed runtime schema") {
 	TestWorld twld;
-	const auto vectorSemantic = wld.add();
-	wld.name(vectorSemantic, "app.semantic.vector3");
+	const auto vectorSemantic = wld.module("app.semantic.vector3");
 	const ecs::RuntimeFieldInit fields[] = {
 			{util::str_view("x"), ecs::F32, (uint32_t)offsetof(RuntimeTypedPosition, x), 0},
 			{util::str_view("y"), ecs::F32, (uint32_t)offsetof(RuntimeTypedPosition, y), 0},
