@@ -276,6 +276,8 @@ w.name_raw(e, nullptr);
 w.name_raw(e, pUserManagedString);
 ```
 
+Names and aliases must be shorter than `ecs::ComponentCacheItem::MaxNameLength` (256) characters. Debug builds assert on a longer one, whether you pass the length or let Gaia measure it. Release builds keep the first 256 characters of a longer measured name.
+
 Hierarchical name lookup is also possible.
 ```cpp
 auto europe = wld.add();

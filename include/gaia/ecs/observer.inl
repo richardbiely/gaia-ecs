@@ -584,11 +584,27 @@ namespace gaia {
 
 			//------------------------------------------------
 
+			//! Assigns a name to the observer entity. The string is copied and kept internally.
+			//! \param name A null-terminated string.
+			//! \param len String length. If zero, the length is measured.
+			//! \return Self reference.
+			//! \see World::name()
+			//! \warning The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+			//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+			//!          ComponentCacheItem::MaxNameLength characters of a longer measured name.
 			ObserverBuilder& name(const char* name, uint32_t len = 0) {
 				m_world.name(m_entity, name, len);
 				return *this;
 			}
 
+			//! Assigns a name to the observer entity without copying the string.
+			//! \param name Pointer to a stable null-terminated string. You are responsible for its lifetime.
+			//! \param len String length. If zero, the length is measured.
+			//! \return Self reference.
+			//! \see World::name_raw()
+			//! \warning The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+			//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+			//!          ComponentCacheItem::MaxNameLength characters of a longer measured name.
 			ObserverBuilder& name_raw(const char* name, uint32_t len = 0) {
 				m_world.name_raw(m_entity, name, len);
 				return *this;

@@ -464,6 +464,9 @@ namespace gaia {
 			//! \param name UTF-8 name. Gaia-ECS copies or interns the string through World::name().
 			//! \param len Optional byte length. 0 lets Gaia-ECS measure the null-terminated string.
 			//! \return Self reference.
+			//! \warning The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+			//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+			//!          ComponentCacheItem::MaxNameLength characters of a longer measured name.
 			SystemBuilder& name(const char* name, uint32_t len = 0) {
 				m_world.name(m_entity, name, len);
 				return *this;
@@ -473,6 +476,9 @@ namespace gaia {
 			//! \param name UTF-8 name. Gaia-ECS copies or interns the string through World::name_raw().
 			//! \param len Optional byte length. 0 lets Gaia-ECS measure the null-terminated string.
 			//! \return Self reference.
+			//! \warning The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+			//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+			//!          ComponentCacheItem::MaxNameLength characters of a longer measured name.
 			SystemBuilder& name_raw(const char* name, uint32_t len = 0) {
 				m_world.name_raw(m_entity, name, len);
 				return *this;

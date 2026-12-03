@@ -2241,8 +2241,11 @@ namespace gaia {
 				//! Assigns a \a name to entity. Ignored if used with pair.
 				//! The string is copied and kept internally.
 				//! \param name A null-terminated string.
-				//! \param len String length. If zero, the length is calculated.
+				//! \param len String length. If zero, the length is measured.
 				//! \warning Name is expected to be unique. If it is not this function does nothing.
+				//! \warning The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+				//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+				//!          ComponentCacheItem::MaxNameLength characters of a longer measured name.
 				//! \warning The name can't contain the character '.'. This character is reserved for hierarchical lookups
 				//!          such as "parent.child.subchild".
 				void name(const char* name, uint32_t len = 0) {
@@ -2252,8 +2255,11 @@ namespace gaia {
 				//! Assigns a \a name to entity. Ignored if used with pair.
 				//! The string is NOT copied. Your are responsible for its lifetime.
 				//! \param name Pointer to a stable null-terminated string.
-				//! \param len String length. If zero, the length is calculated.
+				//! \param len String length. If zero, the length is measured.
 				//! \warning The name is expected to be unique. If it is not this function does nothing.
+				//! \warning The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+				//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+				//!          ComponentCacheItem::MaxNameLength characters of a longer measured name.
 				//! \warning The name can't contain the character '.'. This character is reserved for hierarchical lookups
 				//!          such as "parent.child.subchild".
 				//! \warning In this case the string is NOT copied and NOT stored internally. You are responsible for its
@@ -2267,7 +2273,10 @@ namespace gaia {
 				//! Assigns an alias to entity. Ignored if used with pair.
 				//! The string is copied and kept internally.
 				//! \param alias A null-terminated string.
-				//! \param len String length. If zero, the length is calculated.
+				//! \param len String length. If zero, the length is measured.
+				//! \warning The alias must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+				//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+				//!          ComponentCacheItem::MaxNameLength characters of a longer measured alias.
 				void alias(const char* alias, uint32_t len = 0) {
 					alias_inter<true>(alias, len);
 				}
@@ -2275,7 +2284,10 @@ namespace gaia {
 				//! Assigns an alias to entity. Ignored if used with pair.
 				//! The string is NOT copied. You are responsible for its lifetime.
 				//! \param alias Pointer to a stable null-terminated string.
-				//! \param len String length. If zero, the length is calculated.
+				//! \param len String length. If zero, the length is measured.
+				//! \warning The alias must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+				//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+				//!          ComponentCacheItem::MaxNameLength characters of a longer measured alias.
 				void alias_raw(const char* alias, uint32_t len = 0) {
 					alias_inter<false>(alias, len);
 				}
@@ -3657,7 +3669,7 @@ namespace gaia {
 				//! Assigns or removes an entity name.
 				//! \tparam IsOwned True when the world copies and owns the string.
 				//! \param name Name to assign, or nullptr to remove the current name.
-				//! \param len Name length, or zero to calculate it.
+				//! \param len Name length, or zero to measure it. The debug length check runs on the measured length too.
 				template <bool IsOwned>
 				void name_inter(const char* name, uint32_t len) {
 					//! We can't name pairs
@@ -3672,7 +3684,11 @@ namespace gaia {
 						return;
 					}
 
-					GAIA_ASSERT(len < ComponentCacheItem::MaxNameLength);
+					// Measure first so the length check sees the real length whether the caller passed it or not.
+					// The measurement stops at MaxNameLength, so a longer name fails the check too. Release builds
+					// keep its first MaxNameLength characters.
+					const auto l = len == 0 ? (uint32_t)GAIA_STRLEN(name, ComponentCacheItem::MaxNameLength) : len;
+					GAIA_ASSERT(l < ComponentCacheItem::MaxNameLength);
 
 					// Make sure the name does not contain a dot because this character is reserved for
 					// hierarchical lookups, e.g. "parent.child.subchild".
@@ -3683,8 +3699,7 @@ namespace gaia {
 							return;
 					}
 
-					EntityNameLookupKey key(
-							name, len == 0 ? (uint32_t)GAIA_STRLEN(name, ComponentCacheItem::MaxNameLength) : len, IsOwned);
+					EntityNameLookupKey key(name, l, IsOwned);
 
 					// Make sure the name is unique. Ignore setting the same name twice on the same entity.
 					// If it is not, there is nothing to do.
@@ -3746,7 +3761,7 @@ namespace gaia {
 				//! Assigns or removes an entity alias.
 				//! \tparam IsOwned True when the world copies and owns the string.
 				//! \param alias Alias to assign, or nullptr to remove the current alias.
-				//! \param len Alias length, or zero to calculate it.
+				//! \param len Alias length, or zero to measure it. The debug length check runs on the measured length too.
 				template <bool IsOwned>
 				void alias_inter(const char* alias, uint32_t len) {
 					//! We can't create an alias for pairs
@@ -3761,7 +3776,11 @@ namespace gaia {
 						return;
 					}
 
-					GAIA_ASSERT(len < ComponentCacheItem::MaxNameLength);
+					// Measure first so the length check sees the real length whether the caller passed it or not.
+					// The measurement stops at MaxNameLength, so a longer alias fails the check too. Release builds
+					// keep its first MaxNameLength characters.
+					const auto l = len == 0 ? (uint32_t)GAIA_STRLEN(alias, ComponentCacheItem::MaxNameLength) : len;
+					GAIA_ASSERT(l < ComponentCacheItem::MaxNameLength);
 
 					// Make sure the name does not contain a dot because this character is reserved for
 					// hierarchical lookups, e.g. "parent.child.subchild".
@@ -3772,8 +3791,7 @@ namespace gaia {
 							return;
 					}
 
-					EntityNameLookupKey key(
-							alias, len == 0 ? (uint32_t)GAIA_STRLEN(alias, ComponentCacheItem::MaxNameLength) : len, IsOwned);
+					EntityNameLookupKey key(alias, l, IsOwned);
 
 					auto it = m_world.m_aliasToEntity.find(key);
 					if (it == m_world.m_aliasToEntity.end()) {
@@ -3928,8 +3946,11 @@ namespace gaia {
 			//! Assigns an alias name to an entity.
 			//! \param entity Entity.
 			//! \param alias Alias to assign. Pass nullptr to clear the current alias.
-			//! \param len String length. If zero, the length is calculated.
+			//! \param len String length. If zero, the length is measured.
 			//! \return True when the alias metadata changed, false otherwise.
+			//! \warning The alias must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+			//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+			//!          ComponentCacheItem::MaxNameLength characters of a longer measured alias.
 			bool alias(Entity entity, const char* alias, uint32_t len = 0) {
 				if (!valid(entity) || entity.pair())
 					return false;
@@ -3947,8 +3968,11 @@ namespace gaia {
 			//! Assigns an alias name to an entity without copying the string.
 			//! \param entity Entity.
 			//! \param alias Alias to assign. Pass nullptr to clear the current alias.
-			//! \param len String length. If zero, the length is calculated.
+			//! \param len String length. If zero, the length is measured.
 			//! \return True when the alias metadata changed, false otherwise.
+			//! \warning The alias must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+			//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+			//!          ComponentCacheItem::MaxNameLength characters of a longer measured alias.
 			bool alias_raw(Entity entity, const char* alias, uint32_t len = 0) {
 				if (!valid(entity) || entity.pair())
 					return false;
@@ -8062,9 +8086,12 @@ namespace gaia {
 			//! The string is copied and kept internally.
 			//! \param entity Entity
 			//! \param name A null-terminated string
-			//! \param len String length. If zero, the length is calculated
+			//! \param len String length. If zero, the length is measured.
 			//! \warning It is expected \a entity is valid. Undefined behavior otherwise.
 			//! \warning Name is expected to be unique. If it is not this function does nothing.
+			//! \warning The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+			//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+			//!          ComponentCacheItem::MaxNameLength characters of a longer measured name.
 			//! \warning The name can't contain the character '.'. This character is reserved for hierarchical lookups
 			//!          such as "parent.child.subchild".
 			void name(Entity entity, const char* name, uint32_t len = 0) {
@@ -8075,9 +8102,12 @@ namespace gaia {
 			//! The string is NOT copied. Your are responsible for its lifetime.
 			//! \param entity Entity
 			//! \param name Pointer to a stable null-terminated string
-			//! \param len String length. If zero, the length is calculated
+			//! \param len String length. If zero, the length is measured.
 			//! \warning It is expected \a entity is valid. Undefined behavior otherwise.
 			//! \warning The name is expected to be unique. If it is not this function does nothing.
+			//! \warning The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+			//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+			//!          ComponentCacheItem::MaxNameLength characters of a longer measured name.
 			//! \warning The name can't contain the character '.'. This character is reserved for hierarchical lookups
 			//!          such as "parent.child.subchild".
 			//! \warning In this case the string is NOT copied and NOT stored internally. You are responsible for its

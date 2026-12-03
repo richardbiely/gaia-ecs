@@ -173,5 +173,28 @@ foreach(scenario IN ITEMS
 		NAME gaia_test_query_access_assert_${scenario}
 		COMMAND ${CMAKE_COMMAND}
 			"-DEXECUTABLE=$<TARGET_FILE:gaia_test_query_access_assert>" "-DSCENARIO=${scenario}"
-			-P "${CMAKE_CURRENT_SOURCE_DIR}/expect_query_access_assert.cmake")
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/expect_misuse_assert.cmake")
 endforeach()
+
+# Entity name and alias misuse checks. The asserting target enables asserts in every configuration;
+# the release target builds without asserts and checks the release behaviour.
+add_executable(gaia_test_entity_name_assert src/test_entity_name_assert.cpp)
+target_link_libraries(gaia_test_entity_name_assert PRIVATE Threads::Threads)
+target_include_directories(gaia_test_entity_name_assert PRIVATE ${PROJECT_SOURCE_DIR}/include)
+add_test(NAME gaia_test_entity_name_assert_valid COMMAND gaia_test_entity_name_assert valid)
+foreach(scenario IN ITEMS
+	name-measured-256 name-measured-1024 name-raw-measured-256 name-raw-measured-1024
+	alias-measured-256 alias-measured-1024 alias-raw-measured-256 alias-raw-measured-1024
+	name-passed-256 alias-passed-256)
+	add_test(
+		NAME gaia_test_entity_name_assert_${scenario}
+		COMMAND ${CMAKE_COMMAND}
+			"-DEXECUTABLE=$<TARGET_FILE:gaia_test_entity_name_assert>" "-DSCENARIO=${scenario}"
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/expect_misuse_assert.cmake")
+endforeach()
+
+add_executable(gaia_test_entity_name_release src/test_entity_name_assert.cpp)
+target_link_libraries(gaia_test_entity_name_release PRIVATE Threads::Threads)
+target_include_directories(gaia_test_entity_name_release PRIVATE ${PROJECT_SOURCE_DIR}/include)
+target_compile_definitions(gaia_test_entity_name_release PRIVATE GAIA_TEST_ENTITY_NAME_RELEASE=1)
+add_test(NAME gaia_test_entity_name_release_truncates COMMAND gaia_test_entity_name_release release-truncates)
