@@ -165,6 +165,17 @@ var NAVTREE =
     [ "Future", "index.html#future", null ],
     [ "Contributions", "index.html#contributions", null ],
     [ "License", "index.html#license", null ],
+    [ "Namespaces", "namespaces.html", [
+      [ "Namespace List", "namespaces.html", "namespaces_dup" ],
+      [ "Namespace Members", "namespacemembers.html", [
+        [ "All", "namespacemembers.html", "namespacemembers_dup" ],
+        [ "Functions", "namespacemembers_func.html", "namespacemembers_func" ],
+        [ "Variables", "namespacemembers_vars.html", null ],
+        [ "Typedefs", "namespacemembers_type.html", null ],
+        [ "Enumerations", "namespacemembers_enum.html", null ],
+        [ "Enumerator", "namespacemembers_eval.html", null ]
+      ] ]
+    ] ],
     [ "Classes", "annotated.html", [
       [ "Class List", "annotated.html", "annotated_dup" ],
       [ "Class Index", "classes.html", null ],
@@ -188,21 +199,39 @@ var NAVTREE =
 var NAVTREEINDEX =
 [
 "annotated.html",
-"classgaia_1_1cnt_1_1darr__ext__soa.html#adb8d3fccf92f1ed0f3a9eb21e72145ee",
-"classgaia_1_1cnt_1_1sarr__ext.html#a263de1fd2e6a28c0c7291ef35b701770",
-"classgaia_1_1cnt_1_1sringbuffer.html#a0cabb22652f0a7af690a331ba8e35938",
-"classgaia_1_1ecs_1_1Chunk.html#a9322561426017874fbf20d9edd8c301c",
-"classgaia_1_1ecs_1_1World.html#a1defe7c266ece1fe15b90a88b4efe2c2",
-"classgaia_1_1ecs_1_1World.html#afeff330baf6d4e6d46bd9a1a9a0f04ed",
-"classgaia_1_1mt_1_1ThreadPool.html#a53ffd7b70b14397a14bd1f465bb1521d",
-"index.html#basic-operations",
-"structgaia_1_1cnt_1_1const__sparse__iterator_3_01T_00_01PageCapacity_00_01Allocator_00_01std_1_1ac6071468172e14d5e0cd6a6d6bb0e21.html#a66f5a398640ea9fab5c26b10dc60803a",
-"structgaia_1_1cnt_1_1sringbuffer__iterator.html#a108d26e221b985d72502ca40f809aa3f",
-"structgaia_1_1ecs_1_1ComponentSetter.html#a437e9161b124b742f342394483877867",
-"structgaia_1_1ecs_1_1QueryCtx_1_1Data_1_1Dependencies.html#adda9d2c2b38a19d39ac77dbe185ac97a",
-"structgaia_1_1ecs_1_1detail_1_1ComponentDesc.html#a6ab728f59781dcd4188a4c370cc19e5e",
-"structgaia_1_1mem_1_1data__view__policy__aos__set.html#aeea484a069d46612991a792f664a41bb"
+"classgaia_1_1cnt_1_1darr__ext.html#a0f5743ed43b85e3965c6f5d28c556658",
+"classgaia_1_1cnt_1_1darr__ext__soa.html#aeec6b64b78cd2521a2951fd4310d7153",
+"classgaia_1_1cnt_1_1page__storage.html#a37933bef66fbfad97c342c333044f038",
+"classgaia_1_1cnt_1_1sarr__ext.html#a4501943afaf7f3d0252764ae008c7a76",
+"classgaia_1_1cnt_1_1sarr__soa.html#a5a4091d7715ad8c2e8d18a3adf9e3053",
+"classgaia_1_1cnt_1_1sringbuffer.html#a24bbb2b6a8701ee0d4d9b75c36213bd2",
+"classgaia_1_1ecs_1_1Archetype.html#a41b9c90757df2d308acbfc616d848d24",
+"classgaia_1_1ecs_1_1Chunk.html#aa5dc5d3e0895c877baf2b267b9dcb618",
+"classgaia_1_1ecs_1_1QueryInfo.html#a48ae38116f7eb441ff97ff0fd2ef4467",
+"classgaia_1_1ecs_1_1World.html#a20fc4b3bad2ca1d55175c6345db01091",
+"classgaia_1_1ecs_1_1World.html#a917d386737e94a6eba3005c62090df9e",
+"classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#a26b8c93c2eea8fcf964bad120da98eb4",
+"classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#abc73b07a260a753073757d6ce0418d62",
+"classgaia_1_1mt_1_1ThreadPool.html#a3b0a7d7790d17f4e46595805c623104d",
+"functions_d.html",
+"namespacegaia_1_1cnt.html#a2f9bbaff1c172b1dcb7cbc28a91de823",
+"namespacegaia_1_1ecs.html#a7d57f54e249a6ee80d63845a9a3e7a5eaa74c05d080620f087c4e523977230666",
+"namespacegaia_1_1ser.html",
+"structgaia_1_1cnt_1_1const__sparse__iterator.html#a4cf6080ecdd7e4de03ab53f399bf1aad",
+"structgaia_1_1cnt_1_1ilist__handle__traits.html#a09f6cc8860d12a917c39acbd92f86acb",
+"structgaia_1_1cnt_1_1sparse__iterator.html#ac988789336531ba1b2d93d17f9690f83",
+"structgaia_1_1core_1_1type__list.html#a674b1c4e3d1170873b0f397d64dc9965",
+"structgaia_1_1ecs_1_1ComponentDesc.html#aefd2ab01117b86ca094deb9ad91ae85d",
+"structgaia_1_1ecs_1_1QueryAccessSet.html#a236c4371cf596e8ba72516181d1d4d2b",
+"structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#ab589331d49878253c40999c668a3376b",
+"structgaia_1_1ecs_1_1QueryTermOptions.html#a92d933e0e4fbb4d3aaee4a411ea2f681",
+"structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#a53fba1dddbde23aff983000d437a5aed",
+"structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a777c8e0e4d99f1b586183d60ac20b716",
+"structgaia_1_1mem_1_1data__layout__properties_3_01DataLayout_1_1SoA_00_01TItem_01_4.html#a3913ed8d3a9bf58222a9e98687925154",
+"structgaia_1_1mt_1_1JobHandle.html#a1280276f7dfd0f476469aa52fd4f1fad",
+"structgaia_1_1util_1_1str__view.html#a60df959f1a4f5fcfdae3b741b46b1e67"
 ];
 
-var SYNCONMSG = 'click to disable panel synchronisation';
-var SYNCOFFMSG = 'click to enable panel synchronisation';
+var SYNCONMSG = 'click to disable panel synchronization';
+var SYNCOFFMSG = 'click to enable panel synchronization';
+var LISTOFALLMEMBERS = 'List of all members';

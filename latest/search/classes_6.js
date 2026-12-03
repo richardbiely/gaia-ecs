@@ -11,6 +11,5 @@ var searchData=
   ['fwd_5fllist_5fbase_8',['fwd_llist_base',['../structgaia_1_1cnt_1_1fwd__llist__base.html',1,'gaia::cnt']]],
   ['fwd_5fllist_5fbase_3c_20memorypage_3c_20t_2c_20requestedblocksize_20_3e_20_3e_9',['fwd_llist_base&lt; MemoryPage&lt; T, RequestedBlockSize &gt; &gt;',['../structgaia_1_1cnt_1_1fwd__llist__base.html',1,'gaia::cnt']]],
   ['fwd_5fllist_5fiterator_10',['fwd_llist_iterator',['../structgaia_1_1cnt_1_1fwd__llist__iterator.html',1,'gaia::cnt']]],
-  ['fwd_5fllist_5flink_11',['fwd_llist_link',['../structgaia_1_1cnt_1_1fwd__llist__link.html',1,'gaia::cnt']]],
-  ['fwd_5fllist_5flink_3c_20memorypage_3c_20t_2c_20requestedblocksize_20_3e_20_3e_12',['fwd_llist_link&lt; MemoryPage&lt; T, RequestedBlockSize &gt; &gt;',['../structgaia_1_1cnt_1_1fwd__llist__link.html',1,'gaia::cnt']]]
+  ['fwd_5fllist_5flink_11',['fwd_llist_link',['../structgaia_1_1cnt_1_1fwd__llist__link.html',1,'gaia::cnt']]]
 ];
