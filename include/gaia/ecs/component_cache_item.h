@@ -28,7 +28,7 @@ namespace gaia {
 
 		//! Intern table for immutable component-cache symbols.
 		class SymbolTable final {
-			using Key = core::StringLookupKey<256>;
+			using Key = core::StringLookupKey;
 
 			cnt::darray<Key> m_values;
 			cnt::map<Key, SymbolId> m_ids;
@@ -100,7 +100,7 @@ namespace gaia {
 			static constexpr uint32_t MaxNameLength = 256;
 
 			//! Interned lookup key type used for component symbols.
-			using SymbolLookupKey = core::StringLookupKey<512>;
+			using SymbolLookupKey = core::StringLookupKey;
 
 			//! Constructs \a cnt component values in raw storage.
 			using FuncCtor = void(void*, uint32_t);

@@ -13,11 +13,81 @@ TEST_CASE("StringLookupKey") {
 	char tmp1[MaxLen];
 	GAIA_STRFMT(tmp0, MaxLen, "%s", "some string");
 	GAIA_STRFMT(tmp1, MaxLen, "%s", "some string");
-	core::StringLookupKey<128> l0(tmp0, (uint32_t)GAIA_STRLEN(tmp0, MaxLen), 0);
-	core::StringLookupKey<128> l1(tmp1, (uint32_t)GAIA_STRLEN(tmp1, MaxLen), 0);
+	core::StringLookupKey l0(tmp0, (uint32_t)GAIA_STRLEN(tmp0, MaxLen), 0);
+	core::StringLookupKey l1(tmp1, (uint32_t)GAIA_STRLEN(tmp1, MaxLen), 0);
 	CHECK(l0.len() == l1.len());
 	// Two different addresses in memory have to return the same hash if the string is the same
 	CHECK(l0.hash() == l1.hash());
+}
+
+//! Fills \a pText with \a len lowercase letters in a fixed pattern.
+//! \param pText Destination buffer.
+//! \param len Number of characters to write.
+static void fill_lookup_text(char* pText, uint32_t len) {
+	for (uint32_t i = 0; i < len; ++i)
+		pText[i] = (char)('a' + (i * 7U) % 26U);
+}
+
+TEST_CASE("StringLookupKey compares strings of any length") {
+	// Lengths on both sides of 256 and 512 and of the runtime description limit (1024), and a longer one:
+	// names, component paths and descriptions share this key.
+	constexpr uint32_t Lengths[] = {255, 256, 511, 512, 1023, 1024, 4096};
+	constexpr uint32_t MaxLen = 4096;
+	using Key = core::StringLookupKey;
+	static char a[MaxLen];
+	static char b[MaxLen];
+	static char c[MaxLen];
+	fill_lookup_text(a, MaxLen);
+	memcpy(b, a, MaxLen);
+	memcpy(c, a, MaxLen);
+
+	for (const uint32_t len: Lengths) {
+		CAPTURE(len);
+		const Key ka(a, len, 0);
+		const Key kb(b, len, 0);
+		// The same text at another address has the same hash and compares equal.
+		CHECK(ka.hash() == kb.hash());
+		CHECK(ka == kb);
+		CHECK_FALSE(ka != kb);
+
+		// Text differing only in its last character compares unequal even when its hash matches,
+		// so the comparison reads every character.
+		c[len - 1] = 'Z';
+		const Key kc(c, len, 0, Key::LookupHash{ka.hash()});
+		CHECK(kc.hash() == ka.hash());
+		CHECK_FALSE(ka == kc);
+		CHECK(ka != kc);
+		c[len - 1] = a[len - 1];
+	}
+}
+
+TEST_CASE("SymbolTable interns text of any length") {
+	constexpr uint32_t Lengths[] = {255, 256, 1023, 1024, 4096};
+	constexpr uint32_t MaxLen = 4096;
+	static char a[MaxLen];
+	static char b[MaxLen];
+	fill_lookup_text(a, MaxLen);
+	memcpy(b, a, MaxLen);
+
+	ecs::SymbolTable symbols;
+	for (const uint32_t len: Lengths) {
+		CAPTURE(len);
+		const auto id = symbols.intern(util::str_view(a, len));
+		CHECK(id.valid());
+		if (!id.valid())
+			return;
+		CHECK(symbols.view(id) == util::str_view(a, len));
+		// The same text from another buffer resolves to the symbol already interned.
+		CHECK(symbols.intern(util::str_view(b, len)) == id);
+
+		// Text differing in its last character is another symbol.
+		b[len - 1] = 'Z';
+		const auto other = symbols.intern(util::str_view(b, len));
+		CHECK(other.valid());
+		CHECK(other != id);
+		CHECK(symbols.view(other) == util::str_view(b, len));
+		b[len - 1] = a[len - 1];
+	}
 }
 
 TEST_CASE("calculate_hash64 reads every byte as unsigned") {

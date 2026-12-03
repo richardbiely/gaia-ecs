@@ -33573,9 +33573,8 @@ namespace gaia {
 
 namespace gaia {
 	namespace core {
-		//! Fixed-limit string lookup key carrying a precomputed 32-bit hash.
-		//! \tparam MaxLen Maximum supported string length used by bounded comparisons.
-		template <uint32_t MaxLen>
+		//! String lookup key carrying a precomputed 32-bit hash.
+		//! Keys compare strings of any length the key can store.
 		struct StringLookupKey {
 			//! Direct hash wrapper used by lookup containers.
 			using LookupHash = core::direct_hash_key<uint32_t>;
@@ -33590,15 +33589,6 @@ namespace gaia {
 			//! String hash
 			LookupHash m_hash;
 
-			static uint32_t len(const char* pStr) {
-				GAIA_FOR(MaxLen) {
-					if (pStr[i] == 0)
-						return i;
-				}
-				GAIA_ASSERT2(false, "Only null-terminated strings up to MaxLen characters are supported");
-				return BadIndex;
-			}
-
 			static LookupHash calc(const char* pStr, uint32_t len) {
 				return {static_cast<uint32_t>(core::calculate_hash64(pStr, len))};
 			}
@@ -33611,17 +33601,15 @@ namespace gaia {
 			StringLookupKey(): m_pStr(nullptr), m_len(0), m_owned(0), m_hash({0}) {}
 
 			//! Constructor calculating hash from the provided string \a pStr and \a len.
-			//! \param pStr Pointer to the string
-			//! \param len Number of characters
+			//! \param pStr Pointer to the string. The key reads exactly \a len characters, so no terminator is needed.
+			//! \param len Number of characters, below 2^31.
 			//! \param owned True if the string is owned
-			//! \warning String has to be null-terminated and up to MaxLen characters long.
-			//!          Undefined behavior otherwise.
 			explicit StringLookupKey(const char* pStr, uint32_t len, uint32_t owned):
 					m_pStr(pStr), m_len(len), m_owned(owned), m_hash(calc(pStr, len)) {}
 
 			//! Constructor just for setting values
 			//! \param pStr Pointer to the string
-			//! \param len Number of characters
+			//! \param len Number of characters, below 2^31.
 			//! \param owned True if the string is owned
 			//! \param hash String hash
 			explicit StringLookupKey(const char* pStr, uint32_t len, uint32_t owned, LookupHash hash):
@@ -33666,7 +33654,6 @@ namespace gaia {
 
 				// Contents have to match
 				const auto l = m_len;
-				GAIA_ASSUME(l < MaxLen);
 				GAIA_FOR(l) {
 					if (m_pStr[i] != other.m_pStr[i])
 						return false;
@@ -34358,7 +34345,7 @@ namespace gaia {
 
 		//! Intern table for immutable component-cache symbols.
 		class SymbolTable final {
-			using Key = core::StringLookupKey<256>;
+			using Key = core::StringLookupKey;
 
 			cnt::darray<Key> m_values;
 			cnt::map<Key, SymbolId> m_ids;
@@ -34430,7 +34417,7 @@ namespace gaia {
 			static constexpr uint32_t MaxNameLength = 256;
 
 			//! Interned lookup key type used for component symbols.
-			using SymbolLookupKey = core::StringLookupKey<512>;
+			using SymbolLookupKey = core::StringLookupKey;
 
 			//! Constructs \a cnt component values in raw storage.
 			using FuncCtor = void(void*, uint32_t);
@@ -66924,7 +66911,7 @@ namespace gaia {
 			//! \param entity Ignored entity.
 			static void func_void_with_entity([[maybe_unused]] Entity entity) {}
 
-			using EntityNameLookupKey = core::StringLookupKey<256>;
+			using EntityNameLookupKey = core::StringLookupKey;
 			using PairMap = cnt::map<EntityLookupKey, cnt::set<EntityLookupKey>>;
 			using EntityArrayMap = cnt::map<EntityLookupKey, cnt::darray<Entity>>;
 

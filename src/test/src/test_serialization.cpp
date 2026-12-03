@@ -3650,6 +3650,73 @@ TEST_CASE("Serialization - runtime schema descriptions") {
 	CHECK(plainWorld.save_runtime_schema_json().find("\"description\"") == BadIndex);
 }
 
+TEST_CASE("Serialization - runtime descriptions longer than 255 characters") {
+	// From just past 255 characters up to the longest description RuntimeDescriptionMaxLength allows.
+	constexpr uint32_t Lengths[] = {256, ecs::RuntimeDescriptionMaxLength - 1};
+	static char typeText[ecs::RuntimeDescriptionMaxLength];
+	static char fieldText[ecs::RuntimeDescriptionMaxLength];
+	static char constantText[ecs::RuntimeDescriptionMaxLength];
+	for (uint32_t i = 0; i < ecs::RuntimeDescriptionMaxLength; ++i)
+		typeText[i] = (char)('a' + (i * 7U) % 26U);
+	memcpy(fieldText, typeText, sizeof(typeText));
+	memcpy(constantText, typeText, sizeof(typeText));
+
+	for (const uint32_t len: Lengths) {
+		CAPTURE(len);
+		const util::str_view description(typeText, len);
+		// Each text comes from its own buffer, so only the symbol lookup can join them.
+		ecs::RuntimeFieldInit fields[] = {
+				{util::str_view("x"), ecs::F32, (uint32_t)offsetof(RuntimeSchemaPosition, x), 0},
+				{util::str_view("y"), ecs::F32, (uint32_t)offsetof(RuntimeSchemaPosition, y), 0},
+				{util::str_view("z"), ecs::F32, (uint32_t)offsetof(RuntimeSchemaPosition, z), 0}};
+		fields[0].description = util::str_view(fieldText, len);
+		fields[1].description = util::str_view(fieldText, len);
+		ecs::RuntimeTypeDesc schema{};
+		schema.fields = fields;
+		schema.fieldCount = 3;
+		schema.description = description;
+
+		ecs::World world;
+		const auto& positionCI = world.add<RuntimeSchemaPosition>(schema);
+		const auto* pX = positionCI.field("x");
+		const auto* pY = positionCI.field("y");
+		CHECK(pX != nullptr);
+		CHECK(pY != nullptr);
+		if (pX == nullptr || pY == nullptr)
+			return;
+		CHECK(positionCI.type_description() == description);
+		CHECK(positionCI.field_description(*pX) == description);
+		CHECK(positionCI.field_description(*pY) == description);
+		// The text is interned once: the type and both fields share one symbol.
+		CHECK(pX->description == positionCI.description);
+		CHECK(pY->description == positionCI.description);
+
+		const ecs::RuntimeConstantInit constants[] = {
+				{util::str_view("Idle"), 0, util::str_view(constantText, len)},
+				{util::str_view("Running"), 1, util::str_view(constantText, len)}};
+		ecs::ComponentDesc enumDesc{};
+		enumDesc.name = util::str_view("RuntimeLongDescribedMode");
+		enumDesc.size = sizeof(uint32_t);
+		enumDesc.alig = alignof(uint32_t);
+		enumDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Enum;
+		enumDesc.runtimeType.underlyingType = ecs::U32;
+		enumDesc.runtimeType.constants = constants;
+		enumDesc.runtimeType.constantCount = 2;
+		const auto& modeCI = world.add(enumDesc);
+		const auto* pIdle = modeCI.constant("Idle");
+		const auto* pRunning = modeCI.constant("Running");
+		CHECK(pIdle != nullptr);
+		CHECK(pRunning != nullptr);
+		if (pIdle == nullptr || pRunning == nullptr)
+			return;
+		CHECK(modeCI.constant_description(*pIdle) == description);
+		CHECK(modeCI.constant_description(*pRunning) == description);
+		// One world interns every component's text in one table.
+		CHECK(pIdle->description == positionCI.description);
+		CHECK(pRunning->description == positionCI.description);
+	}
+}
+
 TEST_CASE("Serialization - strict runtime json import") {
 	TestWorld twld;
 	const ecs::RuntimeFieldInit innerFields[] = {

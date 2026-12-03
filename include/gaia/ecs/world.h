@@ -126,7 +126,7 @@ namespace gaia {
 			//! \param entity Ignored entity.
 			static void func_void_with_entity([[maybe_unused]] Entity entity) {}
 
-			using EntityNameLookupKey = core::StringLookupKey<256>;
+			using EntityNameLookupKey = core::StringLookupKey;
 			using PairMap = cnt::map<EntityLookupKey, cnt::set<EntityLookupKey>>;
 			using EntityArrayMap = cnt::map<EntityLookupKey, cnt::darray<Entity>>;
 
