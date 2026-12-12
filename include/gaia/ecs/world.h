@@ -1317,6 +1317,24 @@ namespace gaia {
 				return pItem != nullptr && pItem->comp.soa() == 0 && gaia::ecs::component_uses_sparse_storage(pItem->comp);
 			}
 
+			//! Returns whether \a component stores instance data in sparse storage, reusing its resolved cache item.
+			//! Callers that already hold the item skip the second cache lookup of component_uses_sparse_storage(Entity).
+			//! Pairs keep the payload resolution of component_uses_sparse_storage(Entity).
+			//! \param component Component or exact pair id to inspect.
+			//! \param item Cache item of \a component. For a non-pair id it must be comp_cache().find(component).
+			//! \return True when the component uses sparse storage.
+			GAIA_NODISCARD bool component_uses_sparse_storage(Entity component, const ComponentCacheItem& item) const {
+				if (component.pair())
+					return component_uses_sparse_storage(component);
+
+				GAIA_ASSERT(comp_cache().find(component) == &item);
+				const auto* pEc = try_entity_record(component);
+				if (pEc == nullptr || pEc->data.ent != 0)
+					return false;
+
+				return item.comp.soa() == 0 && gaia::ecs::component_uses_sparse_storage(item.comp);
+			}
+
 			//! Returns whether \a component is non-fragmenting.
 			//! Non-fragmenting component ids do not participate in archetype identity.
 			//! Exclusive+DontFragment is a relation trait, not empty-tag membership.
@@ -7304,7 +7322,7 @@ namespace gaia {
 				const auto* pItem = component_item(owner, component);
 				if (pItem == nullptr || !raw_component_supported(*pItem))
 					return {};
-				if (component_uses_sparse_storage(component)) {
+				if (component_uses_sparse_storage(component, *pItem)) {
 					const auto* pStore = sparse_component_store_erased(component);
 					if (pStore == nullptr || !pStore->func_has(pStore->pStore, owner))
 						return {};
@@ -7345,7 +7363,7 @@ namespace gaia {
 				const auto* pItem = component_item(entity, component);
 				if (pItem == nullptr || !raw_component_supported(*pItem))
 					return {};
-				if (component_uses_sparse_storage(component)) {
+				if (component_uses_sparse_storage(component, *pItem)) {
 					const auto* pStore = sparse_component_store_erased(component);
 					if (pStore == nullptr || !pStore->func_has(pStore->pStore, entity))
 						return {};
@@ -7464,7 +7482,7 @@ namespace gaia {
 
 				if (has_direct(entity, component))
 					return false;
-				if (component_uses_sparse_storage(component)) {
+				if (component_uses_sparse_storage(component, *pItem)) {
 					const auto mode = sparse_storage_mode(component);
 					if (mode == SparseStorageMode::None)
 						return false;
@@ -10567,12 +10585,11 @@ namespace gaia {
 			//! \param lastCoreComponentId Last core component id stored in the snapshot header.
 			void save_component_layout(ser::serializer& s, uint32_t lastCoreComponentId) const {
 				cnt::darray<const ComponentCacheItem*> components;
-				components.reserve((uint32_t)m_compCache.m_compByEntityId.size());
-				for (const auto& [entityId, pItem]: m_compCache.m_compByEntityId) {
-					if (entityId > lastCoreComponentId) {
-						GAIA_ASSERT(pItem != nullptr);
+				components.reserve((uint32_t)m_compCache.m_items.size());
+				for (const auto* pItem: m_compCache.m_items) {
+					GAIA_ASSERT(pItem != nullptr);
+					if (pItem->entity.id() > lastCoreComponentId)
 						components.push_back(pItem);
-					}
 				}
 				core::sort(components, [](const ComponentCacheItem* pLeft, const ComponentCacheItem* pRight) {
 					return pLeft->entity.id() < pRight->entity.id();
@@ -10599,9 +10616,8 @@ namespace gaia {
 				s.load(savedComponentCnt);
 
 				uint32_t currentComponentCnt = 0;
-				for (const auto& [entityId, pItem]: m_compCache.m_compByEntityId) {
-					(void)pItem;
-					if (entityId > currLastCoreComponentId)
+				for (const auto* pItem: m_compCache.m_items) {
+					if (pItem->entity.id() > currLastCoreComponentId)
 						++currentComponentCnt;
 				}
 				if (savedComponentCnt != currentComponentCnt) {
@@ -11236,8 +11252,7 @@ namespace gaia {
 				}
 
 				if (version < WorldSerializerVersion) {
-					for (const auto& [entityId, pItem]: m_compCache.m_compByEntityId) {
-						(void)entityId;
+					for (const auto* pItem: m_compCache.m_items) {
 						GAIA_ASSERT(pItem != nullptr);
 						auto comp = pItem->comp;
 						comp.data.id = pItem->entity.id();

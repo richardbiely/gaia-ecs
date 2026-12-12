@@ -373,11 +373,9 @@ namespace gaia {
 		inline bool
 		World::write_runtime_schema_json(ser::ser_json& writer, const char* schemaHash, bool includeRuntimeEntities) const {
 			cnt::darray<const ComponentCacheItem*> items;
-			items.reserve((uint32_t)m_compCache.m_compByEntityId.size());
-			for (const auto& [entityId, pItem]: m_compCache.m_compByEntityId) {
-				(void)entityId;
+			items.reserve((uint32_t)m_compCache.m_items.size());
+			for (const auto* pItem: m_compCache.m_items)
 				items.push_back(pItem);
-			}
 			core::sort(items.begin(), items.end(), [](const ComponentCacheItem* a, const ComponentCacheItem* b) {
 				const auto nameOrder = strcmp(a->symbol_name().data(), b->symbol_name().data());
 				if (nameOrder != 0)

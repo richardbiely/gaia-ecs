@@ -35342,8 +35342,25 @@ namespace gaia {
 				uint32_t matches = 0;
 			};
 
-			//! Lookup of component items by component entity index.
-			cnt::map<uint32_t, const ComponentCacheItem*> m_compByEntityId;
+			//! Number of entity ids covered by one page of m_itemPages, as a power of two.
+			//! 256 ids per page matches the page size World uses for entity records.
+			static constexpr uint32_t ItemPageBits = 8;
+			//! Number of entity ids covered by one page of m_itemPages.
+			static constexpr uint32_t ItemPageCapacity = 1U << ItemPageBits;
+
+			//! One page of component items indexed by component entity id.
+			struct ItemPage {
+				//! Component item of each id covered by the page. Ids without a component item hold nullptr.
+				const ComponentCacheItem* items[ItemPageCapacity]{};
+			};
+
+			//! Component items indexed by component entity id, in pages allocated on first use.
+			//! Component ids are entity ids, so they interleave with ordinary entities. Paging keeps the memory
+			//! proportional to the id ranges that hold components. A lookup is two dependent loads with no hashing or
+			//! probing, so its cost does not depend on which other components are registered.
+			cnt::darray<ItemPage*> m_itemPages;
+			//! Component items in registration order. Iteration and counting use this array.
+			cnt::darray<const ComponentCacheItem*> m_items;
 			//! Interned component, field, unit, and constant symbols shared by all component metadata.
 			SymbolTable m_symbols;
 			//! World-local component lookup keyed by compile-time metadata hash.
@@ -35374,12 +35391,13 @@ namespace gaia {
 				m_compByPath.clear();
 				m_compByShortSymbol.clear();
 
-				for (auto [entityId, pItem]: m_compByEntityId) {
-					(void)entityId;
+				for (const auto* pItem: m_items)
 					ComponentCacheItem::destroy(const_cast<ComponentCacheItem*>(pItem));
-				}
+				m_items.clear();
 
-				m_compByEntityId.clear();
+				for (auto* pPage: m_itemPages)
+					delete pPage;
+				m_itemPages.clear();
 				m_symbols.clear();
 #if GAIA_ENABLE_HOOKS
 				m_hooksAccessed = false;
@@ -35737,8 +35755,7 @@ namespace gaia {
 				}
 
 				const ComponentCacheItem* pReplacement = nullptr;
-				for (const auto& [entityId, pItem]: m_compByEntityId) {
-					(void)entityId;
+				for (const auto* pItem: m_items) {
 					GAIA_ASSERT(pItem != nullptr);
 					if (pItem == &item)
 						continue;
@@ -35775,7 +35792,17 @@ namespace gaia {
 			ComponentCacheItem& add_item(const ComponentCacheItem* pItem, util::str_view scopePath) {
 				GAIA_ASSERT(pItem != nullptr);
 				GAIA_ASSERT(pItem->entity.id() == pItem->comp.id());
-				m_compByEntityId.emplace(pItem->entity.id(), pItem);
+				const auto id = pItem->entity.id();
+				const auto pageIdx = id >> ItemPageBits;
+				if (pageIdx >= m_itemPages.size())
+					m_itemPages.resize(pageIdx + 1, nullptr, cnt::ResizePolicy::Scale);
+				auto*& pPage = m_itemPages[pageIdx];
+				if (pPage == nullptr)
+					pPage = new ItemPage();
+				auto& slot = pPage->items[id & (ItemPageCapacity - 1)];
+				GAIA_ASSERT(slot == nullptr && "Component entity id registered twice");
+				slot = pItem;
+				m_items.push_back(pItem);
 
 				auto& item = *const_cast<ComponentCacheItem*>(pItem);
 				item.m_ownerCache = this;
@@ -35784,6 +35811,18 @@ namespace gaia {
 #endif
 				add_name_mappings(item, scopePath);
 				return item;
+			}
+
+			//! Searches for the component cache item registered for a component entity id.
+			//! \param id Component entity id.
+			//! \return Component info or nullptr when no component uses the id.
+			GAIA_NODISCARD const ComponentCacheItem* find_by_id(EntityId id) const noexcept {
+				const auto pageIdx = id >> ItemPageBits;
+				if (pageIdx >= m_itemPages.size())
+					return nullptr;
+
+				const auto* pPage = m_itemPages[pageIdx];
+				return pPage != nullptr ? pPage->items[id & (ItemPageCapacity - 1)] : nullptr;
 			}
 
 			//! Searches for the component cache item given the compile-time metadata hash.
@@ -35902,8 +35941,7 @@ namespace gaia {
 				if (entity.pair())
 					return nullptr;
 
-				const auto it = m_compByEntityId.find(entity.id());
-				return it != m_compByEntityId.end() ? it->second : nullptr;
+				return find_by_id(entity.id());
 			}
 
 			//! Resolves payload metadata for a relationship pair.
@@ -35914,13 +35952,11 @@ namespace gaia {
 				if (!pair.pair())
 					return nullptr;
 
-				const auto relationIt = m_compByEntityId.find(pair.id());
-				const auto* pRelation = relationIt != m_compByEntityId.end() ? relationIt->second : nullptr;
+				const auto* pRelation = find_by_id(pair.id());
 				if (pRelation != nullptr && pRelation->comp.size() != 0U)
 					return pRelation;
 
-				const auto targetIt = m_compByEntityId.find(pair.gen());
-				const auto* pTarget = targetIt != m_compByEntityId.end() ? targetIt->second : nullptr;
+				const auto* pTarget = find_by_id(pair.gen());
 				return pTarget != nullptr && pTarget->comp.size() != 0U ? pTarget : pRelation;
 			}
 
@@ -36084,8 +36120,7 @@ namespace gaia {
 					return;
 				}
 
-				for (const auto& [entityId, pItem]: m_compByEntityId) {
-					(void)entityId;
+				for (const auto* pItem: m_items) {
 					GAIA_ASSERT(pItem != nullptr);
 					if (pItem->path.view() == name)
 						push_unique_entity(out, pItem->entity);
@@ -36125,7 +36160,7 @@ namespace gaia {
 #endif
 
 			void diag() const {
-				const auto registeredTypes = m_compByEntityId.size();
+				const auto registeredTypes = m_items.size();
 				GAIA_LOG_N("Registered components: %u", registeredTypes);
 
 				auto logDesc = [](const ComponentCacheItem& item) {
@@ -36134,8 +36169,7 @@ namespace gaia {
 							"    hash:%016" PRIx64 ", size:%3u B, align:%3u B, [%u:%u] %.*s", item.hashLookup.hash, item.comp.size(),
 							item.comp.alig(), item.entity.id(), item.entity.gen(), (int)symbol.size(), symbol.data());
 				};
-				for (const auto& [entityId, pItem]: m_compByEntityId) {
-					(void)entityId;
+				for (const auto* pItem: m_items) {
 					GAIA_ASSERT(pItem != nullptr);
 					logDesc(*pItem);
 				}
@@ -68102,6 +68136,24 @@ namespace gaia {
 				return pItem != nullptr && pItem->comp.soa() == 0 && gaia::ecs::component_uses_sparse_storage(pItem->comp);
 			}
 
+			//! Returns whether \a component stores instance data in sparse storage, reusing its resolved cache item.
+			//! Callers that already hold the item skip the second cache lookup of component_uses_sparse_storage(Entity).
+			//! Pairs keep the payload resolution of component_uses_sparse_storage(Entity).
+			//! \param component Component or exact pair id to inspect.
+			//! \param item Cache item of \a component. For a non-pair id it must be comp_cache().find(component).
+			//! \return True when the component uses sparse storage.
+			GAIA_NODISCARD bool component_uses_sparse_storage(Entity component, const ComponentCacheItem& item) const {
+				if (component.pair())
+					return component_uses_sparse_storage(component);
+
+				GAIA_ASSERT(comp_cache().find(component) == &item);
+				const auto* pEc = try_entity_record(component);
+				if (pEc == nullptr || pEc->data.ent != 0)
+					return false;
+
+				return item.comp.soa() == 0 && gaia::ecs::component_uses_sparse_storage(item.comp);
+			}
+
 			//! Returns whether \a component is non-fragmenting.
 			//! Non-fragmenting component ids do not participate in archetype identity.
 			//! Exclusive+DontFragment is a relation trait, not empty-tag membership.
@@ -74089,7 +74141,7 @@ namespace gaia {
 				const auto* pItem = component_item(owner, component);
 				if (pItem == nullptr || !raw_component_supported(*pItem))
 					return {};
-				if (component_uses_sparse_storage(component)) {
+				if (component_uses_sparse_storage(component, *pItem)) {
 					const auto* pStore = sparse_component_store_erased(component);
 					if (pStore == nullptr || !pStore->func_has(pStore->pStore, owner))
 						return {};
@@ -74130,7 +74182,7 @@ namespace gaia {
 				const auto* pItem = component_item(entity, component);
 				if (pItem == nullptr || !raw_component_supported(*pItem))
 					return {};
-				if (component_uses_sparse_storage(component)) {
+				if (component_uses_sparse_storage(component, *pItem)) {
 					const auto* pStore = sparse_component_store_erased(component);
 					if (pStore == nullptr || !pStore->func_has(pStore->pStore, entity))
 						return {};
@@ -74249,7 +74301,7 @@ namespace gaia {
 
 				if (has_direct(entity, component))
 					return false;
-				if (component_uses_sparse_storage(component)) {
+				if (component_uses_sparse_storage(component, *pItem)) {
 					const auto mode = sparse_storage_mode(component);
 					if (mode == SparseStorageMode::None)
 						return false;
@@ -77352,12 +77404,11 @@ namespace gaia {
 			//! \param lastCoreComponentId Last core component id stored in the snapshot header.
 			void save_component_layout(ser::serializer& s, uint32_t lastCoreComponentId) const {
 				cnt::darray<const ComponentCacheItem*> components;
-				components.reserve((uint32_t)m_compCache.m_compByEntityId.size());
-				for (const auto& [entityId, pItem]: m_compCache.m_compByEntityId) {
-					if (entityId > lastCoreComponentId) {
-						GAIA_ASSERT(pItem != nullptr);
+				components.reserve((uint32_t)m_compCache.m_items.size());
+				for (const auto* pItem: m_compCache.m_items) {
+					GAIA_ASSERT(pItem != nullptr);
+					if (pItem->entity.id() > lastCoreComponentId)
 						components.push_back(pItem);
-					}
 				}
 				core::sort(components, [](const ComponentCacheItem* pLeft, const ComponentCacheItem* pRight) {
 					return pLeft->entity.id() < pRight->entity.id();
@@ -77384,9 +77435,8 @@ namespace gaia {
 				s.load(savedComponentCnt);
 
 				uint32_t currentComponentCnt = 0;
-				for (const auto& [entityId, pItem]: m_compCache.m_compByEntityId) {
-					(void)pItem;
-					if (entityId > currLastCoreComponentId)
+				for (const auto* pItem: m_compCache.m_items) {
+					if (pItem->entity.id() > currLastCoreComponentId)
 						++currentComponentCnt;
 				}
 				if (savedComponentCnt != currentComponentCnt) {
@@ -78021,8 +78071,7 @@ namespace gaia {
 				}
 
 				if (version < WorldSerializerVersion) {
-					for (const auto& [entityId, pItem]: m_compCache.m_compByEntityId) {
-						(void)entityId;
+					for (const auto* pItem: m_compCache.m_items) {
 						GAIA_ASSERT(pItem != nullptr);
 						auto comp = pItem->comp;
 						comp.data.id = pItem->entity.id();
@@ -88581,11 +88630,9 @@ namespace gaia {
 		inline bool
 		World::write_runtime_schema_json(ser::ser_json& writer, const char* schemaHash, bool includeRuntimeEntities) const {
 			cnt::darray<const ComponentCacheItem*> items;
-			items.reserve((uint32_t)m_compCache.m_compByEntityId.size());
-			for (const auto& [entityId, pItem]: m_compCache.m_compByEntityId) {
-				(void)entityId;
+			items.reserve((uint32_t)m_compCache.m_items.size());
+			for (const auto* pItem: m_compCache.m_items)
 				items.push_back(pItem);
-			}
 			core::sort(items.begin(), items.end(), [](const ComponentCacheItem* a, const ComponentCacheItem* b) {
 				const auto nameOrder = strcmp(a->symbol_name().data(), b->symbol_name().data());
 				if (nameOrder != 0)

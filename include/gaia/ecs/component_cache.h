@@ -30,8 +30,25 @@ namespace gaia {
 				uint32_t matches = 0;
 			};
 
-			//! Lookup of component items by component entity index.
-			cnt::map<uint32_t, const ComponentCacheItem*> m_compByEntityId;
+			//! Number of entity ids covered by one page of m_itemPages, as a power of two.
+			//! 256 ids per page matches the page size World uses for entity records.
+			static constexpr uint32_t ItemPageBits = 8;
+			//! Number of entity ids covered by one page of m_itemPages.
+			static constexpr uint32_t ItemPageCapacity = 1U << ItemPageBits;
+
+			//! One page of component items indexed by component entity id.
+			struct ItemPage {
+				//! Component item of each id covered by the page. Ids without a component item hold nullptr.
+				const ComponentCacheItem* items[ItemPageCapacity]{};
+			};
+
+			//! Component items indexed by component entity id, in pages allocated on first use.
+			//! Component ids are entity ids, so they interleave with ordinary entities. Paging keeps the memory
+			//! proportional to the id ranges that hold components. A lookup is two dependent loads with no hashing or
+			//! probing, so its cost does not depend on which other components are registered.
+			cnt::darray<ItemPage*> m_itemPages;
+			//! Component items in registration order. Iteration and counting use this array.
+			cnt::darray<const ComponentCacheItem*> m_items;
 			//! Interned component, field, unit, and constant symbols shared by all component metadata.
 			SymbolTable m_symbols;
 			//! World-local component lookup keyed by compile-time metadata hash.
@@ -62,12 +79,13 @@ namespace gaia {
 				m_compByPath.clear();
 				m_compByShortSymbol.clear();
 
-				for (auto [entityId, pItem]: m_compByEntityId) {
-					(void)entityId;
+				for (const auto* pItem: m_items)
 					ComponentCacheItem::destroy(const_cast<ComponentCacheItem*>(pItem));
-				}
+				m_items.clear();
 
-				m_compByEntityId.clear();
+				for (auto* pPage: m_itemPages)
+					delete pPage;
+				m_itemPages.clear();
 				m_symbols.clear();
 #if GAIA_ENABLE_HOOKS
 				m_hooksAccessed = false;
@@ -425,8 +443,7 @@ namespace gaia {
 				}
 
 				const ComponentCacheItem* pReplacement = nullptr;
-				for (const auto& [entityId, pItem]: m_compByEntityId) {
-					(void)entityId;
+				for (const auto* pItem: m_items) {
 					GAIA_ASSERT(pItem != nullptr);
 					if (pItem == &item)
 						continue;
@@ -463,7 +480,17 @@ namespace gaia {
 			ComponentCacheItem& add_item(const ComponentCacheItem* pItem, util::str_view scopePath) {
 				GAIA_ASSERT(pItem != nullptr);
 				GAIA_ASSERT(pItem->entity.id() == pItem->comp.id());
-				m_compByEntityId.emplace(pItem->entity.id(), pItem);
+				const auto id = pItem->entity.id();
+				const auto pageIdx = id >> ItemPageBits;
+				if (pageIdx >= m_itemPages.size())
+					m_itemPages.resize(pageIdx + 1, nullptr, cnt::ResizePolicy::Scale);
+				auto*& pPage = m_itemPages[pageIdx];
+				if (pPage == nullptr)
+					pPage = new ItemPage();
+				auto& slot = pPage->items[id & (ItemPageCapacity - 1)];
+				GAIA_ASSERT(slot == nullptr && "Component entity id registered twice");
+				slot = pItem;
+				m_items.push_back(pItem);
 
 				auto& item = *const_cast<ComponentCacheItem*>(pItem);
 				item.m_ownerCache = this;
@@ -472,6 +499,18 @@ namespace gaia {
 #endif
 				add_name_mappings(item, scopePath);
 				return item;
+			}
+
+			//! Searches for the component cache item registered for a component entity id.
+			//! \param id Component entity id.
+			//! \return Component info or nullptr when no component uses the id.
+			GAIA_NODISCARD const ComponentCacheItem* find_by_id(EntityId id) const noexcept {
+				const auto pageIdx = id >> ItemPageBits;
+				if (pageIdx >= m_itemPages.size())
+					return nullptr;
+
+				const auto* pPage = m_itemPages[pageIdx];
+				return pPage != nullptr ? pPage->items[id & (ItemPageCapacity - 1)] : nullptr;
 			}
 
 			//! Searches for the component cache item given the compile-time metadata hash.
@@ -590,8 +629,7 @@ namespace gaia {
 				if (entity.pair())
 					return nullptr;
 
-				const auto it = m_compByEntityId.find(entity.id());
-				return it != m_compByEntityId.end() ? it->second : nullptr;
+				return find_by_id(entity.id());
 			}
 
 			//! Resolves payload metadata for a relationship pair.
@@ -602,13 +640,11 @@ namespace gaia {
 				if (!pair.pair())
 					return nullptr;
 
-				const auto relationIt = m_compByEntityId.find(pair.id());
-				const auto* pRelation = relationIt != m_compByEntityId.end() ? relationIt->second : nullptr;
+				const auto* pRelation = find_by_id(pair.id());
 				if (pRelation != nullptr && pRelation->comp.size() != 0U)
 					return pRelation;
 
-				const auto targetIt = m_compByEntityId.find(pair.gen());
-				const auto* pTarget = targetIt != m_compByEntityId.end() ? targetIt->second : nullptr;
+				const auto* pTarget = find_by_id(pair.gen());
 				return pTarget != nullptr && pTarget->comp.size() != 0U ? pTarget : pRelation;
 			}
 
@@ -772,8 +808,7 @@ namespace gaia {
 					return;
 				}
 
-				for (const auto& [entityId, pItem]: m_compByEntityId) {
-					(void)entityId;
+				for (const auto* pItem: m_items) {
 					GAIA_ASSERT(pItem != nullptr);
 					if (pItem->path.view() == name)
 						push_unique_entity(out, pItem->entity);
@@ -813,7 +848,7 @@ namespace gaia {
 #endif
 
 			void diag() const {
-				const auto registeredTypes = m_compByEntityId.size();
+				const auto registeredTypes = m_items.size();
 				GAIA_LOG_N("Registered components: %u", registeredTypes);
 
 				auto logDesc = [](const ComponentCacheItem& item) {
@@ -823,8 +858,7 @@ namespace gaia {
 							item.comp.size(), item.comp.alig(), item.entity.id(), item.entity.gen(), (int)symbol.size(),
 							symbol.data());
 				};
-				for (const auto& [entityId, pItem]: m_compByEntityId) {
-					(void)entityId;
+				for (const auto* pItem: m_items) {
 					GAIA_ASSERT(pItem != nullptr);
 					logDesc(*pItem);
 				}
