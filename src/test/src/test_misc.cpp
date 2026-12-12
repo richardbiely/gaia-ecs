@@ -168,6 +168,40 @@ TEST_CASE("Component cache") {
 	}
 }
 
+TEST_CASE("Component cache - lookup by entity id across pages") {
+	TestWorld twld;
+	const auto& cc = wld.comp_cache();
+
+	// Component ids are entity ids, so ordinary entities created in between spread the components over several
+	// pages of the id index.
+	const auto& position = wld.add<Position>();
+	cnt::darray<ecs::Entity> plain;
+	GAIA_FOR(700) plain.push_back(wld.add());
+	const auto& rotation = wld.add<Rotation>();
+	GAIA_FOR(2000) plain.push_back(wld.add());
+	const auto& scale = wld.add<Scale>();
+	CHECK(position.entity.id() < 256);
+	CHECK(rotation.entity.id() >= 512);
+	CHECK(scale.entity.id() >= 2048);
+
+	CHECK(cc.find(position.entity) == &position);
+	CHECK(cc.find(rotation.entity) == &rotation);
+	CHECK(cc.find(scale.entity) == &scale);
+
+	// Ids without a component item, both in pages that hold components and in pages that do not
+	for (const auto e: plain)
+		CHECK(cc.find(e) == nullptr);
+	const auto afterLast = wld.add();
+	CHECK(afterLast.id() > scale.entity.id());
+	CHECK(cc.find(afterLast) == nullptr);
+
+	// Pair payloads resolve through the same index. A tag relation leaves the payload to the target.
+	const auto rel = wld.add();
+	CHECK(cc.find_pair_payload(ecs::Pair(rel, scale.entity)) == &scale);
+	CHECK(cc.find_pair_payload(ecs::Pair(rel, rotation.entity)) == &rotation);
+	CHECK(cc.find_pair_payload(ecs::Pair(rel, afterLast)) == nullptr);
+}
+
 TEST_CASE("Component cache - runtime metadata") {
 	static_assert(std::is_same_v<decltype(ecs::RuntimeFieldDesc{}.name), ecs::SymbolId>);
 	static_assert(std::is_same_v<decltype(ecs::RuntimeConstantDesc{}.name), ecs::SymbolId>);
@@ -176,10 +210,8 @@ TEST_CASE("Component cache - runtime metadata") {
 	static_assert(std::is_trivially_copyable_v<ecs::RuntimeConstantDesc>);
 
 	TestWorld twld;
-	const auto vectorSemantic = wld.add();
-	wld.name(vectorSemantic, "app.semantic.vector3");
-	const auto labelSemantic = wld.add();
-	wld.name(labelSemantic, "app.semantic.label");
+	const auto vectorSemantic = wld.module("app.semantic.vector3");
+	const auto labelSemantic = wld.module("app.semantic.label");
 	char componentName[] = "Runtime_Component_Metadata";
 	char xName[] = "x";
 	char unitName[] = "m";
@@ -306,8 +338,7 @@ TEST_CASE("Component cache - runtime metadata") {
 
 TEST_CASE("Component cache - typed runtime schema") {
 	TestWorld twld;
-	const auto vectorSemantic = wld.add();
-	wld.name(vectorSemantic, "app.semantic.vector3");
+	const auto vectorSemantic = wld.module("app.semantic.vector3");
 	const ecs::RuntimeFieldInit fields[] = {
 			{util::str_view("x"), ecs::F32, (uint32_t)offsetof(RuntimeTypedPosition, x), 0},
 			{util::str_view("y"), ecs::F32, (uint32_t)offsetof(RuntimeTypedPosition, y), 0},

@@ -128,7 +128,7 @@ constexpr float MaxDelta = 0.033f;
 
 float CalculateDelta(picobench::state& state) {
 	state.stop_timer();
-	const float d = static_cast<float>((double)RAND_MAX / (MaxDelta - MinDelta));
+	const float d = static_cast<float>((double)RAND_MAX / (double)(MaxDelta - MinDelta));
 	float delta = MinDelta + (static_cast<float>(rand()) / d);
 	state.start_timer();
 	return delta;
@@ -217,7 +217,7 @@ namespace sys {
 		world
 				.system() //
 				.name("DamageSystem")
-				.all<HealthComponent>()
+				.all<HealthComponent&>()
 				.all<DamageComponent>()
 				.on_each([](ecs::Iter& it) {
 					auto health = it.view_mut<HealthComponent>(0);
@@ -236,12 +236,12 @@ namespace sys {
 		world
 				.system() //
 				.name("DataSystem")
-				.all<DataComponent>()
+				.all<DataComponent&>()
 				.on_each([](ecs::Iter& it) {
 					auto data = it.view_mut<DataComponent>(0);
 					auto update = [](DataComponent& data) {
 						data.thingy = (data.thingy + 1) % 1'000'000;
-						data.dingy += 0.0001f * dt;
+						data.dingy += (double)(0.0001f * dt);
 						data.mingy = !data.mingy;
 						data.numgy = data.rng();
 					};
@@ -256,7 +256,7 @@ namespace sys {
 		world
 				.system() //
 				.name("HealthSystem")
-				.all<HealthComponent>()
+				.all<HealthComponent&>()
 				.on_each([](ecs::Iter& it) {
 					auto health = it.view_mut<HealthComponent>(0);
 					const auto cnt = it.size();
@@ -331,7 +331,7 @@ namespace sys {
 		world
 				.system() //
 				.name("MovementSystem")
-				.all<PositionComponent>()
+				.all<PositionComponent&>()
 				.all<VelocityComponent>()
 				.on_each([](ecs::Iter& it) {
 					auto position = it.view_mut<PositionComponent>(0);
@@ -350,7 +350,7 @@ namespace sys {
 		world
 				.system() //
 				.name("MovementSystemSoA")
-				.all<SoAPositionComponent>()
+				.all<SoAPositionComponent&>()
 				.all<SoAVelocityComponent>()
 				.on_each([](ecs::Iter& it) {
 					auto vp = it.view_mut<SoAPositionComponent>(0); // read-write access to PositionSoA
@@ -413,7 +413,7 @@ namespace sys {
 		world
 				.system() //
 				.name("SpriteSystem")
-				.all<SpriteComponent>()
+				.all<SpriteComponent&>()
 				.all<PlayerComponent>()
 				.all<HealthComponent>()
 				.on_each([](ecs::Iter& it) {
@@ -654,7 +654,7 @@ void BM_Run(picobench::state& state) {
 	{
 		GAIA_PROF_SCOPE(setup);
 		init_systems<SoA>(w, fb);
-		init_entities<SoA>(w, (uint32_t)state.input_data());
+		init_entities<SoA>(w, (uint32_t)state.benchmark_user_data());
 	}
 
 	srand(0);
@@ -714,7 +714,7 @@ void BM_QueryMix(picobench::state& state) {
 	AppQueryWorkload workload;
 
 	state.stop_timer();
-	init_query_workload(workload, (uint32_t)state.input_data());
+	init_query_workload(workload, (uint32_t)state.benchmark_user_data());
 
 	auto qMove = make_query<UseCaching>(workload.world).template all<PositionT>().template all<VelocityT>();
 	auto qDamage = make_query<UseCaching>(workload.world)

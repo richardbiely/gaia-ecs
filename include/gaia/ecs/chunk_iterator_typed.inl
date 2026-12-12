@@ -42,8 +42,11 @@ namespace gaia {
 						return EntityTermViewGet<U>::entity(
 								self.m_pChunk->entity_view().data() + self.from(), const_cast<World*>(self.world()), id, self.size());
 
-					auto* pData = reinterpret_cast<const U*>(self.m_pChunk->template view<T>(self.from(), self.to()).data());
-					return EntityTermViewGet<U>::pointer(pData, self.size());
+					const auto chunkView = self.m_pChunk->template view<T>(self.from(), self.to());
+					auto view = EntityTermViewGet<U>::pointer(reinterpret_cast<const U*>(chunkView.data()), self.size());
+					if constexpr (mem::is_strided_aos_v<U>)
+						view.stride = (uint16_t)chunkView.stride();
+					return view;
 				}
 			}
 
@@ -106,7 +109,10 @@ namespace gaia {
 					GAIA_ASSERT(compIdx < self.m_pChunk->ids_view().size());
 
 					auto* pData = reinterpret_cast<const U*>(self.m_pChunk->comp_ptr_mut(compIdx, self.from()));
-					return EntityTermViewGet<U>::pointer(pData, self.size());
+					auto view = EntityTermViewGet<U>::pointer(pData, self.size());
+					if constexpr (mem::is_strided_aos_v<U>)
+						view.stride = self.m_pChunk->comp_stride(compIdx);
+					return view;
 				}
 			}
 
@@ -122,8 +128,11 @@ namespace gaia {
 					const auto view = self.m_pChunk->template view<T>(self.from(), self.to());
 					return SoATermViewGetPointer<U>{(const uint8_t*)view.data(), (uint32_t)view.size(), self.from(), self.size()};
 				} else {
-					auto* pData = reinterpret_cast<const U*>(self.m_pChunk->template view<T>(self.from(), self.to()).data());
-					return EntityTermViewGetPointer<U>{pData, self.size()};
+					const auto chunkView = self.m_pChunk->template view<T>(self.from(), self.to());
+					EntityTermViewGetPointer<U> view{reinterpret_cast<const U*>(chunkView.data()), self.size()};
+					if constexpr (mem::is_strided_aos_v<U>)
+						view.stride = (uint16_t)chunkView.stride();
+					return view;
 				}
 			}
 
@@ -141,7 +150,10 @@ namespace gaia {
 							self.m_pChunk->comp_ptr(compIdx), self.m_pChunk->capacity(), self.from(), self.size()};
 				else {
 					auto* pData = reinterpret_cast<const U*>(self.m_pChunk->comp_ptr(compIdx, self.from()));
-					return EntityTermViewGetPointer<U>{pData, self.size()};
+					EntityTermViewGetPointer<U> view{pData, self.size()};
+					if constexpr (mem::is_strided_aos_v<U>)
+						view.stride = self.m_pChunk->comp_stride(compIdx);
+					return view;
 				}
 			}
 
@@ -180,11 +192,12 @@ namespace gaia {
 
 					if (!self.touch_term_desc(desc))
 						return self.template entity_view_set_empty<U>(self.m_writeIm);
-					auto* pData =
-							reinterpret_cast<U*>((self.m_writeIm ? self.m_pChunk->template view_mut<T>(self.from(), self.to())
-																									 : self.m_pChunk->template sview_mut<T>(self.from(), self.to()))
-																			 .data());
-					return EntityTermViewSet<U>::pointer(pData, self.size());
+					const auto chunkView = self.m_writeIm ? self.m_pChunk->template view_mut<T>(self.from(), self.to())
+																								: self.m_pChunk->template sview_mut<T>(self.from(), self.to());
+					auto view = EntityTermViewSet<U>::pointer(reinterpret_cast<U*>(chunkView.data()), self.size());
+					if constexpr (mem::is_strided_aos_v<U>)
+						view.stride = (uint16_t)chunkView.stride();
+					return view;
 				}
 			}
 
@@ -206,11 +219,12 @@ namespace gaia {
 				} else {
 					if (!tracked)
 						return EntityTermViewSetPointer<U>{};
-					auto* pData =
-							reinterpret_cast<U*>((self.m_writeIm ? self.m_pChunk->template view_mut<T>(self.from(), self.to())
-																									 : self.m_pChunk->template sview_mut<T>(self.from(), self.to()))
-																			 .data());
-					return EntityTermViewSetPointer<U>{pData, self.size()};
+					const auto chunkView = self.m_writeIm ? self.m_pChunk->template view_mut<T>(self.from(), self.to())
+																								: self.m_pChunk->template sview_mut<T>(self.from(), self.to());
+					EntityTermViewSetPointer<U> view{reinterpret_cast<U*>(chunkView.data()), self.size()};
+					if constexpr (mem::is_strided_aos_v<U>)
+						view.stride = (uint16_t)chunkView.stride();
+					return view;
 				}
 			}
 
@@ -234,7 +248,10 @@ namespace gaia {
 					if (self.m_writeIm)
 						self.m_pChunk->update_world_version(compIdx);
 					auto* pData = reinterpret_cast<U*>(self.m_pChunk->comp_ptr_mut(compIdx, self.from()));
-					return EntityTermViewSetPointer<U>{pData, self.size()};
+					EntityTermViewSetPointer<U> view{pData, self.size()};
+					if constexpr (mem::is_strided_aos_v<U>)
+						view.stride = self.m_pChunk->comp_stride(compIdx);
+					return view;
 				}
 			}
 
@@ -292,7 +309,10 @@ namespace gaia {
 						self.m_pChunk->update_world_version(compIdx);
 
 					auto* pData = reinterpret_cast<U*>(self.m_pChunk->comp_ptr_mut(compIdx, self.from()));
-					return EntityTermViewSet<U>::pointer(pData, self.size());
+					auto view = EntityTermViewSet<U>::pointer(pData, self.size());
+					if constexpr (mem::is_strided_aos_v<U>)
+						view.stride = self.m_pChunk->comp_stride(compIdx);
+					return view;
 				}
 			}
 
@@ -318,8 +338,11 @@ namespace gaia {
 					if (id != EntityBad)
 						return self.template entity_view_set<U>(id, false);
 
-					auto* pData = reinterpret_cast<U*>(self.m_pChunk->template sview_mut<T>(self.from(), self.to()).data());
-					return EntityTermViewSet<U>::pointer(pData, self.size());
+					const auto chunkView = self.m_pChunk->template sview_mut<T>(self.from(), self.to());
+					auto view = EntityTermViewSet<U>::pointer(reinterpret_cast<U*>(chunkView.data()), self.size());
+					if constexpr (mem::is_strided_aos_v<U>)
+						view.stride = (uint16_t)chunkView.stride();
+					return view;
 				}
 			}
 
@@ -334,8 +357,11 @@ namespace gaia {
 					auto view = self.m_pChunk->template sview_mut<T>(self.from(), self.to());
 					return SoATermViewSetPointer<U>{(uint8_t*)view.data(), (uint32_t)view.size(), self.from(), self.size()};
 				} else {
-					auto* pData = reinterpret_cast<U*>(self.m_pChunk->template sview_mut<T>(self.from(), self.to()).data());
-					return EntityTermViewSetPointer<U>{pData, self.size()};
+					const auto chunkView = self.m_pChunk->template sview_mut<T>(self.from(), self.to());
+					EntityTermViewSetPointer<U> view{reinterpret_cast<U*>(chunkView.data()), self.size()};
+					if constexpr (mem::is_strided_aos_v<U>)
+						view.stride = (uint16_t)chunkView.stride();
+					return view;
 				}
 			}
 
@@ -354,7 +380,10 @@ namespace gaia {
 							self.m_pChunk->comp_ptr_mut(compIdx), self.m_pChunk->capacity(), self.from(), self.size()};
 				else {
 					auto* pData = reinterpret_cast<U*>(self.m_pChunk->comp_ptr_mut(compIdx, self.from()));
-					return EntityTermViewSetPointer<U>{pData, self.size()};
+					EntityTermViewSetPointer<U> view{pData, self.size()};
+					if constexpr (mem::is_strided_aos_v<U>)
+						view.stride = self.m_pChunk->comp_stride(compIdx);
+					return view;
 				}
 			}
 
@@ -399,7 +428,10 @@ namespace gaia {
 					GAIA_ASSERT(compIdx < self.m_pChunk->ids_view().size());
 
 					auto* pData = reinterpret_cast<U*>(self.m_pChunk->comp_ptr_mut(compIdx, self.from()));
-					return EntityTermViewSet<U>::pointer(pData, self.size());
+					auto view = EntityTermViewSet<U>::pointer(pData, self.size());
+					if constexpr (mem::is_strided_aos_v<U>)
+						view.stride = self.m_pChunk->comp_stride(compIdx);
+					return view;
 				}
 			}
 

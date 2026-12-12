@@ -385,35 +385,23 @@ namespace gaia {
 		public:
 			SafeEntity() = default;
 			SafeEntity(World& w, Entity entity): m_w(&w), m_entity(entity) {
-				auto& ec = fetch_mut(w, entity);
-				++ec.refCnt;
+				acquire();
 			}
 
 			~SafeEntity() {
-				// EntityContainer can be null only from moved-from SharedEntities.
-				// This is not a common occurrence.
-				if GAIA_UNLIKELY (m_w == nullptr)
-					return;
-
-				auto& ec = fetch_mut(*m_w, m_entity);
-				GAIA_ASSERT(ec.refCnt > 0);
-				--ec.refCnt;
-				if (ec.refCnt == 0)
-					del(*m_w, m_entity);
+				release();
 			}
 
 			SafeEntity(const SafeEntity& other): m_w(other.m_w), m_entity(other.m_entity) {
-				auto& ec = fetch_mut(*m_w, m_entity);
-				++ec.refCnt;
+				acquire();
 			}
 			SafeEntity& operator=(const SafeEntity& other) {
 				GAIA_ASSERT(core::addressof(other) != this);
 
+				release();
 				m_w = other.m_w;
 				m_entity = other.m_entity;
-
-				auto& ec = fetch_mut(*m_w, m_entity);
-				++ec.refCnt;
+				acquire();
 				return *this;
 			}
 
@@ -424,6 +412,7 @@ namespace gaia {
 			SafeEntity& operator=(SafeEntity&& other) noexcept {
 				GAIA_ASSERT(core::addressof(other) != this);
 
+				release();
 				m_w = other.m_w;
 				m_entity = other.m_entity;
 
@@ -432,6 +421,27 @@ namespace gaia {
 				return *this;
 			}
 
+		private:
+			//! Adds this handle's reference. Empty and moved-from handles hold none.
+			void acquire() {
+				if GAIA_UNLIKELY (m_w == nullptr)
+					return;
+
+				safe_entity_acquire(*m_w, m_entity);
+			}
+
+			//! Drops this handle's reference and deletes the entity when it was the last one.
+			//! Empty and moved-from handles hold none.
+			void release() {
+				if GAIA_UNLIKELY (m_w == nullptr)
+					return;
+
+				// World cleanup and destruction clear every record before they destroy components,
+				// so a SafeEntity stored in a component finds no record there and has nothing to release.
+				safe_entity_release(*m_w, m_entity);
+			}
+
+		public:
 			template <typename Serializer>
 			void save(Serializer& s) const {
 				s.save(m_entity);
@@ -577,10 +587,15 @@ namespace gaia {
 				if (m_pTracker->prev != nullptr)
 					m_pTracker->prev->next = m_pTracker->next;
 
-				if (m_w != nullptr && valid(*m_w, m_entity)) {
-					auto& ec = fetch_mut(*m_w, m_entity);
-					if (ec.pWeakTracker == m_pTracker)
-						ec.pWeakTracker = m_pTracker->next;
+				// A linked tracker means the target's record still owns this list. That holds while the target
+				// is being deleted, when valid() already fails: deletion destroys the target's components
+				// (a self reference among them) before it invalidates the list. Only the head needs the
+				// record. World cleanup releases every tracker before it destroys components, so none is
+				// linked there.
+				if (m_pTracker->prev == nullptr && m_w != nullptr) {
+					auto* pEc = try_fetch_mut(*m_w, m_entity);
+					if (pEc != nullptr && pEc->pWeakTracker == m_pTracker)
+						pEc->pWeakTracker = m_pTracker->next;
 				}
 
 				delete m_pTracker;

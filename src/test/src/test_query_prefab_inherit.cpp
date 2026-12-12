@@ -209,6 +209,70 @@ TEST_CASE("Prefab - explicit override and inherited ownership") {
 	CHECK(wld.get<Position>(prefabAnimal).x == doctest::Approx(5.0f));
 }
 
+TEST_CASE("Prefab - direct and inherited reads use the owner's column") {
+	TestWorld twld;
+
+	// Register Position last so it does not sit in the first column of the archetypes below.
+	wld.add<Acceleration>();
+	wld.add<Rotation>();
+	const auto position = wld.add<Position>().entity;
+	wld.add(position, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+	const auto prefab = wld.prefab();
+	wld.add<Acceleration>(prefab, {7, 7, 7});
+	wld.add<Rotation>(prefab, {9, 9, 9, 9});
+	wld.add<Position>(prefab, {3, 4, 5});
+
+	// The instance copies Acceleration and Rotation and reads Position from the prefab.
+	const auto instance = wld.instantiate(prefab);
+
+	const auto direct = wld.add();
+	wld.add<Rotation>(direct, {2, 2, 2, 2});
+	wld.add<Position>(direct, {6, 7, 8});
+
+	const auto check_reads = [&](ecs::Entity entity, const Position& expected) {
+		const auto& typed = wld.get<Position>(entity);
+		CHECK(typed.x == doctest::Approx(expected.x));
+		CHECK(typed.y == doctest::Approx(expected.y));
+		CHECK(typed.z == doctest::Approx(expected.z));
+
+		const auto& byId = wld.get<Position>(entity, position);
+		CHECK(byId.x == doctest::Approx(expected.x));
+		CHECK(byId.y == doctest::Approx(expected.y));
+		CHECK(byId.z == doctest::Approx(expected.z));
+
+		const auto raw = wld.get_raw(entity, position);
+		CHECK(raw.valid());
+		CHECK(raw.size == sizeof(Position));
+		if (!raw.valid())
+			return;
+		Position rawValue{};
+		memcpy(&rawValue, raw.data, sizeof(Position));
+		CHECK(rawValue.x == doctest::Approx(expected.x));
+		CHECK(rawValue.y == doctest::Approx(expected.y));
+		CHECK(rawValue.z == doctest::Approx(expected.z));
+	};
+
+	// Column indices differ, so reusing one entity's index on another entity's chunk would read the wrong data.
+	const auto directIdx = wld.fetch(direct).pChunk->comp_idx(position);
+	const auto prefabIdx = wld.fetch(prefab).pChunk->comp_idx(position);
+	CHECK(directIdx > 0);
+	CHECK(prefabIdx > 0);
+	CHECK(directIdx != prefabIdx);
+
+	CHECK(wld.has_direct(direct, position));
+	check_reads(direct, {6, 7, 8});
+
+	CHECK_FALSE(wld.has_direct(instance, position));
+	check_reads(instance, {3, 4, 5});
+	CHECK(wld.get_raw(instance, position).data == wld.get_raw(prefab, position).data);
+
+	// Neighbouring columns still resolve to their own data.
+	CHECK(wld.get<Rotation>(direct).x == doctest::Approx(2.0f));
+	CHECK(wld.get<Rotation>(instance).x == doctest::Approx(9.0f));
+	CHECK(wld.get<Acceleration>(instance).x == doctest::Approx(7.0f));
+}
+
 TEST_CASE("Is inheritance - explicit pair override copies payload") {
 	using PairType = ecs::pair<PrefabSyncRelation, PrefabSyncPayload>;
 
@@ -446,7 +510,7 @@ TEST_CASE("Prefab - inherited Iter query writes local overrides") {
 	float xRead = 0.0f;
 	uint32_t rowsRead = 0;
 	qRead.each([&](ecs::Iter& it) {
-		auto posView = it.view_any<Position>(1);
+		auto posView = it.view_any<Position>(0);
 		GAIA_EACH(it) {
 			xRead += posView[i].x;
 			++rowsRead;
@@ -457,7 +521,7 @@ TEST_CASE("Prefab - inherited Iter query writes local overrides") {
 
 	auto qWrite = wld.query().all<Position&>();
 	qWrite.each([&](ecs::Iter& it) {
-		auto posView = it.view_any_mut<Position>(1);
+		auto posView = it.view_any_mut<Position>(0);
 		GAIA_EACH(it) {
 			posView[i].x += 4.0f;
 		}
@@ -490,7 +554,7 @@ TEST_CASE("Prefab - inherited Iter query swaps inherited payload across archetyp
 	cnt::darray<int32_t> firstXs;
 	auto q = wld.query().all<Position>();
 	q.each([&](ecs::Iter& it) {
-		auto posView = it.view_any<Position>(1);
+		auto posView = it.view_any<Position>(0);
 		CHECK(posView.data() == nullptr);
 		CHECK(it.size() == 1);
 		++batchCnt;
@@ -526,7 +590,7 @@ TEST_CASE("Prefab - inherited Iter SoA query writes local overrides") {
 	float xRead = 0.0f;
 	float yRead = 0.0f;
 	qRead.each([&](ecs::Iter& it) {
-		auto posView = it.view_any<PositionSoA>(1);
+		auto posView = it.view_any<PositionSoA>(0);
 		auto xs = posView.template get<0>();
 		auto ys = posView.template get<1>();
 		GAIA_EACH(it) {
@@ -539,7 +603,7 @@ TEST_CASE("Prefab - inherited Iter SoA query writes local overrides") {
 
 	auto qWrite = wld.query().all<PositionSoA&>();
 	qWrite.each([&](ecs::Iter& it) {
-		auto posView = it.view_any_mut<PositionSoA>(1);
+		auto posView = it.view_any_mut<PositionSoA>(0);
 		auto xs = posView.template set<0>();
 		auto ys = posView.template set<1>();
 		GAIA_EACH(it) {

@@ -84,6 +84,158 @@ TEST_CASE("Query - assignment releases overwritten cached query") {
 	CHECK(wld.test_query_cache_count() == 0);
 }
 
+TEST_CASE("Query - cleanup invalidates retained query state") {
+	TestWorld twld;
+	bool cached = true;
+	bool shared = false;
+	SUBCASE("Cached") {}
+	SUBCASE("Shared") {
+		shared = true;
+	}
+	SUBCASE("Uncached") {
+		cached = false;
+	}
+
+	auto retained = wld.query();
+	if (!cached)
+		retained = wld.uquery();
+	if (shared)
+		retained.scope(ecs::QueryCacheScope::Shared);
+	retained.all<Position>();
+	const auto oldEntity = wld.add();
+	wld.add<Position>(oldEntity, {1, 2, 3});
+	CHECK(retained.count() == 1);
+	auto beforeCleanupCopy = retained;
+
+	wld.cleanup();
+	// Reuse both query slots and component ids for unrelated state.
+	const auto newEntity = wld.add();
+	wld.add<Acceleration>(newEntity, {4, 5, 6});
+	auto replacement = wld.query().all(ecs::Core);
+	const auto replacementCount = replacement.count();
+	CHECK(replacementCount > 0);
+	CHECK_FALSE(retained.is_cached());
+	CHECK_FALSE(beforeCleanupCopy.is_cached());
+
+	retained.reset();
+	auto afterCleanupCopy = beforeCleanupCopy;
+	auto moved = GAIA_MOV(beforeCleanupCopy);
+	for (auto* query: {&retained, &afterCleanupCopy, &moved}) {
+		CHECK(query->count() == 0);
+		CHECK(query->empty());
+		uint32_t count = 0;
+		query->each([&](ecs::Entity) {
+			++count;
+		});
+		CHECK(count == 0);
+		query->each([&](ecs::Iter&) {
+			++count;
+		});
+		CHECK(count == 0);
+		cnt::darray<ecs::Entity> entities;
+		query->arr(entities);
+		CHECK(entities.empty());
+	}
+	CHECK(replacement.is_cached());
+	CHECK(replacement.count() == replacementCount);
+
+	// Reauthoring starts with the new world's ids, not the previous filter.
+	retained.all<Acceleration>();
+	expect_exact_entities(retained, {newEntity});
+	uint32_t typedCount = 0;
+	retained.each([&](const Acceleration& value) {
+		CHECK(value.x == 4);
+		++typedCount;
+	});
+	CHECK(typedCount == 1);
+	CHECK(retained.scope() == (shared ? ecs::QueryCacheScope::Shared : ecs::QueryCacheScope::Local));
+}
+
+TEST_CASE("Query - stale query lifetime cannot release replacement state") {
+	TestWorld twld;
+	auto replacement = wld.query();
+	{
+		auto stale = wld.query().all<Position>();
+		(void)stale.count();
+		wld.cleanup();
+		replacement = wld.query().all(ecs::Core);
+		(void)replacement.count();
+		CHECK(wld.test_query_cache_count() == 1);
+
+		SUBCASE("Destruction") {}
+		SUBCASE("Explicit destroy") {
+			stale.destroy();
+		}
+		SUBCASE("Copy and assignment") {
+			auto copy = stale;
+			auto assigned = wld.query();
+			assigned = stale;
+			stale = wld.query();
+		}
+	}
+	CHECK(replacement.is_cached());
+	CHECK(wld.test_query_cache_count() == 1);
+	CHECK(replacement.count() > 0);
+}
+
+TEST_CASE("Query - cleanup invalidates pending builder commands") {
+	TestWorld twld;
+	for (uint32_t cycle = 0; cycle < 3; ++cycle) {
+		auto pending = wld.query().all<Position>();
+		auto pendingCopy = pending;
+		auto uncached = wld.uquery().all<Position>();
+		wld.cleanup();
+		auto replacement = wld.query().all(ecs::Core);
+		CHECK(pending.count() == 0);
+		CHECK(pendingCopy.count() == 0);
+		CHECK(uncached.count() == 0);
+		CHECK(replacement.count() > 0);
+		uint32_t count = 0;
+		replacement.each([&](ecs::Entity entity) {
+			CHECK(wld.has(entity, ecs::Core));
+			++count;
+		});
+		CHECK(count > 0);
+	}
+}
+
+TEST_CASE("Query - cleanup allows authoring with new world state") {
+	TestWorld twld;
+	auto query = wld.query().all<Position>().reads<Position>();
+	(void)query.count();
+	wld.cleanup();
+	CHECK(query.id() == ecs::QueryIdBad);
+	CHECK(query.gen() == ecs::QueryIdBad);
+	CHECK(query.custom_reads().empty());
+
+	const auto entity = wld.add();
+	wld.add<Acceleration>(entity, {4, 5, 6});
+	const auto relation = wld.add();
+	wld.add(entity, ecs::Pair(relation, entity));
+	int context = 0;
+	query.ctx(&context).main_thread().cache_src_trav(8);
+	SUBCASE("Access before terms") {
+		query.reads<Acceleration>().all<Acceleration>();
+		CHECK(query.custom_reads().size() == 1);
+	}
+	SUBCASE("Variable before terms") {
+		query.var_name(ecs::Var0, "source").set_var("source", entity);
+		query.all(ecs::Pair(relation, ecs::Var0)).all<Acceleration>();
+		query.set_var("source", entity);
+	}
+	SUBCASE("Expression variables") {
+		query.add("(%e,$source), Acceleration", relation.value()).set_var("source", entity);
+	}
+	SUBCASE("Pending builder after cleanup") {
+		query.all<Acceleration&>().no_access();
+		CHECK(query.access(wld.add<Acceleration>().entity) == ecs::QueryAccess::None);
+	}
+	expect_exact_entities(query, {entity});
+	CHECK(query.ctx() == &context);
+	CHECK(query.main_thread_required());
+	CHECK(query.cache_src_trav() == 8);
+}
+
 TEST_CASE("Query - QueryResult") {
 	SUBCASE("Cached query") {
 		Test_Query_QueryResult<ecs::Query>();
@@ -3877,6 +4029,126 @@ TEST_CASE("Relationship wildcard source traversal after change") {
 	CHECK(core::has(sources, a));
 	CHECK(core::has(sources, b));
 	CHECK(core::has(sources, c));
+}
+
+TEST_CASE("Relationship wildcard source traversal while new sources keep appearing") {
+	TestWorld twld;
+
+	auto rel0 = wld.add();
+	auto rel1 = wld.add();
+	auto target = wld.add();
+
+	constexpr uint32_t SourceCnt = 300;
+	cnt::darr<ecs::Entity> sources;
+	GAIA_FOR(SourceCnt) {
+		// Each new source has an id the visit stamp table has not covered yet
+		auto source = wld.add();
+		wld.add(source, {rel0, target});
+		// A source linked through two relations must still be reported once
+		if (i % 3 == 0)
+			wld.add(source, {rel1, target});
+
+		sources.clear();
+		wld.sources(ecs::All, target, [&sources](ecs::Entity entity) {
+			sources.push_back(entity);
+		});
+		CHECK(sources.size() == i + 1);
+		CHECK(core::has(sources, source));
+	}
+}
+
+TEST_CASE("Query - new archetypes reach many cached queries") {
+	TestWorld twld;
+
+	// Distinct query shapes get distinct handles. The no() queries all select Position, so every new
+	// archetype with Position is routed to each of them in a single pass.
+	constexpr uint32_t QueryCnt = 300;
+	cnt::darr<ecs::Entity> tags;
+	cnt::darr<ecs::Query> queriesAll;
+	cnt::darr<ecs::Query> queriesNo;
+	GAIA_FOR(QueryCnt) {
+		tags.push_back(wld.add());
+		queriesAll.push_back(wld.query().all<Position>().all(tags[i]));
+		queriesNo.push_back(wld.query().all<Position>().no(tags[i]));
+	}
+
+	// Build each query cache before the archetypes it has to pick up exist
+	GAIA_FOR(QueryCnt) {
+		CHECK(queriesAll[i].count() == 0);
+		CHECK(queriesNo[i].count() == 0);
+	}
+
+	uint32_t entityCnt = 0;
+	for (uint32_t i = 0; i < QueryCnt; i += 7) {
+		auto e = wld.add();
+		wld.add<Position>(e);
+		wld.add(e, tags[i]);
+		++entityCnt;
+	}
+
+	GAIA_FOR(QueryCnt) {
+		const uint32_t withTag = i % 7 == 0 ? 1U : 0U;
+		CHECK(queriesAll[i].count() == withTag);
+		CHECK(queriesNo[i].count() == entityCnt - withTag);
+	}
+}
+
+TEST_CASE("Query - entity collection appends across many chunks") {
+	TestWorld twld;
+
+	// Enough entities to fill several chunks, every tenth one disabled
+	constexpr uint32_t EntityCnt = 10000;
+	cnt::darr<ecs::Entity> entities;
+	GAIA_FOR(EntityCnt) {
+		auto e = wld.add();
+		wld.add<Position>(e, {(float)i, 0, 0});
+		entities.push_back(e);
+	}
+	for (uint32_t i = 0; i < EntityCnt; i += 10)
+		wld.enable(entities[i], false);
+
+	auto q = wld.query().all<Position>();
+	uint32_t chunkCnt = 0;
+	q.each([&chunkCnt](ecs::Iter&) {
+		++chunkCnt;
+	});
+	CHECK(chunkCnt > 2);
+
+	const auto sentinel = wld.add();
+
+	SUBCASE("enabled query matches") {
+		cnt::darr<ecs::Entity> out;
+		out.push_back(sentinel);
+		q.collect_entities_enabled(out);
+
+		CHECK(out.size() == 1 + EntityCnt - EntityCnt / 10);
+		CHECK(out[0] == sentinel);
+		cnt::darr<ecs::Entity> sorted;
+		for (uint32_t i = 1; i < out.size(); ++i)
+			sorted.push_back(out[i]);
+		core::sort(sorted, core::is_smaller<ecs::Entity>{});
+		uint32_t idx = 0;
+		GAIA_FOR(EntityCnt) {
+			if (i % 10 == 0)
+				continue;
+			CHECK(sorted[idx] == entities[i]);
+			++idx;
+		}
+	}
+
+	SUBCASE("direct term entities") {
+		cnt::darr<ecs::Entity> out;
+		out.push_back(sentinel);
+		wld.collect_direct_term_entities(wld.add<Position>().entity, out);
+
+		CHECK(out.size() == 1 + EntityCnt);
+		CHECK(out[0] == sentinel);
+		cnt::darr<ecs::Entity> sorted;
+		for (uint32_t i = 1; i < out.size(); ++i)
+			sorted.push_back(out[i]);
+		core::sort(sorted, core::is_smaller<ecs::Entity>{});
+		GAIA_FOR(EntityCnt) CHECK(sorted[i] == entities[i]);
+	}
 }
 
 TEST_CASE("Relationship wildcard target traversal") {

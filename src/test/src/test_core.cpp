@@ -13,11 +13,116 @@ TEST_CASE("StringLookupKey") {
 	char tmp1[MaxLen];
 	GAIA_STRFMT(tmp0, MaxLen, "%s", "some string");
 	GAIA_STRFMT(tmp1, MaxLen, "%s", "some string");
-	core::StringLookupKey<128> l0(tmp0, (uint32_t)GAIA_STRLEN(tmp0, MaxLen), 0);
-	core::StringLookupKey<128> l1(tmp1, (uint32_t)GAIA_STRLEN(tmp1, MaxLen), 0);
+	core::StringLookupKey l0(tmp0, (uint32_t)GAIA_STRLEN(tmp0, MaxLen), 0);
+	core::StringLookupKey l1(tmp1, (uint32_t)GAIA_STRLEN(tmp1, MaxLen), 0);
 	CHECK(l0.len() == l1.len());
 	// Two different addresses in memory have to return the same hash if the string is the same
 	CHECK(l0.hash() == l1.hash());
+}
+
+//! Fills \a pText with \a len lowercase letters in a fixed pattern.
+//! \param pText Destination buffer.
+//! \param len Number of characters to write.
+static void fill_lookup_text(char* pText, uint32_t len) {
+	for (uint32_t i = 0; i < len; ++i)
+		pText[i] = (char)('a' + (i * 7U) % 26U);
+}
+
+TEST_CASE("StringLookupKey compares strings of any length") {
+	// Lengths on both sides of 256 and 512 and of the runtime description limit (1024), and a longer one:
+	// names, component paths and descriptions share this key.
+	constexpr uint32_t Lengths[] = {255, 256, 511, 512, 1023, 1024, 4096};
+	constexpr uint32_t MaxLen = 4096;
+	using Key = core::StringLookupKey;
+	static char a[MaxLen];
+	static char b[MaxLen];
+	static char c[MaxLen];
+	fill_lookup_text(a, MaxLen);
+	memcpy(b, a, MaxLen);
+	memcpy(c, a, MaxLen);
+
+	for (const uint32_t len: Lengths) {
+		CAPTURE(len);
+		const Key ka(a, len, 0);
+		const Key kb(b, len, 0);
+		// The same text at another address has the same hash and compares equal.
+		CHECK(ka.hash() == kb.hash());
+		CHECK(ka == kb);
+		CHECK_FALSE(ka != kb);
+
+		// Text differing only in its last character compares unequal even when its hash matches,
+		// so the comparison reads every character.
+		c[len - 1] = 'Z';
+		const Key kc(c, len, 0, Key::LookupHash{ka.hash()});
+		CHECK(kc.hash() == ka.hash());
+		CHECK_FALSE(ka == kc);
+		CHECK(ka != kc);
+		c[len - 1] = a[len - 1];
+	}
+}
+
+TEST_CASE("SymbolTable interns text of any length") {
+	constexpr uint32_t Lengths[] = {255, 256, 1023, 1024, 4096};
+	constexpr uint32_t MaxLen = 4096;
+	static char a[MaxLen];
+	static char b[MaxLen];
+	fill_lookup_text(a, MaxLen);
+	memcpy(b, a, MaxLen);
+
+	ecs::SymbolTable symbols;
+	for (const uint32_t len: Lengths) {
+		CAPTURE(len);
+		const auto id = symbols.intern(util::str_view(a, len));
+		CHECK(id.valid());
+		if (!id.valid())
+			return;
+		CHECK(symbols.view(id) == util::str_view(a, len));
+		// The same text from another buffer resolves to the symbol already interned.
+		CHECK(symbols.intern(util::str_view(b, len)) == id);
+
+		// Text differing in its last character is another symbol.
+		b[len - 1] = 'Z';
+		const auto other = symbols.intern(util::str_view(b, len));
+		CHECK(other.valid());
+		CHECK(other != id);
+		CHECK(symbols.view(other) == util::str_view(b, len));
+		b[len - 1] = a[len - 1];
+	}
+}
+
+TEST_CASE("calculate_hash64 reads every byte as unsigned") {
+	// Byte 0 has its high bit set. Widened as a signed char it would fill the upper 56 bits of the
+	// word with ones and hide bytes 1-7, so these two words would share one hash.
+	constexpr char a[] = {'\x80', '\x01', '\x02', '\x03', '\x04', '\x05', '\x06', '\x07'};
+	constexpr char b[] = {'\x80', '\x7f', '\x7e', '\x7d', '\x7c', '\x7b', '\x7a', '\x79'};
+	static_assert(core::calculate_hash64(a, sizeof(a)) != core::calculate_hash64(b, sizeof(b)));
+	CHECK(core::calculate_hash64(a, sizeof(a)) != core::calculate_hash64(b, sizeof(b)));
+
+	// A char and the unsigned byte of the same bits hash alike, so the hash is the same wherever
+	// char is signed or not, and bytes past 0x7f never collapse.
+	char text[19];
+	uint8_t bytes[19];
+	for (uint32_t i = 0; i < 19; ++i) {
+		bytes[i] = (uint8_t)(0xf0U - i * 13U);
+		memcpy(&text[i], &bytes[i], 1);
+	}
+	for (uint32_t len = 0; len <= 19; ++len) {
+		const auto hash = core::calculate_hash64(text, len);
+		// Each prefix differs in its last byte from the same prefix with that byte cleared.
+		if (len > 0) {
+			char other[19];
+			memcpy(other, text, len);
+			other[len - 1] = 0;
+			CHECK(hash != core::calculate_hash64(other, len));
+		}
+#if GAIA_ECS_HASH == GAIA_ECS_HASH_MURMUR2A
+		// The compile-time MurmurHash64A agrees with the runtime one robin_hood hashes bytes with,
+		// which leaves out the final mix for its tables to apply.
+		uint64_t murmur = (uint64_t)robin_hood::hash_bytes(bytes, len) * 0xc6a4a7935bd1e995ULL;
+		murmur ^= murmur >> 47;
+		CHECK(hash == murmur);
+#endif
+	}
 }
 
 TEST_CASE("Span rejects temporary initializer-list storage") {
@@ -408,6 +513,27 @@ TEST_CASE("util::str") {
 		CHECK(s == "abcdef");
 		s.reserve(64);
 		CHECK(s == "abcdef");
+	}
+
+	SUBCASE("append grows the buffer geometrically") {
+		constexpr uint32_t AppendCount = 4096;
+		str s;
+
+		// Every relocation moves the data to a new block, so a changed data pointer counts one.
+		uint32_t relocations = 0;
+		const char* pLast = s.data();
+		GAIA_FOR(AppendCount) {
+			s.append("ab", 2);
+			if (s.data() != pLast) {
+				++relocations;
+				pLast = s.data();
+			}
+		}
+
+		CHECK(s.size() == AppendCount * 2);
+		CHECK(s.find("abab") == 0);
+		// Growing by half again relocates about log1.5(8192) = 23 times. Exact growth relocated on every append.
+		CHECK(relocations <= 32);
 	}
 
 	SUBCASE("find supports positional substring and character search") {
@@ -974,6 +1100,61 @@ void lvalue_insert_test(const T& first, const T& insertedValue, const T& third, 
 	CHECK(arr[3] == fourth);
 }
 
+//! Grows a container one element at a time with resize: an exact resize keeps capacity at the
+//! size, a scaled one reallocates only a logarithmic number of times. Every element keeps its value.
+//! \tparam Container Dynamic array type under test.
+//! \tparam Make Callable type producing a value from an index.
+//! \param make Produces the value stored at each index.
+template <typename Container, typename Make>
+void resize_policy_test(Make&& make) {
+	constexpr uint32_t Count = 10000;
+	for (const auto policy: {cnt::ResizePolicy::Exact, cnt::ResizePolicy::Scale}) {
+		Container arr;
+		uint32_t reallocations = 0;
+		auto capacity = arr.capacity();
+		for (uint32_t i = 0; i < Count; ++i) {
+			arr.resize(i + 1, policy);
+			arr[i] = make(i);
+			if (arr.capacity() != capacity) {
+				++reallocations;
+				capacity = arr.capacity();
+			}
+		}
+		CHECK(arr.size() == Count);
+		if (policy == cnt::ResizePolicy::Exact)
+			CHECK(arr.capacity() == Count);
+		else
+			CHECK(reallocations <= 32);
+		bool same = true;
+		GAIA_FOR(Count) same = same && arr[i] == make(i);
+		CHECK(same);
+	}
+	Container filled;
+	filled.resize(3, make(7), cnt::ResizePolicy::Scale);
+	filled.resize(5, make(8), cnt::ResizePolicy::Scale);
+	CHECK(filled.size() == 5);
+	CHECK(filled[2] == make(7));
+	CHECK(filled[4] == make(8));
+}
+
+//! Inserts at end() into an empty and a non-empty container, by copy and by move: each value lands
+//! last and insert returns an iterator to it.
+//! \tparam Container Array type under test, holding uint32_t values.
+template <typename Container>
+void end_insert_test() {
+	Container arr;
+	auto it = arr.insert(arr.end(), 1U);
+	CHECK(it == arr.begin());
+	arr.push_back(2U);
+	const uint32_t third = 3U;
+	it = arr.insert(arr.end(), third);
+	CHECK(it == arr.begin() + 2);
+	it = arr.insert(arr.end(), 4U);
+	CHECK(it == arr.begin() + 3);
+	CHECK(arr.size() == 4);
+	GAIA_FOR(4) CHECK(arr[i] == i + 1U);
+}
+
 template <typename Container>
 void soa_mutation_test() {
 	using T = typename Container::value_type;
@@ -1166,6 +1347,16 @@ TEST_CASE("Containers - SoA resize fill") {
 	resizable_arr_soa_resize_fill_test<cnt::sarr_ext_soa<PositionSoA, 16>>(16);
 }
 
+TEST_CASE("Containers - SoA resize within capacity") {
+	cnt::darr_soa<PositionSoA> arr;
+	arr.reserve(16);
+	arr.resize(4, PositionSoA{1, 2, 3});
+	arr.resize(12, PositionSoA{4, 5, 6});
+	CHECK(arr.size() == 12);
+	GAIA_FOR(4) CHECK(arr[i] == PositionSoA{1, 2, 3});
+	GAIA_FOR2(4, 12) CHECK(arr[i] == PositionSoA{4, 5, 6});
+}
+
 TEST_CASE("Containers - SoA iterator subtraction") {
 	cnt::sarr_soa<PositionSoA, 4> fixed;
 	GAIA_EACH(fixed) fixed[i] = {(float)i + 1.0f, (float)i + 2.0f, (float)i + 3.0f};
@@ -1207,6 +1398,26 @@ TEST_CASE("Containers - dynamic lvalue insertion") {
 	lvalue_insert_test<cnt::darr_ext<uint32_t, 4>>(1U, 2U, 3U, 4U);
 }
 
+TEST_CASE("Containers - resize policy") {
+	const auto number = [](uint32_t i) {
+		return i * 3U + 1U;
+	};
+	resize_policy_test<cnt::darr<uint32_t>>(number);
+	resize_policy_test<cnt::darr_ext<uint32_t, 4>>(number);
+	const auto position = [](uint32_t i) {
+		return PositionSoA{(float)i, (float)(i + 1), (float)(i + 2)};
+	};
+	resize_policy_test<cnt::darr_soa<PositionSoA>>(position);
+	resize_policy_test<cnt::darr_ext_soa<PositionSoA, 4>>(position);
+}
+
+TEST_CASE("Containers - insertion at the end") {
+	end_insert_test<cnt::darr<uint32_t>>();
+	end_insert_test<cnt::darr_ext<uint32_t, 2>>();
+	end_insert_test<cnt::darr_ext<uint32_t, 8>>();
+	end_insert_test<cnt::sarr_ext<uint32_t, 8>>();
+}
+
 TEST_CASE("Containers - SoA mutation iterators") {
 	soa_mutation_test<cnt::sarr_ext_soa<PositionSoA, 8>>();
 	soa_mutation_test<cnt::darr_soa<PositionSoA>>();
@@ -1225,6 +1436,32 @@ TEST_CASE("Containers - reverse array iteration") {
 	reverse_array_test<cnt::sarr_ext_soa<PositionSoA, 4>>(soaValues);
 	reverse_array_test<cnt::darr_soa<PositionSoA>>(soaValues);
 	reverse_array_test<cnt::darr_ext_soa<PositionSoA, 4>>(soaValues);
+}
+
+//! Counts copies so tests can prove that rvalues are moved through generic forwarding code.
+struct CopyCounted {
+	inline static uint32_t copies = 0;
+	CopyCounted() = default;
+	CopyCounted(const CopyCounted&) {
+		++copies;
+	}
+	CopyCounted(CopyCounted&&) noexcept = default;
+	CopyCounted& operator=(const CopyCounted&) {
+		++copies;
+		return *this;
+	}
+	CopyCounted& operator=(CopyCounted&&) noexcept = default;
+};
+
+TEST_CASE("Containers - map emplace moves rvalue values") {
+	cnt::map<uint32_t, CopyCounted> m;
+
+	CopyCounted::copies = 0;
+	m.try_emplace(1U, CopyCounted{});
+	m.emplace(2U, CopyCounted{});
+	GAIA_FOR(64) m.try_emplace(i + 3U, CopyCounted{});
+	CHECK(m.size() == 66);
+	CHECK(CopyCounted::copies == 0);
 }
 
 //------------------------------------------------------------------------------
@@ -1293,6 +1530,27 @@ TEST_CASE("Delegates") {
 		d(e1, e1, i);
 		CHECK(i);
 	}
+}
+
+void take_copy_counted(CopyCounted) {}
+
+struct CopyCountedSink {
+	void take(CopyCounted) {}
+};
+
+TEST_CASE("Delegates - by-value arguments are moved to callables taking fewer parameters") {
+	// Binding a callable with fewer parameters than the delegate goes through the tuple-forwarding path.
+	util::delegate<void(CopyCounted, uint32_t)> d;
+	d.bind<take_copy_counted>();
+	CopyCounted::copies = 0;
+	d(CopyCounted{}, 1U);
+	CHECK(CopyCounted::copies == 0);
+
+	CopyCountedSink sink;
+	d.bind<&CopyCountedSink::take>(sink);
+	CopyCounted::copies = 0;
+	d(CopyCounted{}, 1U);
+	CHECK(CopyCounted::copies == 0);
 }
 
 TEST_CASE("Signals") {
@@ -2282,6 +2540,152 @@ TEST_CASE("Containers - paged storage SoA iteration") {
 	CHECK(constArr.back() == last);
 }
 
+namespace {
+	//! Number of ids page_table_growth_id() produces.
+	constexpr uint32_t PageTableGrowthIdCnt = 68;
+
+	//! Returns an id that drives a paged container's page table through every growth path.
+	//! The first 64 ids each open the next page, so the table repeatedly outgrows its capacity and also
+	//! grows inside the spare capacity left by earlier relocations. The next id jumps far past the capacity.
+	//! The one after it relocates the table again, the next one grows it inside the new spare capacity while
+	//! skipping pages, and the last one lands in a gap without growing it.
+	//! \param pageCapacity Number of items per page.
+	//! \param i Index of the id, smaller than PageTableGrowthIdCnt.
+	//! \return Id of the i-th item.
+	uint32_t page_table_growth_id(uint32_t pageCapacity, uint32_t i) {
+		if (i < 64)
+			return (i * pageCapacity) + (i % 7);
+		if (i == 64)
+			return (1000 * pageCapacity) + 3;
+		if (i == 65)
+			return (1001 * pageCapacity) + 5;
+		if (i == 66)
+			return (1400 * pageCapacity) + 2;
+		return (500 * pageCapacity) + 1;
+	}
+
+	//! Returns an id on a page page_table_growth_id() never touches, or past the last one.
+	//! \param pageCapacity Number of items per page.
+	//! \param i Index of the id, smaller than 4.
+	//! \return Id of the i-th unused page.
+	uint32_t page_table_growth_gap_id(uint32_t pageCapacity, uint32_t i) {
+		const uint32_t pages[] = {300, 1200, 1450, 2000};
+		return pages[i] * pageCapacity;
+	}
+} // namespace
+
+template <typename Container>
+void paged_page_table_growth_test(uint32_t pageCapacity) {
+	using Item = typename Container::value_type;
+
+	Container arr;
+	GAIA_FOR(PageTableGrowthIdCnt) {
+		arr.add(Item{page_table_growth_id(pageCapacity, i), i});
+
+		// Items added earlier must survive whatever growth this add caused
+		for (uint32_t j = 0; j <= i; ++j) {
+			const auto id = page_table_growth_id(pageCapacity, j);
+			CHECK(arr.has(id));
+			CHECK(arr[id].data == j);
+		}
+	}
+	CHECK(arr.size() == PageTableGrowthIdCnt);
+	GAIA_FOR(4) CHECK_FALSE(arr.has(page_table_growth_gap_id(pageCapacity, i)));
+
+	uint32_t cnt = 0;
+	for (const auto& item: arr) {
+		CHECK(arr[item.id].data == item.data);
+		++cnt;
+	}
+	CHECK(cnt == PageTableGrowthIdCnt);
+
+	const Container arrCopy(arr);
+	GAIA_FOR(PageTableGrowthIdCnt) CHECK(arrCopy[page_table_growth_id(pageCapacity, i)].data == i);
+
+	const auto farId = page_table_growth_id(pageCapacity, 66);
+	arr.del(farId);
+	CHECK_FALSE(arr.has(farId));
+	arr.add(Item{farId, 1234});
+	CHECK(arr[farId].data == 1234);
+	CHECK(arr.size() == PageTableGrowthIdCnt);
+}
+
+template <typename Container>
+void sparse_tag_page_table_growth_test(uint32_t pageCapacity) {
+	Container arr;
+	GAIA_FOR(PageTableGrowthIdCnt) {
+		arr.add(page_table_growth_id(pageCapacity, i));
+
+		// Ids added earlier must survive whatever growth this add caused
+		for (uint32_t j = 0; j <= i; ++j)
+			CHECK(arr.has(page_table_growth_id(pageCapacity, j)));
+	}
+	CHECK(arr.size() == PageTableGrowthIdCnt);
+	GAIA_FOR(4) CHECK_FALSE(arr.has(page_table_growth_gap_id(pageCapacity, i)));
+
+	const Container arrCopy(arr);
+	GAIA_FOR(PageTableGrowthIdCnt) CHECK(arrCopy.has(page_table_growth_id(pageCapacity, i)));
+
+	const auto farId = page_table_growth_id(pageCapacity, 66);
+	arr.del(farId);
+	CHECK_FALSE(arr.has(farId));
+	arr.add(farId);
+	CHECK(arr.has(farId));
+	CHECK(arr.size() == PageTableGrowthIdCnt);
+}
+
+TEST_CASE("Containers - page tables keep pages across growth") {
+	// sparse_storage uses its default page capacity
+	constexpr uint32_t SparsePageCapacity = 4096;
+
+	SUBCASE("sparse_storage trivial payload") {
+		paged_page_table_growth_test<cnt::sparse_storage<SparseTestItem>>(SparsePageCapacity);
+	}
+	SUBCASE("sparse_storage non-trivial payload") {
+		paged_page_table_growth_test<cnt::sparse_storage<SparseTestItem_NonTrivial>>(SparsePageCapacity);
+	}
+	SUBCASE("sparse_storage tag") {
+		sparse_tag_page_table_growth_test<cnt::sparse_storage<Empty>>(SparsePageCapacity);
+	}
+	SUBCASE("page_storage trivial payload") {
+		using Storage = cnt::page_storage<SparseTestItem>;
+		paged_page_table_growth_test<Storage>(Storage::PageCapacity);
+	}
+	SUBCASE("page_storage non-trivial payload") {
+		using Storage = cnt::page_storage<SparseTestItem_NonTrivial>;
+		paged_page_table_growth_test<Storage>(Storage::PageCapacity);
+	}
+	SUBCASE("archetype match stamps") {
+		using Stamps = ecs::ArchetypeMatchStamps;
+		Stamps stamps;
+		GAIA_FOR(PageTableGrowthIdCnt) {
+			stamps.set(page_table_growth_id(Stamps::PageSize, i), i + 1);
+
+			// Stamps set earlier must survive whatever growth this set caused
+			for (uint32_t j = 0; j <= i; ++j) {
+				const auto sid = page_table_growth_id(Stamps::PageSize, j);
+				CHECK(stamps.has(sid));
+				CHECK(stamps.get(sid) == j + 1);
+			}
+		}
+		// Pages exposed by growth but never set must read as missing, not as garbage
+		GAIA_FOR(4) CHECK_FALSE(stamps.has(page_table_growth_gap_id(Stamps::PageSize, i)));
+
+		// Clearing keeps the pages and only zeroes their stamps
+		stamps.clear();
+		GAIA_FOR(PageTableGrowthIdCnt) {
+			const auto sid = page_table_growth_id(Stamps::PageSize, i);
+			CHECK(stamps.has(sid));
+			CHECK(stamps.get(sid) == 0);
+		}
+
+		const auto farSid = page_table_growth_id(Stamps::PageSize, 66);
+		Stamps moved(GAIA_MOV(stamps));
+		CHECK(moved.has(farSid));
+		CHECK_FALSE(stamps.has(farSid));
+	}
+}
+
 TEST_CASE("Containers - alignment check") {
 	using TArrInter = cnt::sarr<ecs::QueryTerm, 3>;
 	struct TFoo {
@@ -2619,7 +3023,7 @@ TEST_CASE("Containers - sringbuffer") {
 
 TEST_CASE("Containers - ilist") {
 	struct EntityContainer: cnt::ilist_item {
-		int value;
+		int value = 0;
 
 		EntityContainer() = default;
 		EntityContainer(uint32_t index, uint32_t generation): cnt::ilist_item(index, generation) {}
@@ -3585,7 +3989,7 @@ void sort_descending(C&& arr) {
 	{
 		for (TValue i = 0; i < (TValue)arr.size(); ++i)
 			arr[i] = i;
-		core::sort(arr.begin(), arr.end(), core::is_greater<TValue>(), [&](uint32_t a, uint32_t b) {
+		core::sort<C::extent>(arr.begin(), arr.end(), core::is_greater<TValue>(), [&](uint32_t a, uint32_t b) {
 			core::swap(arr[a], arr[b]);
 		});
 		for (uint32_t i = 1; i < arr.size(); ++i)
@@ -3630,7 +4034,7 @@ void sort_ascending(C&& arr) {
 	{
 		for (TValue i = 0; i < (TValue)arr.size(); ++i)
 			arr[i] = i;
-		core::sort(arr.begin(), arr.end(), core::is_smaller<TValue>(), [&](uint32_t a, uint32_t b) {
+		core::sort<C::extent>(arr.begin(), arr.end(), core::is_smaller<TValue>(), [&](uint32_t a, uint32_t b) {
 			core::swap(arr[a], arr[b]);
 		});
 		for (uint32_t i = 1; i < arr.size(); ++i)
@@ -3753,6 +4157,102 @@ TEST_CASE("Sort avoids quadratic ordered and duplicate-heavy inputs") {
 		for (uint32_t i = 1; i < arr.size(); ++i)
 			CHECK(arr[i - 1] <= arr[i]);
 		CHECK(comparisons < 80000);
+	}
+}
+
+TEST_CASE("Sort networks sort every 0-1 input") {
+	// 0-1 principle: a comparator network sorts every input if and only if it sorts every input of zeros and ones.
+	// core::sort runs a network for these lengths, so this checks every network exhaustively, for both overloads.
+	constexpr uint32_t MaxN = core::detail::SortNetworkMaxN;
+	for (uint32_t n = 2; n <= MaxN; ++n) {
+		CAPTURE(n);
+		uint32_t failures = 0;
+		for (uint32_t mask = 0; mask < (1U << n); ++mask) {
+			uint8_t inPlace[MaxN];
+			uint8_t swapped[MaxN];
+			GAIA_FOR(n) {
+				inPlace[i] = (uint8_t)((mask >> i) & 1U);
+				swapped[i] = inPlace[i];
+			}
+
+			core::sort(inPlace, inPlace + n, core::is_smaller<uint8_t>{});
+			core::sort(swapped, swapped + n, core::is_smaller<uint8_t>{}, [&swapped](uint32_t lhs, uint32_t rhs) {
+				core::swap(swapped[lhs], swapped[rhs]);
+			});
+
+			for (uint32_t i = 1; i < n; ++i) {
+				if (inPlace[i] < inPlace[i - 1] || swapped[i] < swapped[i - 1]) {
+					++failures;
+					break;
+				}
+			}
+		}
+		CHECK(failures == 0);
+	}
+}
+
+namespace {
+	//! Wider than a machine word, so core::sort uses insertion sort instead of a network for small ranges.
+	struct SortWideValue {
+		uint64_t key;
+		uint64_t payload[3];
+	};
+
+	//! Reference sort used to check core::sort results.
+	template <typename T, typename TCmpFunc>
+	void sort_reference(T* values, uint32_t n, TCmpFunc cmpFunc) {
+		for (uint32_t i = 1; i < n; ++i) {
+			for (uint32_t j = i; j > 0 && cmpFunc(values[j], values[j - 1]); --j)
+				core::swap(values[j], values[j - 1]);
+		}
+	}
+} // namespace
+
+TEST_CASE("Sort random ranges around the small-range limits") {
+	// Random values with many duplicates, every length from empty to past the limit where introsort takes over.
+	// Words take the network path, SortWideValue the insertion path, and the callback overload its own network.
+	constexpr uint32_t MaxN = 40;
+	uint32_t rng = 0x9E3779B9U;
+	auto next = [&rng]() {
+		rng ^= rng << 13U;
+		rng ^= rng >> 17U;
+		rng ^= rng << 5U;
+		return rng;
+	};
+	auto byKey = [](const SortWideValue& lhs, const SortWideValue& rhs) {
+		return lhs.key < rhs.key;
+	};
+
+	for (uint32_t n = 0; n <= MaxN; ++n) {
+		CAPTURE(n);
+		uint32_t failures = 0;
+		for (uint32_t trial = 0; trial < 500; ++trial) {
+			uint32_t words[MaxN];
+			uint32_t swapped[MaxN];
+			uint32_t expected[MaxN];
+			SortWideValue wide[MaxN];
+			GAIA_FOR(n) {
+				words[i] = next() % 8U;
+				swapped[i] = words[i];
+				expected[i] = words[i];
+				wide[i] = {words[i], {i, 0, 0}};
+			}
+			sort_reference(expected, n, core::is_smaller<uint32_t>{});
+
+			core::sort(words, words + n, core::is_smaller<uint32_t>{});
+			core::sort(swapped, swapped + n, core::is_smaller<uint32_t>{}, [&swapped](uint32_t lhs, uint32_t rhs) {
+				core::swap(swapped[lhs], swapped[rhs]);
+			});
+			core::sort(wide, wide + n, byKey);
+
+			GAIA_FOR(n) {
+				if (words[i] != expected[i] || swapped[i] != expected[i] || wide[i].key != expected[i]) {
+					++failures;
+					break;
+				}
+			}
+		}
+		CHECK(failures == 0);
 	}
 }
 
@@ -3888,6 +4388,30 @@ TEST_CASE("paged_ilist - restore preserves free list metadata") {
 	CHECK(h1 == ListHandle(9, 5));
 	CHECK(list[9].value == 200);
 	CHECK(list.get_free_items() == 0);
+	list.validate();
+}
+
+TEST_CASE("paged_ilist - page table grows geometrically") {
+	cnt::paged_ilist<ListItem, ListHandle> list;
+	constexpr uint32_t PageCount = 1024;
+	const uint32_t itemCount = PageCount * list.page_capacity();
+
+	// Count how often the page table relocates while items are allocated one by one.
+	uint32_t relocations = 0;
+	uint32_t lastCapacity = list.capacity();
+	GAIA_FOR(itemCount) {
+		ListItemCtx ctx{i};
+		(void)list.alloc(&ctx);
+		if (list.capacity() != lastCapacity) {
+			++relocations;
+			lastCapacity = list.capacity();
+		}
+	}
+
+	CHECK(list.item_count() == itemCount);
+	CHECK(list.capacity() >= itemCount);
+	// Growing by half again relocates about log1.5(1024) = 18 times; exact resize relocated once per page.
+	CHECK(relocations <= 24);
 	list.validate();
 }
 

@@ -36,6 +36,13 @@ namespace gaia {
 //! \param storage_name `DataStorageType` enumerator name such as `Table`, `Sparse`, or `DontFragment`.
 #define GAIA_STORAGE(storage_name) static constexpr auto gaia_Data_Storage = ::gaia::ecs::DataStorageType::storage_name
 
+//! Marks a typed C++ component as an inheritance base.
+//! Registering the type attaches the `Inheritable` trait to its component entity. Components that derive from it
+//! with `World::as(derived, base)` then count as the base for `has`, `get`, queries and observers.
+//! Typed iteration of a marked base steps by the width of the column it reads, so a base can be read through a
+//! wider derived column. Types without the marker keep the ordinary fixed-stride iteration path.
+#define GAIA_INHERITABLE() static constexpr bool gaia_Inheritable = true
+
 		// ------------------------------------------------------------------------------------
 		// Component
 		// ------------------------------------------------------------------------------------
@@ -363,6 +370,18 @@ namespace gaia {
 
 		inline static const Entity EntityBad = Entity(IdentifierBad);
 
+		//! Orders entities by id only, ignoring the generation and the other packed bits.
+		//! Sorts that need this order share the type, so each translation unit instantiates the sort once.
+		//! Use core::is_smaller<Entity> to order by the full value instead.
+		struct SortEntityIdCond {
+			//! \param lhs Left entity.
+			//! \param rhs Right entity.
+			//! \return True when \a lhs has a smaller id than \a rhs.
+			GAIA_NODISCARD constexpr bool operator()(Entity lhs, Entity rhs) const noexcept {
+				return lhs.id() < rhs.id();
+			}
+		};
+
 		//! \cond INTERNAL
 		namespace detail {
 			struct EntityLoadRemapState {
@@ -635,6 +654,11 @@ namespace gaia {
 		struct GAIA_API Inherit_ {};
 		struct GAIA_API DontInherit_ {};
 		struct GAIA_API Traversable_ {};
+		//! Marks a component as an inheritance base.
+		//! A component entity that is an `Is` descendant of an `Inheritable` component then stands in for it.
+		//! Entities storing the derived component count as having the base for `has`, `get`, queries and observers.
+		//! The trait stays attached once added.
+		struct GAIA_API Inheritable_ {};
 		struct GAIA_API System_;
 		struct GAIA_API DependsOn_ {};
 		struct GAIA_API Observer_;
@@ -750,6 +774,10 @@ namespace gaia {
 		inline Entity F16 = runtime_primitive_type_entity(ser::serialization_type_id::f16);
 		inline Entity F32 = runtime_primitive_type_entity(ser::serialization_type_id::f32);
 		inline Entity F64 = runtime_primitive_type_entity(ser::serialization_type_id::f64);
+		//! Inheritance base trait. Appended after the primitive type entities.
+		//! \see Inheritable_
+		inline Entity Inheritable =
+				Entity((EntityId)(RuntimePrimitiveTypeBaseId + (uint32_t)ser::serialization_type_id::f64 + 1), 0, false, false);
 		inline static constexpr uint32_t MaxVarCnt = 8;
 
 		// Core component ids are append-only.
@@ -762,7 +790,7 @@ namespace gaia {
 		//
 		// Reordering or removing core components is not supported by this compatibility path.
 		// Always has to match the last internal entity.
-		inline Entity GAIA_ID(LastCoreComponent) = F64;
+		inline Entity GAIA_ID(LastCoreComponent) = Inheritable;
 
 		//----------------------------------------------------------------------
 		// Helper functions

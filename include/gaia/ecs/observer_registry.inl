@@ -13,9 +13,7 @@ namespace gaia {
 			obs.query.collect_entities_enabled(out);
 
 			// The later comparison walks two ordered lists instead of searching one list for every entity.
-			core::sort(out, [](Entity left, Entity right) {
-				return left.value() < right.value();
-			});
+			core::sort(out, core::is_smaller<Entity>{});
 		}
 
 		inline void ObserverRegistry::DiffDispatcher::collect_query_target_matches(
@@ -78,9 +76,7 @@ namespace gaia {
 				return;
 
 			// Sorting places duplicates next to each other and gives the diff pass a deterministic order.
-			core::sort(targets, [](Entity left, Entity right) {
-				return left.value() < right.value();
-			});
+			core::sort(targets, core::is_smaller<Entity>{});
 
 			uint32_t outIdx = 0;
 			for (uint32_t i = 0; i < targets.size(); ++i) {
@@ -681,6 +677,29 @@ namespace gaia {
 						registry, world, registry.m_observer_map_set, Pair(All, tgt), matchStamp, relevantObservers);
 				SharedDispatch::collect_from_map<false>(
 						registry, world, registry.m_observer_map_set, Pair(All, All), matchStamp, relevantObservers);
+			}
+			// With component inheritance one column can carry the written id, the derived id storing it and the bases
+			// that column supplies. A write through any of them is a write of all of them. Every target shares one
+			// archetype here, a chunk range or a single entity.
+			if (world.on_set_reaches_related(term)) {
+				const auto* pEc = world.try_live_record(targets[0]);
+				const auto* pBases = pEc != nullptr ? pEc->pArchetype->base_index() : nullptr;
+				if (pBases != nullptr) {
+					const auto ids = pEc->pArchetype->ids_view();
+					auto col = core::get_index(ids, term);
+					if (col == BadIndex)
+						col = pBases->find(term);
+					if (col != BadIndex) {
+						if (ids[col] != term)
+							SharedDispatch::collect_from_map<false>(
+									registry, world, registry.m_observer_map_set, ids[col], matchStamp, relevantObservers);
+						GAIA_EACH(pBases->bases) {
+							if (pBases->compIdx[i] == col && pBases->bases[i] != term)
+								SharedDispatch::collect_from_map<false>(
+										registry, world, registry.m_observer_map_set, pBases->bases[i], matchStamp, relevantObservers);
+						}
+					}
+				}
 			}
 			if (relevantObservers.empty())
 				return;

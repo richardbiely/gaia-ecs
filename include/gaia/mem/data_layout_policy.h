@@ -33,10 +33,8 @@ namespace gaia {
 				if constexpr (std::is_empty_v<T>)
 					// Always consider 0 for empty types
 					return 0U;
-				else {
-					// Use at least 4 (32-bit systems) or 8 (64-bit systems) bytes for alignment
-					return (uint32_t)core::get_min(sizeof(uintptr_t), alignof(T));
-				}
+				else
+					return (uint32_t)alignof(T);
 			}
 
 			//! Advances across one field array in SoA storage.
@@ -145,6 +143,21 @@ namespace gaia {
 		//! \tparam Ids Selected field index.
 		template <DataLayout TDataLayout, typename TItem, size_t Ids>
 		struct data_view_policy_set_idx;
+
+		//! \cond INTERNAL
+		namespace detail {
+			template <typename, typename = void>
+			struct is_strided_aos: std::false_type {};
+			template <typename T>
+			struct is_strided_aos<T, std::void_t<decltype(T::gaia_Inheritable)>>: std::bool_constant<T::gaia_Inheritable> {};
+		} // namespace detail
+		//! \endcond
+
+		//! Whether AoS views of a type step by a byte stride chosen at runtime rather than by sizeof(T).
+		//! Types opt in with `GAIA_INHERITABLE()`, because their values can be read through wider columns.
+		//! \tparam T Stored type.
+		template <typename T>
+		inline constexpr bool is_strided_aos_v = detail::is_strided_aos<T>::value;
 
 		//! View policy for accessing and storing data in the AoS way.
 		//! Good for random access and when accessing data that needs to be
@@ -286,8 +299,62 @@ namespace gaia {
 			}
 		};
 
+		//! Read-only view over AoS values whose byte stride is chosen at runtime.
+		//! Used for types that declare `GAIA_INHERITABLE()`. Their values can live in a column of a wider type
+		//! whose layout starts with them, so the view steps by the width of the column it reads.
+		//! \tparam ValueType Stored value type.
 		template <typename ValueType>
-		struct data_view_policy_get<DataLayout::AoS, ValueType>: data_view_policy_aos_get<ValueType> {};
+		struct data_view_policy_aos_strided_get {
+			//! Raw data pointed to by the view policy. The span size counts values, not bytes.
+			std::span<const uint8_t> m_data;
+			//! Distance between consecutive values in bytes
+			uint32_t m_stride = (uint32_t)sizeof(ValueType);
+
+			//! Creates a read-only view over values packed at sizeof(ValueType).
+			//! \param data Backing span.
+			data_view_policy_aos_strided_get(std::span<const uint8_t> data): m_data(data) {}
+			//! Creates a read-only view over values packed at sizeof(ValueType).
+			//! \param data Backing span.
+			data_view_policy_aos_strided_get(std::span<uint8_t> data): m_data({(const uint8_t*)data.data(), data.size()}) {}
+			//! Creates a read-only view over values \a stride bytes apart.
+			//! \param data Backing span.
+			//! \param stride Distance between consecutive values in bytes.
+			data_view_policy_aos_strided_get(std::span<const uint8_t> data, uint32_t stride): m_data(data), m_stride(stride) {
+				GAIA_ASSERT(stride >= sizeof(ValueType));
+			}
+
+			//! Returns a value by index.
+			//! \param idx Value index.
+			//! \return Read-only reference to the value.
+			GAIA_NODISCARD const ValueType& operator[](size_t idx) const noexcept {
+				GAIA_ASSERT(idx < m_data.size());
+				return *(const ValueType*)(const void*)(m_data.data() + idx * m_stride);
+			}
+
+			//! Returns the backing byte address.
+			//! \return Read-only byte pointer.
+			GAIA_NODISCARD decltype(auto) data() const noexcept {
+				return (const uint8_t*)m_data.data();
+			}
+
+			//! Returns the number of values.
+			//! \return Value count.
+			GAIA_NODISCARD auto size() const noexcept {
+				return m_data.size();
+			}
+
+			//! Returns the distance between consecutive values.
+			//! \return Stride in bytes.
+			GAIA_NODISCARD uint32_t stride() const noexcept {
+				return m_stride;
+			}
+		};
+
+		template <typename ValueType>
+		struct data_view_policy_get<DataLayout::AoS, ValueType>:
+				std::conditional_t<
+						is_strided_aos_v<ValueType>, data_view_policy_aos_strided_get<ValueType>,
+						data_view_policy_aos_get<ValueType>> {};
 
 		//! Mutable byte view over AoS values.
 		//! \tparam ValueType Stored value type.
@@ -342,8 +409,66 @@ namespace gaia {
 			}
 		};
 
+		//! Mutable view over AoS values whose byte stride is chosen at runtime.
+		//! \see data_view_policy_aos_strided_get
+		//! \tparam ValueType Stored value type.
 		template <typename ValueType>
-		struct data_view_policy_set<DataLayout::AoS, ValueType>: data_view_policy_aos_set<ValueType> {};
+		struct data_view_policy_aos_strided_set {
+			//! Raw data pointed to by the view policy. The span size counts values, not bytes.
+			std::span<uint8_t> m_data;
+			//! Distance between consecutive values in bytes
+			uint32_t m_stride = (uint32_t)sizeof(ValueType);
+
+			//! Creates a mutable view over values packed at sizeof(ValueType).
+			//! \param data Backing span.
+			data_view_policy_aos_strided_set(std::span<uint8_t> data): m_data(data) {}
+			//! Creates a mutable view over values \a stride bytes apart.
+			//! \param data Backing span.
+			//! \param stride Distance between consecutive values in bytes.
+			data_view_policy_aos_strided_set(std::span<uint8_t> data, uint32_t stride): m_data(data), m_stride(stride) {
+				GAIA_ASSERT(stride >= sizeof(ValueType));
+			}
+
+			//! Returns a mutable value by index.
+			//! \param idx Value index.
+			//! \return Mutable reference to the value.
+			GAIA_NODISCARD ValueType& operator[](size_t idx) noexcept {
+				GAIA_ASSERT(idx < m_data.size());
+				return *(ValueType*)(void*)(m_data.data() + idx * m_stride);
+			}
+
+			//! Returns a read-only value by index.
+			//! \param idx Value index.
+			//! \return Read-only reference to the value.
+			GAIA_NODISCARD const ValueType& operator[](size_t idx) const noexcept {
+				GAIA_ASSERT(idx < m_data.size());
+				return *(const ValueType*)(const void*)(m_data.data() + idx * m_stride);
+			}
+
+			//! Returns the backing byte address.
+			//! \return Mutable byte pointer.
+			GAIA_NODISCARD auto data() const noexcept {
+				return m_data.data();
+			}
+
+			//! Returns the number of values.
+			//! \return Value count.
+			GAIA_NODISCARD auto size() const noexcept {
+				return m_data.size();
+			}
+
+			//! Returns the distance between consecutive values.
+			//! \return Stride in bytes.
+			GAIA_NODISCARD uint32_t stride() const noexcept {
+				return m_stride;
+			}
+		};
+
+		template <typename ValueType>
+		struct data_view_policy_set<DataLayout::AoS, ValueType>:
+				std::conditional_t<
+						is_strided_aos_v<ValueType>, data_view_policy_aos_strided_set<ValueType>,
+						data_view_policy_aos_set<ValueType>> {};
 
 		//! Type-erased policy for addressing one field value in SoA storage.
 		//! The field arrays use the same alignment and capacity rules as data_view_policy_soa.
@@ -595,8 +720,8 @@ namespace gaia {
 
 		private:
 			template <size_t... Ids>
-			GAIA_NODISCARD constexpr static size_t
-			get_aligned_byte_offset_seq(uintptr_t address, [[maybe_unused]] size_t cnt, std::index_sequence<Ids...> /*no_name*/) {
+			GAIA_NODISCARD constexpr static size_t get_aligned_byte_offset_seq(
+					uintptr_t address, [[maybe_unused]] size_t cnt, std::index_sequence<Ids...> /*no_name*/) {
 				((address = detail::get_aligned_byte_offset(address, Alignment, sizeof(value_type<Ids>), cnt)), ...);
 				address += mem::padding(address, Alignment);
 				return address;

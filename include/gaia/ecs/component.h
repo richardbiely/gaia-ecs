@@ -95,6 +95,17 @@ namespace gaia {
 
 				static constexpr bool value = auto_storage_policy_v<U> == DataStorageType::DontFragment;
 			};
+
+			template <typename T, bool IsEntity = std::is_same_v<std::remove_cv_t<std::remove_reference_t<T>>, Entity>>
+			struct uses_ct_inheritable: std::false_type {};
+
+			template <typename T>
+			struct uses_ct_inheritable<T, false> {
+				using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+				using U = typename actual_type_t<Arg>::Type;
+
+				static constexpr bool value = mem::is_strided_aos_v<U>;
+			};
 		} // namespace detail
 		//! \endcond
 
@@ -111,6 +122,13 @@ namespace gaia {
 		//! \tparam T Component API type.
 		template <typename T>
 		inline constexpr bool uses_ct_dont_fragment_v = detail::uses_ct_dont_fragment<T>::value;
+
+		//! True when a typed component declares `GAIA_INHERITABLE()`.
+		//! Registration then attaches the `Inheritable` trait, and typed iteration reads the component through columns
+		//! of any width so derived components can supply it.
+		//! \tparam T Component API type.
+		template <typename T>
+		inline constexpr bool uses_ct_inheritable_v = detail::uses_ct_inheritable<T>::value;
 
 		//----------------------------------------------------------------------
 		// Component verification
@@ -209,6 +227,23 @@ namespace gaia {
 			}
 
 			GAIA_ASSERT(false);
+			return BadIndex;
+		}
+
+		//! Locates the index of \a entity in the component array like comp_idx(), but a miss is valid.
+		//! \tparam MAX_COMPONENTS Upper bound of the scan.
+		//! \param pComps Pointer to the start of the component array.
+		//! \param entity Entity we search for.
+		//! \return Index of the component id in the array, or BadIndex.
+		template <uint32_t MAX_COMPONENTS>
+		GAIA_NODISCARD inline uint32_t comp_idx_or_bad(const Entity* pComps, Entity entity) {
+			// We let the compiler know the upper iteration bound at compile-time.
+			// This way it can optimize better (e.g. loop unrolling, vectorization).
+			GAIA_FOR(MAX_COMPONENTS) {
+				if (pComps[i] == entity)
+					return i;
+			}
+
 			return BadIndex;
 		}
 

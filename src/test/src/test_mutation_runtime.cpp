@@ -18,9 +18,9 @@ namespace {
 	using CmdBufRelPair = ecs::pair<CmdBufRelPayload, CmdBufRelTarget>;
 
 	struct CmdBufCtorTag {
-		inline static const void* instance = nullptr;
+		inline static uint32_t constructed = 0;
 		CmdBufCtorTag() {
-			instance = this;
+			++constructed;
 		}
 	};
 
@@ -935,14 +935,14 @@ TEST_CASE("ChunkAllocator") {
 	}
 	#endif
 
-	SUBCASE("chunk data starts at the requested alignment") {
+	SUBCASE("allocated memory follows the block header of an aligned block") {
 		auto& alloc = ecs::ChunkAllocator::get();
 		alloc.flush(true);
 		alloc.verify();
 
+		// Chunk::chunk_header_size() relies on this placement to reserve the exact data area padding
 		void* pChunkMem = alloc.alloc(ecs::MinMemoryBlockSize);
-		const auto dataAddr = (uintptr_t)pChunkMem + ecs::Chunk::chunk_data_area_offset();
-		CHECK(dataAddr % ecs::MemoryBlockAlignment == 0);
+		CHECK((uintptr_t)pChunkMem % ecs::MemoryBlockAlignment == ecs::MemoryBlockUsableOffset);
 
 		alloc.free(pChunkMem);
 		alloc.verify();
@@ -2717,11 +2717,11 @@ TEST_CASE_TEMPLATE("CommandBuffer - recorded component order", CmdBuffer, ecs::C
 		wld.add<CmdBufCtorTag>(e);
 		cb.template del<CmdBufCtorTag>(e);
 		cb.template add<CmdBufCtorTag>(e);
-		CmdBufCtorTag::instance = nullptr;
+		CmdBufCtorTag::constructed = 0;
 		cb.commit();
 		CHECK(wld.has<CmdBufCtorTag>(e));
 		CHECK(wld.valid(e));
-		CHECK(CmdBufCtorTag::instance == nullptr);
+		CHECK(CmdBufCtorTag::constructed == 0);
 	}
 
 	SUBCASE("In-place replacement initializes fields omitted by a custom serializer") {

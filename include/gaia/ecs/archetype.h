@@ -343,6 +343,8 @@ namespace gaia {
 			EdgeData m_edges{};
 			RuntimeData m_runtime{};
 			PairIndexData* m_pPairIndex = nullptr;
+			//! Bases provided through stored derived components. Null unless the archetype stores one.
+			ArchetypeBaseIndex* m_pBaseIndex = nullptr;
 
 			//! Constructor is hidden. Create archetypes via Archetype::Create
 			Archetype(const World& world, const ComponentCache& cc, uint32_t& worldVersion):
@@ -354,20 +356,29 @@ namespace gaia {
 				for (auto* pChunk: m_storage.chunks)
 					Chunk::free(pChunk);
 				PairIndexData::destroy(m_pPairIndex);
+				destroy_base_index();
+			}
+
+			//! Frees the base index.
+			void destroy_base_index() {
+				if (m_pBaseIndex == nullptr)
+					return;
+
+				m_pBaseIndex->~ArchetypeBaseIndex();
+				mem::AllocHelper::free("ArchetypeBaseIndex", m_pBaseIndex);
+				m_pBaseIndex = nullptr;
 			}
 
 			//! Calculates offsets in memory at which important chunk data is going to be stored.
-			//! These offsets are use to setup the chunk data area layout.
-			//! \param memoryAddress Memory address used to calculate offsets
-			void update_data_offsets(uintptr_t memoryAddress) {
+			//! These offsets are use to setup the chunk data area layout. They are relative to the chunk data area
+			//! which is MemoryBlockAlignment-aligned.
+			void update_data_offsets() {
 				uintptr_t offset = 0;
 
 				// Versions
 				// We expect versions to fit in the first 256 bytes.
 				// With 32 components per archetype this gives us some headroom.
 				{
-					offset += mem::padding<alignof(ComponentVersion)>(memoryAddress);
-
 					const auto cnt = (uint32_t)m_shape.properties.cntEntities + 1U; // + 1 for entities
 					GAIA_ASSERT(offset < 256);
 					m_shape.dataOffsets.firstByte_Versions = (ChunkDataVersionOffset)offset;
@@ -453,6 +464,8 @@ namespace gaia {
 						ofs[compIdx] = {};
 					} else {
 						const auto alig = comp.alig();
+						// Offsets are relative to the chunk data area which is only MemoryBlockAlignment-aligned
+						GAIA_ASSERT(alig <= MemoryBlockAlignment);
 						currOff = mem::align(currOff, alig);
 						ofs[compIdx] = (ChunkDataOffset)currOff;
 
@@ -502,6 +515,7 @@ namespace gaia {
 								m_shape.properties.capacity, m_shape.properties.cntEntities, //
 								m_shape.properties.chunkDataBytes, //
 								m_worldVersion, m_shape.dataOffsets, m_shape.ids, m_shape.compItems, m_shape.compOffs);
+						pChunk->set_base_index(m_pBaseIndex);
 						m_storage.chunks[chunkIdx] = pChunk;
 					}
 
@@ -557,14 +571,7 @@ namespace gaia {
 				GAIA_FOR(cnt) compItems[i] = ids[i].pair() ? cc.find_pair_payload(ids[i]) : cc.find(ids[i]);
 
 				// Calculate offsets
-				static auto ChunkDataAreaOffset = Chunk::chunk_data_area_offset();
-				newArch->update_data_offsets(
-						// This is not a real memory address.
-						// Chunk memory is organized as header+data. The offsets we calculate here belong to
-						// the data area.
-						// Every allocated chunk is going to have the same relative offset from the header part
-						// which is why providing a fictional relative offset is enough.
-						ChunkDataAreaOffset);
+				newArch->update_data_offsets();
 				const auto& offs = newArch->m_shape.dataOffsets;
 				newArch->m_pPairIndex = PairIndexData::create(ids);
 
@@ -728,6 +735,7 @@ namespace gaia {
 						m_shape.properties.capacity, m_shape.properties.cntEntities, //
 						m_shape.properties.chunkDataBytes, //
 						m_worldVersion, m_shape.dataOffsets, m_shape.ids, m_shape.compItems, m_shape.compOffs);
+				pChunk->set_base_index(m_pBaseIndex);
 
 				m_storage.firstFreeChunkIdx = m_storage.chunks.size();
 				m_storage.chunks.push_back(pChunk);
@@ -862,18 +870,90 @@ namespace gaia {
 				return m_pPairIndex != nullptr ? m_pPairIndex->pair_tgt_indices(target) : std::span<const uint8_t>{};
 			}
 
+			//! Ids used by query matching: stored ids plus the bases provided by derived components, in archetype id
+			//! order. Equals ids_view() unless the archetype stores a derived component.
+			//! \return Matching id span.
+			GAIA_NODISCARD EntitySpan match_ids_view() const {
+				if (m_pBaseIndex == nullptr)
+					return ids_view();
+				return {m_pBaseIndex->matchIds.data(), m_pBaseIndex->matchIds.size()};
+			}
+
+			//! Bases provided by stored derived components.
+			//! \return Base index, or nullptr when the archetype stores no derived component.
+			GAIA_NODISCARD const ArchetypeBaseIndex* base_index() const {
+				return m_pBaseIndex;
+			}
+
+			//! Returns the column of the derived component that supplies \a base.
+			//! \param base Base component.
+			//! \return Column index, or BadIndex when the archetype does not provide \a base through a derived component.
+			GAIA_NODISCARD uint32_t base_col_idx(Entity base) const {
+				return m_pBaseIndex != nullptr ? m_pBaseIndex->find(base) : BadIndex;
+			}
+
+			//! Replaces the bases provided by stored derived components. Rebuilds the matching ids and the query mask
+			//! and points every chunk at the new index. Cold path, runs when the archetype is created or when component
+			//! inheritance edges are rebuilt.
+			//! \param bases Bases not stored directly, unique.
+			//! \param compIdx Column of the derived component that supplies each base.
+			void set_bases(EntitySpan bases, std::span<const uint8_t> compIdx) {
+				GAIA_ASSERT(bases.size() == compIdx.size());
+				destroy_base_index();
+
+				if (!bases.empty()) {
+					m_pBaseIndex = mem::AllocHelper::alloc<ArchetypeBaseIndex>("ArchetypeBaseIndex");
+					(void)new (m_pBaseIndex) ArchetypeBaseIndex();
+
+					auto& index = *m_pBaseIndex;
+					const auto ids = ids_view();
+					index.bases.reserve((uint32_t)bases.size());
+					index.compIdx.reserve((uint32_t)bases.size());
+					index.matchIds.reserve((uint32_t)(ids.size() + bases.size()));
+					GAIA_EACH(bases) {
+						GAIA_ASSERT(!core::has(ids, bases[i]));
+						index.bases.push_back(bases[i]);
+						index.compIdx.push_back(compIdx[i]);
+						index.matchIds.push_back(bases[i]);
+					}
+					for (const auto id: ids)
+						index.matchIds.push_back(id);
+					core::sort(index.matchIds, SortComponentCond{});
+				}
+
+				const auto matchIds = match_ids_view();
+				m_shape.queryMask = build_entity_mask({matchIds.data(), matchIds.size()});
+				for (auto* pChunk: m_storage.chunks)
+					pChunk->set_base_index(m_pBaseIndex);
+			}
+
 			//! Checks if an entity is a part of the archetype.
+			//! A base provided by a stored derived component counts as part of the archetype.
+			//! Forced inline because the base fallback would otherwise push it out of line at every caller.
 			//! \param entity Entity
 			//! \return True if found. False otherwise.
-			GAIA_NODISCARD bool has(Entity entity) const {
+			GAIA_NODISCARD GAIA_FORCEINLINE bool has(Entity entity) const {
+				if (has_stored(entity))
+					return true;
+				// Bases provided by derived components are checked only after a miss
+				return m_pBaseIndex != nullptr && m_pBaseIndex->find(entity) != BadIndex;
+			}
+
+			//! Checks if an entity is stored directly in the archetype, ignoring bases provided by derived components.
+			//! \param entity Entity
+			//! \return True if found. False otherwise.
+			GAIA_NODISCARD bool has_stored(Entity entity) const {
 				return core::has_if(ids_view(), [&](Entity e) {
 					return e == entity;
 				});
 			}
 
 			//! Increments the number of terms observing this archetype.
+			//! Stored ids and the bases derived columns supply can both be observed.
 			void observed_terms_inc() {
-				GAIA_ASSERT(m_runtime.observedTermCnt < m_shape.properties.cntEntities);
+				GAIA_ASSERT(
+						m_runtime.observedTermCnt <
+						m_shape.properties.cntEntities + (m_pBaseIndex != nullptr ? m_pBaseIndex->bases.size() : 0U));
 				++m_runtime.observedTermCnt;
 			}
 
@@ -1108,7 +1188,7 @@ namespace gaia {
 					if (pItem == nullptr)
 						return;
 
-					const auto compIdx = chunks()[0]->comp_idx(entity);
+					const auto compIdx = chunks()[0]->comp_idx_any(entity);
 					{
 						uint32_t entities = 0;
 						for (const auto* pChunk: m_storage.chunks)
@@ -1239,13 +1319,16 @@ namespace gaia {
 				return m_runtime.deleteReq;
 			}
 
-			//! Sets maximal lifespan of an archetype
+			//! Sets maximal lifespan of an archetype.
+			//! A dying archetype keeps no more of its countdown than the new lifespan allows.
 			//! \param lifespan How many world updates an empty archetype is kept.
-			//!                 If zero, the archetype it kept indefinitely.
+			//!                 If zero, the archetype is kept indefinitely.
 			void set_max_lifespan(uint32_t lifespan) {
 				GAIA_ASSERT(lifespan <= MAX_ARCHETYPE_LIFESPAN);
 
 				m_runtime.lifespanCountdownMax = lifespan;
+				if (lifespan != 0 && m_runtime.lifespanCountdown > lifespan)
+					m_runtime.lifespanCountdown = lifespan;
 			}
 
 			//! Returns the maximal lifespan of the archetype.

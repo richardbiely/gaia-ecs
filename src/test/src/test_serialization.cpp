@@ -105,6 +105,17 @@ struct RuntimePatchComponent {
 	char name[8];
 };
 
+struct RuntimeStrictInner {
+	uint32_t x;
+	uint32_t y;
+};
+
+struct RuntimeStrictOuter {
+	uint32_t a;
+	uint32_t b;
+	RuntimeStrictInner inner;
+};
+
 struct RuntimeRejectingOpaque {
 	float value;
 };
@@ -249,6 +260,36 @@ TEST_CASE("Serialization - bytes") {
 	}
 }
 
+TEST_CASE_TEMPLATE(
+		"Serialization - binary buffer grows geometrically", Buffer, ser::ser_buffer_binary, ser::ser_buffer_binary_dyn,
+		ser::bin_stream) {
+	// 256 KiB written 4 bytes at a time. Growing by a fixed 128 bytes relocates the buffer ~2048 times,
+	// growing by half again from 128 bytes takes ~20.
+	constexpr uint32_t WriteCnt = 64 * 1024;
+
+	Buffer s;
+	const char* pData = (const char*)s.data();
+	uint32_t relocations = 0;
+	GAIA_FOR(WriteCnt) {
+		s.save_raw(&i, (uint32_t)sizeof(i), ser::serialization_type_id::u32);
+		if ((const char*)s.data() != pData) {
+			pData = (const char*)s.data();
+			++relocations;
+		}
+	}
+	CHECK(s.bytes() == WriteCnt * (uint32_t)sizeof(uint32_t));
+	CHECK(relocations <= 32);
+
+	s.seek(0);
+	uint32_t mismatches = 0;
+	GAIA_FOR(WriteCnt) {
+		uint32_t value = 0;
+		s.load_raw(&value, (uint32_t)sizeof(value), ser::serialization_type_id::u32);
+		mismatches += value != i;
+	}
+	CHECK(mismatches == 0);
+}
+
 TEST_CASE("Serialization - ser_json") {
 	SUBCASE("supports nested objects and arrays") {
 		ser::ser_json writer;
@@ -331,6 +372,48 @@ TEST_CASE("Serialization - ser_json") {
 		CHECK(reader.expect('}'));
 		reader.ws();
 		CHECK(reader.eof());
+	}
+
+	SUBCASE("parses numbers only within the input length") {
+		// Each input is a prefix of a longer buffer that is not terminated at the given length.
+		auto parse_prefix = [](const char* buffer, uint32_t len, double& value) {
+			ser::ser_json reader(buffer, len);
+			if (!reader.parse_number(value))
+				return false;
+			reader.ws();
+			return reader.eof();
+		};
+
+		double value = 0.0;
+		CHECK(parse_prefix("6.0456789", 3, value));
+		CHECK(value == 6.0);
+		CHECK(parse_prefix("1234", 2, value));
+		CHECK(value == 12.0);
+		CHECK(parse_prefix("1e23", 3, value));
+		CHECK(value == 100.0);
+		CHECK(parse_prefix("-0.55", 4, value));
+		CHECK(value == -0.5);
+		CHECK(parse_prefix("2.5E+10", 6, value));
+		CHECK(value == 2.5e1);
+
+		// A token that is incomplete within the input fails instead of reading the bytes past it.
+		CHECK_FALSE(parse_prefix("1e5", 2, value));
+		CHECK_FALSE(parse_prefix("1e+5", 3, value));
+		CHECK_FALSE(parse_prefix("-5", 1, value));
+
+		// A number at the end of a nested view is followed by digits in memory.
+		const char* nested = "[7.2599]";
+		ser::ser_json reader(nested, 5);
+		CHECK(reader.expect('['));
+		CHECK(reader.parse_number(value));
+		CHECK(value == 7.25);
+		CHECK_FALSE(reader.expect(']'));
+
+		// A token longer than the parser's bound fails cleanly.
+		char longNumber[513];
+		memset(longNumber, '1', sizeof(longNumber) - 1);
+		longNumber[sizeof(longNumber) - 1] = 0;
+		CHECK_FALSE(parse_prefix(longNumber, (uint32_t)(sizeof(longNumber) - 1), value));
 	}
 }
 
@@ -1978,6 +2061,85 @@ TEST_CASE("Serialization - world preserves Parent non-fragmenting relations") {
 		CHECK(sources[0] == loadedChild);
 }
 
+TEST_CASE("Serialization - world preserves Is relations and prefab inheritance") {
+	ecs::World in;
+	const auto position = in.add<Position>().entity;
+	in.add(position, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+	const auto base = in.add();
+	const auto derived = in.add();
+	const auto leaf = in.add();
+	in.name(base, "Base");
+	in.name(derived, "Derived");
+	in.name(leaf, "Leaf");
+	in.as(derived, base);
+	in.as(leaf, derived);
+
+	const auto prefab = in.prefab();
+	in.name(prefab, "Prefab");
+	in.add<Position>(prefab, {1.0f, 2.0f, 3.0f});
+	const auto instance = in.instantiate(prefab);
+	in.name(instance, "Instance");
+
+	CHECK(in.is(leaf, base));
+	CHECK(in.has<Position>(instance));
+
+	ser::bin_stream buffer;
+	in.set_serializer(buffer);
+	in.save();
+
+	TestWorld twld;
+	(void)wld.add<Position>();
+	CHECK(wld.load(buffer));
+
+	const auto loadedBase = wld.get("Base");
+	const auto loadedDerived = wld.get("Derived");
+	const auto loadedLeaf = wld.get("Leaf");
+	const auto loadedPrefab = wld.get("Prefab");
+	const auto loadedInstance = wld.get("Instance");
+	CHECK(loadedBase == base);
+	CHECK(loadedLeaf == leaf);
+	CHECK(loadedInstance == instance);
+
+	// Entity inheritance
+	CHECK(wld.has(loadedDerived, ecs::Pair(ecs::Is, loadedBase)));
+	CHECK(wld.has(loadedLeaf, ecs::Pair(ecs::Is, loadedDerived)));
+	CHECK(wld.is(loadedDerived, loadedBase));
+	CHECK(wld.is(loadedLeaf, loadedBase));
+	CHECK(wld.uquery().is(loadedBase).count() == 3);
+
+	// Prefab instances keep reading data from their prefab
+	CHECK(wld.is(loadedInstance, loadedPrefab));
+	CHECK(wld.has<Position>(loadedInstance));
+	CHECK_FALSE(wld.has_direct(loadedInstance, position));
+	if (wld.has<Position>(loadedInstance)) {
+		const auto& pos = wld.get<Position>(loadedInstance);
+		CHECK(pos.x == 1.0f);
+		CHECK(pos.y == 2.0f);
+		CHECK(pos.z == 3.0f);
+	}
+	CHECK(wld.uquery().all<Position>().count() == 1);
+
+	// New edges keep working on top of the loaded ones
+	const auto newLeaf = wld.add();
+	wld.as(newLeaf, loadedLeaf);
+	CHECK(wld.is(newLeaf, loadedBase));
+	CHECK(wld.uquery().is(loadedBase).count() == 4);
+
+	// JSON snapshots load through the same path
+	bool okJson = false;
+	const auto json = in.save_json(okJson);
+	CHECK(okJson);
+	TestWorld twldJson;
+	(void)twldJson.m_w.add<Position>();
+	CHECK(twldJson.m_w.load_json(json));
+	auto& wj = twldJson.m_w;
+	CHECK(wj.is(wj.get("Leaf"), wj.get("Base")));
+	CHECK(wj.is(wj.get("Instance"), wj.get("Prefab")));
+	CHECK(wj.has<Position>(wj.get("Instance")));
+	CHECK(wj.uquery().all<Position>().count() == 1);
+}
+
 TEST_CASE("Serialization - world preserves exact pair records") {
 	ecs::World in;
 	(void)in.add<Position>();
@@ -2391,6 +2553,46 @@ TEST_CASE("Serialization - world json") {
 		}
 	}
 	CHECK(hasUnsupportedFormatError);
+}
+
+TEST_CASE("Serialization - world json with plain entities used as tags") {
+	TestWorld twld;
+	(void)wld.add<Position>();
+
+	// Plain entities used as tags have no component cache item
+	const auto marked = wld.add();
+	wld.name(marked, "Marked");
+	const auto unnamed = wld.add();
+
+	const auto e = wld.add();
+	wld.name(e, "Player");
+	wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+	wld.add(e, marked);
+	wld.add(e, unnamed);
+
+	ser::ser_json semanticWriter;
+	CHECK(wld.save_json(semanticWriter, ser::JsonSaveFlags::RawFallback));
+	const auto& semanticJson = semanticWriter.str();
+	CHECK(semanticJson.find("\"Marked\":true") != BadIndex);
+	CHECK(semanticJson.find("\"<unnamed>\":true") != BadIndex);
+	CHECK(semanticJson.find("\"Position\":{\"$raw\":[") != BadIndex);
+
+	// The binary snapshot restores the tags
+	ser::ser_json writer;
+	CHECK(wld.save_json(writer));
+
+	TestWorld twldOut;
+	(void)twldOut.m_w.add<Position>();
+	CHECK(twldOut.m_w.load_json(writer.str()));
+
+	const auto loaded = twldOut.m_w.get("Player");
+	const auto markedLoaded = twldOut.m_w.get("Marked");
+	CHECK(loaded != ecs::EntityBad);
+	CHECK(markedLoaded != ecs::EntityBad);
+	if (loaded == ecs::EntityBad || markedLoaded == ecs::EntityBad)
+		return;
+	CHECK(twldOut.m_w.has(loaded, markedLoaded));
+	CHECK(twldOut.m_w.get<Position>(loaded).y == 2.0f);
 }
 
 TEST_CASE("Serialization - semantic world json preserves sparse component payloads") {
@@ -3279,8 +3481,7 @@ TEST_CASE("Serialization - world json rejects unnamed runtime pair target") {
 
 TEST_CASE("Serialization - runtime schema manifest") {
 	TestWorld twld;
-	const auto positionSemantic = wld.add();
-	wld.name(positionSemantic, "app.semantic.vector3");
+	const auto positionSemantic = wld.module("app.semantic.vector3");
 	ecs::RuntimeFieldInit fields[] = {
 			{util::str_view("x"), ecs::F32, (uint32_t)offsetof(RuntimeSchemaPosition, x), 0},
 			{util::str_view("y"), ecs::F32, (uint32_t)offsetof(RuntimeSchemaPosition, y), 0},
@@ -3337,7 +3538,7 @@ TEST_CASE("Serialization - runtime schema manifest") {
 	CHECK(json.find("\"hash\":\"") != BadIndex);
 	CHECK(json.find("\"symbol\":\"RuntimeSchemaPosition\"") != BadIndex);
 	CHECK(json.find("\"kind\":\"struct\"") != BadIndex);
-	CHECK(json.find("\"semantic\":{\"name\":\"app.semantic.vector3\"") != BadIndex);
+	CHECK(json.find("\"semantic\":{\"name\":\"vector3\",\"path\":\"app.semantic.vector3\"") != BadIndex);
 	CHECK(json.find("\"jsonEncoding\":\"default\"") != BadIndex);
 	CHECK(json.find("\"storage\":\"table\"") != BadIndex);
 	CHECK(json.find("\"layout\":\"aos\"") != BadIndex);
@@ -3364,8 +3565,7 @@ TEST_CASE("Serialization - runtime schema manifest") {
 	auto addRuntimeTypes = [](ecs::World& world, bool reverse) {
 		if (reverse)
 			(void)world.add();
-		const auto semanticScope = world.add();
-		world.name(semanticScope, "app.semantic");
+		const auto semanticScope = world.module("app.semantic");
 		const auto semantic = world.add();
 		world.name(semantic, "hash-test");
 		world.add(semantic, ecs::Pair(ecs::ChildOf, semanticScope));
@@ -3397,8 +3597,7 @@ TEST_CASE("Serialization - runtime schema manifest") {
 
 	auto semanticPathHash = [](const char* scopeName) {
 		ecs::World world;
-		const auto semanticScope = world.add();
-		world.name(semanticScope, scopeName);
+		const auto semanticScope = world.module(scopeName);
 		const auto semantic = world.add();
 		world.name(semantic, "shared");
 		world.add(semantic, ecs::Pair(ecs::ChildOf, semanticScope));
@@ -3415,39 +3614,10 @@ TEST_CASE("Serialization - runtime schema manifest") {
 		return world.runtime_schema_hash();
 	};
 	CHECK(semanticPathHash("app.semantic.first") != semanticPathHash("app.semantic.second"));
-	auto semanticSegmentHash = [](bool splitScope) {
-		ecs::World world;
-		const auto scope = world.add();
-		world.name(scope, splitScope ? "app" : "app.semantic");
-		auto parent = scope;
-		if (splitScope) {
-			const auto nested = world.add();
-			world.name(nested, "semantic");
-			world.add(nested, ecs::Pair(ecs::ChildOf, scope));
-			parent = nested;
-		}
-		const auto semantic = world.add();
-		world.name(semantic, "shared");
-		world.add(semantic, ecs::Pair(ecs::ChildOf, parent));
-		const ecs::RuntimeFieldInit fields[] = {{util::str_view("value"), ecs::F32, 0, 0}};
-		ecs::ComponentDesc desc{};
-		desc.name = util::str_view("Runtime_Semantic_Segments");
-		desc.size = sizeof(float);
-		desc.alig = alignof(float);
-		desc.runtimeType.typeKind = ecs::RuntimeTypeKind::Struct;
-		desc.runtimeType.semantic = semantic;
-		desc.runtimeType.fields = fields;
-		desc.runtimeType.fieldCount = 1;
-		(void)world.add(desc);
-		return world.runtime_schema_hash();
-	};
-	CHECK(semanticSegmentHash(false) != semanticSegmentHash(true));
 
 	auto addScopedRuntimeTypes = [](ecs::World& world, bool reverse) {
-		const auto firstScope = world.add();
-		world.name(firstScope, "app.first");
-		const auto secondScope = world.add();
-		world.name(secondScope, "app.second");
+		const auto firstScope = world.module("app.first");
+		const auto secondScope = world.module("app.second");
 		const ecs::RuntimeFieldInit fields[] = {{util::str_view("value"), ecs::F32, 0, 0}};
 		ecs::RuntimeTypeDesc schema{};
 		schema.fields = fields;
@@ -3477,10 +3647,243 @@ TEST_CASE("Serialization - runtime schema manifest") {
 	CHECK(scopedOrdered.runtime_schema_hash() == scopedReversed.runtime_schema_hash());
 }
 
+TEST_CASE("Serialization - runtime schema descriptions") {
+	TestWorld twld;
+	ecs::RuntimeFieldInit fields[] = {
+			{util::str_view("x"), ecs::F32, (uint32_t)offsetof(RuntimeSchemaPosition, x), 0},
+			{util::str_view("y"), ecs::F32, (uint32_t)offsetof(RuntimeSchemaPosition, y), 0},
+			{util::str_view("z"), ecs::F32, (uint32_t)offsetof(RuntimeSchemaPosition, z), 0}};
+	fields[0].description = util::str_view("Distance east of the origin.");
+	ecs::RuntimeTypeDesc schema{};
+	schema.fields = fields;
+	schema.fieldCount = 3;
+	schema.description = util::str_view("A point in the world.");
+	const auto& positionCI = wld.add<RuntimeSchemaPosition>(schema);
+	CHECK(positionCI.type_description() == util::str_view("A point in the world."));
+	CHECK(positionCI.field_description(*positionCI.field("x")) == util::str_view("Distance east of the origin."));
+	CHECK(positionCI.field_description(*positionCI.field("y")).empty());
+
+	const ecs::RuntimeConstantInit constants[] = {
+			{util::str_view("Idle"), 0, util::str_view("Standing still.")}, {util::str_view("Running"), 1}};
+	ecs::ComponentDesc enumDesc{};
+	enumDesc.name = util::str_view("RuntimeDescribedMode");
+	enumDesc.size = sizeof(uint32_t);
+	enumDesc.alig = alignof(uint32_t);
+	enumDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Enum;
+	enumDesc.runtimeType.underlyingType = ecs::U32;
+	enumDesc.runtimeType.constants = constants;
+	enumDesc.runtimeType.constantCount = 2;
+	const auto& modeCI = wld.add(enumDesc);
+	CHECK(modeCI.type_description().empty());
+	CHECK(modeCI.constant_description(*modeCI.constant("Idle")) == util::str_view("Standing still."));
+	CHECK(modeCI.constant_description(*modeCI.constant("Running")).empty());
+
+	const auto json = wld.save_runtime_schema_json();
+	CHECK(json.find("\"description\":\"A point in the world.\"") != BadIndex);
+	CHECK(json.find("\"description\":\"Distance east of the origin.\"") != BadIndex);
+	CHECK(json.find("{\"name\":\"Idle\",\"value\":0,\"description\":\"Standing still.\"}") != BadIndex);
+	CHECK(json.find("{\"name\":\"Running\",\"value\":1}") != BadIndex);
+
+	// A schema without descriptions writes no description keys, so its manifest and hash stay as they were.
+	const ecs::RuntimeFieldInit plainFields[] = {{util::str_view("seconds"), ecs::F32, 0, 0}};
+	ecs::ComponentDesc plainDesc{};
+	plainDesc.name = util::str_view("RuntimeUndescribed");
+	plainDesc.size = sizeof(float);
+	plainDesc.alig = alignof(float);
+	plainDesc.runtimeType.fields = plainFields;
+	plainDesc.runtimeType.fieldCount = 1;
+	ecs::World plainWorld;
+	(void)plainWorld.add(plainDesc);
+	CHECK(plainWorld.save_runtime_schema_json().find("\"description\"") == BadIndex);
+}
+
+TEST_CASE("Serialization - runtime descriptions longer than 255 characters") {
+	// From just past 255 characters up to the longest description RuntimeDescriptionMaxLength allows.
+	constexpr uint32_t Lengths[] = {256, ecs::RuntimeDescriptionMaxLength - 1};
+	static char typeText[ecs::RuntimeDescriptionMaxLength];
+	static char fieldText[ecs::RuntimeDescriptionMaxLength];
+	static char constantText[ecs::RuntimeDescriptionMaxLength];
+	for (uint32_t i = 0; i < ecs::RuntimeDescriptionMaxLength; ++i)
+		typeText[i] = (char)('a' + (i * 7U) % 26U);
+	memcpy(fieldText, typeText, sizeof(typeText));
+	memcpy(constantText, typeText, sizeof(typeText));
+
+	for (const uint32_t len: Lengths) {
+		CAPTURE(len);
+		const util::str_view description(typeText, len);
+		// Each text comes from its own buffer, so only the symbol lookup can join them.
+		ecs::RuntimeFieldInit fields[] = {
+				{util::str_view("x"), ecs::F32, (uint32_t)offsetof(RuntimeSchemaPosition, x), 0},
+				{util::str_view("y"), ecs::F32, (uint32_t)offsetof(RuntimeSchemaPosition, y), 0},
+				{util::str_view("z"), ecs::F32, (uint32_t)offsetof(RuntimeSchemaPosition, z), 0}};
+		fields[0].description = util::str_view(fieldText, len);
+		fields[1].description = util::str_view(fieldText, len);
+		ecs::RuntimeTypeDesc schema{};
+		schema.fields = fields;
+		schema.fieldCount = 3;
+		schema.description = description;
+
+		ecs::World world;
+		const auto& positionCI = world.add<RuntimeSchemaPosition>(schema);
+		const auto* pX = positionCI.field("x");
+		const auto* pY = positionCI.field("y");
+		CHECK(pX != nullptr);
+		CHECK(pY != nullptr);
+		if (pX == nullptr || pY == nullptr)
+			return;
+		CHECK(positionCI.type_description() == description);
+		CHECK(positionCI.field_description(*pX) == description);
+		CHECK(positionCI.field_description(*pY) == description);
+		// The text is interned once: the type and both fields share one symbol.
+		CHECK(pX->description == positionCI.description);
+		CHECK(pY->description == positionCI.description);
+
+		const ecs::RuntimeConstantInit constants[] = {
+				{util::str_view("Idle"), 0, util::str_view(constantText, len)},
+				{util::str_view("Running"), 1, util::str_view(constantText, len)}};
+		ecs::ComponentDesc enumDesc{};
+		enumDesc.name = util::str_view("RuntimeLongDescribedMode");
+		enumDesc.size = sizeof(uint32_t);
+		enumDesc.alig = alignof(uint32_t);
+		enumDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Enum;
+		enumDesc.runtimeType.underlyingType = ecs::U32;
+		enumDesc.runtimeType.constants = constants;
+		enumDesc.runtimeType.constantCount = 2;
+		const auto& modeCI = world.add(enumDesc);
+		const auto* pIdle = modeCI.constant("Idle");
+		const auto* pRunning = modeCI.constant("Running");
+		CHECK(pIdle != nullptr);
+		CHECK(pRunning != nullptr);
+		if (pIdle == nullptr || pRunning == nullptr)
+			return;
+		CHECK(modeCI.constant_description(*pIdle) == description);
+		CHECK(modeCI.constant_description(*pRunning) == description);
+		// One world interns every component's text in one table.
+		CHECK(pIdle->description == positionCI.description);
+		CHECK(pRunning->description == positionCI.description);
+	}
+}
+
+TEST_CASE("Serialization - strict runtime json import") {
+	TestWorld twld;
+	const ecs::RuntimeFieldInit innerFields[] = {
+			{util::str_view("x"), ecs::U32, (uint32_t)offsetof(RuntimeStrictInner, x), 0},
+			{util::str_view("y"), ecs::U32, (uint32_t)offsetof(RuntimeStrictInner, y), 0}};
+	ecs::RuntimeTypeDesc innerSchema{};
+	innerSchema.fields = innerFields;
+	innerSchema.fieldCount = 2;
+	const auto& innerCI = wld.add<RuntimeStrictInner>(innerSchema);
+
+	ecs::RuntimeFieldInit outerFields[] = {
+			{util::str_view("a"), ecs::U32, (uint32_t)offsetof(RuntimeStrictOuter, a), 0},
+			{util::str_view("b"), ecs::U32, (uint32_t)offsetof(RuntimeStrictOuter, b), 0},
+			{util::str_view("inner"), innerCI.entity, (uint32_t)offsetof(RuntimeStrictOuter, inner), 0}};
+	outerFields[1].flags = ecs::RuntimeFieldFlag_HasMinimum | ecs::RuntimeFieldFlag_HasMaximum;
+	outerFields[1].minimum = 10.0;
+	outerFields[1].maximum = 100.0;
+	ecs::RuntimeTypeDesc outerSchema{};
+	outerSchema.fields = outerFields;
+	outerSchema.fieldCount = 3;
+	const auto& outerCI = wld.add<RuntimeStrictOuter>(outerSchema);
+
+	auto load = [&](const char* json, RuntimeStrictOuter& value, ser::JsonDiagnostics& diagnostics,
+									const ser::RuntimeJsonPolicy& policy) {
+		ser::ser_json reader(json, (uint32_t)strlen(json));
+		diagnostics.clear();
+		return ecs::json_to_component(outerCI, &value, reader, diagnostics, policy);
+	};
+
+	const ser::RuntimeJsonPolicy lenient{};
+	ser::RuntimeJsonPolicy strict{};
+	strict.requireAllFields = true;
+	strict.enforceRanges = true;
+	ser::JsonDiagnostics diagnostics;
+
+	// By default an absent field keeps its value and an out-of-range value loads.
+	RuntimeStrictOuter value{1, 50, {2, 3}};
+	CHECK(load("{\"a\":7,\"b\":999}", value, diagnostics, lenient));
+	CHECK_FALSE(diagnostics.has_issues());
+	CHECK(value.a == 7);
+	CHECK(value.b == 999);
+	CHECK(value.inner.x == 2);
+
+	// A strict import names every absent field, nested ones included.
+	value = {1, 50, {2, 3}};
+	CHECK(load("{\"a\":7,\"inner\":{\"y\":4}}", value, diagnostics, strict));
+	CHECK(diagnostics.hasErrors);
+	CHECK(diagnostics.items.size() == 2);
+	bool missingB = false;
+	bool missingInnerX = false;
+	for (const auto& diag: diagnostics.items) {
+		CHECK(diag.reason == ser::JsonDiagReason::MissingField);
+		missingB = missingB || diag.path == "b";
+		missingInnerX = missingInnerX || diag.path == "inner.x";
+	}
+	CHECK(missingB);
+	CHECK(missingInnerX);
+	CHECK(value.a == 7);
+	CHECK(value.inner.y == 4);
+
+	// An empty object is missing every field.
+	CHECK(load("{}", value, diagnostics, strict));
+	uint32_t missing = 0;
+	for (const auto& diag: diagnostics.items)
+		missing += diag.reason == ser::JsonDiagReason::MissingField ? 1U : 0U;
+	CHECK(missing == 3);
+
+	// A strict import refuses a value outside the authored range and leaves the field as it was.
+	value = {1, 50, {2, 3}};
+	CHECK(load("{\"a\":7,\"b\":999,\"inner\":{\"x\":5,\"y\":6}}", value, diagnostics, strict));
+	CHECK(diagnostics.hasErrors);
+	CHECK(diagnostics.items.size() == 1);
+	CHECK(diagnostics.items[0].reason == ser::JsonDiagReason::RangeViolation);
+	CHECK(diagnostics.items[0].path == "b");
+	CHECK(value.b == 50);
+	CHECK(value.inner.x == 5);
+
+	CHECK(load("{\"a\":7,\"b\":9,\"inner\":{\"x\":5,\"y\":6}}", value, diagnostics, strict));
+	CHECK(diagnostics.items.size() == 1);
+	CHECK(value.b == 50);
+
+	// A complete document within range loads without a diagnostic.
+	CHECK(load("{\"a\":7,\"b\":100,\"inner\":{\"x\":5,\"y\":6}}", value, diagnostics, strict));
+	CHECK_FALSE(diagnostics.has_issues());
+	CHECK(value.b == 100);
+}
+
+TEST_CASE("Serialization - runtime json value of the wrong kind names its field") {
+	TestWorld twld;
+	const ecs::RuntimeFieldInit innerFields[] = {
+			{util::str_view("x"), ecs::U32, (uint32_t)offsetof(RuntimeStrictInner, x), 0},
+			{util::str_view("y"), ecs::U32, (uint32_t)offsetof(RuntimeStrictInner, y), 0}};
+	ecs::RuntimeTypeDesc innerSchema{};
+	innerSchema.fields = innerFields;
+	innerSchema.fieldCount = 2;
+	const auto& innerCI = wld.add<RuntimeStrictInner>(innerSchema);
+	const ecs::RuntimeFieldInit outerFields[] = {
+			{util::str_view("a"), ecs::U32, (uint32_t)offsetof(RuntimeStrictOuter, a), 0},
+			{util::str_view("b"), ecs::U32, (uint32_t)offsetof(RuntimeStrictOuter, b), 0},
+			{util::str_view("inner"), innerCI.entity, (uint32_t)offsetof(RuntimeStrictOuter, inner), 0}};
+	ecs::RuntimeTypeDesc outerSchema{};
+	outerSchema.fields = outerFields;
+	outerSchema.fieldCount = 3;
+	const auto& outerCI = wld.add<RuntimeStrictOuter>(outerSchema);
+
+	const auto failsAt = [&](const char* json, util::str_view path) {
+		RuntimeStrictOuter value{};
+		ser::ser_json reader(json, (uint32_t)strlen(json));
+		ser::JsonDiagnostics diagnostics;
+		return !ecs::json_to_component(outerCI, &value, reader, diagnostics) && diagnostics.items.size() == 1 &&
+					 diagnostics.items[0].reason == ser::JsonDiagReason::InvalidJson && diagnostics.items[0].path == path;
+	};
+
+	CHECK(failsAt("{\"a\":\"seven\",\"b\":1,\"inner\":{\"x\":5,\"y\":6}}", "a"));
+	CHECK(failsAt("{\"a\":7,\"b\":1,\"inner\":{\"x\":true,\"y\":6}}", "inner.x"));
+}
+
 TEST_CASE("Serialization - runtime UTF-8 semantic string") {
 	TestWorld twld;
-	const auto stringSemantic = wld.add();
-	wld.name(stringSemantic, "app.semantic.localization-key");
+	const auto stringSemantic = wld.module("app.semantic.localization-key");
 	ecs::RuntimeSequenceAdapter sequenceAdapter{};
 	sequenceAdapter.count = [](void*, const ecs::RuntimeSequenceScope& sequence, uint32_t& count) {
 		if (sequence.data == nullptr || sequence.size != sizeof(gaia::cnt::darray<char>))
@@ -3543,7 +3946,9 @@ TEST_CASE("Serialization - runtime UTF-8 semantic string") {
 	const auto& item = wld.add<RuntimeDynamicString>(stringSchema);
 	const auto manifest = wld.save_runtime_schema_json();
 	CHECK(manifest.find("\"symbol\":\"Runtime_Type_String\"") != BadIndex);
-	CHECK(manifest.find("\"semantic\":{\"name\":\"app.semantic.localization-key\"") != BadIndex);
+	CHECK(
+			manifest.find("\"semantic\":{\"name\":\"localization-key\",\"path\":\"app.semantic.localization-key\"") !=
+			BadIndex);
 	CHECK(manifest.find("\"jsonEncoding\":\"utf8-string\"") != BadIndex);
 	CHECK(manifest.find("\"encoding\":\"utf-8\"") != BadIndex);
 	CHECK(manifest.find("\"resizable\":true") != BadIndex);
@@ -3579,8 +3984,7 @@ TEST_CASE("Serialization - runtime UTF-8 semantic string") {
 
 TEST_CASE("Serialization - validated runtime component patch") {
 	TestWorld twld;
-	const auto nameSemantic = wld.add();
-	wld.name(nameSemantic, "app.semantic.name");
+	const auto nameSemantic = wld.module("app.semantic.name");
 	const ecs::RuntimeFieldInit nestedFields[] = {
 			{util::str_view("value"), ecs::F32, offsetof(RuntimePatchNested, value), 0}};
 	ecs::RuntimeTypeDesc nestedSchema{};
@@ -3622,6 +4026,20 @@ TEST_CASE("Serialization - validated runtime component patch") {
 	CHECK(wld.patch_comp_json(entity, component.entity, "/x", "4.5", diagnostics));
 	CHECK_FALSE(diagnostics.has_issues());
 	CHECK(wld.get<RuntimePatchComponent>(entity).x == doctest::Approx(4.5f));
+
+	// The value view ends before the rest of the buffer, which is not part of the patch.
+	diagnostics.clear();
+	CHECK(wld.patch_comp_json(entity, component.entity, "/x", util::str_view("6.0456789", 3), diagnostics));
+	CHECK_FALSE(diagnostics.has_issues());
+	CHECK(wld.get<RuntimePatchComponent>(entity).x == 6.0f);
+
+	diagnostics.clear();
+	CHECK_FALSE(wld.patch_comp_json(entity, component.entity, "/x", util::str_view("1e0", 2), diagnostics));
+	CHECK(diagnostics.hasErrors);
+	CHECK(wld.get<RuntimePatchComponent>(entity).x == 6.0f);
+
+	diagnostics.clear();
+	CHECK(wld.patch_comp_json(entity, component.entity, "/x", "4.5", diagnostics));
 
 	diagnostics.clear();
 	CHECK(wld.patch_comp_json(entity, component.entity, "/nested/value", "6.5", diagnostics));
@@ -3690,6 +4108,109 @@ TEST_CASE("Serialization - validated runtime component patch") {
 	CHECK(diagnostics.hasErrors);
 	CHECK(diagnostics.items.back().reason == ser::JsonDiagReason::StaleSchema);
 	CHECK(wld.get<RuntimePatchComponent>(entity).x == doctest::Approx(4.5f));
+}
+
+TEST_CASE("Serialization - runtime json pointer read") {
+	TestWorld twld;
+	const ecs::RuntimeFieldInit nestedFields[] = {
+			{util::str_view("value"), ecs::F32, offsetof(RuntimePatchNested, value), 0}};
+	ecs::RuntimeTypeDesc nestedSchema{};
+	nestedSchema.fields = nestedFields;
+	nestedSchema.fieldCount = 1;
+	const auto& nestedType = wld.add<RuntimePatchNested>(nestedSchema);
+
+	ecs::RuntimeFieldInit fields[] = {
+			{util::str_view("x"), ecs::F32, offsetof(RuntimePatchComponent, x), 0},
+			{util::str_view("locked"), ecs::F32, offsetof(RuntimePatchComponent, locked), 0},
+			{util::str_view("hidden"), ecs::F32, offsetof(RuntimePatchComponent, hidden), 0},
+			{util::str_view("nested"), nestedType.entity, offsetof(RuntimePatchComponent, nested), 0},
+			{util::str_view("values"), ecs::F32, offsetof(RuntimePatchComponent, values), 2},
+			{util::str_view("name"), ecs::Char8, offsetof(RuntimePatchComponent, name), 8}};
+	fields[1].flags = ecs::RuntimeFieldFlag_ReadOnly;
+	fields[2].flags = ecs::RuntimeFieldFlag_Hidden;
+	fields[5].jsonEncoding = ecs::RuntimeJsonEncoding::Utf8String;
+	ecs::RuntimeTypeDesc schema{};
+	schema.fields = fields;
+	schema.fieldCount = (uint32_t)(sizeof(fields) / sizeof(fields[0]));
+	const auto& component = wld.add<RuntimePatchComponent>(schema);
+
+	RuntimePatchComponent value{};
+	value.x = 1.5f;
+	value.locked = 2.0f;
+	value.hidden = 9.0f;
+	value.nested.value = 3.25f;
+	value.values[0] = 4.5f;
+	value.values[1] = 5.5f;
+	memcpy(value.name, "gaia", 5);
+
+	ser::JsonDiagnostics diagnostics;
+	const auto reads = [&](util::str_view pointer, util::str_view expected) {
+		ser::ser_json writer;
+		return ecs::component_to_json_at(component, &value, pointer, writer, diagnostics) && writer.str() == expected;
+	};
+
+	CHECK(reads("/x", "1.5"));
+	CHECK(reads("/nested/value", "3.25"));
+	CHECK(reads("/nested", "{\"value\":3.25}"));
+	CHECK(reads("/values", "[4.5,5.5]"));
+	CHECK(reads("/values/1", "5.5"));
+	CHECK(reads("/name", "\"gaia\""));
+	CHECK(reads("/name/1", "\"a\""));
+	// Reading leaves what a patch may not change visible.
+	CHECK(reads("/locked", "2"));
+	CHECK(reads("/hidden", "9"));
+	CHECK_FALSE(diagnostics.has_issues());
+
+	// The whole component, as component_to_json writes it.
+	ser::ser_json whole;
+	CHECK(ecs::component_to_json(component, &value, whole));
+	ser::ser_json root;
+	CHECK(ecs::component_to_json_at(component, &value, "", root, diagnostics));
+	CHECK(root.str() == whole.str());
+
+	const auto refuses = [&](util::str_view pointer, ser::JsonDiagReason reason) {
+		diagnostics.clear();
+		ser::ser_json writer;
+		return !ecs::component_to_json_at(component, &value, pointer, writer, diagnostics) && writer.str().empty() &&
+					 diagnostics.hasErrors && diagnostics.items.back().reason == reason;
+	};
+	CHECK(refuses("/missing", ser::JsonDiagReason::InvalidPatchPath));
+	CHECK(refuses("/values/2", ser::JsonDiagReason::InvalidPatchPath));
+	CHECK(refuses("/x/0", ser::JsonDiagReason::InvalidPatchPath));
+	CHECK(refuses("/~2", ser::JsonDiagReason::InvalidPatchPath));
+	CHECK(refuses("/nested/", ser::JsonDiagReason::InvalidPatchPath));
+	CHECK(refuses("x", ser::JsonDiagReason::InvalidPatchPath));
+
+	SUBCASE("escaped symbolic enum field") {
+		const ecs::RuntimeConstantInit constants[] = {{util::str_view("Idle"), 0}, {util::str_view("Running"), 1}};
+		ecs::ComponentDesc enumDesc{};
+		enumDesc.name = util::str_view("Runtime_Read_Mode");
+		enumDesc.size = sizeof(uint32_t);
+		enumDesc.alig = alignof(uint32_t);
+		enumDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Enum;
+		enumDesc.runtimeType.underlyingType = ecs::U32;
+		enumDesc.runtimeType.constants = constants;
+		enumDesc.runtimeType.constantCount = 2;
+		const auto& mode = wld.add(enumDesc);
+		const ecs::RuntimeFieldInit modeFields[] = {{util::str_view("mode/value"), mode.entity, 0, 0}};
+		ecs::ComponentDesc componentDesc{};
+		componentDesc.name = util::str_view("Runtime_Read_Enum_Component");
+		componentDesc.size = sizeof(uint32_t);
+		componentDesc.alig = alignof(uint32_t);
+		componentDesc.runtimeType.fields = modeFields;
+		componentDesc.runtimeType.fieldCount = 1;
+		const auto& modeComponent = wld.add(componentDesc);
+
+		const uint32_t running = 1;
+		ser::RuntimeJsonPolicy policy{};
+		policy.symbolicEnums = true;
+		ser::ser_json symbolic;
+		CHECK(ecs::component_to_json_at(modeComponent, &running, "/mode~1value", symbolic, diagnostics, policy));
+		CHECK(symbolic.str() == "\"Running\"");
+		ser::ser_json numeric;
+		CHECK(ecs::component_to_json_at(modeComponent, &running, "/mode~1value", numeric, diagnostics));
+		CHECK(numeric.str() == "1");
+	}
 }
 
 TEST_CASE("Serialization - validated runtime patch storage paths") {
@@ -3905,3 +4426,89 @@ TEST_CASE("Serialization - validated runtime patch storage paths") {
 		CHECK(wld.get<RuntimeRejectingOpaque>(entity).value == doctest::Approx(1.0f));
 	}
 }
+
+#if GAIA_USE_SAFE_ENTITY
+TEST_CASE("Serialization - entities referenced by SafeEntity") {
+	auto reuses_id = [](ecs::World& w, ecs::Entity entity) {
+		for (uint32_t i = 0; i < 64; ++i) {
+			if (w.add().id() == entity.id())
+				return true;
+		}
+		return false;
+	};
+
+	// how: 0 = held, 1 = held with a deferred del(), 2 = held and deleted by a cleanup rule
+	for (uint32_t how = 0; how < 3; ++how) {
+		ser::bin_stream buffer;
+		ecs::Entity e;
+		{
+			ecs::World in;
+			e = in.add();
+			const auto parent = in.add();
+			const ecs::SafeEntity held(in, e);
+			if (how == 1)
+				in.del(e);
+			else if (how == 2) {
+				in.child(e, parent);
+				in.del(parent);
+			}
+			in.update();
+			CHECK(in.valid(e) == (how != 2));
+
+			in.set_serializer(buffer);
+			in.save();
+		}
+
+		TestWorld twld;
+		CHECK(wld.load(buffer));
+		// SafeEntity handles do not survive a load. The world's own reference is all that is left.
+		if (how != 2) {
+			CHECK(wld.valid(e));
+			wld.del(e);
+		}
+		twld.update();
+		CHECK_FALSE(wld.valid(e));
+		CHECK(reuses_id(wld, e));
+	}
+
+	SUBCASE("pair whose endpoint a cleanup rule deleted") {
+		ser::bin_stream buffer;
+		ecs::Entity rel;
+		ecs::Entity tgt;
+		ecs::Entity src;
+		{
+			ecs::World in;
+			const auto parent = in.add();
+			rel = in.add();
+			tgt = in.add();
+			src = in.add();
+			in.add(src, ecs::Pair(rel, tgt));
+			in.child(rel, parent);
+			const ecs::SafeEntity held(in, ecs::Pair(rel, tgt));
+			in.del(parent);
+			in.update();
+			CHECK_FALSE(in.valid(rel));
+
+			in.set_serializer(buffer);
+			in.save();
+		}
+
+		TestWorld twld;
+		CHECK(wld.load(buffer));
+		twld.update();
+		CHECK_FALSE(wld.valid(rel));
+		CHECK(wld.valid(tgt));
+		CHECK(wld.valid(src));
+		CHECK_FALSE(wld.has(src, ecs::Pair(rel, tgt)));
+
+		ecs::Entity fresh = ecs::EntityBad;
+		for (uint32_t i = 0; i < 64 && fresh == ecs::EntityBad; ++i) {
+			const auto candidate = wld.add();
+			if (candidate.id() == rel.id())
+				fresh = candidate;
+		}
+		CHECK(fresh != ecs::EntityBad);
+		CHECK_FALSE(wld.has(src, ecs::Pair(fresh, tgt)));
+	}
+}
+#endif

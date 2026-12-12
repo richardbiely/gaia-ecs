@@ -141,6 +141,25 @@ namespace {
 		}
 	}
 
+	struct OverAlignedTag {};
+	struct OverAlignedByte {
+		uint8_t value;
+	};
+	struct alignas(16) OverAligned16 {
+		float x, y, z, w;
+	};
+	struct alignas(64) OverAligned64 {
+		uint32_t value;
+	};
+	struct alignas(std::max_align_t) OverAlignedSparse {
+		GAIA_STORAGE(Sparse);
+		uint32_t value;
+	};
+
+	bool is_aligned_to(const void* ptr, uintptr_t alig) {
+		return (uintptr_t)ptr % alig == 0;
+	}
+
 	void expect_unique_direct_ids(const ecs::World& world, ecs::Entity entity, const cnt::darray<ecs::Entity>& ids) {
 		expect_unique_ids(ids);
 		GAIA_FOR_((uint32_t)ids.size(), idx) {
@@ -270,6 +289,108 @@ TEST_CASE("Sparse storage - table transitions do not construct sparse payloads i
 		CHECK(wld.valid(e));
 		CHECK(wld.get<Position>(e).x == doctest::Approx(1.0f));
 		CHECK(wld.get<Acceleration>(e).z == doctest::Approx(6.0f));
+	}
+}
+
+TEST_CASE("Sparse storage - tag queries stay consistent through archetype churn") {
+	TestWorld twld;
+	(void)wld.add<Empty>();
+	(void)wld.add<Position>();
+	(void)wld.add<SparseHeaderFill>();
+
+	uint32_t rounds = 16;
+	uint32_t batchSize = 64;
+	SUBCASE("Ordinary archetype cache") {}
+	SUBCASE("Flattened chunk cache") {
+		rounds = 2;
+		batchSize = 2048;
+	}
+
+	cnt::sarray<ecs::Entity, 11> shapeTags;
+	for (uint32_t i = 0; i < shapeTags.size(); ++i)
+		shapeTags[i] = wld.add();
+	cnt::darray<ecs::Entity> live;
+	auto retained = wld.query().all<Empty>();
+	auto uncached = wld.uquery().all<Empty>();
+
+	auto checkQuery = [&](ecs::Query& query) {
+		uint32_t expected = 0;
+		for (uint32_t i = 0; i < live.size(); ++i) {
+			if (wld.has<Empty>(live[i]) && wld.enabled(live[i]))
+				++expected;
+		}
+
+		uint32_t count = 0;
+		query.each([&](ecs::Entity entity) {
+			CHECK(entity != ecs::Core);
+			const bool valid = wld.valid(entity);
+			CHECK(valid);
+			if (!valid)
+				return;
+			CHECK(wld.has<Empty>(entity));
+			CHECK(wld.enabled(entity));
+			const bool hasPosition = wld.has<Position>(entity);
+			CHECK(hasPosition);
+			if (hasPosition)
+				CHECK(wld.get<Position>(entity).x == doctest::Approx((float)entity.id()));
+			++count;
+		});
+		CHECK(count == expected);
+		CHECK(query.count() == expected);
+		CHECK(query.empty() == (expected == 0));
+
+		count = 0;
+		query.each([&](ecs::Iter& it) {
+			const auto entities = it.view<ecs::Entity>();
+			for (uint32_t i = 0; i < it.size(); ++i) {
+				CHECK(entities[i] != ecs::Core);
+				CHECK(wld.has<Empty>(entities[i]));
+				++count;
+			}
+		});
+		CHECK(count == expected);
+	};
+	auto check = [&]() {
+		checkQuery(retained);
+		checkQuery(uncached);
+		auto fresh = wld.query().all<Empty>();
+		checkQuery(fresh);
+	};
+
+	check();
+	for (uint32_t round = 0; round < rounds; ++round) {
+		for (uint32_t i = 0; i < batchSize; ++i) {
+			const auto entity = wld.add();
+			live.push_back(entity);
+			if ((i & 1) == 0)
+				wld.add<SparseHeaderFill>(entity);
+			wld.add<Empty>(entity);
+			wld.add<Position>(entity, {(float)entity.id(), 2.0f, 3.0f});
+			for (uint32_t bit = 0; bit < shapeTags.size(); ++bit) {
+				if ((i & (1U << bit)) != 0)
+					wld.add(entity, shapeTags[bit]);
+			}
+			if ((i & 1) != 0)
+				wld.add<SparseHeaderFill>(entity);
+		}
+		check();
+
+		for (uint32_t i = 0; i < live.size(); ++i) {
+			if ((i & 3) == 0)
+				wld.del<Empty>(live[i]);
+			if ((i & 3) == 1)
+				wld.enable(live[i], false);
+		}
+		check();
+
+		for (uint32_t i = 0; i < live.size(); ++i)
+			wld.del(live[i]);
+		live.clear();
+		check();
+		// Expire empty chunks and archetypes while the queries retain their previous matches.
+		for (uint32_t tick = 0; tick < 32; ++tick)
+			wld.frame_cleanup();
+		check();
 	}
 }
 
@@ -2743,5 +2864,101 @@ TEST_CASE("World ids enumeration") {
 		CHECK(contains_id(ids, (ecs::Entity)ecs::Pair(ecs::Is, prefab)));
 		CHECK(wld.has(instance, position));
 		CHECK_FALSE(wld.has_direct(instance, position));
+	}
+}
+
+TEST_CASE("Component storage alignment matches alignof") {
+	// Natural alignment is kept as-is, small types are not padded to pointer size.
+	static_assert(mem::auto_view_policy<OverAlignedByte>::Alignment == 1);
+	static_assert(mem::auto_view_policy<uint16_t>::Alignment == alignof(uint16_t));
+	static_assert(mem::auto_view_policy<OverAligned16>::Alignment == 16);
+	static_assert(mem::auto_view_policy<OverAligned64>::Alignment == 64);
+	static_assert(mem::auto_view_policy<OverAlignedTag>::Alignment == 0);
+
+	TestWorld twld;
+	CHECK(wld.add<OverAligned16>().comp.alig() == 16);
+	CHECK(wld.add<OverAligned64>().comp.alig() == 64);
+}
+
+TEST_CASE("Over-aligned table components stay aligned across archetype moves") {
+	TestWorld twld;
+
+	// Each add moves the entity to a new archetype. The 1-byte column ahead of
+	// the over-aligned ones forces padding in every layout.
+	constexpr uint32_t N = 100;
+	cnt::darray<ecs::Entity> entities;
+	GAIA_FOR(N) {
+		const auto e = wld.add();
+		wld.add<OverAlignedByte>(e, {(uint8_t)i});
+		wld.add<OverAligned16>(e, {(float)i, 2.0f, 3.0f, 4.0f});
+		wld.add<OverAligned64>(e, {i});
+		wld.add<OverAlignedTag>(e);
+		entities.push_back(e);
+	}
+
+	GAIA_FOR(N) {
+		const auto e = entities[i];
+		const auto& v16 = wld.get<OverAligned16>(e);
+		const auto& v64 = wld.get<OverAligned64>(e);
+		CHECK(is_aligned_to(&v16, alignof(OverAligned16)));
+		CHECK(is_aligned_to(&v64, alignof(OverAligned64)));
+		CHECK(v16.x == doctest::Approx((float)i));
+		CHECK(v16.w == doctest::Approx(4.0f));
+		CHECK(v64.value == i);
+		CHECK(wld.get<OverAlignedByte>(e).value == (uint8_t)i);
+	}
+
+	// Moving back out of the over-aligned archetypes keeps the remaining data intact.
+	GAIA_FOR(N) {
+		const auto e = entities[i];
+		wld.del<OverAlignedByte>(e);
+		const auto& v64 = wld.get<OverAligned64>(e);
+		CHECK(is_aligned_to(&v64, alignof(OverAligned64)));
+		CHECK(v64.value == i);
+	}
+}
+
+TEST_CASE("Over-aligned sparse component is aligned") {
+	TestWorld twld;
+
+	cnt::darray<ecs::Entity> entities;
+	GAIA_FOR(100) {
+		const auto e = wld.add();
+		wld.add<OverAlignedByte>(e, {(uint8_t)i});
+		wld.add<OverAlignedSparse>(e, {i});
+		entities.push_back(e);
+	}
+
+	GAIA_FOR(100) {
+		const auto& value = wld.get<OverAlignedSparse>(entities[i]);
+		CHECK(is_aligned_to(&value, alignof(OverAlignedSparse)));
+		CHECK(value.value == i);
+	}
+}
+
+TEST_CASE("Over-aligned runtime table component stays aligned across archetype moves") {
+	TestWorld twld;
+
+	constexpr uint32_t Alig = 32;
+	const auto& item = add_runtime_component(wld, "Runtime_OverAligned32", Alig, ecs::DataStorageType::Table, Alig);
+	CHECK(item.comp.alig() == Alig);
+
+	cnt::darray<ecs::Entity> entities;
+	GAIA_FOR(100) {
+		const auto e = wld.add();
+		wld.add<OverAlignedByte>(e, {(uint8_t)i});
+		uint8_t payload[Alig]{};
+		payload[0] = (uint8_t)i;
+		CHECK(wld.add_raw(e, item.entity, payload, Alig));
+		entities.push_back(e);
+	}
+
+	GAIA_FOR(100) {
+		const auto view = wld.get_raw(entities[i], item.entity);
+		CHECK(view.valid());
+		if (!view.valid())
+			continue;
+		CHECK(is_aligned_to(view.data, Alig));
+		CHECK(((const uint8_t*)view.data)[0] == (uint8_t)i);
 	}
 }

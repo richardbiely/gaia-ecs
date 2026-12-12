@@ -120,6 +120,8 @@ namespace gaia {
 			cnt::map<QueryLookupKey, QueryInfo*> m_pCache;
 			//! QueryInfo records are kept in paged storage so growth does not relocate live queries.
 			cnt::paged_ilist<QueryInfo, QueryHandle> m_queryArr;
+			//! Lifetime of the world's query state, independent of recycled slot generations.
+			uint64_t m_epoch = 0;
 
 			//! Entity -> query mapping
 			cnt::map<EntityLookupKey, cnt::darray<QueryHandle>> m_entityToQuery;
@@ -171,6 +173,7 @@ namespace gaia {
 
 			//! Removes every cached query and clears all reverse indices.
 			void clear() {
+				++m_epoch;
 				m_pCache.clear();
 				m_queryArr.clear();
 				m_entityToQuery.clear();
@@ -185,6 +188,12 @@ namespace gaia {
 				m_createQueryHandleStamp = 1;
 				for (auto& cnt: m_createQuerySelectorCnt)
 					cnt = 0;
+			}
+
+			//! Returns the lifetime of the current query state.
+			//! \return Epoch advanced whenever clear() invalidates all queries.
+			GAIA_NODISCARD uint64_t epoch() const {
+				return m_epoch;
 			}
 
 			//! Clears only the reverse indices that keep raw archetype pointers alive.
@@ -573,6 +582,12 @@ namespace gaia {
 				if (hasAnyPair && needsAnyPairWildcardSelectors)
 					add_create_query_handles(Pair(All, All), handles);
 
+				// Queries selecting a base also match archetypes that store a derived component
+				if (const auto* pBases = pArchetype->base_index()) {
+					for (const auto base: pBases->bases)
+						add_create_query_handles(base, handles);
+				}
+
 				for (const auto& candidate: handles) {
 					auto* pInfo = try_get(candidate.handle);
 					if (pInfo == nullptr || pInfo->refs() == 0)
@@ -897,8 +912,10 @@ namespace gaia {
 			//! \return True on first visit in the current pass.
 			GAIA_NODISCARD bool mark_create_query_handle(QueryHandle handle) {
 				const auto handleId = (uint32_t)handle.id();
+				// darray::resize() leaves trivial types uninitialized. Zero-fill new slots explicitly,
+				// otherwise recycled heap memory may already hold the current stamp and the query gets skipped.
 				if (handleId >= m_createQueryHandleStampById.size())
-					m_createQueryHandleStampById.resize(handleId + 1);
+					m_createQueryHandleStampById.resize(handleId + 1, 0U, cnt::ResizePolicy::Scale);
 
 				auto& stamp = m_createQueryHandleStampById[handleId];
 				if (stamp == m_createQueryHandleStamp)

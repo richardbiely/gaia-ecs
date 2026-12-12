@@ -5,7 +5,9 @@
 
 #if GAIA_PLATFORM_WINDOWS
 	#include <cstdio>
-	#include <windows.h>
+	#include <cstdlib>
+
+	#include "gaia/mt/win32.h"
 #endif
 
 #define GAIA_THREAD_OFF 0
@@ -63,18 +65,6 @@
 
 namespace gaia {
 	namespace mt {
-#if GAIA_PLATFORM_WINDOWS
-		extern "C" typedef HRESULT(WINAPI* TOSApiFunc_SetThreadDescription)(HANDLE, PCWSTR);
-
-	#pragma pack(push, 8)
-		typedef struct tagTHREADNAME_INFO {
-			DWORD dwType; // Must be 0x1000.
-			LPCSTR szName; // Pointer to name (in user addr space).
-			DWORD dwThreadID; // Thread ID (-1=caller thread).
-			DWORD dwFlags; // Reserved for future use, must be zero.
-		} THREADNAME_INFO;
-	#pragma pack(pop)
-#endif
 
 		namespace detail {
 			//! Worker context for threads allocated by our thread pool
@@ -102,7 +92,7 @@ namespace gaia {
 			//! Array of worker threads
 			cnt::sarray_ext<GAIA_THREAD, MaxWorkers> m_workers;
 			//! Array of data associated with workers
-			GAIA_ALIGNAS(128) cnt::sarray_ext<ThreadCtx, MaxWorkers> m_workersCtx;
+			alignas(128) cnt::sarray_ext<ThreadCtx, MaxWorkers> m_workersCtx;
 			//! Global job queue
 			MpmcQueue<JobHandle, 1024> m_jobQueue[JobPriorityCnt];
 			//! Global queue for background jobs that may span multiple frames.
@@ -134,6 +124,23 @@ namespace gaia {
 			//! \note Job storage uses a fixed page table for the full handle range, so adding a job while
 			//! unrelated background jobs are running does not move existing job containers.
 			GAIA_PROF_MUTEX(SpinLock, m_jobAllocMtx);
+
+#if GAIA_ECS_TEST_HOOKS
+		public:
+			//! Test hook invoked right before a finished job publishes its Done state.
+			//! Lets tests stall a job inside that window to check what other threads may observe.
+			inline static void (*s_testBeforeFinalize)(JobHandle jobHandle) = nullptr;
+#endif
+
+		private:
+			//! Calls the test hook installed in s_testBeforeFinalize. Does nothing outside test builds.
+			//! \param jobHandle Job about to publish its Done state.
+			static void test_before_finalize([[maybe_unused]] JobHandle jobHandle) {
+#if GAIA_ECS_TEST_HOOKS
+				if (s_testBeforeFinalize != nullptr)
+					s_testBeforeFinalize(jobHandle);
+#endif
+			}
 
 		private:
 			ThreadPool() {
@@ -418,43 +425,92 @@ namespace gaia {
 				if (!m_jobManager.release_parallel_callback_ref(handle))
 					return;
 
-				auto& mtx = GAIA_PROF_EXTRACT_MUTEX(m_jobAllocMtx);
-				core::lock_scope lock(mtx);
-				GAIA_PROF_LOCK_MARK(m_jobAllocMtx);
+				// Destroyed once the lock is released so the callback's destructor may use the thread pool.
+				JobArgsFunc callback;
+				{
+					auto& mtx = GAIA_PROF_EXTRACT_MUTEX(m_jobAllocMtx);
+					core::lock_scope lock(mtx);
+					GAIA_PROF_LOCK_MARK(m_jobAllocMtx);
 
-				m_jobManager.free_parallel_callback(handle);
+					callback = m_jobManager.free_parallel_callback(handle);
+				}
 			}
 
 			void release_job(JobHandle jobHandle) {
-				auto& mtx = GAIA_PROF_EXTRACT_MUTEX(m_jobAllocMtx);
-				core::lock_scope lock(mtx);
-				GAIA_PROF_LOCK_MARK(m_jobAllocMtx);
+				// run() already ended the callable's lifetime. What is left, a trivially destructible callable or heap
+				// storage, is released once the lock is released.
+				JobFunc func;
+				{
+					auto& mtx = GAIA_PROF_EXTRACT_MUTEX(m_jobAllocMtx);
+					core::lock_scope lock(mtx);
+					GAIA_PROF_LOCK_MARK(m_jobAllocMtx);
 
-				m_jobManager.free_job(jobHandle);
+					func = m_jobManager.free_job(jobHandle);
+				}
+			}
+
+			//! Creates the job callable that runs items [\a idxStart, \a idxEnd) of the shared parallel callback
+			//! \a callbackHandle and then drops this job's reference to it.
+			//! \param callbackHandle Shared callback of the parallel job.
+			//! \param idxStart First item index processed by the job.
+			//! \param idxEnd One-past-the-last item index processed by the job.
+			//! \return Callable stored inline in the job.
+			GAIA_NODISCARD JobFunc
+			parallel_group_func(ParallelCallbackHandle callbackHandle, uint32_t idxStart, uint32_t idxEnd) {
+				auto func = [this, callbackHandle, idxStart, idxEnd]() {
+					JobArgs args;
+					args.idxStart = idxStart;
+					args.idxEnd = idxEnd;
+					m_jobManager.invoke_parallel_callback(callbackHandle, args);
+					release_parallel_callback(callbackHandle);
+				};
+				static_assert(JobFunc::stores_inline<decltype(func)>(), "Parallel group jobs must not allocate");
+				return JobFunc(GAIA_MOV(func));
+			}
+
+			//! Creates the job callable that runs items [\a idxStart, \a idxEnd) of the non-owning parallel job \a job.
+			//! \param job Non-owning parallel job descriptor.
+			//! \param idxStart First item index processed by the job.
+			//! \param idxEnd One-past-the-last item index processed by the job.
+			//! \return Callable stored inline in the job.
+			GAIA_NODISCARD static JobFunc parallel_group_func(const JobParallelRef& job, uint32_t idxStart, uint32_t idxEnd) {
+				auto func = [pCtx = job.pCtx, invoke = job.invoke, idxStart, idxEnd]() {
+					JobArgs args;
+					args.idxStart = idxStart;
+					args.idxEnd = idxEnd;
+					invoke(pCtx, args);
+				};
+				static_assert(JobFunc::stores_inline<decltype(func)>(), "Parallel group jobs must not allocate");
+				return JobFunc(GAIA_MOV(func));
 			}
 
 		public:
 			//! Deletes a job handle \a jobHandle from the threadpool.
+			//! The job's callable, and everything it captured, is destroyed on the calling thread.
 			//! \param jobHandle Completed or clear job to delete.
 			//! \warning Job handle must not be used by any worker thread and can not be used
 			//!          by any active job handles as a dependency.
 			void del([[maybe_unused]] JobHandle jobHandle) {
 				GAIA_ASSERT(jobHandle != (JobHandle)JobNull_t{});
 
-				auto& mtx = GAIA_PROF_EXTRACT_MUTEX(m_jobAllocMtx);
-				core::lock_scope lock(mtx);
-				GAIA_PROF_LOCK_MARK(m_jobAllocMtx);
-				if (!m_jobManager.valid(jobHandle))
-					return;
+				// Destroyed once the lock is released so the callable's destructor may use the thread pool.
+				JobFunc func;
+				{
+					auto& mtx = GAIA_PROF_EXTRACT_MUTEX(m_jobAllocMtx);
+					core::lock_scope lock(mtx);
+					GAIA_PROF_LOCK_MARK(m_jobAllocMtx);
+					if (!m_jobManager.valid(jobHandle))
+						return;
 
 #if GAIA_ASSERT_ENABLED
-				{
-					const auto& jobData = m_jobManager.data(jobHandle);
-					GAIA_ASSERT(jobData.state == 0 || m_jobManager.done(jobData));
-				}
+					{
+						const auto& jobData = m_jobManager.data(jobHandle);
+						GAIA_ASSERT(jobData.state == 0 || m_jobManager.done(jobData));
+					}
 #endif
 
-				m_jobManager.free_job(jobHandle);
+					func = m_jobManager.free_job(jobHandle);
+				}
 			}
 
 			//! Pushes \a jobHandles into the internal queue so worker threads
@@ -657,22 +713,25 @@ namespace gaia {
 				// the reason for that is so let's stay silent.
 				if (jobs == 1) {
 					const uint32_t groupJobIdxEnd = groupSize < itemsToProcess ? groupSize : itemsToProcess;
-					auto groupFunc = GAIA_MOV(job.func);
-					auto groupJobFunc = [func = GAIA_MOV(groupFunc), groupJobIdxEnd]() mutable {
+					// The only job owns the callback directly. The closure is larger than JobFunc::InlineSize, so it is
+					// allocated on the general heap and destroyed by the worker once the job ran. That is cheaper than a
+					// shared callback record, which would take the job allocation lock twice.
+					auto groupJobFunc = [func = GAIA_MOV(job.func), groupJobIdxEnd]() {
 						JobArgs args;
 						args.idxStart = 0;
 						args.idxEnd = groupJobIdxEnd;
 						func(args);
 					};
-
 					auto handle = add(Job{GAIA_MOV(groupJobFunc), prio, JobCreationFlags::Default});
 					submit(handle);
 					return handle;
 				}
 
-				// Multiple jobs need to be parallelized.
-				// Create a sync job and assign it as their dependency.
+				// Multiple jobs need to be parallelized. They share the callback through the callback pool. The last job
+				// to finish with it destroys it, before that job is reported done. Each job stores only an inline callable.
 				auto callbackHandle = add_parallel_callback(GAIA_MOV(job.func), jobs);
+
+				// Create a sync job and assign it as their dependency.
 
 				auto* pHandles = (JobHandle*)alloca(sizeof(JobHandle) * (jobs + 1));
 				std::span<JobHandle> handles(pHandles, jobs + 1);
@@ -690,16 +749,8 @@ namespace gaia {
 					const uint32_t groupJobIdxEnd =
 							core::get_min(groupSize, itemsToProcess - groupJobIdxStart) + groupJobIdxStart;
 
-					auto groupJobFunc = [this, callbackHandle, groupJobIdxStart, groupJobIdxEnd]() {
-						JobArgs args;
-						args.idxStart = groupJobIdxStart;
-						args.idxEnd = groupJobIdxEnd;
-						m_jobManager.invoke_parallel_callback(callbackHandle, args);
-						release_parallel_callback(callbackHandle);
-					};
-
 					auto& jobData = m_jobManager.data(pHandles[jobIndex]);
-					jobData.func = util::SmallFunc::create(GAIA_MOV(groupJobFunc));
+					jobData.func = parallel_group_func(callbackHandle, groupJobIdxStart, groupJobIdxEnd);
 					jobData.prio = prio;
 				}
 				// Sync job
@@ -752,16 +803,7 @@ namespace gaia {
 
 				if (jobs == 1) {
 					const uint32_t groupJobIdxEnd = groupSize < itemsToProcess ? groupSize : itemsToProcess;
-					auto* pCtx = job.pCtx;
-					auto invoke = job.invoke;
-					auto groupJobFunc = [pCtx, invoke, groupJobIdxEnd]() {
-						JobArgs args;
-						args.idxStart = 0;
-						args.idxEnd = groupJobIdxEnd;
-						invoke(pCtx, args);
-					};
-
-					auto handle = add(Job{GAIA_MOV(groupJobFunc), prio, JobCreationFlags::Default});
+					auto handle = add(Job{parallel_group_func(job, 0, groupJobIdxEnd), prio, JobCreationFlags::Default});
 					submit(handle);
 					return handle;
 				}
@@ -781,17 +823,8 @@ namespace gaia {
 					const uint32_t groupJobIdxEnd =
 							core::get_min(groupSize, itemsToProcess - groupJobIdxStart) + groupJobIdxStart;
 
-					auto* pCtx = job.pCtx;
-					auto invoke = job.invoke;
-					auto groupJobFunc = [pCtx, invoke, groupJobIdxStart, groupJobIdxEnd]() {
-						JobArgs args;
-						args.idxStart = groupJobIdxStart;
-						args.idxEnd = groupJobIdxEnd;
-						invoke(pCtx, args);
-					};
-
 					auto& jobData = m_jobManager.data(pHandles[jobIndex]);
-					jobData.func = util::SmallFunc::create(GAIA_MOV(groupJobFunc));
+					jobData.func = parallel_group_func(job, groupJobIdxStart, groupJobIdxEnd);
 					jobData.prio = prio;
 				}
 				{
@@ -802,6 +835,22 @@ namespace gaia {
 				dep(handles.subspan(0, jobs), pHandles[jobs]);
 				submit(handles);
 				return pHandles[jobs];
+			}
+
+			//! Checks whether \a jobHandle finished executing, without waiting and without running any job.
+			//! Once it returns true, everything the job wrote is visible to the calling thread. This lets the main
+			//! thread poll multi-frame background work once per frame and collect it when it is ready.
+			//! \param jobHandle A ManualDelete job that was submitted and not deleted yet. An automatically deleted
+			//!                  job releases its handle when it finishes, so it can not be polled.
+			//! \return True when the job is done.
+			//! \warning Must be called from the effective main thread.
+			GAIA_NODISCARD bool done(JobHandle jobHandle) const {
+				GAIA_ASSERT(main_thread());
+				GAIA_ASSERT(jobHandle != (JobHandle)JobNull_t{});
+
+				const auto& jobData = m_jobManager.data(jobHandle);
+				GAIA_ASSERT(jobData.data.gen == jobHandle.gen());
+				return JobManager::done(jobData);
 			}
 
 			//! Wait until a job associated with the jobHandle finishes executing.
@@ -902,19 +951,24 @@ namespace gaia {
 					++cpuIndex;
 				}
 #elif GAIA_PLATFORM_WINDOWS
-				DWORD length = 0;
+				const auto getProcessorInfo =
+						win32::kernel32_func<win32::GetLogicalProcessorInformationExFunc>("GetLogicalProcessorInformationEx");
+				if (getProcessorInfo == nullptr)
+					return 0;
+
+				unsigned long length = 0;
 
 				// First, determine required buffer size
-				if (!GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &length))
+				if (!getProcessorInfo(win32::RelationProcessorCore, nullptr, &length))
 					return 0;
 
 				// Allocate enough memory
-				auto* pBuffer = (SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*)malloc(length);
+				auto* pBuffer = (char*)malloc(length);
 				if (pBuffer == nullptr)
 					return 0;
 
 				// Retrieve the data
-				if (!GetLogicalProcessorInformationEx(RelationProcessorCore, pBuffer, &length)) {
+				if (!getProcessorInfo(win32::RelationProcessorCore, pBuffer, &length)) {
 					free(pBuffer);
 					return 0;
 				}
@@ -932,15 +986,22 @@ namespace gaia {
 				// On homogenous architectures, the value is always 0 so rather than calculating the number of efficiency
 				// cores, we would calculate the number of performance cores. For the sake of correctness, if all cores return
 				// 0, we use 0 for the number of efficiency cores.
-				for (char* ptr = (char*)pBuffer; ptr < (char*)pBuffer + length;
-						 ptr += ((SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*)ptr)->Size) {
-					auto* entry = (SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*)ptr;
-					if (entry->Relationship == RelationProcessorCore) {
-						if (entry->Processor.EfficiencyClass == 0)
+				// Each SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX entry starts with its relationship and its size.
+				for (const char* ptr = pBuffer; ptr < pBuffer + length;) {
+					int relationship = 0;
+					unsigned long size = 0;
+					memcpy(&relationship, ptr, sizeof(relationship));
+					memcpy(&size, ptr + sizeof(relationship), sizeof(size));
+					if (size == 0)
+						break;
+					if (relationship == win32::RelationProcessorCore) {
+						const auto efficiencyClass = (uint8_t)ptr[win32::ProcessorInfoEfficiencyClassOffset];
+						if (efficiencyClass == 0)
 							++efficiencyCores;
 						else
 							++heterogenousCnt;
 					}
+					ptr += size;
 				}
 
 				if (heterogenousCnt == 0)
@@ -1149,26 +1210,30 @@ namespace gaia {
 
 			void set_thread_priority([[maybe_unused]] uint32_t workerIdx, [[maybe_unused]] JobPriority priority) {
 #if GAIA_PLATFORM_WINDOWS
-				HANDLE nativeHandle = (HANDLE)m_workers[workerIdx - 1].native_handle();
+				void* nativeHandle = (void*)m_workers[workerIdx - 1].native_handle();
 
-				THREAD_POWER_THROTTLING_STATE state{};
-				state.Version = THREAD_POWER_THROTTLING_CURRENT_VERSION;
+				const auto setThreadInfo = win32::kernel32_func<win32::SetThreadInformationFunc>("SetThreadInformation");
+				if (setThreadInfo == nullptr)
+					return;
+
+				win32::ThreadPowerThrottlingState state{};
+				state.Version = win32::ThreadPowerThrottlingCurrentVersion;
 				if (priority == JobPriority::High) {
 					// HighQoS
 					// Turn EXECUTION_SPEED throttling off.
 					// ControlMask selects the mechanism and StateMask is set to zero as mechanisms should be turned off.
-					state.ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED;
+					state.ControlMask = win32::ThreadPowerThrottlingExecutionSpeed;
 					state.StateMask = 0;
 				} else {
 					// EcoQoS
 					// Turn EXECUTION_SPEED throttling on.
 					// ControlMask selects the mechanism and StateMask declares which mechanism should be on or off.
-					state.ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED;
-					state.StateMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED;
+					state.ControlMask = win32::ThreadPowerThrottlingExecutionSpeed;
+					state.StateMask = win32::ThreadPowerThrottlingExecutionSpeed;
 				}
 
-				BOOL ret = SetThreadInformation(nativeHandle, ThreadPowerThrottling, &state, sizeof(state));
-				if (ret != TRUE) {
+				const int ret = setThreadInfo(nativeHandle, win32::ThreadPowerThrottling, &state, sizeof(state));
+				if (ret == 0) {
 					GAIA_LOG_W("SetThreadInformation failed for thread %u", workerIdx);
 					return;
 				}
@@ -1225,37 +1290,18 @@ namespace gaia {
 				GAIA_STRFMT(threadName, 16, "worker_%s_%u", workerKind, workerIdx);
 				GAIA_PROF_THREAD_NAME(threadName);
 #elif GAIA_PLATFORM_WINDOWS
-				auto nativeHandle = (HANDLE)m_workers[workerIdx - 1].native_handle();
+				void* nativeHandle = (void*)m_workers[workerIdx - 1].native_handle();
 				const wchar_t* workerKindW = background ? L"BG" : prio == JobPriority::High ? L"HI" : L"LO";
 
-				TOSApiFunc_SetThreadDescription pSetThreadDescFunc = nullptr;
-				if (auto* pModule = GetModuleHandleA("kernel32.dll")) {
-					auto* pFunc = GetProcAddress(pModule, "SetThreadDescription");
-					pSetThreadDescFunc = reinterpret_cast<TOSApiFunc_SetThreadDescription>(reinterpret_cast<void*>(pFunc));
-				}
+				const auto pSetThreadDescFunc = win32::kernel32_func<win32::SetThreadDescriptionFunc>("SetThreadDescription");
 				if (pSetThreadDescFunc != nullptr) {
 					wchar_t threadName[16]{};
 					swprintf_s(threadName, L"worker_%s_%u", workerKindW, workerIdx);
 
-					auto hr = pSetThreadDescFunc(nativeHandle, threadName);
-					if (FAILED(hr)) {
+					const long hr = pSetThreadDescFunc(nativeHandle, threadName);
+					if (hr < 0) {
 						GAIA_LOG_W("Issue setting name for worker %s thread %u!", workerKind, workerIdx);
 					}
-				} else {
-	#if defined _MSC_VER
-					char threadName[16]{};
-					GAIA_STRFMT(threadName, 16, "worker_%s_%u", workerKind, workerIdx);
-
-					THREADNAME_INFO info{};
-					info.dwType = 0x1000;
-					info.szName = threadName;
-					info.dwThreadID = GetThreadId(nativeHandle);
-
-					__try {
-						RaiseException(0x406D1388, 0, sizeof(info) / sizeof(ULONG_PTR), (ULONG_PTR*)&info);
-					} __except (EXCEPTION_EXECUTE_HANDLER) {
-					}
-	#endif
 				}
 #elif GAIA_PLATFORM_APPLE
 				char threadName[16]{};
@@ -1266,9 +1312,12 @@ namespace gaia {
 #elif GAIA_PLATFORM_LINUX || GAIA_PLATFORM_FREEBSD
 				auto nativeHandle = m_workers[workerIdx - 1];
 
-				char threadName[16]{};
-				GAIA_STRFMT(threadName, 16, "worker_%s_%u", workerKind, workerIdx);
+				// Linux limits thread names to 15 characters plus the terminator. Format the full name
+				// and cut it explicitly, so the limit is not left to a silently truncating snprintf.
+				char threadName[32]{};
+				GAIA_STRFMT(threadName, 32, "worker_%s_%u", workerKind, workerIdx);
 				GAIA_PROF_THREAD_NAME(threadName);
+				threadName[15] = 0;
 				auto ret = pthread_setname_np(nativeHandle, threadName);
 				if (ret != 0)
 					GAIA_LOG_W("Issue setting name for worker %s thread %u!", workerKind, workerIdx);
@@ -1520,37 +1569,28 @@ namespace gaia {
 				return (jobData.flags & JobCreationFlags::Background) != 0U;
 			}
 
-			uint32_t signal_edges(JobContainer& jobData, JobHandle* pReadyHandles) {
-				const auto max = jobData.edges.depCnt;
-
-				// Nothing to do if there are no dependencies
-				if (max == 0)
-					return 0;
-
-				// One dependency
-				if (max == 1) {
-					auto depHandle = jobData.edges.dep;
-#if GAIA_LOG_JOB_STATES
-					GAIA_LOG_N("SIGNAL %u.%u -> %u.%u", jobData.idx, jobData.gen, depHandle.id(), depHandle.gen());
-#endif
-
-					// See the conditions can't be satisfied for us to submit the job we skip
-					auto& depData = m_jobManager.data(depHandle);
-					if (!JobManager::signal_edge(depData))
-						return 0;
-
-					pReadyHandles[0] = depHandle;
-					return 1;
+			//! Copies the outgoing dependency edges of \a jobData into \a pEdges.
+			//! \param jobData Job whose edges to copy.
+			//! \param pEdges Output array with room for jobData.edges.depCnt handles.
+			static void copy_edges(const JobContainer& jobData, JobHandle* pEdges) {
+				const auto cnt = jobData.edges.depCnt;
+				if (cnt == 1) {
+					pEdges[0] = jobData.edges.dep;
+					return;
 				}
+				GAIA_FOR(cnt) pEdges[i] = jobData.edges.pDeps[i];
+			}
 
-				// Multiple dependencies. The array has to be set
-				GAIA_ASSERT(jobData.edges.pDeps != nullptr);
-
+			//! Signals every job in \a edges that one of its prerequisites completed.
+			//! \param edges Dependent jobs to signal.
+			//! \param pReadyHandles Output for the jobs that became ready. May alias edges.data().
+			//! \return Number of jobs written to \a pReadyHandles.
+			uint32_t signal_edges(std::span<const JobHandle> edges, JobHandle* pReadyHandles) {
 				uint32_t cnt = 0;
-				GAIA_FOR(max) {
-					auto depHandle = jobData.edges.pDeps[i];
-
-					// See if all conditions were satisfied for us to submit the job
+				for (const auto depHandle: edges) {
+#if GAIA_LOG_JOB_STATES
+					GAIA_LOG_N("SIGNAL -> %u.%u", depHandle.id(), depHandle.gen());
+#endif
 					auto& depData = m_jobManager.data(depHandle);
 					if (!JobManager::signal_edge(depData))
 						continue;
@@ -1664,18 +1704,33 @@ namespace gaia {
 				// Run the functor associated with the job
 				m_jobManager.run(jobData);
 
+				// An automatically deleted job can never run again. End its callable's lifetime, and that of everything it
+				// captured, now on this thread, so nobody can see the job done while its captures are still alive. Only a
+				// callable with a non-trivial destructor has anything to end. Its storage is released with the job slot,
+				// after Done, which keeps the work between the job body and Done to a minimum.
+				if (!manualDelete)
+					jobData.func.finish();
+
 				if (jobData.edges.depCnt == 0) {
+					test_before_finalize(jobHandle);
 					JobManager::finalize(jobData);
 				} else {
-					// Resolve outgoing edges before publishing completion so the job can be reused safely.
-					auto* pReadyHandles = (JobHandle*)alloca(sizeof(JobHandle) * jobData.edges.depCnt);
-					const auto readyHandlesCnt = signal_edges(jobData, pReadyHandles);
+					// Copy the outgoing edges first. Once Done is published, whoever owns this job may delete it,
+					// which frees the edge storage and recycles the slot.
+					const auto edgeCnt = jobData.edges.depCnt;
+					auto* pEdges = (JobHandle*)alloca(sizeof(JobHandle) * edgeCnt);
+					copy_edges(jobData, pEdges);
 					if (!manualDelete)
 						JobManager::free_edges(jobData);
+
+					// Publish completion before signaling dependents. A dependent made ready here can run and
+					// finish, and whoever waits for it may then delete this job (e.g. the children of a parallel
+					// job once its sync job is done). This job must already be Done by then.
+					test_before_finalize(jobHandle);
 					JobManager::finalize(jobData);
 
-					// Dependents can only start after the prerequisite has published its final state.
-					process(std::span(pReadyHandles, readyHandlesCnt), ctx);
+					const auto readyCnt = signal_edges(std::span<const JobHandle>(pEdges, edgeCnt), pEdges);
+					process(std::span(pEdges, readyCnt), ctx);
 				}
 
 				// Signal we finished

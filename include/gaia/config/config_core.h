@@ -38,8 +38,6 @@
 	#error "To build Gaia-ECS a compiler capable of at least C++17 is necessary"
 #endif
 
-#define GAIA_SAFE_CONSTEXPR constexpr
-
 #define GAIA_USE_STD_SPAN (GAIA_CPP_VERSION(202002L) && __has_include(<span>))
 
 //------------------------------------------------------------------------------
@@ -84,13 +82,6 @@
 	#define GAIA_COMPILER_GCC 1
 	#undef GAIA_COMPILER_DETECTED
 	#define GAIA_COMPILER_DETECTED 1
-	#if __GNUC__ <= 7
-		// In some contexts, e.g. when evaluating PRETTY_FUNCTION, GCC has a bug
-		// where the string is not defined a constexpr and thus can't be evaluated
-		// in constexpr expressions.
-		#undef GAIA_SAFE_CONSTEXPR
-		#define GAIA_SAFE_CONSTEXPR const
-	#endif
 #endif
 #if !GAIA_COMPILER_DETECTED && (defined(_MSC_VER))
 	#undef GAIA_COMPILER_MSVC
@@ -225,7 +216,15 @@ namespace gaia {
 //! Replacement for std::forward.
 //! Rather than an intrinsic, older compilers would treat it an an ordinary function.
 //! As a result, compilation times were longer and performance slower in non-optimized builds.
+//! \warning Only valid when \a x names a forwarding-reference or by-value parameter. The type is taken from
+//!          decltype(x), which for any other expression (e.g. std::get<I>(tuple)) is the expression's own
+//!          reference type, so rvalues come out as lvalues and get copied. Use GAIA_FWD_AS there.
 #define GAIA_FWD(x) static_cast<decltype(x)&&>(x)
+//! Replacement for std::forward<T>(x) with the type given explicitly.
+//! Use it to forward expressions that are not parameter names, e.g. elements of a forwarding tuple,
+//! where only \a T still says whether the original argument was an rvalue.
+//! \note \a T must not contain unparenthesized commas. Wrap such types in an alias first.
+#define GAIA_FWD_AS(T, x) static_cast<T&&>(x)
 	//! Wrapper around std::launder.
 #define GAIA_ACC(x) std::launder(x)
 
@@ -266,17 +265,6 @@ namespace gaia {
 #endif
 #ifndef GAIA_FALLTHROUGH
 	#define GAIA_FALLTHROUGH
-#endif
-
-// GCC 7 and some later versions had a bug that would artificially restrict alignas for stack
-// variables to 16 bytes.
-// However, using the compiler custom attribute would still work. Therefore, because it is
-// more portable, we shall introduce the GAIA_ALIGNAS macro.
-// Read about the bug here: https://gcc.gnu.org/bugzilla/show_bug.cgi?id=89357
-#if GAIA_COMPILER_GCC
-	#define GAIA_ALIGNAS(alignment) __attribute__((aligned(alignment)))
-#else
-	#define GAIA_ALIGNAS(alignment) alignas(alignment)
 #endif
 
 #ifndef GAIA_CACHELINE_SIZE

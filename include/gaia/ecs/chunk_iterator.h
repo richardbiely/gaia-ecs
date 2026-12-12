@@ -124,6 +124,9 @@ namespace gaia {
 				uint32_t elemSize = 0;
 				uint32_t cnt = 0;
 				uint32_t flags = ComponentRawViewFlag_None;
+				//! Distance between rows in bytes. Wider than elemSize when an inheritable base is read through the
+				//! column of a derived component.
+				uint32_t stride = 0;
 
 				GAIA_NODISCARD ComponentRawView operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
@@ -132,7 +135,7 @@ namespace gaia {
 					if (elemSize == 0)
 						return {nullptr, 0, ComponentRawViewFlag_Valid};
 
-					return {pData + (uintptr_t)elemSize * idx, elemSize, ComponentRawViewFlag_Valid};
+					return {pData + (uintptr_t)stride * idx, elemSize, ComponentRawViewFlag_Valid};
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
@@ -146,6 +149,9 @@ namespace gaia {
 				uint32_t elemSize = 0;
 				uint32_t cnt = 0;
 				uint32_t flags = ComponentRawViewFlag_None;
+				//! Distance between rows in bytes. Wider than elemSize when an inheritable base is read through the
+				//! column of a derived component.
+				uint32_t stride = 0;
 
 				GAIA_NODISCARD ComponentRawMutView operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
@@ -154,7 +160,7 @@ namespace gaia {
 					if (elemSize == 0)
 						return {nullptr, 0, ComponentRawViewFlag_Valid};
 
-					return {pData + (uintptr_t)elemSize * idx, elemSize, ComponentRawViewFlag_Valid};
+					return {pData + (uintptr_t)stride * idx, elemSize, ComponentRawViewFlag_Valid};
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
@@ -223,10 +229,16 @@ namespace gaia {
 			struct EntityTermViewGetPointer {
 				const U* pData = nullptr;
 				uint32_t cnt = 0;
+				//! Distance between values in bytes. Read only for inheritable bases, whose values can sit in the wider
+				//! column of a derived component. Other types index the column as an array of U.
+				uint16_t stride = (uint16_t)sizeof(U);
 
 				GAIA_NODISCARD decltype(auto) operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
-					return pData[idx];
+					if constexpr (mem::is_strided_aos_v<U>)
+						return *(const U*)(const void*)((const uint8_t*)pData + idx * stride);
+					else
+						return pData[idx];
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
@@ -271,15 +283,24 @@ namespace gaia {
 			struct EntityTermViewSetPointer {
 				U* pData = nullptr;
 				uint32_t cnt = 0;
+				//! Distance between values in bytes. Read only for inheritable bases, whose values can sit in the wider
+				//! column of a derived component. Other types index the column as an array of U.
+				uint16_t stride = (uint16_t)sizeof(U);
 
 				GAIA_NODISCARD decltype(auto) operator[](size_t idx) {
 					GAIA_ASSERT(idx < cnt);
-					return pData[idx];
+					if constexpr (mem::is_strided_aos_v<U>)
+						return *(U*)(void*)((uint8_t*)pData + idx * stride);
+					else
+						return pData[idx];
 				}
 
 				GAIA_NODISCARD decltype(auto) operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
-					return static_cast<const U&>(pData[idx]);
+					if constexpr (mem::is_strided_aos_v<U>)
+						return *(const U*)(const void*)((const uint8_t*)pData + idx * stride);
+					else
+						return static_cast<const U&>(pData[idx]);
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
@@ -407,6 +428,9 @@ namespace gaia {
 				mutable const Archetype* pLastArchetype = nullptr;
 				mutable Entity cachedOwner = EntityBad;
 				mutable bool cachedDirect = false;
+				//! Distance between values in bytes. Read only for inheritable bases, whose values can sit in the wider
+				//! column of a derived component. Other types index the column as an array of U.
+				uint16_t stride = (uint16_t)sizeof(U);
 
 				static EntityTermViewGet pointer(const U* pData, uint32_t cnt) {
 					return {pData, nullptr, nullptr, EntityBad, cnt, nullptr, nullptr, EntityBad, false};
@@ -431,13 +455,22 @@ namespace gaia {
 					if (direct)
 						pData = reinterpret_cast<const U*>(pChunk->comp_ptr(compIdx, rowBase));
 
-					return {pData, nullptr, pWorld, id, cnt, pDataInherited, nullptr, EntityBad, false};
+					EntityTermViewGet view{pData, nullptr, pWorld, id, cnt, pDataInherited, nullptr, EntityBad, false};
+					if constexpr (mem::is_strided_aos_v<U>) {
+						if (direct)
+							view.stride = pChunk->comp_stride(compIdx);
+					}
+					return view;
 				}
 
 				GAIA_NODISCARD decltype(auto) operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
-					if (pData != nullptr)
-						return pData[idx];
+					if (pData != nullptr) {
+						if constexpr (mem::is_strided_aos_v<U>)
+							return *(const U*)(const void*)((const uint8_t*)pData + idx * stride);
+						else
+							return pData[idx];
+					}
 					if (pDataInherited != nullptr) {
 						GAIA_ASSERT(pDataInherited != nullptr);
 						return *pDataInherited;
@@ -466,6 +499,9 @@ namespace gaia {
 				Entity id = EntityBad;
 				uint32_t cnt = 0;
 				bool writeIm = true;
+				//! Distance between values in bytes. Read only for inheritable bases, whose values can sit in the wider
+				//! column of a derived component. Other types index the column as an array of U.
+				uint16_t stride = (uint16_t)sizeof(U);
 
 				static EntityTermViewSet pointer(U* pData, uint32_t cnt) {
 					return {pData, nullptr, nullptr, EntityBad, cnt, true};
@@ -478,8 +514,12 @@ namespace gaia {
 
 				GAIA_NODISCARD decltype(auto) operator[](size_t idx) {
 					GAIA_ASSERT(idx < cnt);
-					if (pData != nullptr)
-						return pData[idx];
+					if (pData != nullptr) {
+						if constexpr (mem::is_strided_aos_v<U>)
+							return *(U*)(void*)((uint8_t*)pData + idx * stride);
+						else
+							return pData[idx];
+					}
 
 					if (writeIm)
 						return EntityTermViewSetEntity<U, true>{pEntities, pWorld, id, cnt}[idx];
@@ -488,8 +528,12 @@ namespace gaia {
 
 				GAIA_NODISCARD decltype(auto) operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
-					if (pData != nullptr)
-						return static_cast<const U&>(pData[idx]);
+					if (pData != nullptr) {
+						if constexpr (mem::is_strided_aos_v<U>)
+							return *(const U*)(const void*)((const uint8_t*)pData + idx * stride);
+						else
+							return static_cast<const U&>(pData[idx]);
+					}
 
 					return world_query_entity_arg_by_id<const U&>(*pWorld, pEntities[idx], id);
 				}
@@ -1168,11 +1212,14 @@ namespace gaia {
 					m_pQueryAccess = pQueryAccess;
 				}
 
-				//! Rejects payload access through an explicitly presence-only query field.
+				//! Rejects out-of-range query field indices and payload access through an explicitly presence-only query field.
 				//! \param termIdx Authored query field index.
 				//! \param fallbackId Typed payload id used by unmapped inherited accessors.
 				void assert_term_access(uint32_t termIdx, Entity fallbackId = EntityBad) const {
-					if (m_pQueryAccess == nullptr || !m_pQueryAccess->has_match_terms())
+					if (m_pQueryAccess == nullptr)
+						return;
+					GAIA_ASSERT(termIdx < m_pQueryAccess->idsCnt && "Query field index out of range");
+					if (!m_pQueryAccess->has_match_terms())
 						return;
 
 					GAIA_FOR(m_pQueryAccess->idsCnt) {
@@ -1444,7 +1491,7 @@ namespace gaia {
 						return true;
 					if (desc.usesSparseStorage)
 						return touch_term(desc.termId);
-					touch_comp_idx((uint8_t)m_pChunk->comp_idx(desc.termId));
+					touch_comp_idx((uint8_t)m_pChunk->comp_idx_any(desc.termId));
 					return true;
 				}
 
@@ -1479,6 +1526,24 @@ namespace gaia {
 					return true;
 				}
 
+				//! Returns the payload size a raw view exposes for a term.
+				//! An inheritable base read through a derived column exposes only the base bytes.
+				//! \param termIdx Query term index.
+				//! \param compIdx Chunk column supplying the term.
+				//! \param columnSize Size of the column's component.
+				//! \return Payload size in bytes.
+				GAIA_NODISCARD uint32_t raw_term_payload_size(uint32_t termIdx, uint8_t compIdx, uint32_t columnSize) const {
+					if GAIA_LIKELY (m_pChunk->base_index() == nullptr || m_pTermIdMapping == nullptr)
+						return columnSize;
+
+					const auto termId = m_pTermIdMapping[termIdx];
+					if (termId == EntityBad || termId.pair() || termId == m_pChunk->ids_view()[compIdx])
+						return columnSize;
+
+					const auto* pItem = comp_cache(*world()).find(termId);
+					return pItem != nullptr ? pItem->comp.size() : columnSize;
+				}
+
 				GAIA_NODISCARD RawTermViewGet raw_term_view(uint32_t termIdx) const {
 #if GAIA_ASSERT_ENABLED
 					assert_term_access(termIdx);
@@ -1498,10 +1563,11 @@ namespace gaia {
 					if (rec.comp.soa() != 0)
 						return {};
 
-					const auto elemSize = rec.comp.size();
+					const auto stride = rec.comp.size();
+					const auto elemSize = raw_term_payload_size(termIdx, compIdx, stride);
 					const auto row = (uint32_t)from();
 					const auto* pData = elemSize != 0 ? m_pChunk->comp_ptr(compIdx, row) : nullptr;
-					return {pData, elemSize, size(), ComponentRawViewFlag_Valid};
+					return {pData, elemSize, size(), ComponentRawViewFlag_Valid, stride};
 				}
 
 				//! Resolves one directly stored table runtime SoA field.
@@ -1548,7 +1614,7 @@ namespace gaia {
 					const std::span<const uint8_t> fieldSizes{pItem->soaSizes, rec.comp.soa()};
 					const auto* pData = mem::data_view_policy_soa_erased::get(
 							m_pChunk->comp_ptr(compIdx), rec.comp.alig(), fieldSizes, fieldIdx, from(), m_pChunk->capacity());
-					return {pData, pItem->soaSizes[fieldIdx], size(), ComponentRawViewFlag_Valid};
+					return {pData, pItem->soaSizes[fieldIdx], size(), ComponentRawViewFlag_Valid, pItem->soaSizes[fieldIdx]};
 				}
 
 				//! Builds a mutable raw view over one directly stored runtime SoA field array.
@@ -1573,7 +1639,7 @@ namespace gaia {
 					const std::span<const uint8_t> fieldSizes{pItem->soaSizes, rec.comp.soa()};
 					auto* pData = mem::data_view_policy_soa_erased::set(
 							m_pChunk->comp_ptr_mut(compIdx), rec.comp.alig(), fieldSizes, fieldIdx, from(), m_pChunk->capacity());
-					return {pData, pItem->soaSizes[fieldIdx], size(), ComponentRawViewFlag_Valid};
+					return {pData, pItem->soaSizes[fieldIdx], size(), ComponentRawViewFlag_Valid, pItem->soaSizes[fieldIdx]};
 				}
 
 				GAIA_NODISCARD RawTermViewSet raw_term_view_mut(uint32_t termIdx, bool trackWrite) {
@@ -1601,10 +1667,11 @@ namespace gaia {
 							m_pChunk->update_world_version(compIdx);
 					}
 
-					const auto elemSize = rec.comp.size();
+					const auto stride = rec.comp.size();
+					const auto elemSize = raw_term_payload_size(termIdx, compIdx, stride);
 					const auto row = (uint32_t)from();
 					auto* pData = elemSize != 0 ? m_pChunk->comp_ptr_mut(compIdx, row) : nullptr;
-					return {pData, elemSize, size(), ComponentRawViewFlag_Valid};
+					return {pData, elemSize, size(), ComponentRawViewFlag_Valid, stride};
 				}
 
 				//! Builds a mutable entity-resolved raw view.

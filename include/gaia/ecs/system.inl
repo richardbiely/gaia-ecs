@@ -83,10 +83,13 @@ namespace gaia {
 			GAIA_NODISCARD mt::JobHandle job_handle(World& world) {
 				if (jobHandle == (mt::JobHandle)mt::JobNull_t{}) {
 					auto& tp = mt::ThreadPool::get();
-					mt::Job syncJob;
-					syncJob.func = [this, &world]() {
+					auto func = [this, &world]() {
 						exec(world);
 					};
+					static_assert(mt::JobFunc::stores_inline<decltype(func)>(), "System jobs must not allocate");
+
+					mt::Job syncJob;
+					syncJob.func = GAIA_MOV(func);
 					syncJob.flags = mt::JobCreationFlags::ManualDelete;
 					jobHandle = tp.add(GAIA_MOV(syncJob));
 				}
@@ -461,6 +464,12 @@ namespace gaia {
 			//! \param name UTF-8 name. Gaia-ECS copies or interns the string through World::name().
 			//! \param len Optional byte length. 0 lets Gaia-ECS measure the null-terminated string.
 			//! \return Self reference.
+			//! \warning The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+			//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+			//!          ComponentCacheItem::MaxNameLength characters of a longer measured name.
+			//! \warning The name can't contain the character '.', which lookups use to step down the hierarchy
+			//!          ("parent.child.subchild"). Debug builds assert on a '.' whether \a len is passed or
+			//!          measured. Release builds ignore the request.
 			SystemBuilder& name(const char* name, uint32_t len = 0) {
 				m_world.name(m_entity, name, len);
 				return *this;
@@ -470,6 +479,12 @@ namespace gaia {
 			//! \param name UTF-8 name. Gaia-ECS copies or interns the string through World::name_raw().
 			//! \param len Optional byte length. 0 lets Gaia-ECS measure the null-terminated string.
 			//! \return Self reference.
+			//! \warning The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+			//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+			//!          ComponentCacheItem::MaxNameLength characters of a longer measured name.
+			//! \warning The name can't contain the character '.', which lookups use to step down the hierarchy
+			//!          ("parent.child.subchild"). Debug builds assert on a '.' whether \a len is passed or
+			//!          measured. Release builds ignore the request.
 			SystemBuilder& name_raw(const char* name, uint32_t len = 0) {
 				m_world.name_raw(m_entity, name, len);
 				return *this;

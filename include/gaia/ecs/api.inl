@@ -27,9 +27,23 @@ namespace gaia {
 			return world.fetch(entity);
 		}
 
+		GAIA_NODISCARD inline EntityContainer* try_fetch_mut(World& world, Entity entity) {
+			return world.try_fetch_record(entity);
+		}
+
 		inline void del(World& world, Entity entity) {
 			world.del(entity);
 		}
+
+#if GAIA_USE_SAFE_ENTITY
+		inline void safe_entity_acquire(World& world, Entity entity) {
+			world.safe_ref_add(entity);
+		}
+
+		inline void safe_entity_release(World& world, Entity entity) {
+			world.safe_ref_del(entity);
+		}
+#endif
 
 		GAIA_NODISCARD inline Entity entity_from_id(const World& world, EntityId id) {
 			return world.get(id);

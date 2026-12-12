@@ -88,6 +88,7 @@ NOTE: Due to its extensive use of acceleration structures and caching, this libr
     * [Combination constraints](#combination-constraints)
     * [Exclusivity](#exclusivity)
     * [Entity inheritance](#entity-inheritance)
+    * [Component inheritance](#component-inheritance)
     * [Prefabs](#prefabs)
     * [Cleanup rules](#cleanup-rules)
     * [Hierarchies](#hierarchies)
@@ -132,6 +133,7 @@ NOTE: Due to its extensive use of acceleration structures and caching, this libr
 * [Installation](#installation)
   * [CMake](#cmake)
     * [Project settings](#project-settings)
+    * [Debug builds](#debug-builds)
     * [Sanitizers](#sanitizers)
     * [Single-header](#single-header)
   * [Conan](#conan)
@@ -276,6 +278,8 @@ w.name_raw(e, nullptr);
 w.name_raw(e, pUserManagedString);
 ```
 
+Names and aliases must be shorter than `ecs::ComponentCacheItem::MaxNameLength` (256) characters. Debug builds assert on a longer one, whether you pass the length or let Gaia measure it. Release builds keep the first 256 characters of a longer measured name.
+
 Hierarchical name lookup is also possible.
 ```cpp
 auto europe = wld.add();
@@ -297,10 +301,15 @@ Hierarchical entity lookup follows direct `ChildOf` links and direct non-fragmen
 when the hierarchy should participate in archetype identity, and use `Parent` when you need non-fragmenting hierarchy
 edges.
 
-Character '.' (dot) is used as a separator. Therefore, dots can not be used inside entity names.
+Character '.' (dot) is used as a separator in lookups. Therefore, an entity name or alias can never contain a dot,
+whichever setter you call and whether you pass the length or not. To give an entity a dotted path, build the
+hierarchy and name each step, for example with `World::module`.
 ```cpp
 auto e = wld.add();
 wld.name(e, "eur.ope"); // invalid name, the naming request is going to be ignored
+
+auto ope = wld.module("eur.ope"); // entity "ope", a child of entity "eur"
+auto same = wld.get("eur.ope");   // returns ope
 ```
 
 ### Names and lookup
@@ -1161,6 +1170,35 @@ ecs::Entity player = w.add();
 bool isValid = w.valid(player); // false
 ```
 
+A [cleanup rule](#cleanup-rules) that deletes the entity along with something else, such as its `ChildOf` parent, deletes its components even while an `ecs::SafeEntity` references it. The entity is no longer valid, but its record stays reserved until the last `ecs::SafeEntity` goes out of scope, so the wrapper never touches a recycled entity.
+
+An `ecs::SafeEntity` on a pair also holds its relation and its target. A pair id names its endpoints by id only, so the pair can only stay valid while both endpoints do, and while their ids cannot name anything else.
+
+```cpp
+ecs::World w;
+ecs::Entity likes = w.add();
+ecs::Entity apples = w.add();
+ecs::Entity player = w.add();
+w.add(player, ecs::Pair(likes, apples));
+{
+  auto pairSafe = ecs::SafeEntity(w, ecs::Pair(likes, apples));
+  // Deleting an endpoint waits for pairSafe, the same way deleting the pair would.
+  w.del(likes);
+  bool isValid = w.valid(likes); // true
+  bool hasPair = w.has(player, ecs::Pair(likes, apples)); // true
+}
+// pairSafe released its references. likes is deleted, and the pair with it.
+bool isValid = w.valid(likes); // false
+```
+
+A cleanup rule that deletes an endpoint deletes the pair as well, removing it from every entity that has it. As with an entity, the endpoint's and the pair's records stay reserved until the last `ecs::SafeEntity` goes out of scope, so no new entity reusing the endpoint's id can match the old pair.
+
+Just like an entity holding an `ecs::SafeEntity` on itself, an entity holding an `ecs::SafeEntity` on a pair that names it keeps itself alive against `del()`. Only a cleanup rule, or releasing the handle, deletes it.
+
+`ecs::SafeEntity` can live inside a component. Cleaning up or destroying the world drops such references without deleting anything. When destroying such a component releases the last reference, for example because its entity is deleted or the component is removed, the entity it held is deleted once the operation that destroyed the component is done: right after the outermost `del()` returns, otherwise at the next `update()`. The same applies to a reference released inside query iteration.
+
+Saving a world does not save `ecs::SafeEntity` references. A handle stored in a component loads empty. After loading, an entity can be deleted normally whatever held it before, an entity whose deletion waited for handles loads as a live entity, and one a cleanup rule already deleted finishes deleting at the next `update()`. An `ecs::SafeEntity` held outside the world must go out of scope before the world is cleaned up or destroyed. Unlike `ecs::WeakEntity`, it is not tracked, so it cannot be reset and would release a reference on whatever entity later reuses its id, or on a world that no longer exists.
+
 ecs::SafeEntity is fully compatible with ecs::Entity and can be used just like it in all scenarios.
 
 ```cpp
@@ -1205,6 +1243,10 @@ This is an edge-case scenario, unlikely to happen even, but should you ever need
 
 A more useful use case, however, would be if you need an entity identifier that gets automatically reset when the entity gets deleted without any setup necessary from your end. Certain situations can be complex and using `ecs::WeakEntity` just might be the one way for you to address them.
 
+`ecs::WeakEntity` can live inside a component, including a component that references its own entity. Deleting that entity destroys the component and resets every other `ecs::WeakEntity` pointing at it in the same step.
+
+Cleaning up or destroying the world resets every `ecs::WeakEntity` that points into it, including ones held outside the world, so none of them can later match a recycled entity.
+
 ### Archetype lifespan
 
 Once all entities of given archetype are deleted (and as a result all chunks in the archetypes are empty), the archetype stays alive for another 127 ticks of `ecs::World::update`. However, there might be cases where this behavior is insufficient. Maybe you want the archetype deleted faster, or you want to keep it around forever.
@@ -1224,7 +1266,7 @@ w.add(player0, teamA);
 w.set_max_lifespan(player0, 0);
 // Archetype B is going to be deleted after 20 ticks of ecs::World::update.
 w.set_max_lifespan(player0, 20);
-// Reset maximum lifespan of the archetype B belongs to.
+// Reset maximum lifespan of the archetype B belongs to to the world's default.
 w.set_max_lifespan(player0);
 ```
 
@@ -1250,6 +1292,16 @@ EntityContainer& ec = w.fetch(player0);
 // Maximum lifespan of archetype the player0 entity belongs to changed to 50.
 ec.pArchetype->set_max_lifespan(50);
 ```
+
+New archetypes start with the world's default lifespan, 127 ticks unless you change it. Change it once when entities keep moving between a bounded set of archetypes, so that each one is created only once. Archetypes that already exist keep their lifespan, and `ecs::World::cleanup` keeps the setting.
+
+```cpp
+ecs::World w;
+// Archetypes created from now on stay, however often they empty.
+w.set_default_max_lifespan(0);
+```
+
+Deletion outweighs the lifespan. An archetype goes once its rows are deleted by a cleanup rule, or once it is left empty because an entity among its ids was deleted, even when it was meant to stay. Nothing can use it again.
 
 ## Data processing
 ### Query
@@ -1958,6 +2010,8 @@ q.each(...) { ... };
 ```
 
 ### Query remarks
+
+`World::cleanup()` invalidates all previously authored queries, including uncached queries and pending builder commands. Retained query objects become empty builders and cannot alias queries created after cleanup. Their cache settings, user context and main-thread requirements are preserved. Terms, variable names and bindings, explicit access declarations and world-dependent caches are discarded because component and entity ids can be reassigned. Reauthor the terms using the new world's ids before using typed callbacks, or assign a new query from `World::query()` or `World::uquery()`. Queries must not outlive their owning `World`.
 
 Nested direct queries keep independent deduplication stamps and writable entity snapshots. Calling `count()`, `empty()`, `arr()`, or `each()` from a callback does not overwrite the outer query's scratch state, including when the nested query uses another world. Scratch storage is reused per thread and active nesting depth. A new depth allocates its slot and grows its buffers on demand.
 
@@ -2860,6 +2914,67 @@ Mutable query/system access does the same override step automatically before wri
 [Prefabs](#prefabs) use this same inherited-id mechanism. The prefab section below focuses on instantiation
 and prefab-specific rules, but the inheritance rule itself is not prefab-only.
 
+### Component inheritance
+A component can count as another component. Mark the base as inheritable and link the derived component to it with `Is`. Every entity that stores the derived component then has the base too. `has`, `get`, `set`, queries, typed iteration, command buffers and observers all see the base, and its data is read straight from the derived column. Nothing is copied.
+
+```cpp
+struct Unit {
+  GAIA_INHERITABLE(); // Unit can be supplied by derived components
+  int hp;
+};
+// A data base needs a derived layout that starts with the base layout
+struct Warrior { int hp; int rage; };
+struct Wizard { int hp; int mana; };
+
+ecs::World w;
+const auto unit = w.add<Unit>().entity;
+w.as(w.add<Warrior>().entity, unit);
+w.as(w.add<Wizard>().entity, unit);
+
+ecs::Entity e = w.add();
+w.add<Warrior>(e, {100, 5});
+
+bool isUnit = w.has<Unit>(e);  // true
+int hp = w.get<Unit>(e).hp;    // 100, read from the Warrior column
+w.set<Unit>(e) = {90};         // writes Warrior::hp
+
+// Warrior and Wizard entities both match
+w.query().all<Unit>().each([](const Unit& u) {
+  // ...
+});
+```
+
+Runtime components opt in by adding the `ecs::Inheritable` trait to the base entity.
+
+```cpp
+ecs::ComponentDesc baseDesc{};
+baseDesc.name = "Health";
+baseDesc.size = 4;
+baseDesc.alig = 4;
+const auto health = w.add(baseDesc).entity;
+w.add(health, ecs::Inheritable);
+
+ecs::ComponentDesc tankDesc{};
+tankDesc.name = "Tank";
+tankDesc.size = 12;
+tankDesc.alig = 4;
+const auto tank = w.add(tankDesc).entity;
+w.as(tank, health);
+
+ecs::Entity t = w.add();
+w.add(t, tank);
+bool hasHealth = w.has(t, health); // true
+auto raw = w.get_raw(t, health);   // 4 bytes at the start of the Tank column
+```
+
+Things to know:
+- Link components before you add the derived component to any entity.
+- A derived component must start with the same fields as its base, as `Warrior` and `Wizard` start with `hp` above.
+- Chains work. If `Elite` is a `Warrior`, an `Elite` entity is also a `Unit`.
+- Observers of `Unit` fire when an entity becomes a `Unit` or stops being one.
+
+Worlds that do not use component inheritance do not get slower. Reading `Unit` through `Warrior` reads the whole `Warrior` row, so keep derived components small if their base is iterated often.
+
 ### Prefabs
 Prefabs are entities tagged with `ecs::Prefab`. They are excluded from queries by default unless the query mentions `Prefab` explicitly or opts in with `match_prefab()`.
 
@@ -3064,6 +3179,8 @@ w.add(rabbit, bomb_exploding_on_del);
 // Deleting the bomb will take out all entities associated with it. Rabbit included.
 w.del(bomb_exploding_on_del); 
 ```
+
+An entity deleted by a cleanup rule is deleted the same way as one deleted on its own: its own cleanup rules apply to everything referencing it, its name and alias are released, and its id is recycled. Two exceptions: a rule deletes the entity's components even while an [ecs::SafeEntity](#safeentity) references it, and an entity marked (OnDelete, Error) or (OnDeleteTarget, Error) that a rule reaches is reported as an error and keeps its record.
 
 ### Hierarchies
 
@@ -3664,7 +3781,9 @@ process_data(pz.data(), vz.data(), it.size());
 ...
 ```
 
-Different layouts use different memory alignments. **GAIA_LAYOUT(SoA)** and **GAIA_LAYOUT(AoS)** align data to 8-byte boundaries, while **GAIA_LAYOUT(SoA8)** and **GAIA_LAYOUT(SoA16)** align to 16 and 32 bytes respectively. This makes them a good candidate for AVX and AVX512 instruction sets (or their equivalent on different platforms, such as NEON on ARM).
+Different layouts use different memory alignments. **GAIA_LAYOUT(AoS)** keeps the natural alignment of the component (`alignof(T)`), so over-aligned types such as `struct alignas(16) Vec4` are stored at 16-byte boundaries. **GAIA_LAYOUT(SoA)**, **GAIA_LAYOUT(SoA8)** and **GAIA_LAYOUT(SoA16)** align each field array to 16, 32 and 64 bytes respectively. This makes them a good candidate for SSE, AVX and AVX512 instruction sets (or their equivalent on different platforms, such as NEON on ARM).
+
+Table storage supports component alignments up to 64 bytes because the chunk data area is 64-byte aligned. Typed sparse storage supports alignments up to `alignof(std::max_align_t)`. Typed components that exceed the limit of their storage fail to compile. Runtime table components aligned to more than 64 bytes trigger an assertion, and runtime sparse payloads can use any alignment.
 
 ## Serialization
 Any data structure can be serialized into the provided serialization buffer. Native types, compound types, arrays, or any types exposing size(), begin() and end() functions are supported out of the box. If a resize() function is available, it will be used automatically.
@@ -3678,7 +3797,7 @@ Both modes share the same traversal behavior and customization points (`save/loa
 These APIs are for binary serialization traversal, not for JSON document authoring/parsing.
 
 Quick overview of serializer types:
-- `ser::ser_buffer_binary` / `ser::ser_buffer_binary_dyn`: in-memory raw byte streams (no schema/version/type metadata)
+- `ser::ser_buffer_binary` / `ser::ser_buffer_binary_dyn`: in-memory raw byte streams (no schema/version/type metadata). Their capacity grows by half again once outgrown, so writing N bytes relocates the buffer O(log N) times
 - `ser::serializer`: non-owning runtime serializer reference (type-erased)
 - `ser::bin_stream`: default owning in-memory binary backend for `ecs::World`
 
@@ -3688,6 +3807,7 @@ Recommended JSON API surface:
 - `ecs::World::save_json` / `ecs::World::load_json` for full world snapshots
 - `ecs::World::save_runtime_schema_json` to export the world-level runtime schema manifest for tools
 - `ecs::World::patch_comp_json` to apply one validated JSON value to a component field or element
+- `ecs::component_to_json_at` to write one field or element of a component value, selected by JSON Pointer
 
 For structured semantic load feedback, use diagnostics overloads:
 - `ecs::json_to_component(..., ser::JsonDiagnostics&, componentPath)`
@@ -4037,6 +4157,8 @@ The remaining field metadata is optional. Set `semantic` to an application-defin
 
 Set `jsonEncoding` to `ecs::RuntimeJsonEncoding::Utf8String` when a `Char8` sequence should be represented as one JSON string. Field flags can prevent validated edits, hide fields from the default tool presentation, or suggest multiline text input. Fields can also provide a unit, an accepted minimum and maximum, and a preferred input step.
 
+Fields, enum and bitmask constants, and the type itself can carry a `description`: a short explanation of what the value means, for tools to show beside it. `ComponentCacheItem::field_description(...)`, `constant_description(...)` and `type_description()` read it back, and the schema manifest writes it only when it is set, so schemas without descriptions keep their manifest and hash. A description is shorter than `ecs::RuntimeDescriptionMaxLength`.
+
 ### Typed runtime schemas
 
 Use `World::add<T>(const RuntimeTypeDesc&)` when an existing C++ component should also be available to generic tools, cursors, and JSON serialization. Register the schema before the component's first use. This does not change normal typed access or the component's storage behavior.
@@ -4084,6 +4206,17 @@ const bool changed = w.patch_comp_json(
 A successful call writes the value and emits the component's normal `OnSet` notification. A failed call leaves the component unchanged and reports the reason through `JsonDiagnostics`. Edits fail for stale schema hashes, invalid paths or JSON, incompatible types, hidden or read-only fields, and values outside the field's declared range.
 
 To replace a complete struct, array, vector, or opaque value, use the normal typed, raw, or cursor write APIs instead.
+
+`component_to_json_at(...)` reads with the same pointers. It writes only the selected value, exactly as `component_to_json(...)` writes that value inside the whole component. The selection can be a field, a nested struct, a whole array, or one element. An empty pointer selects the whole component. Read-only and hidden fields can be read. The value can live outside any world, because the call takes a registered type and a pointer to one value.
+
+```cpp
+ser::ser_json writer;
+ser::JsonDiagnostics diagnostics;
+const bool found = ecs::component_to_json_at(positionCI, &position, "/x", writer, diagnostics);
+// writer.str() == "12.5"
+```
+
+A pointer that selects nothing writes nothing. The call returns `false` and reports `InvalidPatchPath` through the diagnostics.
 
 ### Nested structs and fixed arrays
 
@@ -4346,6 +4479,10 @@ Known enum values are written as strings such as `"Run"`. Bitmasks composed enti
 
 The same policy can be passed to `World::save_json(...)` and `World::load_json(...)`. Use `ser::JsonSaveFlags::RawFallback` without `BinarySnapshot` when the symbolic semantic document will be edited and loaded again; a binary snapshot takes precedence over semantic component values during load.
 
+Data that must be complete, such as configuration files, can opt into a strict import. `policy.requireAllFields` reports each struct field the JSON leaves out, nested ones included, as a `MissingField` error. `policy.enforceRanges` reports a value outside its field's authored minimum or maximum as a `RangeViolation` error and leaves the field unchanged. Both are off by default: an absent field then keeps its value, and only validated patches check ranges.
+
+A value of the wrong JSON kind, such as a number for a `bool` field or a string for a number, stops the import. `json_to_component(...)` returns `false` and adds an `InvalidJson` error at that field's path, so the author can see which field to fix.
+
 ### Raw access and cursors
 
 Once the component is registered, you can add and edit it without a C++ component type:
@@ -4468,7 +4605,7 @@ contiguous read-only field array. See [Iteration](#iteration) for the supported 
 ## Containers
 
 Gaia dynamic arrays (`cnt::darray` and `cnt::darray_ext`) keep only `size()` live elements.
-`reserve()` allocates capacity without default-constructing spare values. Growth relocates live values and releases their old storage.
+`reserve()` allocates capacity without default-constructing spare values. Growth relocates live values and releases their old storage. `resize()` past capacity allocates exactly the new size by default; `resize(count, cnt::ResizePolicy::Scale)` grows capacity by half again instead, as appending does, so growing an array a few elements at a time relocates it only a logarithmic number of times. The SoA variants take the same policy.
 `retain()` preserves survivor order, keeps assignment destinations alive during compaction, then destroys the removed tail. It scans once, moves each displaced survivor once, and updates the size directly without entering the capacity-growth path. Range erasure supports overlapping suffix shifts.
 Append, emplacement, insertion, and fill-resize may use values from the same array. Those inputs are consumed before relocation or shifting invalidates them.
 `shrink_to_fit()` releases unused heap capacity. Extended arrays return to inline storage when `size()` fits, including empty arrays.
@@ -4547,7 +4684,7 @@ mt::JobHandle jobHandle = tp.sched_par(job, N, 1234);
 tp.wait(jobHandle);
 
 // Use the result
-GAIA_LOG("Sum: %u\n", sum);
+GAIA_LOG_N("Sum: %u\n", sum);
 ```
 
 ### Job dependencies
@@ -4632,6 +4769,8 @@ tp.wait(handle);
 tp.del(handle);
 ```
 
+A job owns its callable until the job is deleted. A default job destroys the callable, and everything it captured, on the thread that ran it before the job is reported done, so captures must be safe to destroy there. A `ManualDelete` job keeps its callable for reuse until `ThreadPool::del()`. Callables larger than `mt::JobFunc::InlineSize` bytes are allocated on the heap.
+
 ### Background jobs
 
 Frame jobs are expected to finish within the frame that owns them. Work that can legitimately span multiple frames, such as asset streaming, cache building, or other engine-side background tasks, can be routed to background workers instead.
@@ -4656,6 +4795,16 @@ mt::JobHandle handle = tp.sched_background(job);
 // Later, when the result is needed:
 tp.wait(handle);
 tp.del(handle);
+```
+
+When the main thread should pick the result up whenever it is ready instead of waiting for it, poll the job once per frame with `ThreadPool::done`. It never blocks and never runs a job, and once it returns true everything the job wrote is visible to the calling thread. Only `ManualDelete` jobs can be polled, because an automatically deleted job releases its handle when it finishes.
+
+```cpp
+// Every frame:
+if (tp.done(handle)) {
+  UseTextureChunk();
+  tp.del(handle);
+}
 ```
 
 Background workers are separate from frame workers, but both groups share the thread pool's worker limit. `ThreadPool::workers` reports frame workers only, and `ThreadPool::background_workers` reports background workers only. Background jobs still use `JobPriority` for OS thread priority and QoS hints, but they do not age into frame queues and frame workers do not steal from background queues.
@@ -4985,7 +5134,7 @@ Compiler with a support of [C++17](https://en.cppreference.com/w/cpp/17) is requ
 The project is [continuously tested](https://github.com/richardbiely/gaia-ecs/actions/workflows/build.yml) and guaranteed to build warning-free on the following compilers:<br/>
 - [MSVC](https://visualstudio.microsoft.com/) 15 (Visual Studio 2017) or later<br/>
 - [Clang](https://clang.llvm.org/) 7 or later<br/>
-- [GCC](https://www.gnu.org/software/gcc/) 7 or later<br/>
+- [GCC](https://www.gnu.org/software/gcc/) 10 or later<br/>
 
 ## Dependencies
 [CMake](https://cmake.org) 3.14 or later is required to prepare the build. Other tools are officially not supported at the moment. However, nothing stops you from placing [gaia.h](#single-header) into your project.
@@ -5056,7 +5205,7 @@ Parameter | Description
 **BUILD_TESTING** | Registers available example smoke tests with CTest when examples are built (ON by default)
 **GAIA_GENERATE_CC** | Exports `compile_commands.json` and copies it to `ninja/compile_commands.json` for tooling when the active generator supports it
 **GAIA_GENERATE_DOCS** | Builds the [documentation](#documentation)
-**GAIA_GENERATE_SINGLE_HEADER** | Generates a [single-header](#single-header) version of the framework
+**GAIA_GENERATE_SINGLE_HEADER** | Generates a [single-header](#single-header) version of the framework (`ON` by default when Gaia is the top-level project)
 **GAIA_FORMAT_SINGLE_HEADER** | Formats the generated single header with `clang-format` when available (`ON` by default)
 **GAIA_PROFILER_CPU** | Enables CPU [profiling](#profiling) features
 **GAIA_PROFILER_MEM** | Enabled memory [profiling](#profiling) features
@@ -5071,6 +5220,13 @@ Parameter | Description
 Gaia asserts when asserts are enabled. Debug builds enable them by default. Optimized builds strip them unless you set `GAIA_FORCE_DEBUG`. Keep asserts enabled while developing. Do not treat stripped asserts as missing bounds checks.
 
 Asserts catch contract misuse. They are not a Release error-handling path. Guarding every possible bad input on every call would be too expensive in hot paths. The better design is a contract of valid input. Gaia trusts that contract in optimized builds.
+
+### Debug builds
+Build Debug configurations with `-Og` instead of the default `-O0` on GCC and Clang. Gaia is a header-only template library. At `-O0` none of its small accessors are inlined, so every `has`, `get`, `set` and view pays several layers of function calls. Asserts and `GAIA_DEBUG` follow `NDEBUG`, not the optimization level, so they stay enabled at `-Og`. Debug info is kept too; a debugger may show some locals as optimized out.
+
+```bash
+cmake -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS_DEBUG="-g -Og" -S . -B "build"
+```
 
 ### Sanitizers
 Possible options are listed in [cmake/sanitizers.cmake](https://github.com/richardbiely/gaia-ecs/blob/main/cmake/sanitizers.cmake).<br/>
@@ -5094,8 +5250,8 @@ On Windows you can call:
 
 Default behavior is to format the generated header when `clang-format` is available. Use `--no-format` to skip the formatting pass.
 
-Creation of the single header can be automated via `-DGAIA_GENERATE_SINGLE_HEADER=ON` (ON by default).
-The generator always reads and writes inside the Gaia source tree (`PROJECT_SOURCE_DIR`), so it still works when Gaia is added with FetchContent or `add_subdirectory`.
+Creation of the single header can be automated via `-DGAIA_GENERATE_SINGLE_HEADER=ON` (ON by default when Gaia is the top-level project).
+Projects that add Gaia with FetchContent or `add_subdirectory` compile the committed header unless they turn the option on. The generator reads and writes inside the Gaia source tree (`PROJECT_SOURCE_DIR`), so regenerating leaves their checkout of Gaia modified, and FetchContent then fails to update it once the header changes upstream.
 
 Formatting is controlled by `-DGAIA_FORMAT_SINGLE_HEADER=ON/OFF` and defaults to `ON`.
 If formatting is enabled but `clang-format` is not available the header is still generated, it just skips the formatting pass.

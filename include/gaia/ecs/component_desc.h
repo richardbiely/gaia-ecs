@@ -1,6 +1,7 @@
 #pragma once
 #include "gaia/config/config.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <tuple>
@@ -8,6 +9,7 @@
 
 #include "gaia/core/span.h"
 #include "gaia/core/utility.h"
+#include "gaia/ecs/chunk_allocator.h"
 #include "gaia/ecs/component.h"
 #include "gaia/mem/data_layout_policy.h"
 #include "gaia/mem/mem_utils.h"
@@ -48,6 +50,9 @@ namespace gaia {
 			Utf8String
 		};
 #endif
+
+		//! Maximum runtime type, field or constant description length, including the null terminator.
+		inline constexpr uint32_t RuntimeDescriptionMaxLength = 1024;
 
 		//! Storage type used for runtime field presentation flags.
 		using RuntimeFieldFlagsType = uint16_t;
@@ -123,6 +128,9 @@ namespace gaia {
 			double maximum = 0.0;
 			//! Preferred input step when RuntimeFieldFlag_HasStep is set.
 			double step = 0.0;
+			//! Optional human-readable explanation of the field, or its interned identifier.
+			//! Shorter than RuntimeDescriptionMaxLength. Tools show it next to the field.
+			StringType description{};
 		};
 
 		//! User-authored runtime field initializer with borrowed string views.
@@ -139,6 +147,9 @@ namespace gaia {
 			StringType name{};
 			//! Constant value.
 			int64_t value = 0;
+			//! Optional human-readable explanation of the constant, or its interned identifier.
+			//! Shorter than RuntimeDescriptionMaxLength.
+			StringType description{};
 		};
 
 		//! User-authored symbolic runtime constant initializer with a borrowed symbol view.
@@ -255,6 +266,9 @@ namespace gaia {
 			const RuntimeSequenceAdapter* sequenceAdapter = nullptr;
 			//! Optional adapter for opaque semantic projections. The callback table must outlive the registration.
 			const RuntimeOpaqueAdapter* opaqueAdapter = nullptr;
+			//! Optional human-readable explanation of the type, copied during registration.
+			//! Shorter than RuntimeDescriptionMaxLength.
+			util::str_view description{};
 		};
 
 		//! Plain component registration descriptor shared by typed and runtime component paths.
@@ -332,9 +346,12 @@ namespace gaia {
 				using DescU = typename CT::TypeFull;
 
 				//! Returns the stable lookup hash for the component type.
+				//! The constexpr local forces compile-time evaluation. Unoptimized builds would otherwise
+				//! re-hash the type name on every typed component lookup (has, get, set, views).
 				//! \return Component lookup hash derived from reflected type metadata.
 				static constexpr ComponentLookupHash hash_lookup() {
-					return {meta::type_info::hash<DescU>()};
+					constexpr ComponentLookupHash hash{meta::type_info::hash<DescU>()};
+					return hash;
 				}
 
 				//! Returns the reflected component symbol name.
@@ -353,10 +370,18 @@ namespace gaia {
 				}
 
 				//! Returns the payload alignment required by the component storage policy.
+				//! Table columns are aligned within the chunk data area, so their alignment can't exceed MemoryBlockAlignment.
+				//! Sparse payloads live in heap containers, which only guarantee alignof(std::max_align_t).
 				//! \return Component payload alignment in bytes.
 				static constexpr uint32_t alig() {
 					constexpr auto alig = mem::auto_view_policy<U>::Alignment;
 					static_assert(alig < Component::MaxAlignment, "Maximum supported alignment for a component is MaxAlignment");
+					static_assert(
+							storage_type() != DataStorageType::Table || alig <= MemoryBlockAlignment,
+							"Table component alignment can't exceed MemoryBlockAlignment");
+					static_assert(
+							storage_type() != DataStorageType::Sparse || alig <= alignof(std::max_align_t),
+							"Sparse component alignment can't exceed alignof(std::max_align_t)");
 					return alig;
 				}
 

@@ -416,6 +416,51 @@ TEST_CASE("Entity safe") {
 		CHECK_FALSE(wld.has(e));
 	}
 
+	SUBCASE("component survives world cleanup and destruction") {
+		struct SafeComponent {
+			ecs::SafeEntity entity;
+		};
+
+		// 0 = live target, 1 = deleted target, 2 = ChildOf child of a deleted parent
+		auto setup = [](ecs::World& w, uint32_t targetState) {
+			auto e = w.add();
+			auto holder = w.add();
+			w.add<SafeComponent>(holder, {ecs::SafeEntity(w, e)});
+			if (targetState == 1)
+				w.del(e);
+			else if (targetState == 2) {
+				auto parent = w.add();
+				w.child(e, parent);
+				w.del(parent);
+			}
+			w.update();
+		};
+
+		GAIA_FOR(3) {
+			// World destruction
+			{
+				ecs::World w;
+				setup(w, i);
+			}
+
+			// World cleanup, then the world stays usable
+			{
+				ecs::World w;
+				setup(w, i);
+				w.cleanup();
+
+				auto e = w.add();
+				auto holder = w.add();
+				w.add<SafeComponent>(holder, {ecs::SafeEntity(w, e)});
+				w.del(e);
+				CHECK(w.valid(e));
+				w.del(holder);
+				w.update();
+				CHECK_FALSE(w.valid(e));
+			}
+		}
+	}
+
 	SUBCASE("copy move serialize and compare helpers") {
 		TestWorld twld;
 
@@ -450,6 +495,58 @@ TEST_CASE("Entity safe") {
 			ecs::SafeEntity loaded;
 			loaded.load(s);
 			CHECK((ecs::Entity)loaded == e);
+
+			wld.del(e);
+			CHECK(wld.valid(e));
+		}
+
+		CHECK_FALSE(wld.valid(e));
+	}
+
+	SUBCASE("reassignment releases the previous reference") {
+		TestWorld twld;
+
+		auto e0 = wld.add();
+		auto e1 = wld.add();
+		auto e2 = wld.add();
+		{
+			ecs::SafeEntity copied(wld, e0);
+			ecs::SafeEntity moved(wld, e1);
+			ecs::SafeEntity source(wld, e2);
+			wld.del(e0);
+			wld.del(e1);
+			wld.del(e2);
+			CHECK(wld.valid(e0));
+			CHECK(wld.valid(e1));
+
+			// Each handle held the last reference to its old entity
+			copied = source;
+			CHECK_FALSE(wld.valid(e0));
+			moved = GAIA_MOV(source);
+			CHECK_FALSE(wld.valid(e1));
+			CHECK(wld.valid(e2));
+		}
+
+		CHECK_FALSE(wld.valid(e2));
+	}
+
+	SUBCASE("copying a moved-from handle yields an empty handle") {
+		TestWorld twld;
+
+		auto e = wld.add();
+		auto e2 = wld.add();
+		{
+			ecs::SafeEntity source(wld, e);
+			ecs::SafeEntity owner(GAIA_MOV(source));
+
+			ecs::SafeEntity copied(source);
+			CHECK((ecs::Entity)copied == ecs::EntityBad);
+
+			ecs::SafeEntity assigned(wld, e2);
+			wld.del(e2);
+			assigned = source;
+			CHECK((ecs::Entity)assigned == ecs::EntityBad);
+			CHECK_FALSE(wld.valid(e2));
 
 			wld.del(e);
 			CHECK(wld.valid(e));
@@ -846,6 +943,166 @@ TEST_CASE("Entity weak - recycled ids do not resurrect stale handles") {
 	CHECK(weak == ecs::EntityBad);
 }
 
+struct WeakSelfRef {
+	ecs::WeakEntity self;
+};
+
+TEST_CASE("Entity weak - component referencing its own entity survives deletion") {
+	TestWorld twld;
+
+	// Deleting b swap-removes c into b's chunk slot. That move-assign destroys b's self reference
+	// after b stopped being valid, while the reference is still the head of b's tracker list.
+	const auto a = wld.add();
+	const auto b = wld.add();
+	const auto c = wld.add();
+	// Created before the self references, so each sits behind its self reference in the list.
+	const auto watchB = ecs::WeakEntity(wld, b);
+	const auto watchC = ecs::WeakEntity(wld, c);
+	wld.add<WeakSelfRef>(a, {ecs::WeakEntity(wld, a)});
+	wld.add<WeakSelfRef>(b, {ecs::WeakEntity(wld, b)});
+	wld.add<WeakSelfRef>(c, {ecs::WeakEntity(wld, c)});
+	const auto watchA = ecs::WeakEntity(wld, a);
+
+	wld.del(b);
+	CHECK_FALSE(wld.valid(b));
+	CHECK(watchB == ecs::EntityBad);
+	CHECK(wld.get<WeakSelfRef>(a).self == a);
+	CHECK(wld.get<WeakSelfRef>(c).self == c);
+
+	// Coverage for the other destruction path: the last entity of its chunk has its component
+	// destroyed rather than overwritten.
+	wld.del(c);
+	CHECK_FALSE(wld.valid(c));
+	CHECK(watchC == ecs::EntityBad);
+	wld.update();
+
+	// a's list holds the watcher in front of the self reference; both clear when a goes.
+	CHECK(watchA == a);
+	wld.del(a);
+	CHECK(watchA == ecs::EntityBad);
+	wld.update();
+}
+
+TEST_CASE("Entity weak - bulk archetype deletion resets weak references") {
+	TestWorld twld;
+
+	// Deleting an (OnDelete, Delete) tag deletes whole archetypes at once, bypassing the
+	// per-entity deletion path.
+	const auto tag = wld.add();
+	wld.add(tag, ecs::Pair(ecs::OnDelete, ecs::Delete));
+	const auto a = wld.add();
+	const auto b = wld.add();
+	wld.add(a, tag);
+	wld.add(b, tag);
+	wld.add<WeakSelfRef>(a, {ecs::WeakEntity(wld, a)});
+	wld.add<WeakSelfRef>(b, {ecs::WeakEntity(wld, b)});
+	const auto watchA = ecs::WeakEntity(wld, a);
+	const auto watchB = ecs::WeakEntity(wld, b);
+
+	// Reset at the deletion request, as on the per-entity path, not only when update() finalizes it.
+	wld.del(tag);
+	CHECK(watchA == ecs::EntityBad);
+	CHECK(watchB == ecs::EntityBad);
+	wld.update();
+	CHECK_FALSE(wld.valid(a));
+	CHECK_FALSE(wld.valid(b));
+	CHECK(watchA == ecs::EntityBad);
+	CHECK(watchB == ecs::EntityBad);
+}
+
+TEST_CASE("Entity weak - non-fragmenting relation cascade resets weak references") {
+	// Deleting t cascades to s through an exclusive DontFragment relation, which requests s's
+	// deletion without going through the regular per-entity delete.
+	ecs::WeakEntity outside;
+	{
+		ecs::World w;
+		const auto r = w.add();
+		w.add(r, ecs::Exclusive);
+		w.add(r, ecs::DontFragment);
+		w.add(r, ecs::Pair(ecs::OnDeleteTarget, ecs::Delete));
+		const auto t = w.add();
+		const auto s = w.add();
+		w.add(s, ecs::Pair(r, t));
+		const auto inside = ecs::WeakEntity(w, s);
+		outside = ecs::WeakEntity(w, s);
+
+		w.del(t);
+		CHECK(inside == ecs::EntityBad);
+		GAIA_FOR(200) w.update();
+		CHECK_FALSE(w.valid(s));
+		CHECK(inside == ecs::EntityBad);
+	}
+	// s's record was freed before the world died; the outside reference must not touch either.
+	CHECK(outside == ecs::EntityBad);
+}
+
+TEST_CASE("Entity weak - reference created after a deletion request resets when the record goes") {
+	TestWorld twld;
+
+	const auto tag = wld.add();
+	const auto e = wld.add();
+	wld.add(e, tag);
+	wld.del(e);
+	// e is delete-requested but its record still exists until update() finalizes the deletion.
+	const auto late = ecs::WeakEntity(wld, e);
+	twld.update();
+	CHECK(late == ecs::EntityBad);
+}
+
+TEST_CASE("Entity weak - re-adding a delete-requested pair resets weak references") {
+	ecs::WeakEntity outside;
+	{
+		ecs::World w;
+		const auto r = w.add();
+		const auto t = w.add();
+		const auto x = w.add();
+		const auto y = w.add();
+		const ecs::Pair pair(r, t);
+		w.add(x, pair);
+		w.del(pair);
+		// The pair record is delete-requested but still allocated, so the references attach to it.
+		outside = ecs::WeakEntity(w, pair);
+		const auto inside = ecs::WeakEntity(w, pair);
+
+		// Re-adding revives the record as a new incarnation of the pair.
+		w.add(y, pair);
+		CHECK(w.valid(pair));
+		CHECK(inside == ecs::EntityBad);
+		CHECK(outside == ecs::EntityBad);
+	}
+	// Destroying the reference after its world must not touch the dead world.
+	CHECK(outside == ecs::EntityBad);
+}
+
+TEST_CASE("Entity weak - world cleanup resets weak references") {
+	TestWorld twld;
+
+	const auto e = wld.add();
+	const auto weak = ecs::WeakEntity(wld, e);
+
+	wld.cleanup();
+	CHECK(weak == ecs::EntityBad);
+
+	// Cleanup restarts ids, so a new entity can take e's exact id and generation. The weak
+	// reference must not resurrect onto it.
+	const auto replacement = wld.add();
+	CHECK(weak == ecs::EntityBad);
+	CHECK(wld.valid(replacement));
+}
+
+TEST_CASE("Entity weak - weak reference outliving its world") {
+	ecs::WeakEntity outside;
+	{
+		ecs::World w;
+		const auto e = w.add();
+		outside = ecs::WeakEntity(w, e);
+		CHECK(outside == e);
+	}
+	// Destroying the world resets the reference, and destroying the reference later must not
+	// touch the dead world.
+	CHECK(outside == ecs::EntityBad);
+}
+
 	#if GAIA_ASSERT_ENABLED
 TEST_CASE("Entity validity distinguishes stale handles from recycled live slots") {
 	TestWorld twld;
@@ -865,6 +1122,797 @@ TEST_CASE("Entity validity distinguishes stale handles from recycled live slots"
 	CHECK(wld.try_get(originalId) == recycled);
 }
 	#endif
+#endif
+
+// Deleting an (OnDelete, Delete) tag deletes every archetype holding it at once. Each row must
+// still be deleted the way deleting it on its own would.
+
+//! Creates entities until one reuses the id of \a dead. Returns EntityBad if none does.
+static ecs::Entity add_until_id_reused(ecs::World& w, ecs::Entity dead) {
+	// Freed ids are reused before new ones, in the order the bulk delete freed them. That order follows id hashes,
+	// so the bound covers every id the callers free rather than a guess about the position of the dead id.
+	GAIA_FOR(128) {
+		const auto e = w.add();
+		if (e.id() == dead.id())
+			return e;
+	}
+	return ecs::EntityBad;
+}
+
+TEST_CASE("Entity bulk deletion - frees records and recycles ids") {
+	TestWorld twld;
+
+	const auto tag = wld.add();
+	wld.add(tag, ecs::Pair(ecs::OnDelete, ecs::Delete));
+	(void)wld.add<Position>();
+	const auto sizeBefore = wld.size();
+
+	cnt::darray<ecs::Entity> rows;
+	GAIA_FOR(100) {
+		const auto e = wld.add();
+		wld.add(e, tag);
+		wld.add<Position>(e, {(float)i, 0, 0});
+		rows.push_back(e);
+	}
+	CHECK(wld.size() == sizeBefore + 100);
+
+	wld.del(tag);
+	twld.update();
+	for (auto e: rows)
+		CHECK_FALSE(wld.valid(e));
+	CHECK(wld.size() == sizeBefore - 1);
+
+	const auto fresh = add_until_id_reused(wld, rows[0]);
+	CHECK(fresh != ecs::EntityBad);
+	if (fresh == ecs::EntityBad)
+		return;
+	CHECK(wld.valid(fresh));
+	CHECK_FALSE(wld.has<Position>(fresh));
+}
+
+TEST_CASE("Entity bulk deletion - names and aliases are released") {
+	TestWorld twld;
+
+	const auto tag = wld.add();
+	wld.add(tag, ecs::Pair(ecs::OnDelete, ecs::Delete));
+	const auto named = wld.add();
+	wld.add(named, tag);
+	wld.name(named, "bulk_named");
+	const auto aliased = wld.add();
+	wld.add(aliased, tag);
+	wld.name(aliased, "bulk_aliased");
+	wld.alias(aliased, "bulk_alias");
+
+	wld.del(tag);
+	CHECK(wld.get("bulk_named") == ecs::EntityBad);
+	CHECK(wld.get("bulk_aliased") == ecs::EntityBad);
+	CHECK(wld.alias("bulk_alias") == ecs::EntityBad);
+	twld.update();
+	CHECK_FALSE(wld.valid(named));
+	CHECK_FALSE(wld.valid(aliased));
+
+	// The names are free for new entities.
+	const auto reuse = wld.add();
+	wld.name(reuse, "bulk_named");
+	CHECK(wld.get("bulk_named") == reuse);
+}
+
+TEST_CASE("Entity deletion - a pair leaves other pairs with its target alone") {
+	// Deleting a pair, or its relation, must not apply the target's OnDeleteTarget rules. Those belong
+	// to deleting the target itself.
+	// how: 0 = del(relation), 1 = del(pair), 2 = a cleanup rule deletes the pairs' own archetype rows
+	GAIA_FOR(3) {
+		const uint32_t how = i;
+		TestWorld twld;
+
+		const auto parent = wld.add();
+		const auto child = wld.add();
+		wld.child(child, parent);
+		const auto rel = wld.add();
+		const auto rel2 = wld.add();
+		const auto src = wld.add();
+		const auto other = wld.add();
+		wld.add(src, ecs::Pair(rel, parent));
+		wld.add(other, ecs::Pair(rel2, parent));
+		// A target without delete rules, whose pairs are removed rather than deleted
+		const auto tgt = wld.add();
+		wld.add(src, ecs::Pair(rel, tgt));
+		wld.add(other, ecs::Pair(rel2, tgt));
+
+		if (how == 0)
+			wld.del(rel);
+		else if (how == 1) {
+			wld.del(ecs::Pair(rel, parent));
+			wld.del(ecs::Pair(rel, tgt));
+		} else {
+			const auto tag = wld.add();
+			wld.add(tag, ecs::Pair(ecs::OnDelete, ecs::Delete));
+			wld.add(ecs::Pair(rel, parent), tag);
+			wld.add(ecs::Pair(rel, tgt), tag);
+			wld.del(tag);
+		}
+		twld.update();
+
+		CHECK(wld.valid(parent));
+		CHECK(wld.valid(src));
+		CHECK_FALSE(wld.has(src, ecs::Pair(rel, parent)));
+		// The ChildOf child and the sibling pair are untouched
+		CHECK(wld.valid(child));
+		CHECK(wld.has(child, ecs::Pair(ecs::ChildOf, parent)));
+		CHECK(wld.valid(other));
+		CHECK(wld.has(other, ecs::Pair(rel2, parent)));
+		CHECK_FALSE(wld.has(src, ecs::Pair(rel, tgt)));
+		CHECK(wld.has(other, ecs::Pair(rel2, tgt)));
+
+		// Deleting the target itself still applies its rules
+		wld.del(parent);
+		twld.update();
+		CHECK_FALSE(wld.valid(child));
+		CHECK_FALSE(wld.has(other, ecs::Pair(rel2, parent)));
+	}
+}
+
+TEST_CASE("Entity deletion - a kept archetype goes with a deleted relation it names") {
+	// An archetype kept for good still names the relation of its pair once that relation is deleted.
+	// Nothing can use it again, and the relation's record has to outlive it, so it goes with the relation.
+	TestWorld twld;
+
+	const auto rel = wld.add();
+	const auto tgt = wld.add();
+	const auto src = wld.add();
+	wld.add<Position>(src, {1, 2, 3});
+	auto q = wld.query().all<Position&>();
+	CHECK(q.count() == 1);
+
+	wld.add(src, ecs::Pair(rel, tgt));
+	// The archetype of Position and (rel, tgt) is kept for good
+	wld.set_max_lifespan(src, 0);
+	CHECK(q.count() == 1);
+	auto& info = q.fetch();
+	CHECK(info.cache_archetype_view().size() == 2);
+
+	wld.del(rel);
+	twld.update();
+	// Only the archetype src moved to is left
+	CHECK(info.cache_archetype_view().size() == 1);
+	CHECK(wld.valid(src));
+
+	// Deleting the pair's former target reads no freed relation
+	wld.del(tgt);
+	twld.update();
+	CHECK(wld.valid(src));
+	CHECK(q.count() == 1);
+}
+
+TEST_CASE("Entity deletion - an archetype already dying goes with a deleted relation it names") {
+	// An archetype emptied by a removal counts down its whole lifespan. Deleting the relation of its
+	// pair cuts that short.
+	TestWorld twld;
+
+	const auto rel = wld.add();
+	const auto tgt = wld.add();
+	const auto src = wld.add();
+	wld.add<Position>(src, {1, 2, 3});
+	auto q = wld.query().all<Position&>();
+	CHECK(q.count() == 1);
+	wld.add(src, ecs::Pair(rel, tgt));
+	CHECK(q.count() == 1);
+	auto& info = q.fetch();
+	CHECK(info.cache_archetype_view().size() == 2);
+
+	// Empty the archetype of Position and (rel, tgt), then let its chunk go and its countdown start
+	wld.del(src, ecs::Pair(rel, tgt));
+	GAIA_FOR(ecs::Archetype::MAX_ARCHETYPE_LIFESPAN / 4) wld.update();
+	CHECK(info.cache_archetype_view().size() == 2);
+
+	wld.del(rel);
+	twld.update();
+	CHECK(info.cache_archetype_view().size() == 1);
+	CHECK(q.count() == 1);
+}
+
+TEST_CASE("Entity deletion - a kept archetype goes when a cleanup rule deletes its rows") {
+	// A requested deletion outweighs the lifespan, even of an archetype kept for good.
+	TestWorld twld;
+
+	const auto tag = wld.add();
+	wld.add(tag, ecs::Pair(ecs::OnDelete, ecs::Delete));
+	const auto other = wld.add();
+	wld.add<Position>(other, {0, 0, 0});
+	auto q = wld.query().all<Position&>();
+	CHECK(q.count() == 1);
+
+	const auto src = wld.add();
+	wld.add<Position>(src, {1, 2, 3});
+	wld.add(src, tag);
+	// The archetype of Position and tag is kept for good
+	wld.set_max_lifespan(src, 0);
+	CHECK(q.count() == 2);
+	auto& info = q.fetch();
+	CHECK(info.cache_archetype_view().size() == 2);
+
+	wld.del(tag);
+	twld.update();
+	CHECK_FALSE(wld.valid(src));
+	CHECK(wld.valid(other));
+	CHECK(info.cache_archetype_view().size() == 1);
+	CHECK(q.count() == 1);
+}
+
+TEST_CASE("Entity deletion - an id used as a relation and as an id is recycled") {
+	// Removing the entity's pairs visits archetypes it already emptied. They must not spawn new archetypes
+	// holding the deleted id, which would never be collected and would keep its id from being reused.
+	TestWorld twld;
+
+	const auto c = wld.add();
+	const auto rel = wld.add();
+	const auto t = wld.add();
+	const auto x = wld.add();
+	wld.add(x, ecs::Pair(rel, c));
+	wld.add(x, ecs::Pair(c, t));
+	wld.add(x, c);
+
+	wld.del(c);
+	twld.update();
+	CHECK(wld.valid(x));
+	CHECK_FALSE(wld.has(x, ecs::Pair(rel, c)));
+	CHECK_FALSE(wld.has(x, ecs::Pair(c, t)));
+
+	bool reused = false;
+	for (uint32_t i = 0; i < 64 && !reused; ++i)
+		reused = wld.add().id() == c.id();
+	CHECK(reused);
+}
+
+TEST_CASE("Entity deletion - Parent cascade applies the deleted entity's rules") {
+	// A Parent cascade deletes the child the same way as deleting it on its own: pairs naming it leave
+	// every entity, and no entity reusing its id matches them.
+	GAIA_FOR(2) {
+		const bool held = i == 1;
+		TestWorld twld;
+
+		const auto p = wld.add();
+		const auto c = wld.add();
+		const auto rel = wld.add();
+		const auto t = wld.add();
+		const auto x = wld.add();
+		wld.parent(c, p);
+		wld.add(x, ecs::Pair(rel, c));
+		wld.add(x, ecs::Pair(c, t));
+		wld.add(x, c);
+
+		{
+#if GAIA_USE_SAFE_ENTITY
+			ecs::SafeEntity handle;
+			if (held)
+				handle = ecs::SafeEntity(wld, ecs::Pair(rel, c));
+#endif
+			wld.del(p);
+			twld.update();
+
+			CHECK_FALSE(wld.valid(c));
+			CHECK(wld.valid(x));
+			CHECK_FALSE(wld.has(x, ecs::Pair(rel, c)));
+			CHECK_FALSE(wld.has(x, ecs::Pair(c, t)));
+			CHECK_FALSE(wld.has(x, c));
+		}
+		twld.update();
+
+		ecs::Entity fresh = ecs::EntityBad;
+		for (uint32_t j = 0; j < 64 && fresh == ecs::EntityBad; ++j) {
+			const auto e = wld.add();
+			if (e.id() == c.id())
+				fresh = e;
+		}
+		CHECK(fresh != ecs::EntityBad);
+		CHECK_FALSE(wld.has(x, ecs::Pair(rel, fresh)));
+		CHECK_FALSE(wld.has(x, ecs::Pair(fresh, t)));
+		CHECK_FALSE(wld.has(x, fresh));
+	}
+}
+
+TEST_CASE("Entity deletion - alias is released") {
+	TestWorld twld;
+
+	const auto e = wld.add();
+	wld.alias(e, "single_alias");
+	wld.del(e);
+	CHECK(wld.alias("single_alias") == ecs::EntityBad);
+	twld.update();
+	CHECK(wld.alias("single_alias") == ecs::EntityBad);
+}
+
+TEST_CASE("Entity bulk deletion - singleton row") {
+	TestWorld twld;
+
+	const auto tag = wld.add();
+	wld.add(tag, ecs::Pair(ecs::OnDelete, ecs::Delete));
+	const auto e = wld.add();
+	wld.add(e, tag);
+	wld.add(e, e);
+	const auto sizeBefore = wld.size();
+
+	wld.del(tag);
+	twld.update();
+	twld.update();
+	CHECK_FALSE(wld.valid(e));
+	CHECK(wld.size() == sizeBefore - 2);
+}
+
+TEST_CASE("Entity bulk deletion - pair targets follow OnDeleteTarget") {
+	TestWorld twld;
+
+	const auto tag = wld.add();
+	wld.add(tag, ecs::Pair(ecs::OnDelete, ecs::Delete));
+	const auto likes = wld.add();
+
+	const auto parent = wld.add();
+	wld.add(parent, tag);
+	const auto child = wld.add();
+	wld.add(child, ecs::Pair(ecs::ChildOf, parent));
+	const auto fan = wld.add();
+	wld.add(fan, ecs::Pair(likes, parent));
+
+	wld.del(tag);
+	twld.update();
+	twld.update();
+	CHECK_FALSE(wld.valid(parent));
+	// ChildOf deletes its sources with the target; other relations are removed from them.
+	CHECK_FALSE(wld.valid(child));
+	CHECK(wld.valid(fan));
+	CHECK_FALSE(wld.has(fan, ecs::Pair(likes, ecs::All)));
+
+	// A new entity reusing the parent's id must not inherit its relations.
+	const auto fresh = add_until_id_reused(wld, parent);
+	CHECK(fresh != ecs::EntityBad);
+	if (fresh == ecs::EntityBad)
+		return;
+	CHECK_FALSE(wld.has(fan, ecs::Pair(likes, fresh)));
+	CHECK(wld.query().all(ecs::Pair(likes, fresh)).count() == 0);
+}
+
+TEST_CASE("Entity bulk deletion - row used as a relation and as an id") {
+	TestWorld twld;
+
+	const auto tag = wld.add();
+	wld.add(tag, ecs::Pair(ecs::OnDelete, ecs::Delete));
+	const auto rel = wld.add();
+	wld.add(rel, tag);
+	const auto marker = wld.add();
+	wld.add(marker, tag);
+	const auto tgt = wld.add();
+	const auto user = wld.add();
+	wld.add(user, ecs::Pair(rel, tgt));
+	wld.add(user, marker);
+
+	wld.del(tag);
+	twld.update();
+	twld.update();
+	CHECK_FALSE(wld.valid(rel));
+	CHECK_FALSE(wld.valid(marker));
+	CHECK(wld.valid(user));
+	CHECK_FALSE(wld.has(user, ecs::Pair(ecs::All, tgt)));
+	CHECK(wld.valid(tgt));
+}
+
+TEST_CASE("Entity bulk deletion - parent cycle is deleted whole") {
+	TestWorld twld;
+
+	// root -ChildOf-> b -Parent-> a -ChildOf-> root. Deleting root reaches a's archetype through the
+	// cycle while root itself is still being deleted.
+	const auto root = wld.add();
+	const auto a = wld.add();
+	const auto b = wld.add();
+	wld.child(a, root);
+	wld.parent(b, a);
+	wld.child(root, b);
+	const auto sizeBefore = wld.size();
+
+	wld.del(root);
+	CHECK_FALSE(wld.valid(root));
+	CHECK_FALSE(wld.valid(a));
+	CHECK_FALSE(wld.valid(b));
+	twld.update();
+	twld.update();
+	CHECK(wld.size() == sizeBefore - 3);
+}
+
+TEST_CASE("Entity bulk deletion - Parent children follow their parent") {
+	TestWorld twld;
+
+	const auto tag = wld.add();
+	wld.add(tag, ecs::Pair(ecs::OnDelete, ecs::Delete));
+	const auto parent = wld.add();
+	wld.add(parent, tag);
+	const auto child = wld.add();
+	wld.parent(child, parent);
+
+	wld.del(tag);
+	twld.update();
+	twld.update();
+	CHECK_FALSE(wld.valid(parent));
+	CHECK_FALSE(wld.valid(child));
+}
+
+TEST_CASE("Entity bulk deletion - non-fragmenting relation target and relation rows") {
+	TestWorld twld;
+
+	const auto tag = wld.add();
+	wld.add(tag, ecs::Pair(ecs::OnDelete, ecs::Delete));
+	const auto rel = wld.add();
+	wld.add(rel, ecs::DontFragment);
+	wld.add(rel, ecs::Exclusive);
+
+	// Target row: the source loses the pair.
+	const auto target = wld.add();
+	wld.add(target, tag);
+	const auto source = wld.add();
+	wld.add(source, ecs::Pair(rel, target));
+
+	// Relation row: the source loses every pair of that relation.
+	const auto relRow = wld.add();
+	wld.add(relRow, ecs::DontFragment);
+	wld.add(relRow, ecs::Exclusive);
+	wld.add(relRow, tag);
+	const auto other = wld.add();
+	const auto source2 = wld.add();
+	wld.add(source2, ecs::Pair(relRow, other));
+
+	wld.del(tag);
+	twld.update();
+	twld.update();
+	CHECK_FALSE(wld.valid(target));
+	CHECK_FALSE(wld.valid(relRow));
+	CHECK(wld.valid(source));
+	CHECK(wld.valid(source2));
+	CHECK_FALSE(wld.has(source, ecs::Pair(rel, ecs::All)));
+
+	// New entities reusing the ids must not inherit the pairs.
+	GAIA_FOR(64) {
+		const auto e = wld.add();
+		if (e.id() == target.id())
+			CHECK_FALSE(wld.has(source, ecs::Pair(rel, e)));
+		if (e.id() == relRow.id())
+			CHECK_FALSE(wld.has(source2, ecs::Pair(e, other)));
+	}
+}
+
+#if GAIA_SYSTEMS_ENABLED
+TEST_CASE("Entity deletion - system whose own target rule deletes its archetype is unregistered") {
+	TestWorld twld;
+
+	const auto rel = wld.add();
+	wld.add(rel, ecs::Pair(ecs::OnDeleteTarget, ecs::Delete));
+	uint32_t runs = 0;
+	const auto sys = wld.system()
+											 .all<Position>()
+											 .on_each([&](ecs::Iter& it) {
+												 runs += it.size();
+											 })
+											 .entity();
+	const auto e = wld.add();
+	wld.add<Position>(e, {});
+	wld.update();
+	CHECK(runs == 1);
+
+	// Deleting sys deletes its own archetype through (rel, sys).
+	wld.add(sys, ecs::Pair(rel, sys));
+	wld.del(sys);
+	CHECK_FALSE(wld.valid(sys));
+	CHECK(wld.systems().data_try(sys) == nullptr);
+	runs = 0;
+	twld.update();
+	CHECK(runs == 0);
+}
+#endif
+
+TEST_CASE("Entity bulk deletion - prefab deleted with its instances") {
+	// Cached queries hold the (Is, X) entries whose invalidation walks up from the deleted prefab
+	GAIA_FOR(2) {
+		const bool withQueries = i == 1;
+		TestWorld twld;
+
+		const auto tag = wld.add();
+		wld.add(tag, ecs::Pair(ecs::OnDelete, ecs::Delete));
+		const auto base = wld.prefab();
+		const auto prefab = wld.prefab();
+		wld.as(prefab, base);
+		wld.add<Position>(prefab, {5, 0, 0});
+		wld.add(prefab, tag);
+		const auto inst0 = wld.instantiate(prefab);
+		const auto inst1 = wld.instantiate(prefab);
+		const auto survivor = wld.add();
+		wld.as(survivor, base);
+
+		auto qBase = wld.query().all(ecs::Pair(ecs::Is, base));
+		auto qPrefab = wld.query().all(ecs::Pair(ecs::Is, prefab));
+		uint32_t baseCnt = 0;
+		if (withQueries) {
+			baseCnt = qBase.count();
+			CHECK(qPrefab.count() == 2);
+		}
+
+		wld.del(tag);
+		twld.update();
+
+		CHECK_FALSE(wld.valid(prefab));
+		CHECK_FALSE(wld.valid(inst0));
+		CHECK_FALSE(wld.valid(inst1));
+		CHECK(wld.valid(base));
+		CHECK(wld.valid(survivor));
+		if (withQueries)
+			CHECK(qBase.count() == baseCnt - 2);
+		CHECK(wld.query().all<Position>().count() == 0);
+	}
+}
+
+#if GAIA_OBSERVERS_ENABLED
+TEST_CASE("Entity bulk deletion - OnDel observer on many rows") {
+	// More rows than the deletion guard scans linearly, so the guard switches to its hashed mirror
+	constexpr uint32_t N = 100;
+	TestWorld twld;
+
+	const auto tag = wld.add();
+	wld.add(tag, ecs::Pair(ecs::OnDelete, ecs::Delete));
+	cnt::darr<ecs::Entity> rows;
+	for (uint32_t i = 0; i < N; ++i) {
+		const auto e = wld.add();
+		wld.add<Position>(e, {(float)i, 0, 0});
+		wld.add(e, tag);
+		rows.push_back(e);
+	}
+	const auto extra = wld.add();
+	wld.add<Position>(extra, {});
+
+	uint32_t hits = 0;
+	bool bulk = true;
+	bool extraDeleted = false;
+	wld.observer()
+			.all<Position>()
+			.event(ecs::ObserverEvent::OnDel)
+			.on_each([&](ecs::Iter& it) {
+				hits += it.size();
+				if (!bulk)
+					return;
+				// Rows being deleted are guarded against a second notification
+				for (auto e: rows)
+					wld.del(e);
+				// A nested deletion of an unrelated entity while every row is on the guard
+				if (!extraDeleted) {
+					extraDeleted = true;
+					wld.del(extra);
+				}
+			})
+			.entity();
+
+	wld.del(tag);
+	twld.update();
+
+	CHECK(hits == N + 1);
+	CHECK_FALSE(wld.valid(extra));
+	for (auto e: rows)
+		CHECK_FALSE(wld.valid(e));
+
+	// The guard is back to its shallow state and still suppresses nothing it should not
+	bulk = false;
+	const auto after = wld.add();
+	wld.add<Position>(after, {});
+	wld.del(after);
+	twld.update();
+	CHECK(hits == N + 2);
+	CHECK_FALSE(wld.valid(after));
+}
+#endif
+
+#if GAIA_USE_SAFE_ENTITY
+TEST_CASE("Entity deletion - SafeEntity on a pair holds its endpoints") {
+	// endpoint: 0 = relation, 1 = target
+	// how: 0 = del(), 1 = (OnDelete, Delete) tag, 2 = ChildOf parent deleted
+	for (uint32_t endpointIdx = 0; endpointIdx < 2; ++endpointIdx) {
+		for (uint32_t how = 0; how < 3; ++how) {
+			TestWorld twld;
+
+			const auto tag = wld.add();
+			wld.add(tag, ecs::Pair(ecs::OnDelete, ecs::Delete));
+			const auto parent = wld.add();
+			const auto rel = wld.add();
+			const auto tgt = wld.add();
+			const auto src = wld.add();
+			wld.add(src, ecs::Pair(rel, tgt));
+			const auto endpoint = endpointIdx == 0 ? rel : tgt;
+
+			auto reuses_endpoint_id = [&]() {
+				for (uint32_t i = 0; i < 64; ++i) {
+					const auto e = wld.add();
+					if (e.id() == endpoint.id())
+						return e;
+				}
+				return ecs::EntityBad;
+			};
+
+			{
+				const auto held = ecs::SafeEntity(wld, ecs::Pair(rel, tgt));
+				if (how == 0)
+					wld.del(endpoint);
+				else if (how == 1) {
+					wld.add(endpoint, tag);
+					wld.del(tag);
+				} else {
+					wld.child(endpoint, parent);
+					wld.del(parent);
+				}
+				twld.update();
+
+				if (how == 0) {
+					// A deletion request waits for the handle, like one on the entity itself
+					CHECK(wld.valid(endpoint));
+					CHECK(wld.has(src, ecs::Pair(rel, tgt)));
+				} else {
+					// A cleanup rule deletes the endpoint anyway, and the pair with it
+					CHECK_FALSE(wld.valid(endpoint));
+					CHECK_FALSE(wld.has(src, ecs::Pair(rel, tgt)));
+				}
+				CHECK(wld.valid(src));
+
+				// The endpoint's id is not reused while the handle holds it
+				CHECK(reuses_endpoint_id() == ecs::EntityBad);
+			}
+			twld.update();
+
+			CHECK_FALSE(wld.valid(endpoint));
+			CHECK_FALSE(wld.has(src, ecs::Pair(rel, tgt)));
+			CHECK(wld.valid(endpointIdx == 0 ? tgt : rel));
+
+			// Once released, the id is reused without aliasing the old pair
+			const auto fresh = reuses_endpoint_id();
+			CHECK(fresh != ecs::EntityBad);
+			if (fresh != ecs::EntityBad) {
+				const auto alias = endpointIdx == 0 ? ecs::Pair(fresh, tgt) : ecs::Pair(rel, fresh);
+				CHECK_FALSE(wld.has(src, alias));
+				CHECK(wld.query().all(alias).count() == 0);
+			}
+		}
+	}
+}
+
+TEST_CASE("Entity deletion - SafeEntity on a self pair and copies after rule deletion") {
+	SUBCASE("self pair") {
+		TestWorld twld;
+
+		const auto tag = wld.add();
+		wld.add(tag, ecs::Pair(ecs::OnDelete, ecs::Delete));
+		const auto rel = wld.add();
+		const auto src = wld.add();
+		wld.add(src, ecs::Pair(rel, rel));
+		{
+			const auto held = ecs::SafeEntity(wld, ecs::Pair(rel, rel));
+			wld.del(rel);
+			twld.update();
+			CHECK(wld.valid(rel));
+			CHECK(wld.has(src, ecs::Pair(rel, rel)));
+
+			wld.add(rel, tag);
+			wld.del(tag);
+			twld.update();
+			CHECK_FALSE(wld.valid(rel));
+			CHECK_FALSE(wld.has(src, ecs::Pair(rel, rel)));
+		}
+		twld.update();
+		CHECK_FALSE(wld.valid(rel));
+		CHECK(wld.valid(src));
+	}
+
+	SUBCASE("copies made after a rule deleted an endpoint") {
+		TestWorld twld;
+
+		const auto tag = wld.add();
+		wld.add(tag, ecs::Pair(ecs::OnDelete, ecs::Delete));
+		const auto rel = wld.add();
+		const auto tgt = wld.add();
+		const auto src = wld.add();
+		wld.add(src, ecs::Pair(rel, tgt));
+		wld.add(rel, tag);
+		{
+			ecs::SafeEntity held(wld, ecs::Pair(rel, tgt));
+			wld.del(tag);
+			twld.update();
+			CHECK_FALSE(wld.valid(rel));
+
+			// Copies reference the reserved records, and each one is released in turn
+			ecs::SafeEntity copied(held);
+			ecs::SafeEntity assigned;
+			assigned = held;
+			held = ecs::SafeEntity{};
+			CHECK((ecs::Entity)copied == ecs::Pair(rel, tgt));
+		}
+		twld.update();
+		CHECK(wld.valid(tgt));
+		CHECK(wld.valid(src));
+		CHECK_FALSE(wld.has(src, ecs::Pair(rel, tgt)));
+	}
+}
+
+TEST_CASE("Entity deletion - SafeEntity released while its entity cannot be deleted yet") {
+	struct Holder {
+		ecs::SafeEntity handle;
+	};
+
+	// how: 0 = delete the holder's entity, 1 = remove the holder component
+	// what: 0 = the held entity is also an id on the holder's entity, 1 = a pair on it naming the held relation
+	for (uint32_t how = 0; how < 2; ++how) {
+		for (uint32_t what = 0; what < 2; ++what) {
+			TestWorld twld;
+
+			const auto x = wld.add();
+			const auto tgt = wld.add();
+			const auto src = wld.add();
+			if (what == 0)
+				wld.add(src, x);
+			else
+				wld.add(src, ecs::Pair(x, tgt));
+			const ecs::Entity held = what == 0 ? x : (ecs::Entity)ecs::Pair(x, tgt);
+			wld.add<Holder>(src, {ecs::SafeEntity(wld, held)});
+			wld.del(x);
+			twld.update();
+			CHECK(wld.valid(x));
+
+			// Destroying the holder releases the last reference while src is being changed
+			if (how == 0) {
+				wld.del(src);
+				// del() deletes what the destructor released once it is done
+				CHECK_FALSE(wld.valid(x));
+			} else {
+				wld.del<Holder>(src);
+				twld.update();
+				CHECK_FALSE(wld.valid(x));
+				CHECK(wld.valid(src));
+				CHECK_FALSE(wld.has(src, held));
+			}
+			twld.update();
+			CHECK_FALSE(wld.valid(x));
+			CHECK(wld.valid(tgt));
+		}
+	}
+
+	SUBCASE("released during iteration") {
+		TestWorld twld;
+
+		const auto x = wld.add();
+		const auto src = wld.add();
+		wld.add(src, x);
+		wld.add<Holder>(src, {ecs::SafeEntity(wld, x)});
+		wld.del(x);
+		twld.update();
+
+		wld.query().all<Holder&>().each([](Holder& holder) {
+			holder.handle = ecs::SafeEntity{};
+		});
+		twld.update();
+		CHECK_FALSE(wld.valid(x));
+		CHECK_FALSE(wld.has(src, x));
+	}
+}
+
+TEST_CASE("Entity bulk deletion - SafeEntity keeps the record until released") {
+	TestWorld twld;
+
+	const auto tag = wld.add();
+	wld.add(tag, ecs::Pair(ecs::OnDelete, ecs::Delete));
+	const auto e = wld.add();
+	wld.add(e, tag);
+	const auto sizeBefore = wld.size();
+	{
+		const auto safe = ecs::SafeEntity(wld, e);
+		wld.del(tag);
+		twld.update();
+		// The row is gone with its archetype, but the handle still owns the record.
+		CHECK_FALSE(wld.valid(e));
+		CHECK(wld.size() == sizeBefore - 1);
+	}
+	twld.update();
+	CHECK_FALSE(wld.valid(e));
+	CHECK(wld.size() == sizeBefore - 2);
+}
 #endif
 
 TEST_CASE("Add - no components") {
