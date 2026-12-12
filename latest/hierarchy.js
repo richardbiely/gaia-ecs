@@ -51,7 +51,9 @@ var hierarchy =
     [ "gaia::ecs::ComponentRawMutView", "structgaia_1_1ecs_1_1ComponentRawMutView.html", null ],
     [ "gaia::ecs::ComponentRawView", "structgaia_1_1ecs_1_1ComponentRawView.html", null ],
     [ "std::conditional_t", null, [
-      [ "gaia::core::unique< std::tuple< Ts... >, U, Us... >", "structgaia_1_1core_1_1unique_3_01std_1_1tuple_3_01Ts_8_8_8_01_4_00_01U_00_01Us_8_8_8_01_4.html", null ]
+      [ "gaia::core::unique< std::tuple< Ts... >, U, Us... >", "structgaia_1_1core_1_1unique_3_01std_1_1tuple_3_01Ts_8_8_8_01_4_00_01U_00_01Us_8_8_8_01_4.html", null ],
+      [ "gaia::mem::data_view_policy_get< DataLayout::AoS, ValueType >", "structgaia_1_1mem_1_1data__view__policy__get_3_01DataLayout_1_1AoS_00_01ValueType_01_4.html", null ],
+      [ "gaia::mem::data_view_policy_set< DataLayout::AoS, ValueType >", "structgaia_1_1mem_1_1data__view__policy__set_3_01DataLayout_1_1AoS_00_01ValueType_01_4.html", null ]
     ] ],
     [ "gaia::cnt::const_page_iterator&lt; T, Allocator, IsFwd &gt;", "structgaia_1_1cnt_1_1const__page__iterator.html", null ],
     [ "gaia::cnt::const_page_iterator_soa&lt; T, Allocator, IsFwd &gt;", "structgaia_1_1cnt_1_1const__page__iterator__soa.html", null ],
@@ -78,12 +80,10 @@ var hierarchy =
     [ "gaia::mem::data_view_policy_aos&lt; ValueType &gt;", "structgaia_1_1mem_1_1data__view__policy__aos.html", [
       [ "gaia::mem::data_view_policy< DataLayout::AoS, ValueType >", "structgaia_1_1mem_1_1data__view__policy_3_01DataLayout_1_1AoS_00_01ValueType_01_4.html", null ]
     ] ],
-    [ "gaia::mem::data_view_policy_aos_get&lt; ValueType &gt;", "structgaia_1_1mem_1_1data__view__policy__aos__get.html", [
-      [ "gaia::mem::data_view_policy_get< DataLayout::AoS, ValueType >", "structgaia_1_1mem_1_1data__view__policy__get_3_01DataLayout_1_1AoS_00_01ValueType_01_4.html", null ]
-    ] ],
-    [ "gaia::mem::data_view_policy_aos_set&lt; ValueType &gt;", "structgaia_1_1mem_1_1data__view__policy__aos__set.html", [
-      [ "gaia::mem::data_view_policy_set< DataLayout::AoS, ValueType >", "structgaia_1_1mem_1_1data__view__policy__set_3_01DataLayout_1_1AoS_00_01ValueType_01_4.html", null ]
-    ] ],
+    [ "gaia::mem::data_view_policy_aos_get&lt; ValueType &gt;", "structgaia_1_1mem_1_1data__view__policy__aos__get.html", null ],
+    [ "gaia::mem::data_view_policy_aos_set&lt; ValueType &gt;", "structgaia_1_1mem_1_1data__view__policy__aos__set.html", null ],
+    [ "gaia::mem::data_view_policy_aos_strided_get&lt; ValueType &gt;", "structgaia_1_1mem_1_1data__view__policy__aos__strided__get.html", null ],
+    [ "gaia::mem::data_view_policy_aos_strided_set&lt; ValueType &gt;", "structgaia_1_1mem_1_1data__view__policy__aos__strided__set.html", null ],
     [ "gaia::mem::data_view_policy_get&lt; TDataLayout, TItem &gt;", "structgaia_1_1mem_1_1data__view__policy__get.html", null ],
     [ "gaia::mem::data_view_policy_get_idx&lt; TDataLayout, TItem, Ids &gt;", "structgaia_1_1mem_1_1data__view__policy__get__idx.html", null ],
     [ "gaia::mem::data_view_policy_soa_get&lt; TDataLayout, ValueType &gt;::data_view_policy_idx_info&lt; Item &gt;", "structgaia_1_1mem_1_1data__view__policy__soa__get_1_1data__view__policy__idx__info.html", null ],
@@ -189,6 +189,7 @@ var hierarchy =
     [ "gaia::cnt::ilist_item", "structgaia_1_1cnt_1_1ilist__item.html", null ],
     [ "gaia::cnt::ilist_item_traits&lt; TListItem &gt;", "structgaia_1_1cnt_1_1ilist__item__traits.html", null ],
     [ "gaia::ecs::Inherit_", "structgaia_1_1ecs_1_1Inherit__.html", null ],
+    [ "gaia::ecs::Inheritable_", "structgaia_1_1ecs_1_1Inheritable__.html", null ],
     [ "gaia::core::input_iterator_tag", "structgaia_1_1core_1_1input__iterator__tag.html", [
       [ "gaia::core::forward_iterator_tag", "structgaia_1_1core_1_1forward__iterator__tag.html", [
         [ "gaia::core::bidirectional_iterator_tag", "structgaia_1_1core_1_1bidirectional__iterator__tag.html", [

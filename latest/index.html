@@ -185,6 +185,7 @@ Table of Contents</h1>
 <li><a class="el" href="#combination-constraints">Combination constraints</a></li>
 <li><a class="el" href="#exclusivity">Exclusivity</a></li>
 <li><a class="el" href="#entity-inheritance">Entity inheritance</a></li>
+<li><a class="el" href="#component-inheritance">Component inheritance</a></li>
 <li><a class="el" href="#prefabs">Prefabs</a></li>
 <li><a class="el" href="#cleanup-rules">Cleanup rules</a></li>
 <li><a class="el" href="#hierarchies">Hierarchies</a></li>
@@ -385,8 +386,11 @@ Name entity</h3>
 <div class="line"><span class="keyword">auto</span> e1 = wld.get(<span class="stringliteral">&quot;europe.slovakia&quot;</span>); <span class="comment">// returns slovakia</span></div>
 <div class="line"><span class="keyword">auto</span> e2 = wld.get(<span class="stringliteral">&quot;europe.slovakia.bratislava&quot;</span>); <span class="comment">// returns bratislava</span></div>
 </div><!-- fragment --><p>Hierarchical entity lookup follows direct <span class="tt">ChildOf</span> links and direct non-fragmenting <span class="tt">Parent</span> links. Use <span class="tt">ChildOf</span> when the hierarchy should participate in archetype identity, and use <span class="tt">Parent</span> when you need non-fragmenting hierarchy edges.</p>
-<p>Character '.' (dot) is used as a separator. Therefore, dots can not be used inside entity names. </p><div class="fragment"><div class="line"><span class="keyword">auto</span> e = wld.add();</div>
+<p>Character '.' (dot) is used as a separator in lookups. Therefore, an entity name or alias can never contain a dot, whichever setter you call and whether you pass the length or not. To give an entity a dotted path, build the hierarchy and name each step, for example with <span class="tt">World::module</span>. </p><div class="fragment"><div class="line"><span class="keyword">auto</span> e = wld.add();</div>
 <div class="line">wld.name(e, <span class="stringliteral">&quot;eur.ope&quot;</span>); <span class="comment">// invalid name, the naming request is going to be ignored</span></div>
+<div class="line"> </div>
+<div class="line"><span class="keyword">auto</span> ope = wld.module(<span class="stringliteral">&quot;eur.ope&quot;</span>); <span class="comment">// entity &quot;ope&quot;, a child of entity &quot;eur&quot;</span></div>
+<div class="line"><span class="keyword">auto</span> same = wld.get(<span class="stringliteral">&quot;eur.ope&quot;</span>);   <span class="comment">// returns ope</span></div>
 </div><!-- fragment --><h3 class="doxsection"><a class="anchor" id="names-and-lookup"></a>
 Names and lookup</h3>
 <p><span class="tt">World::name</span> gives an entity its normal world <a class="el" href="#name-entity">name</a>. <span class="tt">World::alias</span> gives an entity one extra lookup name. <span class="tt">World::get</span> is the normal lookup entry point. It first tries ordinary entity names, including hierarchical paths such as <span class="tt">gameplay.render</span>, and then falls back to component lookup rules when the string does not name an entity directly.</p>
@@ -2442,6 +2446,59 @@ Entity inheritance</h3>
 <div class="line"><span class="keywordtype">bool</span> createdOverride = w.override&lt;Position&gt;(rabbit); <span class="comment">// true</span></div>
 </div><!-- fragment --><p>Mutable query/system access does the same override step automatically before writing.</p>
 <p><a class="el" href="#prefabs">Prefabs</a> use this same inherited-id mechanism. The prefab section below focuses on instantiation and prefab-specific rules, but the inheritance rule itself is not prefab-only.</p>
+<h3 class="doxsection"><a class="anchor" id="component-inheritance"></a>
+Component inheritance</h3>
+<p>A component can count as another component. Mark the base as inheritable and link the derived component to it with <span class="tt">Is</span>. Every entity that stores the derived component then has the base too. <span class="tt">has</span>, <span class="tt">get</span>, <span class="tt">set</span>, queries, typed iteration, command buffers and observers all see the base, and its data is read straight from the derived column. Nothing is copied.</p>
+<div class="fragment"><div class="line"><span class="keyword">struct </span>Unit {</div>
+<div class="line">  GAIA_INHERITABLE(); <span class="comment">// Unit can be supplied by derived components</span></div>
+<div class="line">  <span class="keywordtype">int</span> hp;</div>
+<div class="line">};</div>
+<div class="line"><span class="comment">// A data base needs a derived layout that starts with the base layout</span></div>
+<div class="line"><span class="keyword">struct </span>Warrior { <span class="keywordtype">int</span> hp; <span class="keywordtype">int</span> rage; };</div>
+<div class="line"><span class="keyword">struct </span>Wizard { <span class="keywordtype">int</span> hp; <span class="keywordtype">int</span> mana; };</div>
+<div class="line"> </div>
+<div class="line">ecs::World w;</div>
+<div class="line"><span class="keyword">const</span> <span class="keyword">auto</span> unit = w.add&lt;Unit&gt;().entity;</div>
+<div class="line">w.as(w.add&lt;Warrior&gt;().entity, unit);</div>
+<div class="line">w.as(w.add&lt;Wizard&gt;().entity, unit);</div>
+<div class="line"> </div>
+<div class="line">ecs::Entity e = w.add();</div>
+<div class="line">w.add&lt;Warrior&gt;(e, {100, 5});</div>
+<div class="line"> </div>
+<div class="line"><span class="keywordtype">bool</span> isUnit = w.has&lt;Unit&gt;(e);  <span class="comment">// true</span></div>
+<div class="line"><span class="keywordtype">int</span> hp = w.get&lt;Unit&gt;(e).hp;    <span class="comment">// 100, read from the Warrior column</span></div>
+<div class="line">w.set&lt;Unit&gt;(e) = {90};         <span class="comment">// writes Warrior::hp</span></div>
+<div class="line"> </div>
+<div class="line"><span class="comment">// Warrior and Wizard entities both match</span></div>
+<div class="line">w.query().all&lt;Unit&gt;().<a class="code hl_function" href="namespacegaia_1_1core.html#a00878ab0e950060e7b2a404ce4346e05">each</a>([](<span class="keyword">const</span> Unit&amp; u) {</div>
+<div class="line">  <span class="comment">// ...</span></div>
+<div class="line">});</div>
+</div><!-- fragment --><p>Runtime components opt in by adding the <span class="tt">ecs::Inheritable</span> trait to the base entity.</p>
+<div class="fragment"><div class="line">ecs::ComponentDesc baseDesc{};</div>
+<div class="line">baseDesc.name = <span class="stringliteral">&quot;Health&quot;</span>;</div>
+<div class="line">baseDesc.size = 4;</div>
+<div class="line">baseDesc.alig = 4;</div>
+<div class="line"><span class="keyword">const</span> <span class="keyword">auto</span> health = w.add(baseDesc).entity;</div>
+<div class="line">w.add(health, ecs::Inheritable);</div>
+<div class="line"> </div>
+<div class="line">ecs::ComponentDesc tankDesc{};</div>
+<div class="line">tankDesc.name = <span class="stringliteral">&quot;Tank&quot;</span>;</div>
+<div class="line">tankDesc.size = 12;</div>
+<div class="line">tankDesc.alig = 4;</div>
+<div class="line"><span class="keyword">const</span> <span class="keyword">auto</span> tank = w.add(tankDesc).entity;</div>
+<div class="line">w.as(tank, health);</div>
+<div class="line"> </div>
+<div class="line">ecs::Entity t = w.add();</div>
+<div class="line">w.add(t, tank);</div>
+<div class="line"><span class="keywordtype">bool</span> hasHealth = w.has(t, health); <span class="comment">// true</span></div>
+<div class="line"><span class="keyword">auto</span> raw = w.get_raw(t, health);   <span class="comment">// 4 bytes at the start of the Tank column</span></div>
+</div><!-- fragment --><p>Things to know:</p><ul>
+<li>Link components before you add the derived component to any entity.</li>
+<li>A derived component must start with the same fields as its base, as <span class="tt">Warrior</span> and <span class="tt">Wizard</span> start with <span class="tt">hp</span> above.</li>
+<li>Chains work. If <span class="tt">Elite</span> is a <span class="tt">Warrior</span>, an <span class="tt">Elite</span> entity is also a <span class="tt">Unit</span>.</li>
+<li>Observers of <span class="tt">Unit</span> fire when an entity becomes a <span class="tt">Unit</span> or stops being one.</li>
+</ul>
+<p>Worlds that do not use component inheritance do not get slower. Reading <span class="tt">Unit</span> through <span class="tt">Warrior</span> reads the whole <span class="tt">Warrior</span> row, so keep derived components small if their base is iterated often.</p>
 <h3 class="doxsection"><a class="anchor" id="prefabs"></a>
 Prefabs</h3>
 <p>Prefabs are entities tagged with <span class="tt">ecs::Prefab</span>. They are excluded from queries by default unless the query mentions <span class="tt">Prefab</span> explicitly or opts in with <span class="tt">match_prefab()</span>.</p>

@@ -200,11 +200,21 @@ Archetype &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>operator=<
 <tr class="memdesc:aea5fa12a6fb07be40cd0468202a808d3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Indices of pairs whose relation matches the given relation.  <br /></td></tr>
 <tr class="memitem:ae157ccc0cbb912653597f6be7bd3586a" id="r_ae157ccc0cbb912653597f6be7bd3586a"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD std::span&lt; const uint8_t &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae157ccc0cbb912653597f6be7bd3586a">pair_tgt_indices</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> target) const</td></tr>
 <tr class="memdesc:ae157ccc0cbb912653597f6be7bd3586a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Indices of pairs whose target matches the given target.  <br /></td></tr>
-<tr class="memitem:a80aeafde74ec503b4598a07a7d764ef9" id="r_a80aeafde74ec503b4598a07a7d764ef9"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a80aeafde74ec503b4598a07a7d764ef9">has</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity) const</td></tr>
-<tr class="memdesc:a80aeafde74ec503b4598a07a7d764ef9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks if an entity is a part of the archetype.  <br /></td></tr>
+<tr class="memitem:abb2ebc86b8c3d9cb9f13eb57b424a561" id="r_abb2ebc86b8c3d9cb9f13eb57b424a561"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD EntitySpan&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abb2ebc86b8c3d9cb9f13eb57b424a561">match_ids_view</a> () const</td></tr>
+<tr class="memdesc:abb2ebc86b8c3d9cb9f13eb57b424a561"><td class="mdescLeft">&#160;</td><td class="mdescRight">Ids used by query matching: stored ids plus the bases provided by derived components, in archetype id order. Equals <a class="el" href="#a14807b43d347ee9e36c9b3b362b5e5af" title="Span over the component and entity identifiers defining the archetype shape.">ids_view()</a> unless the archetype stores a derived component.  <br /></td></tr>
+<tr class="memitem:a07eca4f880d7addf5359dd5031fbb1be" id="r_a07eca4f880d7addf5359dd5031fbb1be"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD const ArchetypeBaseIndex *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a07eca4f880d7addf5359dd5031fbb1be">base_index</a> () const</td></tr>
+<tr class="memdesc:a07eca4f880d7addf5359dd5031fbb1be"><td class="mdescLeft">&#160;</td><td class="mdescRight">Bases provided by stored derived components.  <br /></td></tr>
+<tr class="memitem:ae29fffc84caa6b23642a21364098c1c9" id="r_ae29fffc84caa6b23642a21364098c1c9"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae29fffc84caa6b23642a21364098c1c9">base_col_idx</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> base) const</td></tr>
+<tr class="memdesc:ae29fffc84caa6b23642a21364098c1c9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the column of the derived component that supplies <em class="arg">base</em>.  <br /></td></tr>
+<tr class="memitem:ab8bbf8d30ed842694345ade5d12c9a3c" id="r_ab8bbf8d30ed842694345ade5d12c9a3c"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab8bbf8d30ed842694345ade5d12c9a3c">set_bases</a> (EntitySpan bases, std::span&lt; const uint8_t &gt; compIdx)</td></tr>
+<tr class="memdesc:ab8bbf8d30ed842694345ade5d12c9a3c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Replaces the bases provided by stored derived components. Rebuilds the matching ids and the query mask and points every chunk at the new index. Cold path, runs when the archetype is created or when component inheritance edges are rebuilt.  <br /></td></tr>
+<tr class="memitem:a0fdce1025d18cdbd00faaf8f79383d9d" id="r_a0fdce1025d18cdbd00faaf8f79383d9d"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD GAIA_FORCEINLINE bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0fdce1025d18cdbd00faaf8f79383d9d">has</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity) const</td></tr>
+<tr class="memdesc:a0fdce1025d18cdbd00faaf8f79383d9d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks if an entity is a part of the archetype. A base provided by a stored derived component counts as part of the archetype. Forced inline because the base fallback would otherwise push it out of line at every caller.  <br /></td></tr>
+<tr class="memitem:ab04df71bd1eb0757dc35940190a94520" id="r_ab04df71bd1eb0757dc35940190a94520"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab04df71bd1eb0757dc35940190a94520">has_stored</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity) const</td></tr>
+<tr class="memdesc:ab04df71bd1eb0757dc35940190a94520"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks if an entity is stored directly in the archetype, ignoring bases provided by derived components.  <br /></td></tr>
 <tr class="memitem:a19a5827a40e6b23647702f63ffdda924" id="r_a19a5827a40e6b23647702f63ffdda924"><td class="memItemLeft" align="right" valign="top"><a id="a19a5827a40e6b23647702f63ffdda924" name="a19a5827a40e6b23647702f63ffdda924"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>observed_terms_inc</b> ()</td></tr>
-<tr class="memdesc:a19a5827a40e6b23647702f63ffdda924"><td class="mdescLeft">&#160;</td><td class="mdescRight">Increments the number of terms observing this archetype. <br /></td></tr>
+<tr class="memdesc:a19a5827a40e6b23647702f63ffdda924"><td class="mdescLeft">&#160;</td><td class="mdescRight">Increments the number of terms observing this archetype. Stored ids and the bases derived columns supply can both be observed. <br /></td></tr>
 <tr class="memitem:a01d5503ba54ed4b96cd96ceb23f6e972" id="r_a01d5503ba54ed4b96cd96ceb23f6e972"><td class="memItemLeft" align="right" valign="top"><a id="a01d5503ba54ed4b96cd96ceb23f6e972" name="a01d5503ba54ed4b96cd96ceb23f6e972"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>observed_terms_dec</b> ()</td></tr>
 <tr class="memdesc:a01d5503ba54ed4b96cd96ceb23f6e972"><td class="mdescLeft">&#160;</td><td class="mdescRight">Decrements the number of terms observing this archetype. <br /></td></tr>
@@ -321,6 +331,68 @@ ArchetypeId&#160;</td><td class="memItemRight" valign="bottom"><b>m_archetypeId<
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Fixed-shape group of chunks storing entities that share the same component layout. Owns chunk storage, component hashes, relation-pair indexing and inter-archetype graph edges. </p>
 </div><a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Member Function Documentation</h2>
+<a id="ae29fffc84caa6b23642a21364098c1c9" name="ae29fffc84caa6b23642a21364098c1c9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ae29fffc84caa6b23642a21364098c1c9">&#9670;&#160;</a></span>base_col_idx()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD uint32_t gaia::ecs::Archetype::base_col_idx </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>base</em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns the column of the derived component that supplies <em class="arg">base</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">base</td><td>Base component. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Column index, or BadIndex when the archetype does not provide <em class="arg">base</em> through a derived component. </dd></dl>
+
+</div>
+</div>
+<a id="a07eca4f880d7addf5359dd5031fbb1be" name="a07eca4f880d7addf5359dd5031fbb1be"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a07eca4f880d7addf5359dd5031fbb1be">&#9670;&#160;</a></span>base_index()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD const ArchetypeBaseIndex * gaia::ecs::Archetype::base_index </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Bases provided by stored derived components. </p>
+<dl class="section return"><dt>Returns</dt><dd>Base index, or nullptr when the archetype stores no derived component. </dd></dl>
+
+</div>
+</div>
 <a id="a06016c5a8b64a8ba70232e2e356098c8" name="a06016c5a8b64a8ba70232e2e356098c8"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a06016c5a8b64a8ba70232e2e356098c8">&#9670;&#160;</a></span>build_graph_edges()</h2>
 
@@ -1353,8 +1425,8 @@ template&lt;typename T&gt; </div>
 
 </div>
 </div>
-<a id="a80aeafde74ec503b4598a07a7d764ef9" name="a80aeafde74ec503b4598a07a7d764ef9"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a80aeafde74ec503b4598a07a7d764ef9">&#9670;&#160;</a></span>has() <span class="overload">[2/2]</span></h2>
+<a id="a0fdce1025d18cdbd00faaf8f79383d9d" name="a0fdce1025d18cdbd00faaf8f79383d9d"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0fdce1025d18cdbd00faaf8f79383d9d">&#9670;&#160;</a></span>has() <span class="overload">[2/2]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1363,7 +1435,7 @@ template&lt;typename T&gt; </div>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">GAIA_NODISCARD bool gaia::ecs::Archetype::has </td>
+          <td class="memname">GAIA_NODISCARD GAIA_FORCEINLINE bool gaia::ecs::Archetype::has </td>
           <td>(</td>
           <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>entity</em></span></td><td>)</td>
           <td> const</td>
@@ -1376,7 +1448,7 @@ template&lt;typename T&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Checks if an entity is a part of the archetype. </p>
+<p>Checks if an entity is a part of the archetype. A base provided by a stored derived component counts as part of the archetype. Forced inline because the base fallback would otherwise push it out of line at every caller. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">entity</td><td><a class="el" href="structgaia_1_1ecs_1_1Entity.html" title="Identifier of an entity or component instance in the world. Packs the entity index,...">Entity</a> </td></tr>
@@ -1412,6 +1484,40 @@ template&lt;typename T&gt; </div>
 
 <p>Whether any observer term currently observes this archetype. </p>
 <dl class="section return"><dt>Returns</dt><dd>True when the observed-term counter is non-zero. </dd></dl>
+
+</div>
+</div>
+<a id="ab04df71bd1eb0757dc35940190a94520" name="ab04df71bd1eb0757dc35940190a94520"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab04df71bd1eb0757dc35940190a94520">&#9670;&#160;</a></span>has_stored()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::Archetype::has_stored </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>entity</em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Checks if an entity is stored directly in the archetype, ignoring bases provided by derived components. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">entity</td><td><a class="el" href="structgaia_1_1ecs_1_1Entity.html" title="Identifier of an entity or component instance in the world. Packs the entity index,...">Entity</a> </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True if found. False otherwise. </dd></dl>
 
 </div>
 </div>
@@ -1674,6 +1780,34 @@ template&lt;typename T&gt; </div>
 
 <p>Hash of the component terms used for archetype lookup. </p>
 <dl class="section return"><dt>Returns</dt><dd>Component-term lookup hash. </dd></dl>
+
+</div>
+</div>
+<a id="abb2ebc86b8c3d9cb9f13eb57b424a561" name="abb2ebc86b8c3d9cb9f13eb57b424a561"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#abb2ebc86b8c3d9cb9f13eb57b424a561">&#9670;&#160;</a></span>match_ids_view()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD EntitySpan gaia::ecs::Archetype::match_ids_view </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Ids used by query matching: stored ids plus the bases provided by derived components, in archetype id order. Equals <a class="el" href="#a14807b43d347ee9e36c9b3b362b5e5af" title="Span over the component and entity identifiers defining the archetype shape.">ids_view()</a> unless the archetype stores a derived component. </p>
+<dl class="section return"><dt>Returns</dt><dd>Matching id span. </dd></dl>
 
 </div>
 </div>
@@ -2174,6 +2308,44 @@ template&lt;typename T&gt; </div>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">s</td><td>serializer to write to. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="ab8bbf8d30ed842694345ade5d12c9a3c" name="ab8bbf8d30ed842694345ade5d12c9a3c"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab8bbf8d30ed842694345ade5d12c9a3c">&#9670;&#160;</a></span>set_bases()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::Archetype::set_bases </td>
+          <td>(</td>
+          <td class="paramtype">EntitySpan</td>          <td class="paramname"><span class="paramname"><em>bases</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">std::span&lt; const uint8_t &gt;</td>          <td class="paramname"><span class="paramname"><em>compIdx</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Replaces the bases provided by stored derived components. Rebuilds the matching ids and the query mask and points every chunk at the new index. Cold path, runs when the archetype is created or when component inheritance edges are rebuilt. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">bases</td><td>Bases not stored directly, unique. </td></tr>
+    <tr><td class="paramname">compIdx</td><td>Column of the derived component that supplies each base. </td></tr>
   </table>
   </dd>
 </dl>

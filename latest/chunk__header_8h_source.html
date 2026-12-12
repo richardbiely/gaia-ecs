@@ -170,41 +170,42 @@ $(function(){initNavTree('chunk__header_8h_source.html','',''); });
 <div class="line"><a id="l00085" name="l00085"></a><span class="lineno">   85</span>      uint16_t hasAnyCustomDtor : 1;</div>
 <div class="line"><a id="l00087" name="l00087"></a><span class="lineno">   87</span>      uint16_t lifespanCountdown : CHUNK_LIFESPAN_BITS;</div>
 <div class="line"><a id="l00089" name="l00089"></a><span class="lineno">   89</span>      uint16_t dead : 1;</div>
-<div class="line"><a id="l00091" name="l00091"></a><span class="lineno">   91</span>      uint16_t unused : 13;</div>
+<div class="line"><a id="l00091" name="l00091"></a><span class="lineno">   91</span>      uint16_t unused : 11;</div>
 <div class="line"><a id="l00092" name="l00092"></a><span class="lineno">   92</span></div>
 <div class="line"><a id="l00094" name="l00094"></a><span class="lineno">   94</span>      uint8_t cntEntities;</div>
-<div class="line"><a id="l00096" name="l00096"></a><span class="lineno">   96</span>      uint32_t&amp; worldVersion;</div>
-<div class="line"><a id="l00099" name="l00099"></a><span class="lineno">   99</span>      uint32_t entityOrderVersion;</div>
-<div class="line"><a id="l00100" name="l00100"></a><span class="lineno">  100</span> </div>
-<div class="line"><a id="l00101" name="l00101"></a><span class="lineno">  101</span>      <span class="keyword">static</span> <span class="keyword">inline</span> uint32_t s_worldVersionDummy = 0;</div>
-<div class="line"><a id="l00102" name="l00102"></a><span class="lineno">  102</span>      ChunkHeader(): worldVersion(s_worldVersionDummy), entityOrderVersion(0) {}</div>
-<div class="line"><a id="l00103" name="l00103"></a><span class="lineno">  103</span> </div>
-<div class="line"><a id="l00104" name="l00104"></a><span class="lineno">  104</span>      ChunkHeader(</div>
-<div class="line"><a id="l00105" name="l00105"></a><span class="lineno">  105</span>          <span class="keyword">const</span> World&amp; wld, <span class="keyword">const</span> ComponentCache&amp; compCache, uint32_t chunkIndex, uint16_t cap, uint32_t&amp; version):</div>
-<div class="line"><a id="l00106" name="l00106"></a><span class="lineno">  106</span>          world(&amp;wld), cc(&amp;compCache), index(chunkIndex), deleteQueueIndex(<a class="code hl_variable" href="namespacegaia.html#af64083bad9dffeca6c16b532da4a4d18">BadIndex</a>), count(0), countEnabled(0),</div>
-<div class="line"><a id="l00107" name="l00107"></a><span class="lineno">  107</span>          capacity(cap),</div>
-<div class="line"><a id="l00108" name="l00108"></a><span class="lineno">  108</span>          <span class="comment">//</span></div>
-<div class="line"><a id="l00109" name="l00109"></a><span class="lineno">  109</span>          rowFirstEnabledEntity(0), hasAnyCustomCtor(0), hasAnyCustomDtor(0), lifespanCountdown(0), dead(0), unused(0),</div>
-<div class="line"><a id="l00110" name="l00110"></a><span class="lineno">  110</span>          <span class="comment">//</span></div>
-<div class="line"><a id="l00111" name="l00111"></a><span class="lineno">  111</span>          cntEntities(0), worldVersion(version), entityOrderVersion(0) {</div>
-<div class="line"><a id="l00112" name="l00112"></a><span class="lineno">  112</span>        <span class="comment">// Make sure the alignment is right</span></div>
-<div class="line"><a id="l00113" name="l00113"></a><span class="lineno">  113</span>        GAIA_ASSERT(uintptr_t(<span class="keyword">this</span>) % (<span class="keyword">sizeof</span>(<span class="keywordtype">size_t</span>)) == 0);</div>
-<div class="line"><a id="l00114" name="l00114"></a><span class="lineno">  114</span>      }</div>
-<div class="line"><a id="l00115" name="l00115"></a><span class="lineno">  115</span> </div>
-<div class="line"><a id="l00116" name="l00116"></a><span class="lineno">  116</span>      <span class="keywordtype">bool</span> has_disabled_entities()<span class="keyword"> const </span>{</div>
-<div class="line"><a id="l00117" name="l00117"></a><span class="lineno">  117</span>        <span class="keywordflow">return</span> rowFirstEnabledEntity &gt; 0;</div>
+<div class="line"><a id="l00097" name="l00097"></a><span class="lineno">   97</span>      uint32_t entityOrderVersion;</div>
+<div class="line"><a id="l00099" name="l00099"></a><span class="lineno">   99</span>      uint32_t&amp; worldVersion;</div>
+<div class="line"><a id="l00103" name="l00103"></a><span class="lineno">  103</span>      <span class="keyword">const</span> ArchetypeBaseIndex* pBases;</div>
+<div class="line"><a id="l00104" name="l00104"></a><span class="lineno">  104</span> </div>
+<div class="line"><a id="l00105" name="l00105"></a><span class="lineno">  105</span>      <span class="keyword">static</span> <span class="keyword">inline</span> uint32_t s_worldVersionDummy = 0;</div>
+<div class="line"><a id="l00106" name="l00106"></a><span class="lineno">  106</span>      ChunkHeader(): entityOrderVersion(0), worldVersion(s_worldVersionDummy), pBases(nullptr) {}</div>
+<div class="line"><a id="l00107" name="l00107"></a><span class="lineno">  107</span> </div>
+<div class="line"><a id="l00108" name="l00108"></a><span class="lineno">  108</span>      ChunkHeader(</div>
+<div class="line"><a id="l00109" name="l00109"></a><span class="lineno">  109</span>          <span class="keyword">const</span> World&amp; wld, <span class="keyword">const</span> ComponentCache&amp; compCache, uint32_t chunkIndex, uint16_t cap, uint32_t&amp; version):</div>
+<div class="line"><a id="l00110" name="l00110"></a><span class="lineno">  110</span>          world(&amp;wld), cc(&amp;compCache), index(chunkIndex), deleteQueueIndex(<a class="code hl_variable" href="namespacegaia.html#af64083bad9dffeca6c16b532da4a4d18">BadIndex</a>), count(0), countEnabled(0),</div>
+<div class="line"><a id="l00111" name="l00111"></a><span class="lineno">  111</span>          capacity(cap),</div>
+<div class="line"><a id="l00112" name="l00112"></a><span class="lineno">  112</span>          <span class="comment">//</span></div>
+<div class="line"><a id="l00113" name="l00113"></a><span class="lineno">  113</span>          rowFirstEnabledEntity(0), hasAnyCustomCtor(0), hasAnyCustomDtor(0), lifespanCountdown(0), dead(0), unused(0),</div>
+<div class="line"><a id="l00114" name="l00114"></a><span class="lineno">  114</span>          <span class="comment">//</span></div>
+<div class="line"><a id="l00115" name="l00115"></a><span class="lineno">  115</span>          cntEntities(0), entityOrderVersion(0), worldVersion(version), pBases(nullptr) {</div>
+<div class="line"><a id="l00116" name="l00116"></a><span class="lineno">  116</span>        <span class="comment">// Make sure the alignment is right</span></div>
+<div class="line"><a id="l00117" name="l00117"></a><span class="lineno">  117</span>        GAIA_ASSERT(uintptr_t(<span class="keyword">this</span>) % (<span class="keyword">sizeof</span>(<span class="keywordtype">size_t</span>)) == 0);</div>
 <div class="line"><a id="l00118" name="l00118"></a><span class="lineno">  118</span>      }</div>
 <div class="line"><a id="l00119" name="l00119"></a><span class="lineno">  119</span> </div>
-<div class="line"><a id="l00120" name="l00120"></a><span class="lineno">  120</span>      <span class="keywordtype">bool</span> has_enabled_entities()<span class="keyword"> const </span>{</div>
-<div class="line"><a id="l00121" name="l00121"></a><span class="lineno">  121</span>        <span class="keywordflow">return</span> countEnabled &gt; 0;</div>
+<div class="line"><a id="l00120" name="l00120"></a><span class="lineno">  120</span>      <span class="keywordtype">bool</span> has_disabled_entities()<span class="keyword"> const </span>{</div>
+<div class="line"><a id="l00121" name="l00121"></a><span class="lineno">  121</span>        <span class="keywordflow">return</span> rowFirstEnabledEntity &gt; 0;</div>
 <div class="line"><a id="l00122" name="l00122"></a><span class="lineno">  122</span>      }</div>
-<div class="line"><a id="l00123" name="l00123"></a><span class="lineno">  123</span>    };</div>
-<div class="line"><a id="l00124" name="l00124"></a><span class="lineno">  124</span>  } <span class="comment">// namespace ecs</span></div>
-<div class="line"><a id="l00125" name="l00125"></a><span class="lineno">  125</span>} <span class="comment">// namespace gaia</span></div>
+<div class="line"><a id="l00123" name="l00123"></a><span class="lineno">  123</span> </div>
+<div class="line"><a id="l00124" name="l00124"></a><span class="lineno">  124</span>      <span class="keywordtype">bool</span> has_enabled_entities()<span class="keyword"> const </span>{</div>
+<div class="line"><a id="l00125" name="l00125"></a><span class="lineno">  125</span>        <span class="keywordflow">return</span> countEnabled &gt; 0;</div>
+<div class="line"><a id="l00126" name="l00126"></a><span class="lineno">  126</span>      }</div>
+<div class="line"><a id="l00127" name="l00127"></a><span class="lineno">  127</span>    };</div>
+<div class="line"><a id="l00128" name="l00128"></a><span class="lineno">  128</span>  } <span class="comment">// namespace ecs</span></div>
+<div class="line"><a id="l00129" name="l00129"></a><span class="lineno">  129</span>} <span class="comment">// namespace gaia</span></div>
 <div class="ttc" id="aclassgaia_1_1ecs_1_1World_html"><div class="ttname"><a href="classgaia_1_1ecs_1_1World.html">gaia::ecs::World</a></div><div class="ttdoc">Owns entities, components, archetypes, queries, observers, and systems.</div><div class="ttdef"><b>Definition</b> world.h:80</div></div>
 <div class="ttc" id="anamespacegaia_1_1ecs_html"><div class="ttname"><a href="namespacegaia_1_1ecs.html">gaia::ecs</a></div><div class="ttdef"><b>Definition</b> api.h:12</div></div>
 <div class="ttc" id="anamespacegaia_1_1ecs_html_a24f8b74d8bc76a609464b05948f7a937"><div class="ttname"><a href="namespacegaia_1_1ecs.html#a24f8b74d8bc76a609464b05948f7a937">gaia::ecs::mem_block_size</a></div><div class="ttdeci">constexpr uint16_t mem_block_size(uint32_t sizeType)</div><div class="ttdoc">Returns the block size represented by an allocator size-class index.</div><div class="ttdef"><b>Definition</b> chunk_allocator.h:47</div></div>
-<div class="ttc" id="anamespacegaia_1_1ecs_html_a40574c13ed41c06e4c6c69c0f94e10f8a2cb05e4bb7830be982f0922fed86b4cd"><div class="ttname"><a href="namespacegaia_1_1ecs.html#a40574c13ed41c06e4c6c69c0f94e10f8a2cb05e4bb7830be982f0922fed86b4cd">gaia::ecs::EntityIdKind::Component</a></div><div class="ttdeci">@ Component</div><div class="ttdoc">Non-pair ids: components, tags, and ordinary entities used as ids.</div><div class="ttdef"><b>Definition</b> id.h:846</div></div>
+<div class="ttc" id="anamespacegaia_1_1ecs_html_a40574c13ed41c06e4c6c69c0f94e10f8a2cb05e4bb7830be982f0922fed86b4cd"><div class="ttname"><a href="namespacegaia_1_1ecs.html#a40574c13ed41c06e4c6c69c0f94e10f8a2cb05e4bb7830be982f0922fed86b4cd">gaia::ecs::EntityIdKind::Component</a></div><div class="ttdeci">@ Component</div><div class="ttdoc">Non-pair ids: components, tags, and ordinary entities used as ids.</div><div class="ttdef"><b>Definition</b> id.h:862</div></div>
 <div class="ttc" id="anamespacegaia_html"><div class="ttname"><a href="namespacegaia.html">gaia</a></div><div class="ttdef"><b>Definition</b> bitset.h:9</div></div>
 <div class="ttc" id="anamespacegaia_html_af64083bad9dffeca6c16b532da4a4d18"><div class="ttname"><a href="namespacegaia.html#af64083bad9dffeca6c16b532da4a4d18">gaia::BadIndex</a></div><div class="ttdeci">constexpr uint32_t BadIndex</div><div class="ttdoc">Sentinel index value returned by helpers when a lookup fails.</div><div class="ttdef"><b>Definition</b> utility.h:20</div></div>
 </div><!-- fragment --></div><!-- contents -->

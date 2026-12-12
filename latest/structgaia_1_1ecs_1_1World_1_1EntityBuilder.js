@@ -14,6 +14,7 @@ var structgaia_1_1ecs_1_1World_1_1EntityBuilder =
     [ "as", "structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#a1454297d5af3d92fd83402d8355c9b2b", null ],
     [ "child", "structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#a316acc47bda0c8b839a95eb19f2ad49c", null ],
     [ "commit", "structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#a233bd948c751eacd30805a1b5da151c2", null ],
+    [ "commit_move", "structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#af4e700abe54c8c7e2f8be520f8e4701c", null ],
     [ "del", "structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#a3e50c6286f2746f32b44d42ee7b62f84", null ],
     [ "del", "structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#aa19845d547ab75ce3c920b3f9059e4dd", null ],
     [ "del", "structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#a727d95ea9c39cf7c933010240605366b", null ],
@@ -30,5 +31,6 @@ var structgaia_1_1ecs_1_1World_1_1EntityBuilder =
     [ "m_rowSrc", "structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#ab4c8bea0b5bb01fe5979892a48c7b077", null ],
     [ "m_targetAliasKey", "structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#aac2247b0063ae267416e2b19c93cbd87", null ],
     [ "m_targetNameKey", "structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#ab73c103aac9b92cd64b6368f23b4ce96", null ],
-    [ "m_world", "structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#ad9d4ba20ff08ed3f55fb379697a29bd1", null ]
+    [ "m_world", "structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#ad9d4ba20ff08ed3f55fb379697a29bd1", null ],
+    [ "tl_del_comps", "structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#ab4d184c8535fb60aa471a0821d32125a", null ]
 ];

@@ -49,6 +49,7 @@ var classgaia_1_1ecs_1_1World =
     [ "comp_cache_mut", "classgaia_1_1ecs_1_1World.html#af24b3a6fbaf9f2372513a79670a0e03f", null ],
     [ "component_is_non_fragmenting", "classgaia_1_1ecs_1_1World.html#af7380ffb311aa77115171a2435e804b3", null ],
     [ "component_uses_sparse_storage", "classgaia_1_1ecs_1_1World.html#acb4637f3c7afe94417a3b654613e674e", null ],
+    [ "component_uses_sparse_storage", "classgaia_1_1ecs_1_1World.html#a405100fa994759b44f37b2a61f94eb9a", null ],
     [ "copies_non_frag_sparse_payload_inter", "classgaia_1_1ecs_1_1World.html#a3640e1759e6f0764c3d9c3983402b8aa", null ],
     [ "copies_sparse_payload_inter", "classgaia_1_1ecs_1_1World.html#aa9f5998c3051c2452adc6752a64ed136", null ],
     [ "copy", "classgaia_1_1ecs_1_1World.html#a87c296ea168b0ce48377f6b9972f6046", null ],
@@ -282,9 +283,15 @@ var classgaia_1_1ecs_1_1World =
     [ "world_direct_entity_arg_raw", "classgaia_1_1ecs_1_1World.html#abc0fb27785ce862b1285ca19b5dabcb4", null ],
     [ "world_entity_archetype_version", "classgaia_1_1ecs_1_1World.html#a5f5117bfe6572aef53b3862b66d8bf8c", null ],
     [ "world_finish_write", "classgaia_1_1ecs_1_1World.html#a43053a2f5325c0d8fdb34a7bfdcb2300", null ],
+    [ "world_init_query_entity_arg_by_id_chunk_stable_const", "classgaia_1_1ecs_1_1World.html#a4616a46c500d7b163c0954a20e1373d2", null ],
+    [ "world_notify_on_set", "classgaia_1_1ecs_1_1World.html#a12d67caa07a7ec1d205a14dac630f7d4", null ],
+    [ "world_notify_on_set_entity", "classgaia_1_1ecs_1_1World.html#a545d67dfbe1916257a723d6e771ff043", null ],
     [ "world_query_entity_arg_by_id", "classgaia_1_1ecs_1_1World.html#a15e1bfba2816b39a5d12a544a8faa0e9", null ],
+    [ "world_query_entity_arg_by_id_cached_const", "classgaia_1_1ecs_1_1World.html#aa06df0084664974635f55b6e19d18efd", null ],
     [ "world_query_entity_arg_by_id_raw", "classgaia_1_1ecs_1_1World.html#aef67861c095799464689a3b78502343f", null ],
+    [ "world_query_first_inherited_owner", "classgaia_1_1ecs_1_1World.html#a5e641b190d0dfd1d3ee367fab2ed2e95", null ],
     [ "world_rel_version", "classgaia_1_1ecs_1_1World.html#a7aae35834ed5e240c529e04c94cb9856", null ],
+    [ "world_term_uses_inherit_policy", "classgaia_1_1ecs_1_1World.html#a51da62fde30e790926f1e0ff6a73040f", null ],
     [ "world_version", "classgaia_1_1ecs_1_1World.html#a045e0362d6201da20e31118491e11386", null ],
     [ "s_enableUniqueNameDuplicateAssert", "classgaia_1_1ecs_1_1World.html#a98565d2e5d5a7dc59beda73430e0ed3a", null ]
 ];

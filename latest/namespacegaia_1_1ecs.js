@@ -62,6 +62,7 @@ var namespacegaia_1_1ecs =
     [ "Inherit_", "structgaia_1_1ecs_1_1Inherit__.html", null ],
     [ "DontInherit_", "structgaia_1_1ecs_1_1DontInherit__.html", null ],
     [ "Traversable_", "structgaia_1_1ecs_1_1Traversable__.html", null ],
+    [ "Inheritable_", "structgaia_1_1ecs_1_1Inheritable__.html", null ],
     [ "DependsOn_", "structgaia_1_1ecs_1_1DependsOn__.html", null ],
     [ "_Var0", "structgaia_1_1ecs_1_1__Var0.html", null ],
     [ "_Var1", "structgaia_1_1ecs_1_1__Var1.html", null ],
@@ -266,6 +267,7 @@ var namespacegaia_1_1ecs =
     [ "comp_idx", "namespacegaia_1_1ecs.html#ae823d94169a8c92d549aee8d4d74f687", null ],
     [ "comp_idx", "namespacegaia_1_1ecs.html#aa2a37346d17f1c566f23196973d935c7", null ],
     [ "comp_idx", "namespacegaia_1_1ecs.html#a5d2ec6cd1c5934e4838c50d67e052096", null ],
+    [ "comp_idx_or_bad", "namespacegaia_1_1ecs.html#af8381b6ca998d7e960d941a169831e36", null ],
     [ "component_uses_sparse_storage", "namespacegaia_1_1ecs.html#a000ee8a4f5bff38504a3aba8916846b9", null ],
     [ "component_uses_table_storage", "namespacegaia_1_1ecs.html#a61c46f3a02278e4ff1e42c5698b3e443", null ],
     [ "defer_slot", "namespacegaia_1_1ecs.html#af4c623ed14bb33cb608b3cec4130bddd", null ],
@@ -387,6 +389,7 @@ var namespacegaia_1_1ecs =
     [ "ChildOf", "namespacegaia_1_1ecs.html#a6e75a05771e61cb687174b0088563b40", null ],
     [ "ComponentIndexBad", "namespacegaia_1_1ecs.html#a5027ff5a8fbe4d037e4ec4d32944dec0", null ],
     [ "GroupIdMax", "namespacegaia_1_1ecs.html#a08a752ae30de7540a688e040bf106a9f", null ],
+    [ "Inheritable", "namespacegaia_1_1ecs.html#ae8ea6d52bf8cf2722de678d3b616548f", null ],
     [ "MAX_ITEMS_IN_QUERY", "namespacegaia_1_1ecs.html#af6e28fa07b4f520ba2bb87c350ae3b54", null ],
     [ "MAX_TRAV_DEPTH", "namespacegaia_1_1ecs.html#a268ab41791043319aa097b6c863aa21f", null ],
     [ "MaxCacheSrcTrav", "namespacegaia_1_1ecs.html#ae1db4311c634b257a72ddcbb029e18e9", null ],
@@ -402,5 +405,6 @@ var namespacegaia_1_1ecs =
     [ "Requires", "namespacegaia_1_1ecs.html#a9193594bf559c09c0d4b2761994fe774", null ],
     [ "RuntimeDescriptionMaxLength", "namespacegaia_1_1ecs.html#a76749fc8b885e2450bb97d0bc4a43c48", null ],
     [ "uses_ct_dont_fragment_v", "namespacegaia_1_1ecs.html#a0ac299b4afbd0a8e7da409110d791e64", null ],
+    [ "uses_ct_inheritable_v", "namespacegaia_1_1ecs.html#a0e2dcd5c6c6b6aadca467b94154c3cea", null ],
     [ "uses_ct_sparse_storage_v", "namespacegaia_1_1ecs.html#a98847c37196d7d9ca9fc0b79594be67a", null ]
 ];

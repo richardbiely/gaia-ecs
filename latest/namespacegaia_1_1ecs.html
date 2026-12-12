@@ -211,6 +211,8 @@ Classes</h2></td></tr>
 <tr class="memitem:Inherit_5F" id="r_Inherit_5F"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1Inherit__.html">Inherit_</a></td></tr>
 <tr class="memitem:DontInherit_5F" id="r_DontInherit_5F"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1DontInherit__.html">DontInherit_</a></td></tr>
 <tr class="memitem:Traversable_5F" id="r_Traversable_5F"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1Traversable__.html">Traversable_</a></td></tr>
+<tr class="memitem:Inheritable_5F" id="r_Inheritable_5F"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1Inheritable__.html">Inheritable_</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Marks a component as an inheritance base. A component entity that is an <span class="tt">Is</span> descendant of an <span class="tt"><a class="el" href="#ae8ea6d52bf8cf2722de678d3b616548f" title="Inheritance base trait. Appended after the primitive type entities.">Inheritable</a></span> component then stands in for it. Entities storing the derived component count as having the base for <span class="tt">has</span>, <span class="tt">get</span>, queries and observers. The trait stays attached once added.  <a href="structgaia_1_1ecs_1_1Inheritable__.html#details">More...</a><br /></td></tr>
 <tr class="memitem:DependsOn_5F" id="r_DependsOn_5F"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1DependsOn__.html">DependsOn_</a></td></tr>
 <tr class="memitem:_5FVar0" id="r__5FVar0"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1__Var0.html">_Var0</a></td></tr>
 <tr class="memitem:_5FVar1" id="r__5FVar1"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1__Var1.html">_Var1</a></td></tr>
@@ -727,7 +729,7 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>commit_cmd_buffer_mt<
 <tr class="memitem:a76924d34c89956affcc05873dc357481 template"><td class="memItemLeft" align="right" valign="top">const std::remove_cv_t&lt; std::remove_reference_t&lt; T &gt; &gt; *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a76924d34c89956affcc05873dc357481">world_query_inherited_arg_data_const</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> owner, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> id)</td></tr>
 <tr class="memdesc:a76924d34c89956affcc05873dc357481"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns typed inherited component data for a resolved owner entity.  <br /></td></tr>
 <tr class="memitem:a658509516c5f2d8f56ba405bd7cfaaf5" id="r_a658509516c5f2d8f56ba405bd7cfaaf5"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a658509516c5f2d8f56ba405bd7cfaaf5">world_term_uses_inherit_policy</a> (const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> term)</td></tr>
-<tr class="memdesc:a658509516c5f2d8f56ba405bd7cfaaf5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether <em class="arg">term</em> inherits by OnInstantiate(Inherit) policy.  <br /></td></tr>
+<tr class="memdesc:a658509516c5f2d8f56ba405bd7cfaaf5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether <em class="arg">term</em> can be inherited through Is sources by the OnInstantiate(Inherit) policy. An inheritable base also qualifies when a derived component supplying it uses the policy.  <br /></td></tr>
 <tr class="memitem:afa265e538d2841518cdda9ab8ac4027b" id="r_afa265e538d2841518cdda9ab8ac4027b"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
 <tr class="memitem:afa265e538d2841518cdda9ab8ac4027b template"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#afa265e538d2841518cdda9ab8ac4027b">world_query_arg_id</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world)</td></tr>
 <tr class="memdesc:afa265e538d2841518cdda9ab8ac4027b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the component or pair id represented by query argument type <em class="arg">T</em>.  <br /></td></tr>
@@ -775,6 +777,9 @@ template&lt;&gt; </td></tr>
 <tr class="memitem:ae823d94169a8c92d549aee8d4d74f687" id="r_ae823d94169a8c92d549aee8d4d74f687"><td class="memTemplParams" colspan="2">template&lt;uint32_t MAX_COMPONENTS&gt; </td></tr>
 <tr class="memitem:ae823d94169a8c92d549aee8d4d74f687 template"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae823d94169a8c92d549aee8d4d74f687">comp_idx</a> (const <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> *pComps, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
 <tr class="memdesc:ae823d94169a8c92d549aee8d4d74f687"><td class="mdescLeft">&#160;</td><td class="mdescRight">Located the index at which the provided component id is located in the component array.  <br /></td></tr>
+<tr class="memitem:af8381b6ca998d7e960d941a169831e36" id="r_af8381b6ca998d7e960d941a169831e36"><td class="memTemplParams" colspan="2">template&lt;uint32_t MAX_COMPONENTS&gt; </td></tr>
+<tr class="memitem:af8381b6ca998d7e960d941a169831e36 template"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af8381b6ca998d7e960d941a169831e36">comp_idx_or_bad</a> (const <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> *pComps, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
+<tr class="memdesc:af8381b6ca998d7e960d941a169831e36"><td class="mdescLeft">&#160;</td><td class="mdescRight">Locates the index of <em class="arg">entity</em> in the component array like <a class="el" href="#ae823d94169a8c92d549aee8d4d74f687" title="Located the index at which the provided component id is located in the component array.">comp_idx()</a>, but a miss is valid.  <br /></td></tr>
 <tr class="memitem:a5d2ec6cd1c5934e4838c50d67e052096" id="r_a5d2ec6cd1c5934e4838c50d67e052096"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5d2ec6cd1c5934e4838c50d67e052096">comp_idx</a> (std::span&lt; const <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> &gt; comps, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
 <tr class="memdesc:a5d2ec6cd1c5934e4838c50d67e052096"><td class="mdescLeft">&#160;</td><td class="mdescRight">Located the index at which the provided component id is located in the component array.  <br /></td></tr>
 <tr class="memitem:a3a5bd8adfe8e06229c75e08a5de0323c" id="r_a3a5bd8adfe8e06229c75e08a5de0323c"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3a5bd8adfe8e06229c75e08a5de0323c">world_finish_write</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> term, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
@@ -992,6 +997,9 @@ static constexpr uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>
 <tr class="memitem:a0ac299b4afbd0a8e7da409110d791e64" id="r_a0ac299b4afbd0a8e7da409110d791e64"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
 <tr class="memitem:a0ac299b4afbd0a8e7da409110d791e64 template"><td class="memItemLeft" align="right" valign="top">constexpr bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0ac299b4afbd0a8e7da409110d791e64">uses_ct_dont_fragment_v</a> = detail::uses_ct_dont_fragment&lt;T&gt;::value</td></tr>
 <tr class="memdesc:a0ac299b4afbd0a8e7da409110d791e64"><td class="mdescLeft">&#160;</td><td class="mdescRight">True when a typed component declares <span class="tt">GAIA_STORAGE(DontFragment)</span>. Empty tags keep table-sized descriptors and latch <span class="tt">DontFragment</span> on registration. Non-empty AoS payloads use sparse storage and non-fragmenting membership.  <br /></td></tr>
+<tr class="memitem:a0e2dcd5c6c6b6aadca467b94154c3cea" id="r_a0e2dcd5c6c6b6aadca467b94154c3cea"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
+<tr class="memitem:a0e2dcd5c6c6b6aadca467b94154c3cea template"><td class="memItemLeft" align="right" valign="top">constexpr bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0e2dcd5c6c6b6aadca467b94154c3cea">uses_ct_inheritable_v</a> = detail::uses_ct_inheritable&lt;T&gt;::value</td></tr>
+<tr class="memdesc:a0e2dcd5c6c6b6aadca467b94154c3cea"><td class="mdescLeft">&#160;</td><td class="mdescRight">True when a typed component declares <span class="tt">GAIA_INHERITABLE()</span>. Registration then attaches the <span class="tt"><a class="el" href="#ae8ea6d52bf8cf2722de678d3b616548f" title="Inheritance base trait. Appended after the primitive type entities.">Inheritable</a></span> trait, and typed iteration reads the component through columns of any width so derived components can supply it.  <br /></td></tr>
 <tr class="memitem:a76749fc8b885e2450bb97d0bc4a43c48" id="r_a76749fc8b885e2450bb97d0bc4a43c48"><td class="memItemLeft" align="right" valign="top"><a id="a76749fc8b885e2450bb97d0bc4a43c48" name="a76749fc8b885e2450bb97d0bc4a43c48"></a>
 constexpr uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>RuntimeDescriptionMaxLength</b> = 1024</td></tr>
 <tr class="memdesc:a76749fc8b885e2450bb97d0bc4a43c48"><td class="mdescLeft">&#160;</td><td class="mdescRight">Maximum runtime type, field or constant description length, including the null terminator. <br /></td></tr>
@@ -1111,6 +1119,8 @@ constexpr uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>Runtime
 <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>&#160;</td><td class="memItemRight" valign="bottom"><b>F32</b> = runtime_primitive_type_entity(<a class="el" href="namespacegaia_1_1ser.html#ad9a349ae048bd13594a316b91f0fe4cfa512dc597be7ae761876315165dc8bd2e">ser::serialization_type_id::f32</a>)</td></tr>
 <tr class="memitem:ac7d577a503db04228de6d8ad55c52170" id="r_ac7d577a503db04228de6d8ad55c52170"><td class="memItemLeft" align="right" valign="top"><a id="ac7d577a503db04228de6d8ad55c52170" name="ac7d577a503db04228de6d8ad55c52170"></a>
 <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>&#160;</td><td class="memItemRight" valign="bottom"><b>F64</b> = runtime_primitive_type_entity(<a class="el" href="namespacegaia_1_1ser.html#ad9a349ae048bd13594a316b91f0fe4cfa714b98e0a797e8f119f257a4ab802f86">ser::serialization_type_id::f64</a>)</td></tr>
+<tr class="memitem:ae8ea6d52bf8cf2722de678d3b616548f" id="r_ae8ea6d52bf8cf2722de678d3b616548f"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae8ea6d52bf8cf2722de678d3b616548f">Inheritable</a></td></tr>
+<tr class="memdesc:ae8ea6d52bf8cf2722de678d3b616548f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Inheritance base trait. Appended after the primitive type entities.  <br /></td></tr>
 <tr class="memitem:a2b93b86b08a6d7518d523f9390a02e9f" id="r_a2b93b86b08a6d7518d523f9390a02e9f"><td class="memItemLeft" align="right" valign="top"><a id="a2b93b86b08a6d7518d523f9390a02e9f" name="a2b93b86b08a6d7518d523f9390a02e9f"></a>
 static constexpr uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>MaxVarCnt</b> = 8</td></tr>
 <tr class="memitem:ae1db4311c634b257a72ddcbb029e18e9" id="r_ae1db4311c634b257a72ddcbb029e18e9"><td class="memItemLeft" align="right" valign="top"><a id="ae1db4311c634b257a72ddcbb029e18e9" name="ae1db4311c634b257a72ddcbb029e18e9"></a>
@@ -2377,6 +2387,53 @@ template&lt;uint32_t MAX_COMPONENTS&gt; </div>
   </dd>
 </dl>
 <dl class="section warning"><dt>Warning</dt><dd>The component id must be present in the array </dd></dl>
+
+</div>
+</div>
+<a id="af8381b6ca998d7e960d941a169831e36" name="af8381b6ca998d7e960d941a169831e36"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af8381b6ca998d7e960d941a169831e36">&#9670;&#160;</a></span>comp_idx_or_bad()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;uint32_t MAX_COMPONENTS&gt; </div>
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD uint32_t gaia::ecs::comp_idx_or_bad </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> *</td>          <td class="paramname"><span class="paramname"><em>pComps</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>entity</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Locates the index of <em class="arg">entity</em> in the component array like <a class="el" href="#ae823d94169a8c92d549aee8d4d74f687" title="Located the index at which the provided component id is located in the component array.">comp_idx()</a>, but a miss is valid. </p>
+<dl class="tparams"><dt>Template Parameters</dt><dd>
+  <table class="tparams">
+    <tr><td class="paramname">MAX_COMPONENTS</td><td>Upper bound of the scan. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">pComps</td><td>Pointer to the start of the component array. </td></tr>
+    <tr><td class="paramname">entity</td><td><a class="el" href="structgaia_1_1ecs_1_1Entity.html" title="Identifier of an entity or component instance in the world. Packs the entity index,...">Entity</a> we search for. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Index of the component id in the array, or BadIndex. </dd></dl>
 
 </div>
 </div>
@@ -6749,7 +6806,7 @@ template&lt;typename T&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Returns whether <em class="arg">term</em> inherits by OnInstantiate(Inherit) policy. </p>
+<p>Returns whether <em class="arg">term</em> can be inherited through Is sources by the OnInstantiate(Inherit) policy. An inheritable base also qualifies when a derived component supplying it uses the policy. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> to query. </td></tr>
@@ -6757,7 +6814,7 @@ template&lt;typename T&gt; </div>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>True if <em class="arg">term</em> uses inherit policy. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>True if <em class="arg">term</em> may be inherited. </dd></dl>
 
 </div>
 </div>
@@ -7111,6 +7168,36 @@ template&lt;typename T&gt; </div>
 
 </div>
 </div>
+<a id="ae8ea6d52bf8cf2722de678d3b616548f" name="ae8ea6d52bf8cf2722de678d3b616548f"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ae8ea6d52bf8cf2722de678d3b616548f">&#9670;&#160;</a></span>Inheritable</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> gaia::ecs::Inheritable</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<b>Initial value:</b><div class="fragment"><div class="line">=</div>
+<div class="line">        <a class="code hl_struct" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>((<a class="code hl_typedef" href="#ac88f51d3055baa3bcaebb10e50ff5472">EntityId</a>)(RuntimePrimitiveTypeBaseId + (uint32_t)<a class="code hl_enumvalue" href="namespacegaia_1_1ser.html#ad9a349ae048bd13594a316b91f0fe4cfa714b98e0a797e8f119f257a4ab802f86">ser::serialization_type_id::f64</a> + 1), 0, <span class="keyword">false</span>, <span class="keyword">false</span>)</div>
+<div class="ttc" id="anamespacegaia_1_1ecs_html_ac88f51d3055baa3bcaebb10e50ff5472"><div class="ttname"><a href="#ac88f51d3055baa3bcaebb10e50ff5472">gaia::ecs::EntityId</a></div><div class="ttdeci">IdentifierId EntityId</div><div class="ttdoc">Numeric entity identifier type.</div><div class="ttdef"><b>Definition</b> id_fwd.h:12</div></div>
+<div class="ttc" id="anamespacegaia_1_1ser_html_ad9a349ae048bd13594a316b91f0fe4cfa714b98e0a797e8f119f257a4ab802f86"><div class="ttname"><a href="namespacegaia_1_1ser.html#ad9a349ae048bd13594a316b91f0fe4cfa714b98e0a797e8f119f257a4ab802f86">gaia::ser::serialization_type_id::f64</a></div><div class="ttdeci">@ f64</div><div class="ttdoc">64-bit floating-point value.</div><div class="ttdef"><b>Definition</b> ser_common.h:50</div></div>
+<div class="ttc" id="astructgaia_1_1ecs_1_1Entity_html"><div class="ttname"><a href="structgaia_1_1ecs_1_1Entity.html">gaia::ecs::Entity</a></div><div class="ttdoc">Identifier of an entity or component instance in the world. Packs the entity index,...</div><div class="ttdef"><b>Definition</b> id.h:238</div></div>
+</div><!-- fragment -->
+<p>Inheritance base trait. Appended after the primitive type entities. </p>
+<dl class="section see"><dt>See also</dt><dd><a class="el" href="structgaia_1_1ecs_1_1Inheritable__.html" title="Marks a component as an inheritance base. A component entity that is an Is descendant of an Inheritab...">Inheritable_</a> </dd></dl>
+
+</div>
+</div>
 <a id="a9193594bf559c09c0d4b2761994fe774" name="a9193594bf559c09c0d4b2761994fe774"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a9193594bf559c09c0d4b2761994fe774">&#9670;&#160;</a></span>Requires</h2>
 
@@ -7159,6 +7246,38 @@ template&lt;typename T&gt; </div>
 </div><div class="memdoc">
 
 <p>True when a typed component declares <span class="tt">GAIA_STORAGE(DontFragment)</span>. Empty tags keep table-sized descriptors and latch <span class="tt">DontFragment</span> on registration. Non-empty AoS payloads use sparse storage and non-fragmenting membership. </p>
+<dl class="tparams"><dt>Template Parameters</dt><dd>
+  <table class="tparams">
+    <tr><td class="paramname">T</td><td><a class="el" href="structgaia_1_1ecs_1_1Component.html" title="Identifier of a registered component type. Packs the component id, size, alignment,...">Component</a> API type. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a0e2dcd5c6c6b6aadca467b94154c3cea" name="a0e2dcd5c6c6b6aadca467b94154c3cea"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0e2dcd5c6c6b6aadca467b94154c3cea">&#9670;&#160;</a></span>uses_ct_inheritable_v</h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;typename T&gt; </div>
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool gaia::ecs::uses_ct_inheritable_v = detail::uses_ct_inheritable&lt;T&gt;::value</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel constexpr">constexpr</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>True when a typed component declares <span class="tt">GAIA_INHERITABLE()</span>. Registration then attaches the <span class="tt"><a class="el" href="#ae8ea6d52bf8cf2722de678d3b616548f" title="Inheritance base trait. Appended after the primitive type entities.">Inheritable</a></span> trait, and typed iteration reads the component through columns of any width so derived components can supply it. </p>
 <dl class="tparams"><dt>Template Parameters</dt><dd>
   <table class="tparams">
     <tr><td class="paramname">T</td><td><a class="el" href="structgaia_1_1ecs_1_1Component.html" title="Identifier of a registered component type. Packs the component id, size, alignment,...">Component</a> API type. </td></tr>

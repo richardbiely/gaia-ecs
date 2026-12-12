@@ -137,9 +137,13 @@ Classes</h2></td></tr>
 <tr class="memitem:data_5Fview_5Fpolicy_3C_20DataLayout_3A_3AAoS_2C_20ValueType_20_3E" id="r_data_5Fview_5Fpolicy_3C_20DataLayout_3A_3AAoS_2C_20ValueType_20_3E"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1mem_1_1data__view__policy_3_01DataLayout_1_1AoS_00_01ValueType_01_4.html">data_view_policy&lt; DataLayout::AoS, ValueType &gt;</a></td></tr>
 <tr class="memitem:data_5Fview_5Fpolicy_5Faos_5Fget" id="r_data_5Fview_5Fpolicy_5Faos_5Fget"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1mem_1_1data__view__policy__aos__get.html">data_view_policy_aos_get</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Read-only byte view over AoS values.  <a href="structgaia_1_1mem_1_1data__view__policy__aos__get.html#details">More...</a><br /></td></tr>
+<tr class="memitem:data_5Fview_5Fpolicy_5Faos_5Fstrided_5Fget" id="r_data_5Fview_5Fpolicy_5Faos_5Fstrided_5Fget"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1mem_1_1data__view__policy__aos__strided__get.html">data_view_policy_aos_strided_get</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Read-only view over AoS values whose byte stride is chosen at runtime. Used for types that declare <span class="tt">GAIA_INHERITABLE()</span>. Their values can live in a column of a wider type whose layout starts with them, so the view steps by the width of the column it reads.  <a href="structgaia_1_1mem_1_1data__view__policy__aos__strided__get.html#details">More...</a><br /></td></tr>
 <tr class="memitem:data_5Fview_5Fpolicy_5Fget_3C_20DataLayout_3A_3AAoS_2C_20ValueType_20_3E" id="r_data_5Fview_5Fpolicy_5Fget_3C_20DataLayout_3A_3AAoS_2C_20ValueType_20_3E"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1mem_1_1data__view__policy__get_3_01DataLayout_1_1AoS_00_01ValueType_01_4.html">data_view_policy_get&lt; DataLayout::AoS, ValueType &gt;</a></td></tr>
 <tr class="memitem:data_5Fview_5Fpolicy_5Faos_5Fset" id="r_data_5Fview_5Fpolicy_5Faos_5Fset"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1mem_1_1data__view__policy__aos__set.html">data_view_policy_aos_set</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Mutable byte view over AoS values.  <a href="structgaia_1_1mem_1_1data__view__policy__aos__set.html#details">More...</a><br /></td></tr>
+<tr class="memitem:data_5Fview_5Fpolicy_5Faos_5Fstrided_5Fset" id="r_data_5Fview_5Fpolicy_5Faos_5Fstrided_5Fset"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1mem_1_1data__view__policy__aos__strided__set.html">data_view_policy_aos_strided_set</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Mutable view over AoS values whose byte stride is chosen at runtime.  <a href="structgaia_1_1mem_1_1data__view__policy__aos__strided__set.html#details">More...</a><br /></td></tr>
 <tr class="memitem:data_5Fview_5Fpolicy_5Fset_3C_20DataLayout_3A_3AAoS_2C_20ValueType_20_3E" id="r_data_5Fview_5Fpolicy_5Fset_3C_20DataLayout_3A_3AAoS_2C_20ValueType_20_3E"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1mem_1_1data__view__policy__set_3_01DataLayout_1_1AoS_00_01ValueType_01_4.html">data_view_policy_set&lt; DataLayout::AoS, ValueType &gt;</a></td></tr>
 <tr class="memitem:data_5Fview_5Fpolicy_5Fsoa_5Ferased" id="r_data_5Fview_5Fpolicy_5Fsoa_5Ferased"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1mem_1_1data__view__policy__soa__erased.html">data_view_policy_soa_erased</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Type-erased policy for addressing one field value in SoA storage. The field arrays use the same alignment and capacity rules as <a class="el" href="structgaia_1_1mem_1_1data__view__policy__soa.html" title="View policy for accessing and storing data in the SoA way. Good for SIMD processing.">data_view_policy_soa</a>.  <a href="structgaia_1_1mem_1_1data__view__policy__soa__erased.html#details">More...</a><br /></td></tr>
@@ -297,6 +301,9 @@ Functions</h2></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-var-members" class="groupheader"><a id="var-members" name="var-members"></a>
 Variables</h2></td></tr>
+<tr class="memitem:a71cd226c1e3b7e5ddfb28409c3205b5f" id="r_a71cd226c1e3b7e5ddfb28409c3205b5f"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
+<tr class="memitem:a71cd226c1e3b7e5ddfb28409c3205b5f template"><td class="memItemLeft" align="right" valign="top">constexpr bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a71cd226c1e3b7e5ddfb28409c3205b5f">is_strided_aos_v</a> = detail::is_strided_aos&lt;T&gt;::value</td></tr>
+<tr class="memdesc:a71cd226c1e3b7e5ddfb28409c3205b5f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Whether AoS views of a type step by a byte stride chosen at runtime rather than by sizeof(T). Types opt in with <span class="tt">GAIA_INHERITABLE()</span>, because their values can be read through wider columns.  <br /></td></tr>
 <tr class="memitem:aeb60ee2de7975afee48179133be4f9c0" id="r_aeb60ee2de7975afee48179133be4f9c0"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
 <tr class="memitem:aeb60ee2de7975afee48179133be4f9c0 template"><td class="memItemLeft" align="right" valign="top">constexpr bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aeb60ee2de7975afee48179133be4f9c0">is_soa_layout_v</a> = detail::is_soa_layout&lt;T&gt;::value</td></tr>
 <tr class="memdesc:aeb60ee2de7975afee48179133be4f9c0"><td class="mdescLeft">&#160;</td><td class="mdescRight">Whether a type selects a non-AoS layout.  <br /></td></tr>
@@ -1854,6 +1861,38 @@ template&lt;typename T&gt; </div>
 <dl class="tparams"><dt>Template Parameters</dt><dd>
   <table class="tparams">
     <tr><td class="paramname">T</td><td>Type to inspect. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a71cd226c1e3b7e5ddfb28409c3205b5f" name="a71cd226c1e3b7e5ddfb28409c3205b5f"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a71cd226c1e3b7e5ddfb28409c3205b5f">&#9670;&#160;</a></span>is_strided_aos_v</h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;typename T&gt; </div>
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool gaia::mem::is_strided_aos_v = detail::is_strided_aos&lt;T&gt;::value</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel constexpr">constexpr</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Whether AoS views of a type step by a byte stride chosen at runtime rather than by sizeof(T). Types opt in with <span class="tt">GAIA_INHERITABLE()</span>, because their values can be read through wider columns. </p>
+<dl class="tparams"><dt>Template Parameters</dt><dd>
+  <table class="tparams">
+    <tr><td class="paramname">T</td><td>Stored type. </td></tr>
   </table>
   </dd>
 </dl>
