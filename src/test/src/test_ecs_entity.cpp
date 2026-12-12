@@ -1129,7 +1129,9 @@ TEST_CASE("Entity validity distinguishes stale handles from recycled live slots"
 
 //! Creates entities until one reuses the id of \a dead. Returns EntityBad if none does.
 static ecs::Entity add_until_id_reused(ecs::World& w, ecs::Entity dead) {
-	GAIA_FOR(64) {
+	// Freed ids are reused before new ones, in the order the bulk delete freed them. That order follows id hashes,
+	// so the bound covers every id the callers free rather than a guess about the position of the dead id.
+	GAIA_FOR(128) {
 		const auto e = w.add();
 		if (e.id() == dead.id())
 			return e;

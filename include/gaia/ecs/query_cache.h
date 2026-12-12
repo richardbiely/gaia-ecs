@@ -582,6 +582,12 @@ namespace gaia {
 				if (hasAnyPair && needsAnyPairWildcardSelectors)
 					add_create_query_handles(Pair(All, All), handles);
 
+				// Queries selecting a base also match archetypes that store a derived component
+				if (const auto* pBases = pArchetype->base_index()) {
+					for (const auto base: pBases->bases)
+						add_create_query_handles(base, handles);
+				}
+
 				for (const auto& candidate: handles) {
 					auto* pInfo = try_get(candidate.handle);
 					if (pInfo == nullptr || pInfo->refs() == 0)

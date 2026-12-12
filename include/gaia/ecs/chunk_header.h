@@ -87,19 +87,23 @@ namespace gaia {
 			uint16_t lifespanCountdown : CHUNK_LIFESPAN_BITS;
 			//! True if deleted, false otherwise
 			uint16_t dead : 1;
-			//! Empty space for future use
-			uint16_t unused : 13;
+			//! Empty space for future use. Sized so the bit-fields fill exactly two 16-bit units.
+			uint16_t unused : 11;
 
 			//! Number of component columns on the archetype
 			uint8_t cntEntities;
-			//! Version of the world (stable pointer to parent world's world version)
-			uint32_t& worldVersion;
 			//! Version tracking entity order changes inside the chunk.
 			//! Updated on entity add/remove/move operations, but not on unrelated component writes.
 			uint32_t entityOrderVersion;
+			//! Version of the world (stable pointer to parent world's world version)
+			uint32_t& worldVersion;
+			//! Bases provided by derived columns, owned by the archetype. Null unless the archetype stores a derived
+			//! component. Placed in what used to be tail padding, so the header size is unchanged on 32-bit and 64-bit
+			//! targets.
+			const ArchetypeBaseIndex* pBases;
 
 			static inline uint32_t s_worldVersionDummy = 0;
-			ChunkHeader(): worldVersion(s_worldVersionDummy), entityOrderVersion(0) {}
+			ChunkHeader(): entityOrderVersion(0), worldVersion(s_worldVersionDummy), pBases(nullptr) {}
 
 			ChunkHeader(
 					const World& wld, const ComponentCache& compCache, uint32_t chunkIndex, uint16_t cap, uint32_t& version):
@@ -108,7 +112,7 @@ namespace gaia {
 					//
 					rowFirstEnabledEntity(0), hasAnyCustomCtor(0), hasAnyCustomDtor(0), lifespanCountdown(0), dead(0), unused(0),
 					//
-					cntEntities(0), worldVersion(version), entityOrderVersion(0) {
+					cntEntities(0), entityOrderVersion(0), worldVersion(version), pBases(nullptr) {
 				// Make sure the alignment is right
 				GAIA_ASSERT(uintptr_t(this) % (sizeof(size_t)) == 0);
 			}

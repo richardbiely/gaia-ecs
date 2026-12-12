@@ -1719,7 +1719,7 @@ namespace gaia {
 						if (m_plan.ctx.data.sortBy != ecs::EntityBad) {
 							auto compIdx = world_component_index_comp_idx(*m_plan.ctx.w, *pArchetype, m_plan.ctx.data.sortBy);
 							if (compIdx == BadIndex)
-								compIdx = pChunk->comp_idx(m_plan.ctx.data.sortBy);
+								compIdx = pChunk->comp_idx_any(m_plan.ctx.data.sortBy);
 							pDataCurr = pChunk->comp_ptr(compIdx, cur.row);
 						} else
 							pDataCurr = &pChunk->entity_view()[cur.row];

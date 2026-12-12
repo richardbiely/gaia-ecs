@@ -865,7 +865,7 @@ namespace gaia {
 					// This has better performance.
 					if (archetype.pairs() == 0) {
 						return match_inter<OpKind>(
-								queryIds, archetype.ids_view(),
+								queryIds, archetype.match_ids_view(),
 								// Cmp func
 								[](Entity idInQuery, Entity idInArchetype) {
 									return cmp_ids(idInQuery, idInArchetype);
@@ -874,7 +874,7 @@ namespace gaia {
 
 					// Pairs are present, we have to evaluate.
 					return match_inter<OpKind>(
-							queryIds, archetype.ids_view(),
+							queryIds, archetype.match_ids_view(),
 							// Cmp func
 							[](Entity idInQuery, Entity idInArchetype) {
 								return cmp_ids_pairs(idInQuery, idInArchetype);
@@ -892,7 +892,7 @@ namespace gaia {
 					// Archetype has no pairs we can compare ids directly
 					if (archetype.pairs() == 0) {
 						return match_inter<OpKind>(
-								queryIds, archetype.ids_view(),
+								queryIds, archetype.match_ids_view(),
 								// cmp func
 								[&](Entity idInQuery, Entity idInArchetype) {
 									return cmp_ids_is(w, archetype, idInQuery, idInArchetype);
@@ -900,7 +900,7 @@ namespace gaia {
 					}
 
 					return match_inter<OpKind>(
-							queryIds, archetype.ids_view(),
+							queryIds, archetype.match_ids_view(),
 							// cmp func
 							[&](Entity idInQuery, Entity idInArchetype) {
 								return cmp_ids_is_pairs(w, archetype, idInQuery, idInArchetype);
@@ -1359,7 +1359,7 @@ namespace gaia {
 				GAIA_NODISCARD inline bool next_id_match_cursor(
 						const World& w, const Archetype& archetype, Entity queryId, const VarBindings& varsIn, uint32_t& idIdx,
 						VarBindings& outVars) {
-					auto archetypeIds = archetype.ids_view();
+					auto archetypeIds = archetype.match_ids_view();
 					const auto cnt = (uint32_t)archetypeIds.size();
 
 					if (!queryId.pair()) {
@@ -1502,7 +1502,7 @@ namespace gaia {
 
 				GAIA_NODISCARD inline bool
 				match_id_bound(const World& w, const Archetype& archetype, Entity queryId, const VarBindings& vars) {
-					auto archetypeIds = archetype.ids_view();
+					auto archetypeIds = archetype.match_ids_view();
 					const auto cnt = (uint32_t)archetypeIds.size();
 
 					if (!queryId.pair()) {
@@ -1865,7 +1865,7 @@ namespace gaia {
 				template <typename Func>
 				GAIA_NODISCARD inline bool each_id_match(
 						const World& w, const Archetype& archetype, Entity queryId, const VarBindings& varsIn, Func&& func) {
-					auto archetypeIds = archetype.ids_view();
+					auto archetypeIds = archetype.match_ids_view();
 					const auto cnt = (uint32_t)archetypeIds.size();
 
 					if (!queryId.pair()) {

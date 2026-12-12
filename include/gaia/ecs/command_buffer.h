@@ -596,6 +596,31 @@ namespace gaia {
 						m_world.del(target, object);
 				}
 
+				//! Loads serialized component data into a base slot provided by a derived column.
+				//! Out of line so direct column loads in replay_data() keep the plain base-pointer path.
+				//! \tparam Reset Initialize a new lifetime in existing trivially destructible storage.
+				//! \tparam TSerializer Serializer type reading from the command buffer.
+				//! \param pChunk Chunk storing the derived column.
+				//! \param row Entity row within \a pChunk.
+				//! \param object Base component id being loaded.
+				//! \param item Component cache item describing the base payload.
+				//! \param serializer Serializer positioned at the payload bytes.
+				template <bool Reset, typename TSerializer>
+				GAIA_NOINLINE static void replay_data_base(
+						Chunk* pChunk, uint16_t row, Entity object, const ComponentCacheItem& item, TSerializer& serializer) {
+					const auto compIdx = pChunk->base_comp_idx(object);
+					if constexpr (Reset)
+						pChunk->call_ctor(row, compIdx, item);
+					if (item.comp.soa() != 0) {
+						auto* pComponentData = (void*)pChunk->comp_ptr_mut(compIdx);
+						item.load(serializer, pComponentData, row, row + 1, pChunk->capacity());
+					} else {
+						// Derived columns are wider than the base item, so advance by column stride before loading one element
+						auto* pComponentData = (void*)pChunk->comp_ptr_mut(compIdx, row);
+						item.load(serializer, pComponentData, 0, 1, 1);
+					}
+				}
+
 				//! Replays serialized component data into table or sparse storage.
 				//! \tparam Reset Initialize a new lifetime in existing trivially destructible storage.
 				//! \param target Entity receiving the payload.
@@ -630,11 +655,15 @@ namespace gaia {
 
 					const auto& ec = target.pair() ? m_world.fetch(target) : m_world.m_recs.entities[target.id()];
 					const auto row = ec.row;
-					const auto compIdx = ec.pChunk->comp_idx(object);
-					if constexpr (Reset)
-						ec.pChunk->call_ctor(row, compIdx, item);
-					auto* pComponentData = (void*)ec.pChunk->comp_ptr_mut(compIdx, 0);
-					item.load(serializer, pComponentData, row, row + 1, ec.pChunk->capacity());
+					const auto compIdx = ec.pChunk->comp_idx_stored(object);
+					if GAIA_LIKELY (compIdx != BadIndex) {
+						if constexpr (Reset)
+							ec.pChunk->call_ctor(row, compIdx, item);
+						auto* pComponentData = (void*)ec.pChunk->comp_ptr_mut(compIdx);
+						item.load(serializer, pComponentData, row, row + 1, ec.pChunk->capacity());
+					} else {
+						replay_data_base<Reset>(ec.pChunk, row, object, item, serializer);
+					}
 					if (finishWrite)
 						m_world.finish_write(target, object);
 				}
@@ -665,15 +694,24 @@ namespace gaia {
 
 					World::EntityBuilder builder(m_world, target);
 #if GAIA_OBSERVERS_ENABLED
-					auto addDiffCtx = m_world.m_observers.prepare_diff(
-							m_world, ObserverEvent::OnAdd, EntitySpan{&object, 1}, EntitySpan{&target, 1});
+					if GAIA_UNLIKELY (m_world.m_observers.has_diff_on_add_observers()) {
+						m_world.add_init_with_diff_observers(builder, target, object, [&]() {
+							replay_data(target, object, dataPos, false);
+						});
+						return;
+					}
+#endif
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
+					const auto* pSrcArchetype = builder.m_pArchetypeSrc;
 #endif
 					builder.add_inter_init(object);
 					builder.commit();
 					replay_data(target, object, dataPos, false);
-					m_world.notify_add_single(target, object);
-#if GAIA_OBSERVERS_ENABLED
-					m_world.m_observers.finish_diff(m_world, GAIA_MOV(addDiffCtx));
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
+					if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && builder.m_pArchetypeSrc->base_index() == nullptr)
+						m_world.notify_add_single(target, object);
+					else
+						m_world.notify_add_single_with_bases(*pSrcArchetype, target, object);
 #endif
 				}
 
@@ -715,8 +753,11 @@ namespace gaia {
 													 !m_world.m_hasRequiresPolicy && !m_world.m_hasCantCombinePolicy &&
 													 !m_world.has_direct(object, Requires);
 #if GAIA_OBSERVERS_ENABLED
+					// A derived id also notifies OnSet observers of its bases, so those block the reduction too
 					canReduce = canReduce && !m_world.m_observers.has_on_add_observers() &&
-											!m_world.m_observers.has_on_del_observers() && !m_world.m_observers.has_on_set_observers(object);
+											!m_world.m_observers.has_on_del_observers() &&
+											!(m_world.m_observers.has_on_set_observers() &&
+												(m_world.m_observers.has_on_set_observers(object) || m_world.on_set_reaches_related(object)));
 #endif
 					const bool initial = canReduce && m_world.has_direct(target, object);
 					const bool hasAdd = (mask & (F_ADD | F_ADD_DATA)) != 0;
@@ -813,7 +854,9 @@ namespace gaia {
 #endif
 						}
 #if GAIA_OBSERVERS_ENABLED
-						if (m_world.m_observers.has_on_set_observers(object))
+						// A derived id also notifies OnSet observers of its bases
+						if (m_world.m_observers.has_on_set_observers() &&
+								(m_world.m_observers.has_on_set_observers(object) || m_world.on_set_reaches_related(object)))
 							break;
 #endif
 						if (m_world.component_is_non_fragmenting(object))
@@ -821,6 +864,10 @@ namespace gaia {
 						if (pArchetype == nullptr)
 							pArchetype = m_world.fetch(target).pArchetype;
 						Group group{object, 0, 0, pArchetype->has(object)};
+						// A base provided by a stored derived component cannot be removed on its own, so deleting it
+						// must not discard writes queued through it
+						const bool providedByDerived =
+								group.initial && pArchetype->base_index() != nullptr && !pArchetype->has_stored(object);
 						const Entity key = m_ops[i].other;
 						do {
 							const Op& op = m_ops[i];
@@ -837,7 +884,8 @@ namespace gaia {
 									group.dataPos = op.off;
 									break;
 								case OpType::DEL_COMPONENT:
-									group.mask = F_DEL;
+									if (!providedByDerived)
+										group.mask = F_DEL;
 									break;
 								default:
 									break;
@@ -883,7 +931,7 @@ namespace gaia {
 							const auto* pItem = m_world.comp_cache().find(group.object);
 							if (pItem != nullptr && pItem->func_ctor != nullptr) {
 								const auto& ec = m_world.fetch(target);
-								ec.pChunk->call_ctor(ec.row, ec.pChunk->comp_idx(group.object), *pItem);
+								ec.pChunk->call_ctor(ec.row, ec.pChunk->comp_idx_any(group.object), *pItem);
 								m_world.finish_write(target, group.object);
 							}
 						}

@@ -108,6 +108,18 @@ namespace gaia {
 			friend uint32_t world_component_index_bucket_size(const World&, Entity);
 			friend uint32_t world_component_index_comp_idx(const World&, const Archetype&, Entity);
 			friend uint32_t world_component_index_match_count(const World&, const Archetype&, Entity);
+			friend bool world_term_uses_inherit_policy(const World& world, Entity term);
+			friend void world_notify_on_set(World& world, Entity term, Chunk& chunk, uint16_t from, uint16_t to);
+			friend void world_notify_on_set_entity(World& world, Entity term, Entity entity);
+			friend Entity world_query_first_inherited_owner(const World& world, const Archetype& archetype, Entity term);
+			template <typename T>
+			friend void world_init_query_entity_arg_by_id_chunk_stable_const(
+					World& world, const Chunk& chunk, const Entity* pEntities, Entity id, bool& direct, uint32_t& compIdx,
+					const std::remove_cv_t<std::remove_reference_t<T>>*& pDataInherited);
+			template <typename T>
+			friend decltype(auto) world_query_entity_arg_by_id_cached_const(
+					World& world, Entity entity, Entity id, const Archetype*& pLastArchetype, Entity& cachedOwner,
+					bool& cachedDirect);
 			template <typename T>
 			friend decltype(auto) world_direct_entity_arg(World& world, Entity entity);
 			template <typename T>
@@ -488,6 +500,7 @@ namespace gaia {
 					return comp_cache().find(component);
 
 				const auto& ec = fetch(entity);
+				// Pairs are never inheritable bases, so the stored ids are enough
 				const auto compIdx = core::get_index(ec.pChunk->ids_view(), component);
 				return compIdx != BadIndex ? ec.pChunk->comp_rec_view()[compIdx].pItem
 																	 : comp_cache().find_pair_payload(component);
@@ -573,7 +586,7 @@ namespace gaia {
 			//! \param ec Current storage record for the modified entity.
 			template <bool TriggerSetEffects>
 			void modify_table_inter(Entity object, EntityContainer& ec) {
-				const auto compIdx = ec.pChunk->comp_idx(object);
+				const auto compIdx = ec.pChunk->comp_idx_any(object);
 				GAIA_ASSERT(compIdx != ComponentIndexBad);
 
 				if constexpr (TriggerSetEffects)
@@ -922,6 +935,24 @@ namespace gaia {
 			uint32_t m_archetypeDeleteVersion = 0;
 
 			uint32_t m_structuralChangesLocked = 0;
+
+			//! Map of [derived id, Inheritable bases it provides], in `Is` traversal order.
+			//! Component inheritance state is declared after the hot members so it does not shift their offsets.
+			//! Only ids whose `Is` closure contains an `Inheritable` entity are listed. Archetype creation consults it
+			//! only when it is not empty, so worlds without component inheritance skip the work.
+			//!   w.add(unit, Inheritable);
+			//!   w.as(warrior, unit);
+			//!   w.as(elite, warrior);
+			//! -->
+			//!   warrior -> {unit}
+			//!   elite -> {unit}
+			cnt::map<EntityLookupKey, cnt::darray<Entity>> m_componentBases;
+			//! Entities that carry the `Inheritable` trait. The trait is sticky, so entries leave only when the entity
+			//! is deleted. `Is` edge changes skip component inheritance bookkeeping while the set is empty.
+			cnt::set<EntityLookupKey> m_inheritable;
+			//! Typed component whose `GAIA_INHERITABLE()` marker is being latched. Typed components accept the
+			//! `Inheritable` trait only through their marker, because their typed loops are compiled for it.
+			Entity m_inheritableMarkerComp = EntityBad;
 
 			//! Returns the entity record for a non-pair id in one lookup.
 			//! Use this instead of `valid()` followed by `fetch()` when only the record is needed.
@@ -1749,8 +1780,11 @@ namespace gaia {
 				GAIA_ASSERT(mode != SparseStorageMode::None);
 
 #if GAIA_OBSERVERS_ENABLED
+				const bool hasDiffAdd = m_observers.has_diff_on_add_observers();
 				auto ctx =
-						m_observers.prepare_diff(*this, ObserverEvent::OnAdd, EntitySpan{&object, 1}, EntitySpan{&entity, 1});
+						hasDiffAdd
+								? m_observers.prepare_diff(*this, ObserverEvent::OnAdd, EntitySpan{&object, 1}, EntitySpan{&entity, 1})
+								: ObserverRegistry::DiffDispatchCtx{};
 #endif
 				if (object.pair() || mode == SparseStorageMode::Fragmenting) {
 					GAIA_ASSERT(!locked());
@@ -1761,7 +1795,8 @@ namespace gaia {
 
 				notify_add_single(entity, object);
 #if GAIA_OBSERVERS_ENABLED
-				m_observers.finish_diff(*this, GAIA_MOV(ctx));
+				if (hasDiffAdd)
+					m_observers.finish_diff(*this, GAIA_MOV(ctx));
 #endif
 			}
 
@@ -2039,15 +2074,16 @@ namespace gaia {
 				//! Mutation path selected for fragmenting or non-fragmenting relation updates.
 				using RelationMutationPath = detail::RelationMutationPath;
 
-#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 				static constexpr uint32_t MAX_TERMS = 32;
 				static_assert(MAX_TERMS <= ChunkHeader::MAX_COMPONENTS);
 
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 				//! Pending added ids, with the archetype component limit reserved inline.
 				cnt::darray_ext<Entity, MAX_TERMS> tl_new_comps;
-				//! Pending removed ids, with the archetype component limit reserved inline.
-				cnt::darray_ext<Entity, MAX_TERMS> tl_del_comps;
 #endif
+				//! Pending removed ids, with the archetype component limit reserved inline.
+				//! Filled in every configuration because cleanup_deleted_sparse_components() consumes it.
+				cnt::darray_ext<Entity, MAX_TERMS> tl_del_comps;
 
 #if GAIA_OBSERVERS_ENABLED
 				//! Pending non-fragmenting relation removals, with the archetype component limit reserved inline.
@@ -2089,11 +2125,11 @@ namespace gaia {
 				EntityBuilder(EntityBuilder&& other) noexcept:
 						m_world(other.m_world), m_pArchetypeSrc(other.m_pArchetypeSrc), m_pChunkSrc(other.m_pChunkSrc),
 						m_rowSrc(other.m_rowSrc), m_pArchetype(other.m_pArchetype), m_targetNameKey(other.m_targetNameKey),
-						m_targetAliasKey(other.m_targetAliasKey), m_entity(other.m_entity)
+						m_targetAliasKey(other.m_targetAliasKey), m_entity(other.m_entity),
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
-						,
-						tl_new_comps(GAIA_MOV(other.tl_new_comps)), tl_del_comps(GAIA_MOV(other.tl_del_comps))
+						tl_new_comps(GAIA_MOV(other.tl_new_comps)),
 #endif
+						tl_del_comps(GAIA_MOV(other.tl_del_comps))
 #if GAIA_OBSERVERS_ENABLED
 						,
 						tl_del_nonfragmenting_relations(GAIA_MOV(other.tl_del_nonfragmenting_relations)),
@@ -2111,6 +2147,112 @@ namespace gaia {
 					commit();
 				}
 
+				//! Moves the entity to the archetype requested by the builder and runs hooks and observers.
+				//! Inlined so commit() keeps a single body for archetypes without bases.
+				//! The id lists are taken by reference, not as spans. On the plain path they are tl_new_comps and
+				//! tl_del_comps, so after inlining they are read through `this` where used. Spans would have to stay
+				//! live across the entity move and hook calls, and GCC spills them to the stack on every commit.
+				//! \param ec Container of the moved entity.
+#if GAIA_OBSERVERS_ENABLED
+				//! \param obsAdded Ids observers see as gained. Hooks run for the stored ids in tl_new_comps.
+				//! \param obsRemoved Ids observers see as lost. Hooks run for the stored ids in tl_del_comps.
+#endif
+				GAIA_FORCEINLINE void commit_move(
+						EntityContainer& ec
+#if GAIA_OBSERVERS_ENABLED
+						,
+						const cnt::darray_ext<Entity, MAX_TERMS>& obsAdded, const cnt::darray_ext<Entity, MAX_TERMS>& obsRemoved
+#endif
+				) {
+#if GAIA_OBSERVERS_ENABLED
+					const bool hasOnDelObservers = !obsRemoved.empty() && m_world.m_observers.has_on_del_observers();
+					const bool hasOnAddObservers = !obsAdded.empty() && m_world.m_observers.has_on_add_observers();
+					const bool hasNonfragmentingAdds = hasOnAddObservers && has_nonfragmenting_adds();
+					auto delDiffCtx = !hasOnDelObservers
+																? ObserverRegistry::DiffDispatchCtx{}
+																: m_world.m_observers.prepare_diff(
+																			m_world, ObserverEvent::OnDel, EntitySpan{obsRemoved}, EntitySpan{&m_entity, 1});
+					auto addDiffCtx = !hasOnAddObservers ? ObserverRegistry::DiffDispatchCtx{}
+														: hasNonfragmentingAdds
+																? m_world.m_observers.prepare_diff_add_new(m_world, EntitySpan{obsAdded})
+																: m_world.m_observers.prepare_diff(
+																			m_world, ObserverEvent::OnAdd, EntitySpan{obsAdded}, EntitySpan{&m_entity, 1});
+					if (hasNonfragmentingAdds)
+						m_world.m_observers.add_diff_targets(m_world, addDiffCtx, EntitySpan{&m_entity, 1});
+#endif
+
+#if GAIA_OBSERVERS_ENABLED
+					if (hasOnDelObservers)
+						flush_del_nonfragmenting_relations();
+#endif
+
+					// Trigger remove hooks if there are any
+					trigger_del_hooks(
+							*m_pArchetype
+#if GAIA_OBSERVERS_ENABLED
+							,
+							obsRemoved
+#endif
+					);
+
+					// Now that we have the final archetype move the entity to it
+					m_world.move_entity_raw(m_entity, ec, *m_pArchetype);
+
+					if (m_targetNameKey.str() != nullptr || m_targetAliasKey.str() != nullptr) {
+						const auto compIdx = ec.pChunk->comp_idx(GAIA_ID(EntityDesc));
+						// No need to update version, entity move did it already.
+						auto* pDesc = reinterpret_cast<EntityDesc*>(ec.pChunk->comp_ptr_mut_gen<false>(compIdx, ec.row));
+						GAIA_ASSERT(core::check_alignment(pDesc));
+
+						// Update the entity name string pointers if necessary
+						if (m_targetNameKey.str() != nullptr) {
+							pDesc->name = m_targetNameKey.str();
+							pDesc->name_len = m_targetNameKey.len();
+						}
+
+						// Update the entity alias string pointers if necessary
+						if (m_targetAliasKey.str() != nullptr) {
+							pDesc->alias = m_targetAliasKey.str();
+							pDesc->alias_len = m_targetAliasKey.len();
+						}
+					}
+
+					// Trigger add hooks if there are any
+					trigger_add_hooks(
+							*m_pArchetype
+#if GAIA_OBSERVERS_ENABLED
+							,
+							obsAdded
+#endif
+					);
+#if GAIA_OBSERVERS_ENABLED
+					if (hasOnDelObservers)
+						m_world.m_observers.finish_diff(m_world, GAIA_MOV(delDiffCtx));
+					if (hasOnAddObservers)
+						m_world.m_observers.finish_diff(m_world, GAIA_MOV(addDiffCtx));
+#endif
+					cleanup_deleted_sparse_components();
+
+					m_pArchetypeSrc = ec.pArchetype;
+					m_pChunkSrc = ec.pChunk;
+					m_rowSrc = ec.row;
+				}
+
+#if GAIA_OBSERVERS_ENABLED
+				//! commit_move() for archetypes supplying bases through derived columns.
+				//! A derived column can grant or keep a base, so observers see a membership diff that differs from the
+				//! stored ids. Out of line so commit() keeps its size.
+				//! \param ec Container of the moved entity.
+				GAIA_NOINLINE void commit_move_bases(EntityContainer& ec) {
+					cnt::darray_ext<Entity, MAX_TERMS> obsAdded;
+					cnt::darray_ext<Entity, MAX_TERMS> obsRemoved;
+					m_world.observed_membership_diff(
+							*m_pArchetypeSrc, *m_pArchetype, EntitySpan{tl_new_comps}, EntitySpan{tl_del_comps}, obsAdded,
+							obsRemoved);
+					commit_move(ec, obsAdded, obsRemoved);
+				}
+#endif
+
 				//! Commits all gathered changes and performs an archetype movement.
 				//! \warning Once called, the object is returned to its default state (as if no add/remove was ever called).
 				void commit() {
@@ -2124,66 +2266,14 @@ namespace gaia {
 						auto& ec = m_world.fetch(m_entity);
 						GAIA_ASSERT(ec.pArchetype == m_pArchetypeSrc);
 #if GAIA_OBSERVERS_ENABLED
-						const bool hasOnDelObservers = !tl_del_comps.empty() && m_world.m_observers.has_on_del_observers();
-						const bool hasOnAddObservers = !tl_new_comps.empty() && m_world.m_observers.has_on_add_observers();
-						const bool hasNonfragmentingAdds = hasOnAddObservers && has_nonfragmenting_adds();
-						auto delDiffCtx = !hasOnDelObservers ? ObserverRegistry::DiffDispatchCtx{}
-																								 : m_world.m_observers.prepare_diff(
-																											 m_world, ObserverEvent::OnDel, EntitySpan{tl_del_comps},
-																											 EntitySpan{&m_entity, 1});
-						auto addDiffCtx =
-								!hasOnAddObservers ? ObserverRegistry::DiffDispatchCtx{}
-								: hasNonfragmentingAdds
-										? m_world.m_observers.prepare_diff_add_new(m_world, EntitySpan{tl_new_comps})
-										: m_world.m_observers.prepare_diff(
-													m_world, ObserverEvent::OnAdd, EntitySpan{tl_new_comps}, EntitySpan{&m_entity, 1});
-						if (hasNonfragmentingAdds)
-							m_world.m_observers.add_diff_targets(m_world, addDiffCtx, EntitySpan{&m_entity, 1});
+						// Only bases supplied through derived columns make observed membership differ from stored ids
+						if GAIA_UNLIKELY (m_pArchetypeSrc->base_index() != nullptr || m_pArchetype->base_index() != nullptr)
+							commit_move_bases(ec);
+						else
+							commit_move(ec, tl_new_comps, tl_del_comps);
+#else
+						commit_move(ec);
 #endif
-
-#if GAIA_OBSERVERS_ENABLED
-						if (hasOnDelObservers)
-							flush_del_nonfragmenting_relations();
-#endif
-
-						// Trigger remove hooks if there are any
-						trigger_del_hooks(*m_pArchetype);
-
-						// Now that we have the final archetype move the entity to it
-						m_world.move_entity_raw(m_entity, ec, *m_pArchetype);
-
-						if (m_targetNameKey.str() != nullptr || m_targetAliasKey.str() != nullptr) {
-							const auto compIdx = ec.pChunk->comp_idx(GAIA_ID(EntityDesc));
-							// No need to update version, entity move did it already.
-							auto* pDesc = reinterpret_cast<EntityDesc*>(ec.pChunk->comp_ptr_mut_gen<false>(compIdx, ec.row));
-							GAIA_ASSERT(core::check_alignment(pDesc));
-
-							// Update the entity name string pointers if necessary
-							if (m_targetNameKey.str() != nullptr) {
-								pDesc->name = m_targetNameKey.str();
-								pDesc->name_len = m_targetNameKey.len();
-							}
-
-							// Update the entity alias string pointers if necessary
-							if (m_targetAliasKey.str() != nullptr) {
-								pDesc->alias = m_targetAliasKey.str();
-								pDesc->alias_len = m_targetAliasKey.len();
-							}
-						}
-
-						// Trigger add hooks if there are any
-						trigger_add_hooks(*m_pArchetype);
-#if GAIA_OBSERVERS_ENABLED
-						if (hasOnDelObservers)
-							m_world.m_observers.finish_diff(m_world, GAIA_MOV(delDiffCtx));
-						if (hasOnAddObservers)
-							m_world.m_observers.finish_diff(m_world, GAIA_MOV(addDiffCtx));
-#endif
-						cleanup_deleted_sparse_components();
-
-						m_pArchetypeSrc = ec.pArchetype;
-						m_pChunkSrc = ec.pChunk;
-						m_rowSrc = ec.row;
 					}
 					// Archetype is still the same. Make sure no chunk movement has happened.
 					else {
@@ -2488,8 +2578,20 @@ namespace gaia {
 
 			private:
 				//! Triggers add hooks for the component if there are any.
+				//! Inlined so both commit_move() callers keep it in their body.
+				//! Clears tl_new_comps before returning. On the plain commit path \a obsAdded is tl_new_comps itself, so it
+				//! must not be read after this call.
 				//! \param newArchetype New archetype we belong to
-				void trigger_add_hooks(const Archetype& newArchetype) {
+#if GAIA_OBSERVERS_ENABLED
+				//! \param obsAdded Ids observers see as gained. Hooks run for the stored ids in tl_new_comps.
+#endif
+				GAIA_FORCEINLINE void trigger_add_hooks(
+						[[maybe_unused]] const Archetype& newArchetype
+#if GAIA_OBSERVERS_ENABLED
+						,
+						const cnt::darray_ext<Entity, MAX_TERMS>& obsAdded
+#endif
+				) {
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 					if GAIA_UNLIKELY (m_world.tearing_down()) {
 						tl_new_comps.clear();
@@ -2517,7 +2619,7 @@ namespace gaia {
 	#if GAIA_OBSERVERS_ENABLED
 					// Trigger observers second
 					if (m_world.m_observers.has_on_add_observers())
-						m_world.m_observers.on_add(m_world, newArchetype, std::span<Entity>{tl_new_comps}, {&m_entity, 1});
+						m_world.m_observers.on_add(m_world, newArchetype, EntitySpan{obsAdded}, {&m_entity, 1});
 	#else
 					(void)newArchetype;
 	#endif
@@ -2529,8 +2631,20 @@ namespace gaia {
 				}
 
 				//! Triggers del hooks for the component if there are any.
+				//! Inlined so both commit_move() callers keep it in their body.
+				//! Clears tl_del_comps only while the world tears down. On the plain commit path \a obsRemoved is
+				//! tl_del_comps itself.
 				//! \param newArchetype New archetype we belong to
-				void trigger_del_hooks(const Archetype& newArchetype) {
+#if GAIA_OBSERVERS_ENABLED
+				//! \param obsRemoved Ids observers see as lost. Hooks run for the stored ids in tl_del_comps.
+#endif
+				GAIA_FORCEINLINE void trigger_del_hooks(
+						[[maybe_unused]] const Archetype& newArchetype
+#if GAIA_OBSERVERS_ENABLED
+						,
+						const cnt::darray_ext<Entity, MAX_TERMS>& obsRemoved
+#endif
+				) {
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 					if GAIA_UNLIKELY (m_world.tearing_down()) {
 						tl_del_comps.clear();
@@ -2544,7 +2658,7 @@ namespace gaia {
 	#if GAIA_OBSERVERS_ENABLED
 					// Trigger observers first
 					if (m_world.m_observers.has_on_del_observers())
-						m_world.m_observers.on_del(m_world, newArchetype, std::span<Entity>{tl_del_comps}, {&m_entity, 1});
+						m_world.m_observers.on_del(m_world, newArchetype, EntitySpan{obsRemoved}, {&m_entity, 1});
 	#else
 					(void)newArchetype;
 	#endif
@@ -2895,7 +3009,7 @@ namespace gaia {
 				//! Checks whether \a entity is already present in archetype storage.
 				//! \param entity Id being queried.
 				//! \return True if the id is already attached to the source entity through archetype storage.
-				GAIA_NODISCARD bool has_archetype_id(Entity entity) const {
+				GAIA_NODISCARD GAIA_FORCEINLINE bool has_archetype_id(Entity entity) const {
 					return m_pArchetype->has(entity);
 				}
 
@@ -3115,6 +3229,7 @@ namespace gaia {
 						return false;
 
 					m_world.link_live_is_relation(m_entity, e);
+					m_world.refresh_component_bases(m_entity, true);
 
 					// Make sure the relation entity is registered as archetype so queries can find it
 					// auto& ec = m_world.fetch(tgt);
@@ -3134,8 +3249,11 @@ namespace gaia {
 						return;
 
 					auto e = m_world.try_get(entity.gen());
-					if (e != EntityBad)
-						m_world.unlink_live_is_relation(m_entity, e);
+					if (e == EntityBad)
+						return;
+
+					m_world.unlink_live_is_relation(m_entity, e);
+					m_world.refresh_component_bases(m_entity, false);
 				}
 
 				//! Finalizes bookkeeping for an attached id.
@@ -3155,9 +3273,7 @@ namespace gaia {
 				//! Queues bookkeeping for a detached id.
 				//! \param entity Detached id.
 				void finish_del_id(Entity entity) {
-#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 					tl_del_comps.push_back(entity);
-#endif
 				}
 
 				//! Creates the sparse payload instance associated with an attached relationship pair.
@@ -3229,15 +3345,19 @@ namespace gaia {
 						try_set_flags(entity, true);
 						if constexpr (!IsBootstrap) {
 #if GAIA_OBSERVERS_ENABLED
-							auto addDiffCtx = m_world.m_observers.prepare_diff(
-									m_world, ObserverEvent::OnAdd, EntitySpan{&entity, 1}, EntitySpan{&m_entity, 1});
+							const bool hasDiffAdd = m_world.m_observers.has_diff_on_add_observers();
+							auto addDiffCtx =
+									hasDiffAdd ? m_world.m_observers.prepare_diff(
+																	 m_world, ObserverEvent::OnAdd, EntitySpan{&entity, 1}, EntitySpan{&m_entity, 1})
+														 : ObserverRegistry::DiffDispatchCtx{};
 #endif
 							add_nonfragmenting_component_id(entity);
 							handle_DependsOn(entity, true);
 							m_world.mark_non_fragmenting_membership_changed(m_entity, entity);
 							m_world.notify_add_single(m_entity, entity);
 #if GAIA_OBSERVERS_ENABLED
-							m_world.m_observers.finish_diff(m_world, GAIA_MOV(addDiffCtx));
+							if (hasDiffAdd)
+								m_world.m_observers.finish_diff(m_world, GAIA_MOV(addDiffCtx));
 #endif
 						} else {
 							add_nonfragmenting_component_id(entity);
@@ -3248,13 +3368,38 @@ namespace gaia {
 					if (is_component_storage_trait(entity) && !m_world.can_add_component_storage_trait(m_entity, entity))
 						return false;
 
+					if GAIA_UNLIKELY (entity.id() == Inheritable.id())
+						return handle_add_inheritable<IsBootstrap>(entity);
+
 					try_set_flags(entity, true);
 
 					if (!add_id(entity))
 						return false;
 
 					finish_add_id<IsBootstrap>(entity);
+					return true;
+				}
 
+				//! handle_add() for the `Inheritable` trait. Registers the entity as an inheritance base.
+				//! Out of line because the trait is set rarely. Inlined into handle_add(), the base bookkeeping would put
+				//! a local array on every add path, and stack-protected builds then instrument every add.
+				//! \tparam IsBootstrap True while bootstrapping core ids.
+				//! \param entity The `Inheritable` id.
+				//! \return True when the trait was attached.
+				template <bool IsBootstrap>
+				GAIA_NOINLINE bool handle_add_inheritable(Entity entity) {
+					if (!m_world.can_add_inheritable_trait(m_entity)) {
+						GAIA_ASSERT2(false, "Typed components become inheritable only through GAIA_INHERITABLE()");
+						return false;
+					}
+
+					try_set_flags(entity, true);
+
+					if (!add_id(entity))
+						return false;
+
+					finish_add_id<IsBootstrap>(entity);
+					m_world.link_inheritable(m_entity);
 					return true;
 				}
 
@@ -3405,8 +3550,9 @@ namespace gaia {
 					World::verify_del(m_world, *m_pArchetype, m_entity, entity);
 #endif
 
-					// Don't delete what has not beed added
-					if (!has_archetype_id(entity)) {
+					// Don't delete what has not beed added. A base provided by a stored derived component is not
+					// stored on its own, so only removing the derived component removes it.
+					if (!m_pArchetype->has_stored(entity)) {
 						if (m_world.component_is_non_fragmenting(entity) &&
 								m_world.has_direct_sparse_component_inter(m_entity, entity)) {
 							try_set_flags(entity, false);
@@ -4462,6 +4608,12 @@ namespace gaia {
 				finalize_component_registration(item, item.comp.storage_type() == DataStorageType::Sparse);
 				if constexpr (uses_ct_dont_fragment_v<FT>)
 					add(item.entity, DontFragment);
+				if constexpr (uses_ct_inheritable_v<FT>) {
+					static_assert(
+							!mem::is_soa_layout_v<typename actual_type_t<FT>::Type>,
+							"Inheritable components must use the AoS layout");
+					latch_inheritable_marker(item.entity);
+				}
 				if constexpr (supports_sparse_component_storage<FT>()) {
 					if (item.comp.storage_type() == DataStorageType::Sparse)
 						(void)sparse_component_store_mut<FT>(item.entity);
@@ -4498,6 +4650,12 @@ namespace gaia {
 				finalize_component_registration(item, item.comp.storage_type() == DataStorageType::Sparse);
 				if constexpr (uses_ct_dont_fragment_v<FT>)
 					add(item.entity, DontFragment);
+				if constexpr (uses_ct_inheritable_v<FT>) {
+					static_assert(
+							!mem::is_soa_layout_v<typename actual_type_t<FT>::Type>,
+							"Inheritable components must use the AoS layout");
+					latch_inheritable_marker(item.entity);
+				}
 				if constexpr (supports_sparse_component_storage<FT>()) {
 					if (item.comp.storage_type() == DataStorageType::Sparse)
 						(void)sparse_component_store_mut<FT>(item.entity);
@@ -4621,8 +4779,17 @@ namespace gaia {
 
 				EntityBuilder eb(*this, entity);
 #if GAIA_OBSERVERS_ENABLED
-				auto addDiffCtx =
-						m_observers.prepare_diff(*this, ObserverEvent::OnAdd, EntitySpan{&object, 1}, EntitySpan{&entity, 1});
+				if GAIA_UNLIKELY (m_observers.has_diff_on_add_observers()) {
+					add_init_with_diff_observers(eb, entity, object, [&]() {
+						const auto& ec = fetch(entity);
+						const auto idx = ec.row;
+						ComponentSetter{*this, ec.pChunk, entity, idx}.sset(object, GAIA_FWD(value));
+					});
+					return;
+				}
+#endif
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
+				const auto* pSrcArchetype = eb.m_pArchetypeSrc;
 #endif
 				eb.add_inter_init(object);
 				eb.commit();
@@ -4630,9 +4797,11 @@ namespace gaia {
 				const auto& ec = fetch(entity);
 				const auto idx = ec.row;
 				ComponentSetter{*this, ec.pChunk, entity, idx}.sset(object, GAIA_FWD(value));
-				notify_add_single(entity, object);
-#if GAIA_OBSERVERS_ENABLED
-				m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
+				if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && ec.pArchetype->base_index() == nullptr)
+					notify_add_single(entity, object);
+				else
+					notify_add_single_with_bases(*pSrcArchetype, entity, object);
 #endif
 			}
 
@@ -4668,8 +4837,17 @@ namespace gaia {
 					EntityBuilder builder(*this, entity);
 					auto object = builder.register_component<T>();
 #if GAIA_OBSERVERS_ENABLED
-					auto addDiffCtx =
-							m_observers.prepare_diff(*this, ObserverEvent::OnAdd, EntitySpan{&object, 1}, EntitySpan{&entity, 1});
+					if GAIA_UNLIKELY (m_observers.has_diff_on_add_observers()) {
+						add_init_with_diff_observers(builder, entity, object, [&]() {
+							const auto& ec = cont(entity);
+							const auto idx = ec.row;
+							ComponentSetter{*this, ec.pChunk, entity, idx}.sset<T>(GAIA_FWD(value));
+						});
+						return;
+					}
+#endif
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
+					const auto* pSrcArchetype = builder.m_pArchetypeSrc;
 #endif
 					// Materialize the component first, write the initial value, and only then dispatch OnAdd.
 					// This keeps observer-visible state aligned with the final stored payload.
@@ -4679,9 +4857,11 @@ namespace gaia {
 					const auto& ec = cont(entity);
 					const auto idx = ec.row;
 					ComponentSetter{*this, ec.pChunk, entity, idx}.sset<T>(GAIA_FWD(value));
-					notify_add_single(entity, object);
-#if GAIA_OBSERVERS_ENABLED
-					m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
+					if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && ec.pArchetype->base_index() == nullptr)
+						notify_add_single(entity, object);
+					else
+						notify_add_single_with_bases(*pSrcArchetype, entity, object);
 #endif
 				}
 			}
@@ -4894,15 +5074,20 @@ namespace gaia {
 				const auto sparseIdCount = copied_non_frag_sparse_id_count(srcEntity);
 				const auto nonfragmentingPairCount = (uint32_t)nonfragmentingPairs.size();
 				const auto addedIdCount = archetypeIdCount + sparseIdCount + nonfragmentingPairCount;
-				auto* pAddedIds = addedIdCount != 0U ? (Entity*)alloca(sizeof(Entity) * addedIdCount) : nullptr;
+				// Observers also see the bases derived columns supply. Hooks run for stored ids only.
+				const auto* pDstBases = pDstArchetype->base_index();
+				const auto observedIdCount = addedIdCount + (pDstBases != nullptr ? (uint32_t)pDstBases->bases.size() : 0U);
+				auto* pAddedIds = observedIdCount != 0U ? (Entity*)alloca(sizeof(Entity) * observedIdCount) : nullptr;
 				write_archetype_ids(*pDstArchetype, pAddedIds);
 				write_copied_non_frag_sparse_ids(srcEntity, pAddedIds + archetypeIdCount);
 				GAIA_FOR(nonfragmentingPairCount)
 				pAddedIds[archetypeIdCount + sparseIdCount + i] = nonfragmentingPairs[i];
+				GAIA_FOR(observedIdCount - addedIdCount)
+				pAddedIds[addedIdCount + i] = pDstBases->bases[i];
 				cnt::darray_ext<Entity, 16> addHookIds;
 				collect_add_hook_ids(EntitySpan{pAddedIds, addedIdCount}, addHookIds);
 	#if GAIA_OBSERVERS_ENABLED
-				auto addDiffCtx = m_observers.prepare_diff_add_new(*this, EntitySpan{pAddedIds, addedIdCount});
+				auto addDiffCtx = m_observers.prepare_diff_add_new(*this, EntitySpan{pAddedIds, observedIdCount});
 	#endif
 
 				const auto dstEntity = add(*pDstArchetype, true, false);
@@ -4917,7 +5102,7 @@ namespace gaia {
 				trigger_copy_add_hooks(EntitySpan{&dstEntity, 1}, EntitySpan{addHookIds});
 				m_observers.add_diff_targets(*this, addDiffCtx, EntitySpan{&dstEntity, 1});
 
-				m_observers.on_add(*this, *pDstArchetype, EntitySpan{pAddedIds, addedIdCount}, EntitySpan{&dstEntity, 1});
+				m_observers.on_add(*this, *pDstArchetype, EntitySpan{pAddedIds, observedIdCount}, EntitySpan{&dstEntity, 1});
 	#if GAIA_OBSERVERS_ENABLED
 				m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
 	#endif
@@ -4949,18 +5134,23 @@ namespace gaia {
 				const auto sparseIdCount = copied_non_frag_sparse_id_count(entity);
 				const auto nonfragmentingPairCount = (uint32_t)nonfragmentingPairs.size();
 				const auto addedIdCount = archetypeIdCount + sparseIdCount + nonfragmentingPairCount;
-				auto* pAddedIds = addedIdCount != 0U ? (Entity*)alloca(sizeof(Entity) * addedIdCount) : nullptr;
+				// Observers also see the bases derived columns supply. Hooks run for stored ids only.
+				const auto* pDstBases = pDstArchetype->base_index();
+				const auto observedIdCount = addedIdCount + (pDstBases != nullptr ? (uint32_t)pDstBases->bases.size() : 0U);
+				auto* pAddedIds = observedIdCount != 0U ? (Entity*)alloca(sizeof(Entity) * observedIdCount) : nullptr;
 				write_archetype_ids(*pDstArchetype, pAddedIds);
 				write_copied_non_frag_sparse_ids(entity, pAddedIds + archetypeIdCount);
 				GAIA_FOR(nonfragmentingPairCount)
 				pAddedIds[archetypeIdCount + sparseIdCount + i] = nonfragmentingPairs[i];
+				GAIA_FOR(observedIdCount - addedIdCount)
+				pAddedIds[addedIdCount + i] = pDstBases->bases[i];
 				cnt::darray_ext<Entity, 16> addHookIds;
 				collect_add_hook_ids(EntitySpan{pAddedIds, addedIdCount}, addHookIds);
 	#if GAIA_OBSERVERS_ENABLED
-				auto addDiffCtx = m_observers.prepare_diff_add_new(*this, EntitySpan{pAddedIds, addedIdCount});
+				auto addDiffCtx = m_observers.prepare_diff_add_new(*this, EntitySpan{pAddedIds, observedIdCount});
 	#endif
 				copy_n_inter(
-						entity, count, func, EntitySpan{pAddedIds, addedIdCount}, EntitySpan{nonfragmentingPairs},
+						entity, count, func, EntitySpan{pAddedIds, observedIdCount}, EntitySpan{nonfragmentingPairs},
 						EntitySpan{addHookIds}, EntityBad
 	#if GAIA_OBSERVERS_ENABLED
 						,
@@ -5171,10 +5361,6 @@ namespace gaia {
 				if GAIA_UNLIKELY (tearing_down())
 					return;
 
-	#if GAIA_OBSERVERS_ENABLED
-				const auto& ec = fetch(entity);
-	#endif
-
 				lock();
 
 	#if GAIA_ENABLE_ADD_DEL_HOOKS
@@ -5187,7 +5373,10 @@ namespace gaia {
 	#endif
 
 	#if GAIA_OBSERVERS_ENABLED
-				m_observers.on_add(*this, *ec.pArchetype, EntitySpan{&object, 1}, EntitySpan{&entity, 1});
+				if GAIA_UNLIKELY (m_observers.has_direct_on_add_observers()) {
+					const auto& ec = fetch(entity);
+					m_observers.on_add(*this, *ec.pArchetype, EntitySpan{&object, 1}, EntitySpan{&entity, 1});
+				}
 	#endif
 
 				unlock();
@@ -5196,6 +5385,169 @@ namespace gaia {
 				(void)object;
 #endif
 			}
+
+#if GAIA_OBSERVERS_ENABLED
+			//! Dispatches add hooks for \a object and OnAdd observers for \a observedIds.
+			//! \param entity Entity receiving the id.
+			//! \param object Stored id whose add hook runs.
+			//! \param observedIds Ids observers see as gained.
+			GAIA_NOINLINE void
+			notify_add_single_inter(Entity entity, [[maybe_unused]] Entity object, EntitySpan observedIds) {
+				if GAIA_UNLIKELY (tearing_down())
+					return;
+
+				lock();
+
+	#if GAIA_ENABLE_ADD_DEL_HOOKS
+				const auto* pItem = component_item(entity, object);
+				if (pItem != nullptr) {
+					const auto& hooks = pItem->hooks();
+					if (hooks.func_add != nullptr)
+						hooks.func_add(*this, *pItem, entity);
+				}
+	#endif
+
+				if (m_observers.has_direct_on_add_observers()) {
+					const auto& ec = fetch(entity);
+					m_observers.on_add(*this, *ec.pArchetype, observedIds, EntitySpan{&entity, 1});
+				}
+
+				unlock();
+			}
+
+			//! Collects transitive Requires targets of \a object that are not yet stored in \a srcArchetype.
+			//! \tparam C Destination container type.
+			//! \param srcArchetype Archetype before the add.
+			//! \param object Id being added.
+			//! \param outReqs Destination list of required targets.
+			template <typename C>
+			GAIA_NOINLINE void collect_required_add_targets(const Archetype& srcArchetype, Entity object, C& outReqs) const {
+				cnt::darray_ext<Entity, 16> queue;
+				queue.push_back(object);
+				for (uint32_t i = 0; i < queue.size(); ++i) {
+					const auto curr = queue[i];
+					targets(curr, Requires, [&](Entity target) {
+						if (target == object || core::has(outReqs, target))
+							return;
+						if (target.pair() ? srcArchetype.has(target) : core::has(srcArchetype.ids_view(), target))
+							return;
+						if (!target.pair() && component_is_non_fragmenting(target))
+							return;
+						outReqs.push_back(target);
+						queue.push_back(target);
+					});
+				}
+			}
+
+			//! Returns whether \a base is directly present in \a ids or granted by any derived id in \a ids.
+			//! \param ids Candidate stored ids.
+			//! \param base Inheritable base id to check.
+			//! \return True when \a ids already cover \a base.
+			GAIA_NODISCARD bool is_base_covered_by_ids(EntitySpan ids, Entity base) const {
+				for (const auto id: ids) {
+					if (id == base)
+						return true;
+					if (id.pair())
+						continue;
+					const auto it = m_componentBases.find(EntityLookupKey(id));
+					if (it != m_componentBases.end() && core::has(it->second, base))
+						return true;
+				}
+				return false;
+			}
+
+			//! Collects \a object and any inheritable bases it newly grants over \a srcArchetype.
+			//! \tparam C Destination container type.
+			//! \param srcArchetype Archetype before the add.
+			//! \param object Id being added.
+			//! \param outIds Destination id list.
+			template <typename C>
+			void collect_single_add_observed_ids(const Archetype& srcArchetype, Entity object, C& outIds) const {
+				outIds.push_back(object);
+				if (object.pair() || m_componentBases.empty())
+					return;
+
+				const auto it = m_componentBases.find(EntityLookupKey(object));
+				if (it == m_componentBases.end())
+					return;
+
+				// Required targets are queued in tl_new_comps by add_inter_init() and notified during commit()
+				if GAIA_UNLIKELY (m_hasRequiresPolicy) {
+					cnt::darray_ext<Entity, 16> reqs;
+					collect_required_add_targets(srcArchetype, object, reqs);
+					if (!reqs.empty()) {
+						for (const auto base: it->second) {
+							if (!srcArchetype.has(base) && !is_base_covered_by_ids(EntitySpan{reqs}, base))
+								outIds.push_back(base);
+						}
+						return;
+					}
+				}
+
+				for (const auto base: it->second) {
+					if (!srcArchetype.has(base))
+						outIds.push_back(base);
+				}
+			}
+#endif
+
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
+			//! Dispatches add hooks and observers for a value-initializing add when component bases are involved.
+			//! Out of line so plain value-initializing adds keep no local base list on the stack.
+			//! \param srcArchetype Archetype before the add.
+			//! \param entity Entity receiving \a object.
+			//! \param object Added component or pair id.
+			GAIA_NOINLINE void notify_add_single_with_bases(const Archetype& srcArchetype, Entity entity, Entity object) {
+				// Adding a base already supplied by a stored derived component only overwrites its payload
+				if (srcArchetype.has(object))
+					return;
+
+	#if GAIA_OBSERVERS_ENABLED
+				if (m_observers.has_direct_on_add_observers()) {
+					cnt::darray_ext<Entity, 16> observedIds;
+					collect_single_add_observed_ids(srcArchetype, object, observedIds);
+					notify_add_single_inter(entity, object, EntitySpan{observedIds});
+					return;
+				}
+	#endif
+
+	#if GAIA_ENABLE_ADD_DEL_HOOKS
+				notify_add_single(entity, object);
+	#endif
+			}
+#endif
+
+#if GAIA_OBSERVERS_ENABLED
+			//! Value-initializing add path when diff OnAdd observers are registered.
+			//! Out of line so plain value-initializing adds keep no DiffDispatchCtx or base list on the stack.
+			//! \tparam Func Payload writer callback type.
+			//! \param builder Entity builder bound to \a entity.
+			//! \param entity Entity receiving \a object.
+			//! \param object Component or pair id being added.
+			//! \param writePayload Writes the initial payload after storage is materialized.
+			template <typename Func>
+			GAIA_NOINLINE void
+			add_init_with_diff_observers(EntityBuilder& builder, Entity entity, Entity object, Func&& writePayload) {
+				const auto* pSrcArchetype = builder.m_pArchetypeSrc;
+				const bool alreadyPresent = pSrcArchetype->has(object);
+				cnt::darray_ext<Entity, 16> observedIds;
+				ObserverRegistry::DiffDispatchCtx addDiffCtx{};
+				if (!alreadyPresent) {
+					collect_single_add_observed_ids(*pSrcArchetype, object, observedIds);
+					addDiffCtx =
+							m_observers.prepare_diff(*this, ObserverEvent::OnAdd, EntitySpan{observedIds}, EntitySpan{&entity, 1});
+				}
+				builder.add_inter_init(object);
+				builder.commit();
+
+				writePayload();
+
+				if (!alreadyPresent) {
+					notify_add_single_inter(entity, object, EntitySpan{observedIds});
+					m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
+				}
+			}
+#endif
 
 			//! Dispatches delete observers and hooks for one id.
 			//! \param entity Entity losing the id.
@@ -5273,6 +5625,7 @@ namespace gaia {
 				if (inspectObserverTerms && archetype.has_observed_terms()) {
 					for (const auto term: archetype.ids_view())
 						observerTerms.push_back(term);
+					append_archetype_bases(archetype, observerTerms);
 				}
 	#endif
 
@@ -5515,10 +5868,75 @@ namespace gaia {
 			}
 
 			//! Checks whether an id uses the Inherit instantiation policy.
+			//! Forced inline. Component inheritance added callers that would otherwise push it out of line.
 			//! \param id Id to inspect.
 			//! \return True when the id is inherited through Is edges.
-			GAIA_NODISCARD bool id_uses_inherit_policy(Entity id) const {
+			GAIA_NODISCARD GAIA_FORCEINLINE bool id_uses_inherit_policy(Entity id) const {
 				return !is_wildcard(id) && target(id, OnInstantiate) == Inherit;
+			}
+
+			//! Checks whether an inheritable base reaches inheriting entities through a derived component.
+			//! A base supplied by a derived column follows the policy of the derived id, so it is inherited when the
+			//! derived id uses the Inherit policy, even if the base does not. A directly stored base follows only its own
+			//! policy.
+			//! Only the emptiness check is inlined, so worlds without component inheritance pay one branch.
+			//! \param id Id to inspect.
+			//! \return True when some derived component supplying \a id uses the Inherit policy.
+			GAIA_NODISCARD GAIA_FORCEINLINE bool id_inherits_through_derived(Entity id) const {
+				return !m_componentBases.empty() && id_inherits_through_derived_inter(id);
+			}
+
+			//! Out-of-line part of id_inherits_through_derived().
+			//! \param id Id to inspect.
+			//! \return True when some derived component supplying \a id uses the Inherit policy.
+			GAIA_NODISCARD GAIA_NOINLINE bool id_inherits_through_derived_inter(Entity id) const {
+				if (id.pair() || !is_inheritable(id))
+					return false;
+
+				for (const auto derived: as_relations_trav_cache(id)) {
+					if (m_componentBases.contains(EntityLookupKey(derived)) && id_uses_inherit_policy(derived))
+						return true;
+				}
+
+				return false;
+			}
+
+			//! Checks whether \a id can reach inheriting entities, by its own policy or through a derived component.
+			//! \param id Id to inspect.
+			//! \return True when an Is source may lend \a id.
+			GAIA_NODISCARD bool id_may_inherit(Entity id) const {
+				return id_uses_inherit_policy(id) || id_inherits_through_derived(id);
+			}
+
+			//! Checks whether \a archetype supplies \a id through a derived column whose id uses the Inherit policy.
+			//! \param archetype Archetype of the Is source.
+			//! \param id Inheritable base to look up.
+			//! \return True when entities inheriting from the archetype's entities see \a id.
+			GAIA_NODISCARD bool archetype_lends_through_derived(const Archetype& archetype, Entity id) const {
+				const auto compIdx = archetype.base_col_idx(id);
+				return compIdx != BadIndex && id_uses_inherit_policy(archetype.ids_view()[compIdx]);
+			}
+
+			//! Finds the Is source that lends \a id through a derived column using the Inherit policy.
+			//! Used for ids without their own Inherit policy. Out of line so inherited_id_owner() stays small enough for
+			//! clang to inline into the owner lookups.
+			//! \param entity Entity resolving the inherited id.
+			//! \param id Id to resolve.
+			//! \return Owning source entity, or EntityBad.
+			GAIA_NODISCARD GAIA_NOINLINE Entity inherited_id_owner_through_derived(Entity entity, Entity id) const {
+				// Only bases supplied by derived columns can own an id without its own policy
+				if GAIA_LIKELY (m_componentBases.empty())
+					return EntityBad;
+				if (!id_inherits_through_derived_inter(id))
+					return EntityBad;
+
+				for (const auto target: as_targets_trav_cache(entity)) {
+					const auto* pEc = try_live_record(target);
+					if (pEc != nullptr && archetype_lends_through_derived(*pEc->pArchetype, id))
+						return target;
+				}
+
+				return EntityBad;
 			}
 
 			//! Finds the inheritance source that owns an id.
@@ -5527,7 +5945,7 @@ namespace gaia {
 			//! \return Owning source entity, or EntityBad.
 			GAIA_NODISCARD Entity inherited_id_owner(Entity entity, Entity id) const {
 				if (!id_uses_inherit_policy(id))
-					return EntityBad;
+					return inherited_id_owner_through_derived(entity, id);
 
 				const auto& targets = as_targets_trav_cache(entity);
 				for (const auto target: targets) {
@@ -5580,9 +5998,9 @@ namespace gaia {
 			//! Presence checks keep using id_owner_inter(), which measured faster when the column is not needed.
 			//! \param entity Entity being queried.
 			//! \param object Non-wildcard id being queried.
-			//! \param[out] compIdx Index of \a object in the archetype of \a entity when \a entity stores it there.
-			//!                     BadIndex for non-fragmenting pairs, direct sparse payloads, inherited owners, and absent
-			//!                     ids. Resolve those on the owner's chunk.
+			//! \param[out] compIdx Index of \a object in the archetype of the returned owner when \a entity stores it or a
+			//!                     derived column supplies it. BadIndex for non-fragmenting pairs, direct sparse payloads,
+			//!                     inherited owners storing \a object, and absent ids. Resolve those on the owner's chunk.
 			//! \return Direct owner, inherited owner, or EntityBad.
 			GAIA_NODISCARD Entity id_owner_col_inter(Entity entity, Entity object, uint32_t& compIdx) const {
 				GAIA_ASSERT(object != EntityBad);
@@ -5606,7 +6024,45 @@ namespace gaia {
 				if (compIdx != BadIndex)
 					return entity;
 
+				// Base tables exist only while some component has inheritable bases
+				if GAIA_UNLIKELY (!m_componentBases.empty()) {
+					// The column comes back by value. Passing compIdx by reference would keep it in memory on the hit
+					// path wherever this function is inlined.
+					const auto res = id_owner_col_miss(entity, *pEc->pArchetype, object);
+					compIdx = res.compIdx;
+					return res.owner;
+				}
 				return inherited_id_owner(entity, object);
+			}
+
+			//! Owner and column resolved by id_owner_col_miss().
+			struct IdOwnerCol {
+				//! Owner of the id, or EntityBad.
+				Entity owner;
+				//! Column of the derived component supplying the id on the owner's archetype, or BadIndex.
+				uint32_t compIdx;
+			};
+
+			//! Resolves the owner of \a object after the stored-id scan in id_owner_col_inter() missed, in worlds with
+			//! component inheritance. Out of line so the hit path keeps its inlined size.
+			//! \param entity Entity being queried.
+			//! \param archetype Archetype of \a entity.
+			//! \param object Non-wildcard id being queried.
+			//! \return The owner is \a entity when a derived column supplies \a object, otherwise the inherited owner or
+			//!         EntityBad. The column is the one of the derived component supplying \a object on that owner, or
+			//!         BadIndex.
+			GAIA_NODISCARD GAIA_NOINLINE IdOwnerCol
+			id_owner_col_miss(Entity entity, const Archetype& archetype, Entity object) const {
+				// A base provided by a stored derived component resolves to the derived column
+				const auto compIdx = archetype.base_col_idx(object);
+				if (compIdx != BadIndex)
+					return {entity, compIdx};
+
+				const auto owner = inherited_id_owner(entity, object);
+				if (owner == EntityBad)
+					return {EntityBad, BadIndex};
+				// An inherited owner can supply the base through a derived column too. Callers resolve only stored ids.
+				return {owner, fetch(owner).pArchetype->base_col_idx(object)};
 			}
 
 			//! Checks whether prefab instantiation copies an id.
@@ -6019,14 +6475,18 @@ namespace gaia {
 					return true;
 				}
 #if GAIA_OBSERVERS_ENABLED
-				auto addDiffCtx =
-						m_observers.prepare_diff(*this, ObserverEvent::OnAdd, EntitySpan{&object, 1}, EntitySpan{&dstEntity, 1});
+				const bool hasDiffAdd = m_observers.has_diff_on_add_observers();
+				auto addDiffCtx = hasDiffAdd
+															? m_observers.prepare_diff(
+																		*this, ObserverEvent::OnAdd, EntitySpan{&object, 1}, EntitySpan{&dstEntity, 1})
+															: ObserverRegistry::DiffDispatchCtx{};
 #endif
 				if (!copy_sparse_payload_inter(dstEntity, srcEntity, object))
 					return false;
 				notify_add_single(dstEntity, object);
 #if GAIA_OBSERVERS_ENABLED
-				m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
+				if (hasDiffAdd)
+					m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
 #endif
 				return true;
 			}
@@ -6039,6 +6499,37 @@ namespace gaia {
 				EntityBuilder eb(*this, entity);
 				eb.add_inter_init(object);
 				eb.commit();
+			}
+
+			//! Copies payload bytes when at least one side stores \a object in a derived column.
+			//! Out of line so direct column copies keep the plain base-pointer path.
+			//! \param pSrcChunk Source chunk.
+			//! \param idxSrc Source entity row.
+			//! \param compIdxSrc Stored column index in \a pSrcChunk, or BadIndex.
+			//! \param pDstChunk Destination chunk.
+			//! \param idxDst Destination entity row.
+			//! \param compIdxDst Stored column index in \a pDstChunk, or BadIndex.
+			//! \param object Component id being copied.
+			//! \param item Component cache item describing the payload copy operation.
+			GAIA_NOINLINE static void copy_direct_component_data_base(
+					Chunk* pSrcChunk, uint16_t idxSrc, uint32_t compIdxSrc, Chunk* pDstChunk, uint16_t idxDst,
+					uint32_t compIdxDst, Entity object, const ComponentCacheItem& item) {
+				if (compIdxDst == BadIndex)
+					compIdxDst = pDstChunk->base_comp_idx(object);
+				if (compIdxSrc == BadIndex)
+					compIdxSrc = pSrcChunk->base_comp_idx(object);
+				GAIA_ASSERT(compIdxDst != BadIndex && compIdxSrc != BadIndex);
+
+				if (item.comp.soa() != 0) {
+					void* pDst = pDstChunk->comp_ptr_mut(compIdxDst);
+					const void* pSrc = pSrcChunk->comp_ptr(compIdxSrc);
+					item.copy(pDst, pSrc, idxDst, idxSrc, pDstChunk->capacity(), pSrcChunk->capacity());
+				} else {
+					// Derived columns are wider than the base item, so advance by column stride before copying one element
+					void* pDst = pDstChunk->comp_ptr_mut(compIdxDst, idxDst);
+					const void* pSrc = pSrcChunk->comp_ptr(compIdxSrc, idxSrc);
+					item.copy(pDst, pSrc, 0, 0, 1, 1);
+				}
 			}
 
 			//! Copies direct component payload data for \a object from \a srcEntity to \a dstEntity.
@@ -6056,15 +6547,18 @@ namespace gaia {
 
 				const auto& ecDst = fetch(dstEntity);
 				const auto& ecSrc = fetch(srcEntity);
-				const auto compIdxDst = ecDst.pChunk->comp_idx(object);
-				const auto compIdxSrc = ecSrc.pChunk->comp_idx(object);
-				GAIA_ASSERT(compIdxDst != BadIndex && compIdxSrc != BadIndex);
-
+				const auto compIdxDst = ecDst.pChunk->comp_idx_stored(object);
+				const auto compIdxSrc = ecSrc.pChunk->comp_idx_stored(object);
 				const auto idxDst = ecDst.row;
 				const auto idxSrc = ecSrc.row;
-				void* pDst = ecDst.pChunk->comp_ptr_mut(compIdxDst);
-				const void* pSrc = ecSrc.pChunk->comp_ptr(compIdxSrc);
-				item.copy(pDst, pSrc, idxDst, idxSrc, ecDst.pChunk->capacity(), ecSrc.pChunk->capacity());
+				if GAIA_LIKELY (compIdxDst != BadIndex && compIdxSrc != BadIndex) {
+					void* pDst = ecDst.pChunk->comp_ptr_mut(compIdxDst);
+					const void* pSrc = ecSrc.pChunk->comp_ptr(compIdxSrc);
+					item.copy(pDst, pSrc, idxDst, idxSrc, ecDst.pChunk->capacity(), ecSrc.pChunk->capacity());
+				} else {
+					copy_direct_component_data_base(
+							ecSrc.pChunk, idxSrc, compIdxSrc, ecDst.pChunk, idxDst, compIdxDst, object, item);
+				}
 			}
 
 			//! Materializes an inherited id as directly owned storage.
@@ -6088,10 +6582,26 @@ namespace gaia {
 
 				if (pItem != nullptr && pItem->comp.size() != 0U) {
 					EntityBuilder eb(*this, entity);
+#if GAIA_OBSERVERS_ENABLED
+					if GAIA_UNLIKELY (m_observers.has_diff_on_add_observers()) {
+						add_init_with_diff_observers(eb, entity, object, [&]() {
+							copy_direct_component_data_inter(inheritedOwner, entity, object, *pItem);
+						});
+						return true;
+					}
+#endif
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
+					const auto* pSrcArchetype = eb.m_pArchetypeSrc;
+#endif
 					eb.add_inter_init(object);
 					eb.commit();
 					copy_direct_component_data_inter(inheritedOwner, entity, object, *pItem);
-					notify_add_single(entity, object);
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
+					if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && eb.m_pArchetypeSrc->base_index() == nullptr)
+						notify_add_single(entity, object);
+					else
+						notify_add_single_with_bases(*pSrcArchetype, entity, object);
+#endif
 					return true;
 				}
 
@@ -6118,10 +6628,26 @@ namespace gaia {
 
 				if (pItem != nullptr && pItem->comp.size() != 0U) {
 					EntityBuilder eb(*this, dstEntity);
+#if GAIA_OBSERVERS_ENABLED
+					if GAIA_UNLIKELY (m_observers.has_diff_on_add_observers()) {
+						add_init_with_diff_observers(eb, dstEntity, object, [&]() {
+							copy_direct_component_data_inter(srcEntity, dstEntity, object, *pItem);
+						});
+						return true;
+					}
+#endif
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
+					const auto* pSrcArchetype = eb.m_pArchetypeSrc;
+#endif
 					eb.add_inter_init(object);
 					eb.commit();
 					copy_direct_component_data_inter(srcEntity, dstEntity, object, *pItem);
-					notify_add_single(dstEntity, object);
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
+					if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && eb.m_pArchetypeSrc->base_index() == nullptr)
+						notify_add_single(dstEntity, object);
+					else
+						notify_add_single_with_bases(*pSrcArchetype, dstEntity, object);
+#endif
 					return true;
 				}
 
@@ -6191,12 +6717,15 @@ namespace gaia {
 			}
 
 			//! Collects ids reported as added during prefab instantiation.
+			//! Stored ids occupy the returned prefix so add hooks skip non-stored inheritable bases.
 			//! \tparam T Output container type.
 			//! \param pDstArchetype Instance archetype.
 			//! \param copiedSparseIds Sparse ids copied to the instance.
 			//! \param outAddedIds Destination id list.
+			//! \return Number of stored ids at the front of \a outAddedIds.
 			template <typename T>
-			void collect_prefab_added_ids(Archetype* pDstArchetype, EntitySpan copiedSparseIds, T& outAddedIds) {
+			GAIA_NODISCARD uint32_t
+			collect_prefab_added_ids(Archetype* pDstArchetype, EntitySpan copiedSparseIds, T& outAddedIds) {
 				outAddedIds.clear();
 				for (const auto id: pDstArchetype->ids_view())
 					outAddedIds.push_back(id);
@@ -6205,6 +6734,9 @@ namespace gaia {
 					if (sparse_copy_adds_id_inter(comp))
 						outAddedIds.push_back(comp);
 				}
+				const auto storedCount = (uint32_t)outAddedIds.size();
+				append_archetype_bases(*pDstArchetype, outAddedIds);
+				return storedCount;
 			}
 
 			//! Instantiates one prepared prefab node.
@@ -6217,7 +6749,7 @@ namespace gaia {
 			//! \return Spawned instance.
 			GAIA_NODISCARD Entity instantiate_prefab_node_inter(
 					Entity prefabEntity, Archetype* pDstArchetype, Entity parentInstance, EntitySpan copiedSparseIds,
-					EntitySpan addedIds, [[maybe_unused]] EntitySpan addHookIds) {
+					[[maybe_unused]] EntitySpan addedIds, [[maybe_unused]] EntitySpan addHookIds) {
 				GAIA_ASSERT(valid(prefabEntity));
 				GAIA_ASSERT(has_direct(prefabEntity, Prefab));
 				GAIA_ASSERT(pDstArchetype != nullptr);
@@ -6306,8 +6838,8 @@ namespace gaia {
 				cnt::darray_ext<Entity, 16> addedIds;
 				cnt::darray_ext<Entity, 16> addHookIds;
 				collect_prefab_copied_sparse_ids(prefabEntity, copiedSparseIds);
-				collect_prefab_added_ids(pDstArchetype, EntitySpan{copiedSparseIds}, addedIds);
-				collect_add_hook_ids(EntitySpan{addedIds}, addHookIds);
+				const auto storedCount = collect_prefab_added_ids(pDstArchetype, EntitySpan{copiedSparseIds}, addedIds);
+				collect_add_hook_ids(EntitySpan{addedIds.data(), storedCount}, addHookIds);
 				return instantiate_prefab_node_inter(
 						prefabEntity, pDstArchetype, parentInstance, EntitySpan{copiedSparseIds}, EntitySpan{addedIds},
 						EntitySpan{addHookIds});
@@ -6443,8 +6975,9 @@ namespace gaia {
 				node.parentRelation = parentRelation;
 				node.pDstArchetype = instantiate_prefab_dst_archetype(prefabEntity);
 				collect_prefab_copied_sparse_ids(prefabEntity, node.copiedSparseIds);
-				collect_prefab_added_ids(node.pDstArchetype, EntitySpan{node.copiedSparseIds}, node.addedIds);
-				collect_add_hook_ids(EntitySpan{node.addedIds}, node.addHookIds);
+				const auto storedCount =
+						collect_prefab_added_ids(node.pDstArchetype, EntitySpan{node.copiedSparseIds}, node.addedIds);
+				collect_add_hook_ids(EntitySpan{node.addedIds.data(), storedCount}, node.addHookIds);
 
 				const auto nodeIdx = (uint32_t)plan.size();
 				plan.push_back(GAIA_MOV(node));
@@ -6530,8 +7063,9 @@ namespace gaia {
 				node.prefab = prefabEntity;
 				node.pDstArchetype = instantiate_prefab_dst_archetype(prefabEntity);
 				collect_prefab_copied_sparse_ids(prefabEntity, node.copiedSparseIds);
-				collect_prefab_added_ids(node.pDstArchetype, EntitySpan{node.copiedSparseIds}, node.addedIds);
-				collect_add_hook_ids(EntitySpan{node.addedIds}, node.addHookIds);
+				const auto storedCount =
+						collect_prefab_added_ids(node.pDstArchetype, EntitySpan{node.copiedSparseIds}, node.addedIds);
+				collect_add_hook_ids(EntitySpan{node.addedIds.data(), storedCount}, node.addHookIds);
 
 				cnt::darray_ext<PrefabChildEdge, 16> prefabChildren;
 				gather_sorted_prefab_children(prefabEntity, prefabChildren);
@@ -7360,7 +7894,7 @@ namespace gaia {
 					return {pStore->func_mut(pStore->pStore, entity), pItem->comp.size(), ComponentRawViewFlag_Valid};
 				}
 
-				const auto compIdx = core::get_index(ec.pChunk->ids_view(), component);
+				const auto compIdx = ec.pChunk->find_comp_idx(component);
 				if (compIdx == BadIndex)
 					return {};
 
@@ -7429,6 +7963,7 @@ namespace gaia {
 						pItem->soaSizes[fieldIdx] == 0)
 					return {};
 
+				// SoA components take no part in component inheritance, so the stored ids are enough
 				const auto compIdx = core::get_index(ec.pChunk->ids_view(), component);
 				if (compIdx == BadIndex)
 					return {};
@@ -7487,8 +8022,20 @@ namespace gaia {
 
 				EntityBuilder eb(*this, entity);
 #if GAIA_OBSERVERS_ENABLED
-				auto addDiffCtx =
-						m_observers.prepare_diff(*this, ObserverEvent::OnAdd, EntitySpan{&component, 1}, EntitySpan{&entity, 1});
+				if GAIA_UNLIKELY (m_observers.has_diff_on_add_observers()) {
+					bool validPayload = false;
+					add_init_with_diff_observers(eb, entity, component, [&]() {
+						const auto payload = mut_raw(entity, component);
+						GAIA_ASSERT(payload.valid());
+						validPayload = payload.valid();
+						if (validPayload && size != 0)
+							memcpy(payload.data, data, size);
+					});
+					return validPayload;
+				}
+#endif
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
+				const auto* pSrcArchetype = eb.m_pArchetypeSrc;
 #endif
 				eb.add_inter_init(component);
 				eb.commit();
@@ -7498,9 +8045,11 @@ namespace gaia {
 				if (payload.valid() && size != 0)
 					memcpy(payload.data, data, size);
 
-				notify_add_single(entity, component);
-#if GAIA_OBSERVERS_ENABLED
-				m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
+				if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && eb.m_pArchetypeSrc->base_index() == nullptr)
+					notify_add_single(entity, component);
+				else
+					notify_add_single_with_bases(*pSrcArchetype, entity, component);
 #endif
 				return payload.valid();
 			}
@@ -7539,6 +8088,7 @@ namespace gaia {
 
 					const auto& ec = *pEc;
 					const auto* pItem = component_item(entity, component);
+					// SoA components take no part in component inheritance, so the stored ids are enough
 					if (pItem == nullptr || !soa_field_supported(*pItem) ||
 							core::get_index(ec.pChunk->ids_view(), component) == BadIndex)
 						return;
@@ -9212,10 +9762,13 @@ namespace gaia {
 				if (it == m_entityToArchetypeMap.end())
 					return true;
 
+				const bool termInherits = id_uses_inherit_policy(term);
 				for (const auto& record: it->second) {
 					const auto* pArchetype = record.pArchetype;
 					if (pArchetype->is_req_del())
 						continue;
+					// Without its own Inherit policy, a base reaches descendants only through a derived column using it
+					const bool lends = termInherits || archetype_lends_through_derived(*pArchetype, term);
 
 					for (const auto* pChunk: pArchetype->chunks()) {
 						const auto entities = pChunk->entity_view();
@@ -9229,6 +9782,8 @@ namespace gaia {
 
 							if (!func(entity))
 								return false;
+							if (!lends)
+								continue;
 
 							const auto& descendants = as_relations_trav_cache(entity);
 							for (const auto descendant: descendants) {
@@ -9265,7 +9820,7 @@ namespace gaia {
 					return (uint32_t)as_relations_trav_cache(target).size() + 1;
 				}
 
-				if (allowSemanticIs && !is_wildcard(term) && valid(term) && target(term, OnInstantiate) == Inherit) {
+				if (allowSemanticIs && !is_wildcard(term) && valid(term) && id_may_inherit(term)) {
 					uint32_t cnt = 0;
 					(void)each_inherited_term_entity(term, [&](Entity) {
 						++cnt;
@@ -9329,7 +9884,7 @@ namespace gaia {
 					return;
 				}
 
-				if (allowSemanticIs && !is_wildcard(term) && valid(term) && target(term, OnInstantiate) == Inherit) {
+				if (allowSemanticIs && !is_wildcard(term) && valid(term) && id_may_inherit(term)) {
 					(void)each_inherited_term_entity(term, [&](Entity entity) {
 						out.push_back(entity);
 						return true;
@@ -9417,7 +9972,7 @@ namespace gaia {
 					return true;
 				}
 
-				if (allowSemanticIs && !is_wildcard(term) && valid(term) && target(term, OnInstantiate) == Inherit) {
+				if (allowSemanticIs && !is_wildcard(term) && valid(term) && id_may_inherit(term)) {
 					return each_inherited_term_entity(term, [&](Entity entity) {
 						return func(ctx, entity);
 					});
@@ -10372,6 +10927,8 @@ namespace gaia {
 					m_entityToAsRelationsTravCache = {};
 					m_entityToAsTargets = {};
 					m_entityToAsTargetsTravCache = {};
+					m_componentBases = {};
+					m_inheritable = {};
 					m_targetsTravCache = {};
 					m_srcBfsTravCache = {};
 					m_depthOrderCache = {};
@@ -11271,6 +11828,7 @@ namespace gaia {
 				}
 
 				relink_loaded_is_relations();
+				rebuild_loaded_component_bases();
 
 #if GAIA_ASSERT_ENABLED
 				for (const auto& ec: m_recs.entities) {
@@ -12053,6 +12611,11 @@ namespace gaia {
 			void del_archetype_entity_pairs(Archetype* pArchetype) {
 				GAIA_ASSERT(pArchetype != nullptr);
 
+				if (const auto* pBases = pArchetype->base_index()) {
+					for (const auto base: pBases->bases)
+						del_entity_archetype_pair(base, pArchetype);
+				}
+
 				for (const auto entity: pArchetype->ids_view()) {
 					del_entity_archetype_pair(entity, pArchetype);
 
@@ -12114,6 +12677,8 @@ namespace gaia {
 						add_new_pair_archetype_query_pairs(entity, pArchetype);
 					}
 				}
+
+				update_archetype_bases(pArchetype, true);
 
 				return pArchetype;
 			}
@@ -12992,6 +13557,10 @@ namespace gaia {
 					for (const auto entity: rows)
 						unlink_live_is_relations(entity);
 				}
+				if (archetype.has_stored(Inheritable)) {
+					for (const auto entity: rows)
+						unlink_inheritable(entity);
+				}
 
 				// Unregister before notifying, as the per-entity path does. An entity already being deleted on
 				// its own unregisters there.
@@ -13278,6 +13847,7 @@ namespace gaia {
 				release_world_ref(ec);
 #endif
 				unlink_live_is_relations(entity);
+				unlink_inheritable(entity);
 #if GAIA_OBSERVERS_ENABLED
 				del_nonfragmenting_relation_source_observed(entity);
 				del_nonfragmenting_relation_source(entity);
@@ -13341,6 +13911,350 @@ namespace gaia {
 				}
 
 				clear_relation_caches();
+			}
+
+			//----------------------------------------------------------------------
+			// Component inheritance
+			//----------------------------------------------------------------------
+
+			//! Compares two indexable sequences element by element.
+			//! \param a First sequence.
+			//! \param b Second sequence.
+			//! \return True when both have the same size and elements.
+			template <typename A, typename B>
+			GAIA_NODISCARD static bool same_items(const A& a, const B& b) {
+				if (a.size() != b.size())
+					return false;
+				GAIA_EACH(a) {
+					if (a[i] != b[i])
+						return false;
+				}
+				return true;
+			}
+
+			//! Returns whether \a entity carries the `Inheritable` trait.
+			//! \param entity Entity to inspect.
+			//! \return True when entities storing an `Is` descendant of \a entity count as having \a entity.
+			GAIA_NODISCARD bool is_inheritable(Entity entity) const {
+				return m_inheritable.contains(EntityLookupKey(entity));
+			}
+
+			//! Returns whether the `Inheritable` trait can be attached to \a entity.
+			//! Typed components accept it only through `GAIA_INHERITABLE()`, because typed iteration of the base is
+			//! compiled for columns wider than the base only when the marker is present.
+			//! \param entity Entity receiving the trait.
+			//! \return True when the trait can be attached.
+			GAIA_NODISCARD bool can_add_inheritable_trait(Entity entity) const {
+				if (!entity.comp() || entity == m_inheritableMarkerComp)
+					return true;
+
+				const auto* pItem = comp_cache().find(entity);
+				// Typed components install a sparse-store factory, runtime components do not
+				return pItem == nullptr || pItem->func_create_sparse_store == nullptr;
+			}
+
+			//! Attaches `Inheritable` to a typed component that declares `GAIA_INHERITABLE()`.
+			//! \param component Component entity of the marked type.
+			void latch_inheritable_marker(Entity component) {
+				m_inheritableMarkerComp = component;
+				add(component, Inheritable);
+				m_inheritableMarkerComp = EntityBad;
+			}
+
+			//! Registers \a entity as an inheritance base and refreshes everything that derives from it.
+			//! \param entity Entity that received the `Inheritable` trait.
+			void link_inheritable(Entity entity) {
+				m_inheritable.insert(EntityLookupKey(entity));
+				// m_inheritable is not empty now, so skip the inlined guard
+				refresh_component_bases_inter(entity, true);
+			}
+
+			//! Drops the `Inheritable` trait of an entity being deleted. Ids deriving from it stop providing it.
+			//! Only the emptiness check is inlined, so deletes in worlds without component inheritance pay one branch.
+			//! \param entity Entity being deleted.
+			GAIA_FORCEINLINE void unlink_inheritable(Entity entity) {
+				if GAIA_LIKELY (m_inheritable.empty())
+					return;
+				unlink_inheritable_inter(entity);
+			}
+
+			//! Out-of-line part of unlink_inheritable().
+			//! \param entity Entity being deleted.
+			GAIA_NOINLINE void unlink_inheritable_inter(Entity entity) {
+				if (m_inheritable.erase(EntityLookupKey(entity)) == 0)
+					return;
+
+				refresh_component_bases(entity, false);
+			}
+
+			//! Recomputes the inheritable bases of \a entity and of every id deriving from it through `Is`.
+			//! Archetypes storing an affected id get their base tables rebuilt. Cold path, it runs only when an `Is`
+			//! edge or the `Inheritable` trait changes in a world that uses component inheritance.
+			//! Only the emptiness check is inlined, so `Is` edge changes in worlds without component inheritance pay one
+			//! branch.
+			//! \param entity Entity whose `Is` edges or traits changed.
+			//! \param verifyUnused Assert that ids gaining bases are not stored on any entity yet.
+			GAIA_FORCEINLINE void refresh_component_bases(Entity entity, bool verifyUnused) {
+				if GAIA_LIKELY (m_inheritable.empty() && m_componentBases.empty())
+					return;
+				refresh_component_bases_inter(entity, verifyUnused);
+			}
+
+			//! Out-of-line part of refresh_component_bases().
+			//! \param entity Entity whose `Is` edges or traits changed.
+			//! \param verifyUnused Assert that ids gaining bases are not stored on any entity yet.
+			GAIA_NOINLINE void refresh_component_bases_inter(Entity entity, bool verifyUnused) {
+				cnt::darray_ext<Entity, 16> affected;
+				affected.push_back(entity);
+				for (const auto derived: as_relations_trav_cache(entity))
+					affected.push_back(derived);
+
+				for (const auto derived: affected)
+					refresh_component_bases_one(derived, verifyUnused);
+			}
+
+			//! Recomputes the inheritable bases of one id. See refresh_component_bases().
+			//! \param derived Id whose bases are recomputed.
+			//! \param verifyUnused Assert that \a derived is not stored on any entity when it gains bases.
+			void refresh_component_bases_one(Entity derived, bool verifyUnused) {
+				cnt::darray_ext<Entity, 8> bases;
+				for (const auto target: as_targets_trav_cache(derived)) {
+					if (is_inheritable(target) && !core::has(bases, target))
+						bases.push_back(target);
+				}
+
+				const auto key = EntityLookupKey(derived);
+				const auto it = m_componentBases.find(key);
+				if (it == m_componentBases.end()) {
+					if (bases.empty())
+						return;
+				} else if (same_items(it->second, bases)) {
+					return;
+				}
+
+				bool gainsBases = false;
+				for (const auto base: bases) {
+					if (it == m_componentBases.end() || !core::has(it->second, base)) {
+						gainsBases = true;
+						verify_component_base(derived, base);
+					}
+				}
+				GAIA_ASSERT2(
+						!verifyUnused || !gainsBases || count_direct_term_entities_direct(derived) == 0,
+						"Component inheritance edges must be set up before the derived component is stored on entities");
+				(void)gainsBases;
+				(void)verifyUnused;
+
+				if (bases.empty()) {
+					m_componentBases.erase(it);
+				} else {
+					auto& dst = m_componentBases[key];
+					dst.clear();
+					for (const auto base: bases)
+						dst.push_back(base);
+				}
+
+				const auto itRecords = m_entityToArchetypeMap.find(key);
+				if (itRecords == m_entityToArchetypeMap.end())
+					return;
+
+				cnt::darray_ext<Archetype*, 16> archetypes;
+				for (const auto& record: itRecords->second)
+					archetypes.push_back(record.pArchetype);
+				for (auto* pArchetype: archetypes)
+					update_archetype_bases(pArchetype, false);
+			}
+
+			//! Asserts the layout rules that let \a derived supply \a base.
+			//! Bases and derived components use table storage. A data base needs an AoS derived component at least as
+			//! large and as aligned as the base, whose layout starts with the base.
+			//! \param derived Derived id.
+			//! \param base Inheritable base.
+			void verify_component_base([[maybe_unused]] Entity derived, [[maybe_unused]] Entity base) const {
+#if GAIA_ASSERT_ENABLED
+				const auto& cc = comp_cache();
+				const auto* pBase = base.comp() ? cc.find(base) : nullptr;
+				const auto* pDerived = derived.comp() ? cc.find(derived) : nullptr;
+				const bool baseIsTable = pBase == nullptr || pBase->comp.storage_type() == DataStorageType::Table;
+				const bool derivedIsTable = pDerived == nullptr || pDerived->comp.storage_type() == DataStorageType::Table;
+				GAIA_ASSERT2(baseIsTable && derivedIsTable, "Component inheritance supports table storage only");
+				if (pBase == nullptr || pBase->comp.size() == 0)
+					return;
+
+				GAIA_ASSERT2(pBase->comp.soa() == 0, "A data base must use the AoS layout");
+				GAIA_ASSERT2(
+						pDerived != nullptr && pDerived->comp.size() >= pBase->comp.size() &&
+								pDerived->comp.alig() >= pBase->comp.alig() && pDerived->comp.soa() == 0,
+						"A data base needs an AoS derived component that starts with the base layout");
+#endif
+			}
+
+			//! Rebuilds the base table of \a pArchetype from m_componentBases.
+			//! The first stored derived id in archetype id order supplies each base. A directly stored base wins.
+			//! \param pArchetype Archetype to update.
+			//! \param isNew True while the archetype is being created. Existing archetypes also update the lookup
+			//!              records of dropped and added bases and invalidate queries that select them.
+			void update_archetype_bases(Archetype* pArchetype, bool isNew) {
+				const auto* pOld = pArchetype->base_index();
+				if (pOld == nullptr && m_componentBases.empty())
+					return;
+
+				cnt::darray_ext<Entity, 8> bases;
+				cnt::darray_ext<uint8_t, 8> compIdx;
+				const auto ids = pArchetype->ids_view();
+				GAIA_EACH(ids) {
+					const auto id = ids[i];
+					if (id.pair())
+						continue;
+
+					const auto it = m_componentBases.find(EntityLookupKey(id));
+					if (it == m_componentBases.end())
+						continue;
+
+					for (const auto base: it->second) {
+						if (core::has(ids, base) || core::has(bases, base))
+							continue;
+						bases.push_back(base);
+						compIdx.push_back((uint8_t)i);
+					}
+				}
+
+				if (pOld == nullptr) {
+					if (bases.empty())
+						return;
+				} else if (same_items(pOld->bases, bases) && same_items(pOld->compIdx, compIdx)) {
+					return;
+				}
+
+				if (pOld != nullptr) {
+					for (const auto base: pOld->bases) {
+						del_entity_archetype_pair(base, pArchetype);
+						invalidate_queries_for_structural_entity(EntityLookupKey(base));
+#if GAIA_OBSERVERS_ENABLED
+						if ((fetch(base).flags & EntityContainerFlags::IsObserved) != 0)
+							pArchetype->observed_terms_dec();
+#endif
+					}
+				}
+
+				pArchetype->set_bases({bases.data(), bases.size()}, {compIdx.data(), compIdx.size()});
+				GAIA_EACH(bases) {
+					add_new_entity_archetype_pair(bases[i], pArchetype, (uint16_t)compIdx[i]);
+					if (!isNew)
+						invalidate_queries_for_structural_entity(EntityLookupKey(bases[i]));
+#if GAIA_OBSERVERS_ENABLED
+					// Observed-term counters cover every id with a lookup record, so mark_term_observed() stays balanced
+					auto& ecBase = fetch(bases[i]);
+					if ((ecBase.flags & EntityContainerFlags::IsObserved) != 0 || m_observers.has_observers(bases[i])) {
+						ecBase.flags |= EntityContainerFlags::IsObserved;
+						pArchetype->observed_terms_inc();
+					}
+#endif
+				}
+			}
+
+			//! Appends the bases \a archetype supplies through derived columns.
+			//! \tparam C Destination container type.
+			//! \param archetype Archetype to inspect.
+			//! \param out Destination id list.
+			template <typename C>
+			static void append_archetype_bases(const Archetype& archetype, C& out) {
+				if (const auto* pBases = archetype.base_index()) {
+					for (const auto base: pBases->bases)
+						out.push_back(base);
+				}
+			}
+
+			//! Collects the membership changes observers see when an entity moves from \a src to \a dst.
+			//! Derived columns grant bases, so a move can add or remove a base that is never stored. Removing a stored
+			//! base that a derived column still supplies changes nothing for observers.
+			//! \tparam C Destination container type.
+			//! \param src Archetype the entity leaves.
+			//! \param dst Archetype the entity enters.
+			//! \param added Ids stored or attached by the move.
+			//! \param removed Ids removed by the move.
+			//! \param outAdded Receives the ids the entity gains.
+			//! \param outRemoved Receives the ids the entity loses.
+			template <typename C>
+			void observed_membership_diff(
+					const Archetype& src, const Archetype& dst, EntitySpan added, EntitySpan removed, C& outAdded,
+					C& outRemoved) const {
+				// Only report bases granted by ids in added so add_inter_init() defers base OnAdd until payload write
+				if (!added.empty()) {
+					for (const auto id: added) {
+						if (!src.has(id))
+							outAdded.push_back(id);
+					}
+					if (dst.base_index() != nullptr) {
+						for (const auto id: added) {
+							if (id.pair())
+								continue;
+							const auto it = m_componentBases.find(EntityLookupKey(id));
+							if (it == m_componentBases.end())
+								continue;
+							for (const auto base: it->second) {
+								if (dst.has(base) && !src.has(base) && !core::has(outAdded, base))
+									outAdded.push_back(base);
+							}
+						}
+					}
+				}
+
+				if (!removed.empty()) {
+					for (const auto id: removed) {
+						if (!dst.has(id))
+							outRemoved.push_back(id);
+					}
+					if (const auto* pBases = src.base_index()) {
+						for (const auto base: pBases->bases) {
+							if (!dst.has(base))
+								outRemoved.push_back(base);
+						}
+					}
+				}
+			}
+
+			//! Returns whether OnSet observers of other ids can see a write of \a term.
+			//! A write lands in one column. With component inheritance that column can carry the written id, the
+			//! derived id that stores it and the bases the column supplies.
+			//! Only the emptiness check is inlined, so worlds without component inheritance pay one branch.
+			//! \param term Written id.
+			//! \return True when \a term is an inheritable base or a derived component.
+			GAIA_NODISCARD GAIA_FORCEINLINE bool on_set_reaches_related(Entity term) const {
+				return !m_componentBases.empty() && on_set_reaches_related_inter(term);
+			}
+
+			//! Out-of-line part of on_set_reaches_related().
+			//! \param term Written id.
+			//! \return True when \a term is an inheritable base or a derived component.
+			GAIA_NODISCARD GAIA_NOINLINE bool on_set_reaches_related_inter(Entity term) const {
+				return !term.pair() && (is_inheritable(term) || m_componentBases.contains(EntityLookupKey(term)));
+			}
+
+			//! Rebuilds component inheritance after a snapshot load.
+			//! The `Inheritable` trait and the `Is` pairs come back with the stored archetypes, but the archetypes
+			//! were created before the edges were known, so their base tables are installed here.
+			void rebuild_loaded_component_bases() {
+				m_inheritable = {};
+				m_componentBases = {};
+
+				const auto itInheritable = m_entityToArchetypeMap.find(EntityLookupKey(Inheritable));
+				if (itInheritable == m_entityToArchetypeMap.end())
+					return;
+
+				for (const auto& record: itInheritable->second) {
+					for (const auto* pChunk: record.pArchetype->chunks()) {
+						for (const auto entity: pChunk->entity_view())
+							m_inheritable.insert(EntityLookupKey(entity));
+					}
+				}
+
+				cnt::darray<Entity> bases;
+				for (const auto key: m_inheritable)
+					bases.push_back(key.entity());
+				// Every base came from m_inheritable, so the inlined guard would always pass
+				for (const auto base: bases)
+					refresh_component_bases_inter(base, false);
 			}
 
 			//! Links one live semantic Is edge into the lookup maps read by is(), has() and inherited data.
@@ -13422,6 +14336,8 @@ namespace gaia {
 
 				for (auto target: targets)
 					unlink_live_is_relation(source, target);
+
+				refresh_component_bases(source, false);
 			}
 
 			//! Unlinks stale semantic Is edges by target id.
@@ -14927,7 +15843,15 @@ namespace gaia {
 			void add_entity_n(Archetype& archetype, uint32_t count, Func func) {
 				EntityContainerCtx ctx{true, false};
 #if GAIA_OBSERVERS_ENABLED
-				const auto addedIds = EntitySpan{archetype.ids_view()};
+				auto addedIds = EntitySpan{archetype.ids_view()};
+				// Observers also see the bases derived columns supply
+				cnt::darray_ext<Entity, 32> observedIds;
+				if GAIA_UNLIKELY (archetype.base_index() != nullptr) {
+					for (const auto id: addedIds)
+						observedIds.push_back(id);
+					append_archetype_bases(archetype, observedIds);
+					addedIds = EntitySpan{observedIds};
+				}
 				ObserverRegistry::DiffDispatchCtx addDiffCtx{};
 				if (!addedIds.empty())
 					addDiffCtx = m_observers.prepare_diff_add_new(*this, addedIds);
@@ -15254,6 +16178,7 @@ namespace gaia {
 			if (component != EntityBad && valid(entity)) {
 				const auto& ec = fetch(entity);
 				const auto* pItem = !is_req_del(ec) ? component_item(entity, component) : nullptr;
+				// SoA components take no part in component inheritance, so the stored ids are enough
 				if (pItem != nullptr && soa_field_supported(*pItem) &&
 						core::get_index(ec.pChunk->ids_view(), component) != BadIndex)
 					return ComponentCursor::from_soa(*this, comp_cache(), entity, component, pItem->comp.size());
@@ -15371,6 +16296,7 @@ namespace gaia {
 				(void)reg_core_primitive_type(F16, "gaia::ecs::F16", 14, 2);
 				(void)reg_core_primitive_type(F32, "gaia::ecs::F32", 14, 4);
 				(void)reg_core_primitive_type(F64, "gaia::ecs::F64", 14, 8);
+				(void)reg_core_entity<Inheritable_>(Inheritable);
 			}
 
 			// Add special properties for core components.
@@ -15557,6 +16483,10 @@ namespace gaia {
 						.add(Pair(OnDelete, Error));
 				EntityBuilder(*this, F64) //
 						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Inheritable) //
+						.add(Core)
+						.add(Requires)
 						.add(Pair(OnDelete, Error));
 			}
 
@@ -16790,12 +17720,13 @@ namespace gaia {
 			return false;
 		}
 
-		//! Returns whether \a term inherits by OnInstantiate(Inherit) policy.
+		//! Returns whether \a term can be inherited through Is sources by the OnInstantiate(Inherit) policy.
+		//! An inheritable base also qualifies when a derived component supplying it uses the policy.
 		//! \param world World to query.
 		//! \param term Term to inspect.
-		//! \return True if \a term uses inherit policy.
+		//! \return True if \a term may be inherited.
 		inline bool world_term_uses_inherit_policy(const World& world, Entity term) {
-			return !is_wildcard(term) && world.target(term, OnInstantiate) == Inherit;
+			return !is_wildcard(term) && world.id_may_inherit(term);
 		}
 
 		//! Checks whether \a entity directly owns \a term without inheritance.
@@ -17044,13 +17975,7 @@ namespace gaia {
 				return EntityBad;
 
 			const auto firstEntity = pFirstChunk->entity_view()[0];
-			for (const auto target: world.as_targets_trav_cache(firstEntity)) {
-				if (!world.has_direct(target, term))
-					continue;
-				return target;
-			}
-
-			return EntityBad;
+			return world.inherited_id_owner(firstEntity, term);
 		}
 
 		//! Returns the current archetype of \a entity.
@@ -17155,7 +18080,7 @@ namespace gaia {
 		inline const void* world_query_inherited_arg_data_const_ptr(const World& world, Entity owner, Entity id) {
 			const auto& ec = world.fetch(owner);
 			const auto row = ec.row;
-			return ec.pChunk->comp_ptr(ec.pChunk->comp_idx(id), row);
+			return ec.pChunk->comp_ptr(ec.pChunk->comp_idx_any(id), row);
 		}
 
 		//! Returns a direct query argument for \a entity using immediate-write access for mutable references.
@@ -17379,21 +18304,12 @@ namespace gaia {
 			pDataInherited = nullptr;
 
 			if (direct) {
-				compIdx = chunk.comp_idx(termId);
+				compIdx = chunk.comp_idx_any(termId);
 				GAIA_ASSERT(compIdx != BadIndex);
 				return;
 			}
 
-			auto owner = EntityBad;
-			const auto firstEntity = pEntities[0];
-			for (const auto target: world.as_targets_trav_cache(firstEntity)) {
-				if (!world.has_direct(target, termId))
-					continue;
-
-				owner = target;
-				break;
-			}
-
+			const auto owner = world.inherited_id_owner(pEntities[0], termId);
 			GAIA_ASSERT(owner != EntityBad);
 			pDataInherited = &world.template get<Arg>(owner, termId);
 		}
@@ -17423,14 +18339,7 @@ namespace gaia {
 				cachedOwner = EntityBad;
 
 				if (!cachedDirect) {
-					for (const auto target: world.as_targets_trav_cache(entity)) {
-						if (!world.has_direct(target, termId))
-							continue;
-
-						cachedOwner = target;
-						break;
-					}
-
+					cachedOwner = world.inherited_id_owner(entity, termId);
 					GAIA_ASSERT(cachedOwner != EntityBad);
 				}
 			}
@@ -17451,7 +18360,11 @@ namespace gaia {
 #if GAIA_OBSERVERS_ENABLED
 			if (world.tearing_down())
 				return;
-			if (!world.observers().has_on_set_observers(term))
+			// has_on_set_observers(term) implies has_on_set_observers(), so worlds without OnSet observers pay one check
+			const auto& observers = world.observers();
+			if (!observers.has_on_set_observers())
+				return;
+			if (!observers.has_on_set_observers(term) && !world.on_set_reaches_related(term))
 				return;
 
 			auto entities = chunk.entity_view();
@@ -17613,7 +18526,11 @@ namespace gaia {
 				return;
 			if (world.try_live_record(entity) == nullptr)
 				return;
-			if (!world.observers().has_on_set_observers(term))
+			// has_on_set_observers(term) implies has_on_set_observers(), so worlds without OnSet observers pay one check
+			const auto& observers = world.observers();
+			if (!observers.has_on_set_observers())
+				return;
+			if (!observers.has_on_set_observers(term) && !world.on_set_reaches_related(term))
 				return;
 
 			// See world_notify_on_set(): inside a deferring region the notification is recorded and

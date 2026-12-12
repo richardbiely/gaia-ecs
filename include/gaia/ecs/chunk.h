@@ -213,7 +213,7 @@ namespace gaia {
 					return view_inter_idx<T>(comp_idx((Entity)Pair(rel, tgt)), from, to);
 				} else {
 					const auto comp = m_header.cc->get<T>().entity;
-					return view_inter_idx<T>(comp_idx(comp), from, to);
+					return view_inter_idx<T>(comp_idx_t<T>(comp), from, to);
 				}
 			}
 
@@ -289,7 +289,7 @@ namespace gaia {
 					return view_mut_inter_idx<T, WorldVersionUpdateWanted>(comp_idx((Entity)Pair(rel, tgt)), from, to);
 				} else {
 					const auto comp = m_header.cc->get<T>().entity;
-					return view_mut_inter_idx<T, WorldVersionUpdateWanted>(comp_idx(comp), from, to);
+					return view_mut_inter_idx<T, WorldVersionUpdateWanted>(comp_idx_t<T>(comp), from, to);
 				}
 			}
 
@@ -347,7 +347,10 @@ namespace gaia {
 				using RetValueType = decltype(view<T>()[0]);
 
 				GAIA_ASSERT(row < m_header.count);
-				if constexpr (mem::is_soa_layout_v<U>)
+				// An inheritable base can live in a wider derived column, so step by the column's own size
+				if constexpr (uses_ct_inheritable_v<T> && !is_pair<T>::value)
+					return comp_inter_idx<T>(row, comp_idx_any(comp_entity<T>()));
+				else if constexpr (mem::is_soa_layout_v<U>)
 					return view<T>(0, capacity())[row];
 				else if constexpr (sizeof(RetValueType) <= 8)
 					return view<T>()[row];
@@ -589,7 +592,11 @@ namespace gaia {
 				// Always consider full range for SoA
 				if constexpr (mem::is_soa_layout_v<U>)
 					return mem::auto_view_policy_get<U>{view_inter<T>(0, capacity())};
-				else
+				else if constexpr (uses_ct_inheritable_v<T> && !is_pair<T>::value) {
+					// An inheritable base can live in a wider derived column, so the view steps by the column's own size
+					const auto compIdx = comp_idx_any(comp_entity<T>());
+					return mem::auto_view_policy_get<U>{{view_inter_idx<T>(compIdx, from, to), comp_stride(compIdx)}};
+				} else
 					return mem::auto_view_policy_get<U>{view_inter<T>(from, to)};
 			}
 
@@ -626,7 +633,11 @@ namespace gaia {
 				// Always consider full range for SoA
 				if constexpr (mem::is_soa_layout_v<U>)
 					return mem::auto_view_policy_set<U>{view_mut_inter<T, true>(0, capacity())};
-				else
+				else if constexpr (uses_ct_inheritable_v<T> && !is_pair<T>::value) {
+					// An inheritable base can live in a wider derived column, so the view steps by the column's own size
+					const auto compIdx = comp_idx_any(comp_entity<T>());
+					return mem::auto_view_policy_set<U>{{view_mut_inter_idx<T, true>(compIdx, from, to), comp_stride(compIdx)}};
+				} else
 					return mem::auto_view_policy_set<U>{view_mut_inter<T, true>(from, to)};
 			}
 
@@ -666,7 +677,11 @@ namespace gaia {
 				// Always consider full range for SoA
 				if constexpr (mem::is_soa_layout_v<U>)
 					return mem::auto_view_policy_set<U>{view_mut_inter<T, false>(0, capacity())};
-				else
+				else if constexpr (uses_ct_inheritable_v<T> && !is_pair<T>::value) {
+					// An inheritable base can live in a wider derived column, so the view steps by the column's own size
+					const auto compIdx = comp_idx_any(comp_entity<T>());
+					return mem::auto_view_policy_set<U>{{view_mut_inter_idx<T, false>(compIdx, from, to), comp_stride(compIdx)}};
+				} else
 					return mem::auto_view_policy_set<U>{view_mut_inter<T, false>(from, to)};
 			}
 
@@ -722,7 +737,7 @@ namespace gaia {
 					static_assert(!std::is_empty_v<U>, "mut can't be used to modify tag components");
 
 					const auto comp = m_header.cc->get<T>().entity;
-					const auto compIdx = comp_idx(comp);
+					const auto compIdx = comp_idx_t<T>(comp);
 
 					// Update version number if necessary so we know RW access was used on the chunk
 					update_world_version(compIdx);
@@ -814,6 +829,13 @@ namespace gaia {
 			//! \return Component record span.
 			GAIA_NODISCARD std::span<const ComponentRecord> comp_rec_view() const {
 				return {m_records.pRecords, m_header.cntEntities};
+			}
+
+			//! Distance in bytes between consecutive values of a component column.
+			//! \param compIdx Component column index.
+			//! \return Size of the column's component.
+			GAIA_NODISCARD uint16_t comp_stride(uint32_t compIdx) const {
+				return (uint16_t)m_records.pRecords[compIdx].comp.size();
 			}
 
 			//! Mutable pointer to the start of a component column.
@@ -1449,7 +1471,10 @@ namespace gaia {
 			//! \return True if found. False otherwise.
 			GAIA_NODISCARD bool has(Entity entity) const {
 				auto ids = ids_view();
-				return core::has(ids, entity);
+				if (core::has(ids, entity))
+					return true;
+				// Bases provided by derived columns are checked only after a miss
+				return m_header.pBases != nullptr && m_header.pBases->find(entity) != BadIndex;
 			}
 
 			//! Checks if component \a T is present in the chunk.
@@ -1485,7 +1510,11 @@ namespace gaia {
 
 				GAIA_ASSERT(row < m_header.capacity);
 				world_notify_on_set(*const_cast<World*>(m_header.world), comp_entity<T>(), *this, row, (uint16_t)(row + 1));
-				return view_mut<T>()[row];
+				// An inheritable base can live in a wider derived column, so step by the column's own size
+				if constexpr (uses_ct_inheritable_v<T> && !is_pair<T>::value)
+					return comp_mut_idx<T, true>(row, comp_idx_t<T>(comp_entity<T>()));
+				else
+					return view_mut<T>()[row];
 			}
 
 			//! Sets the value of a component using a pre-resolved component column.
@@ -1512,7 +1541,7 @@ namespace gaia {
 			//! \return Mutable reference to the component value.
 			template <typename T>
 			decltype(auto) set(uint16_t row, Entity type) {
-				const uint32_t compIdx = comp_idx(type);
+				const uint32_t compIdx = comp_idx_any(type);
 				GAIA_ASSERT(m_records.pRecords[compIdx].pItem != nullptr);
 
 				// Update the world version
@@ -1532,7 +1561,11 @@ namespace gaia {
 			template <typename T>
 			decltype(auto) sset(uint16_t row) {
 				GAIA_ASSERT(row < m_header.capacity);
-				return sview_mut<T>()[row];
+				// An inheritable base can live in a wider derived column, so step by the column's own size
+				if constexpr (uses_ct_inheritable_v<T> && !is_pair<T>::value)
+					return comp_mut_idx<T, false>(row, comp_idx_t<T>(comp_entity<T>()));
+				else
+					return sview_mut<T>()[row];
 			}
 
 			//! Sets the value of a component using a pre-resolved component column.
@@ -1556,7 +1589,7 @@ namespace gaia {
 			decltype(auto) sset(uint16_t row, Entity type) {
 				static_assert(core::is_raw_v<T>);
 
-				const uint32_t compIdx = comp_idx(type);
+				const uint32_t compIdx = comp_idx_any(type);
 				GAIA_ASSERT(m_records.pRecords[compIdx].pItem != nullptr);
 
 				GAIA_ASSERT(row < m_header.capacity);
@@ -1597,7 +1630,7 @@ namespace gaia {
 			template <typename T>
 			GAIA_NODISCARD decltype(auto) get(uint16_t row, Entity type) const {
 				GAIA_ASSERT(row < m_header.count);
-				const uint32_t compIdx = comp_idx(type);
+				const uint32_t compIdx = comp_idx_any(type);
 				GAIA_ASSERT(m_records.pRecords[compIdx].pItem != nullptr);
 				return comp_inter_idx<T>(row, compIdx);
 			}
@@ -1622,6 +1655,73 @@ namespace gaia {
 			//! \warning The component id must be present in the array.
 			GAIA_NODISCARD uint32_t comp_idx(Entity entity) const {
 				return ecs::comp_idx<ChunkHeader::MAX_COMPONENTS>(m_records.pCompEntities, entity);
+			}
+
+			//! Returns the stored column index of \a entity, or BadIndex when it is not stored directly.
+			//! Does not check derived columns. Use comp_idx_any() when a base may be supplied by a derived component.
+			//! \param entity Component.
+			//! \return Stored column index, or BadIndex.
+			//! \warning The chunk must store at least one component (cntEntities > 0).
+			GAIA_NODISCARD uint32_t comp_idx_stored(Entity entity) const {
+				GAIA_ASSERT(m_records.pCompEntities != nullptr);
+				return ecs::comp_idx_or_bad<ChunkHeader::MAX_COMPONENTS>(m_records.pCompEntities, entity);
+			}
+
+			//! Returns the column of \a entity, also resolving a base supplied by a derived column.
+			//! Use it where \a entity can be an inheritable base. comp_idx() serves every other lookup.
+			//! \param entity Component.
+			//! \return Column index.
+			//! \warning The component must be stored in the chunk or supplied by a derived component.
+			GAIA_NODISCARD uint32_t comp_idx_any(Entity entity) const {
+				// Same scan as comp_idx(). The base fallback runs only after a miss.
+				const auto idx = comp_idx_stored(entity);
+				return idx != BadIndex ? idx : base_comp_idx(entity);
+			}
+
+			//! Returns the column of typed component \a T.
+			//! Only types declaring `GAIA_INHERITABLE()` can be bases, so only they pay for the base lookup.
+			//! \tparam T Component or pair.
+			//! \param comp Component id of \a T.
+			//! \return Column index.
+			template <typename T>
+			GAIA_NODISCARD uint32_t comp_idx_t(Entity comp) const {
+				if constexpr (uses_ct_inheritable_v<T> && !is_pair<T>::value)
+					return comp_idx_any(comp);
+				else
+					return comp_idx(comp);
+			}
+
+			//! Returns the column of the derived component that supplies base \a entity.
+			//! Reached only after the stored-id scan in comp_idx_any() misses. Out of line so the scan stays small.
+			//! \param entity Base component.
+			//! \return Column index. BadIndex if the chunk neither stores nor provides \a entity.
+			GAIA_NODISCARD GAIA_NOINLINE uint32_t base_comp_idx(Entity entity) const {
+				const auto idx = m_header.pBases != nullptr ? m_header.pBases->find(entity) : BadIndex;
+				GAIA_ASSERT(idx != BadIndex);
+				return idx;
+			}
+
+			//! Returns the column of \a entity without asserting when it is absent.
+			//! A base provided by a derived component resolves to the derived column.
+			//! \param entity Component.
+			//! \return Column index, or BadIndex when the chunk neither stores nor provides \a entity.
+			GAIA_NODISCARD uint32_t find_comp_idx(Entity entity) const {
+				const auto idx = core::get_index(ids_view(), entity);
+				if (idx != BadIndex)
+					return (uint32_t)idx;
+				return m_header.pBases != nullptr ? m_header.pBases->find(entity) : BadIndex;
+			}
+
+			//! Bases provided by derived columns.
+			//! \return Archetype base index, or nullptr when the chunk stores no derived component.
+			GAIA_NODISCARD const ArchetypeBaseIndex* base_index() const {
+				return m_header.pBases;
+			}
+
+			//! Points the chunk at the bases its archetype provides through derived columns.
+			//! \param pBases Archetype base index, or nullptr.
+			void set_base_index(const ArchetypeBaseIndex* pBases) {
+				m_header.pBases = pBases;
 			}
 
 			//! Returns the internal index of a component based on the provided \a entity.

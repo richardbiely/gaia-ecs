@@ -6,6 +6,8 @@
 #include "gaia/cnt/darray.h"
 #include "gaia/cnt/map.h"
 #include "gaia/core/hashing_policy.h"
+#include "gaia/core/utility.h"
+#include "gaia/ecs/id.h"
 
 //! \cond INTERNAL
 namespace gaia {
@@ -66,6 +68,31 @@ namespace gaia {
 		};
 
 		using ArchetypeMapById = cnt::map<ArchetypeIdLookupKey, Archetype*>;
+
+		//! Inheritable bases an archetype provides through the derived components it stores.
+		//! Allocated only for archetypes that store a component derived from an `Inheritable` base, so other
+		//! archetypes and their chunks keep a null pointer. Lookups consult it only after the stored-id scan misses.
+		struct ArchetypeBaseIndex {
+			//! Bases that are not stored directly, unique.
+			cnt::darray<Entity> bases;
+			//! Column of the stored derived id that supplies the base at the same position.
+			cnt::darray<uint8_t> compIdx;
+			//! Stored ids plus bases in archetype id order. Used by query matching.
+			cnt::darray<Entity> matchIds;
+
+			//! Returns the column that supplies \p base.
+			//! Kept out of line so the hot lookups that fall back to it keep their inlined size.
+			//! \param base Base id to resolve.
+			//! \return Column index, or BadIndex when this archetype does not provide \p base.
+			GAIA_NODISCARD GAIA_NOINLINE uint32_t find(Entity base) const {
+				const auto cnt = (uint32_t)bases.size();
+				GAIA_FOR(cnt) {
+					if (bases[i] == base)
+						return compIdx[i];
+				}
+				return BadIndex;
+			}
+		};
 	} // namespace ecs
 } // namespace gaia
 //! \endcond

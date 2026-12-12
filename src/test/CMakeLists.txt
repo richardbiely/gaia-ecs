@@ -8,6 +8,7 @@ set(GAIA_TEST_SOURCES
 	src/test_query_prefab_usage.cpp
 	src/test_query_prefab_inherit.cpp
 	src/test_query_prefab_cache.cpp
+	src/test_component_inheritance.cpp
 	src/test_mutation_runtime.cpp
 	src/test_system.cpp
 	src/test_observer_basic.cpp
@@ -104,6 +105,12 @@ if(TARGET single_header)
 	add_dependencies(${PROJ_NAME_NO_HOOKS_SINGLE_HEADER} single_header)
 endif()
 
+set(PROJ_NAME_NO_HOOKS_NO_OBSERVERS "gaia_test_no_hooks_no_observers")
+add_executable(${PROJ_NAME_NO_HOOKS_NO_OBSERVERS} src/test_no_hooks_no_observers.cpp)
+target_link_libraries(${PROJ_NAME_NO_HOOKS_NO_OBSERVERS} PRIVATE Threads::Threads)
+target_include_directories(${PROJ_NAME_NO_HOOKS_NO_OBSERVERS} PRIVATE ${PROJECT_SOURCE_DIR}/include)
+target_compile_definitions(${PROJ_NAME_NO_HOOKS_NO_OBSERVERS} PRIVATE GAIA_ENABLE_HOOKS=0 GAIA_OBSERVERS_ENABLED=0)
+
 set(PROJ_NAME_NO_JSON "gaia_test_no_json")
 add_executable(${PROJ_NAME_NO_JSON} src/test_no_json.cpp)
 target_link_libraries(${PROJ_NAME_NO_JSON} PRIVATE Threads::Threads)
@@ -146,6 +153,7 @@ add_test(NAME ${PROJ_NAME_NO_SYSTEMS} COMMAND $<TARGET_FILE:${PROJ_NAME_NO_SYSTE
 add_test(NAME ${PROJ_NAME_NO_SYSTEMS_SINGLE_HEADER} COMMAND $<TARGET_FILE:${PROJ_NAME_NO_SYSTEMS_SINGLE_HEADER}>)
 add_test(NAME ${PROJ_NAME_NO_HOOKS} COMMAND $<TARGET_FILE:${PROJ_NAME_NO_HOOKS}>)
 add_test(NAME ${PROJ_NAME_NO_HOOKS_SINGLE_HEADER} COMMAND $<TARGET_FILE:${PROJ_NAME_NO_HOOKS_SINGLE_HEADER}>)
+add_test(NAME ${PROJ_NAME_NO_HOOKS_NO_OBSERVERS} COMMAND $<TARGET_FILE:${PROJ_NAME_NO_HOOKS_NO_OBSERVERS}>)
 add_test(NAME ${PROJ_NAME_NO_JSON} COMMAND $<TARGET_FILE:${PROJ_NAME_NO_JSON}>)
 add_test(NAME ${PROJ_NAME_NO_JSON_SINGLE_HEADER} COMMAND $<TARGET_FILE:${PROJ_NAME_NO_JSON_SINGLE_HEADER}>)
 add_test(NAME ${PROJ_NAME_FNV1A} COMMAND $<TARGET_FILE:${PROJ_NAME_FNV1A}>)
@@ -157,6 +165,18 @@ target_link_libraries(${PROJ_NAME_ARENA_LOCK} PRIVATE Threads::Threads)
 target_include_directories(${PROJ_NAME_ARENA_LOCK} PRIVATE ${PROJECT_SOURCE_DIR}/include)
 target_compile_definitions(${PROJ_NAME_ARENA_LOCK} PRIVATE GAIA_ALLOC_ARENA_LOCK=1)
 add_test(NAME ${PROJ_NAME_ARENA_LOCK} COMMAND $<TARGET_FILE:${PROJ_NAME_ARENA_LOCK}>)
+
+add_executable(gaia_test_component_inheritance_assert src/test_component_inheritance_assert.cpp)
+target_link_libraries(gaia_test_component_inheritance_assert PRIVATE Threads::Threads)
+target_include_directories(gaia_test_component_inheritance_assert PRIVATE ${PROJECT_SOURCE_DIR}/include)
+add_test(NAME gaia_test_component_inheritance_assert_valid COMMAND gaia_test_component_inheritance_assert valid)
+foreach(scenario IN ITEMS typed-trait edge-after-use tag-derived small-derived sparse-derived soa-derived)
+	add_test(
+		NAME gaia_test_component_inheritance_assert_${scenario}
+		COMMAND ${CMAKE_COMMAND}
+			"-DEXECUTABLE=$<TARGET_FILE:gaia_test_component_inheritance_assert>" "-DSCENARIO=${scenario}"
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/expect_component_inheritance_assert.cmake")
+endforeach()
 
 add_executable(gaia_test_query_access_assert src/test_query_access_assert.cpp)
 target_link_libraries(gaia_test_query_access_assert PRIVATE Threads::Threads)

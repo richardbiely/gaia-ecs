@@ -564,7 +564,7 @@ namespace gaia {
 						return;
 					}
 					if (!world_component_uses_sparse_storage(world, term)) {
-						const auto compIdx = core::get_index(pChunk->ids_view(), term);
+						const auto compIdx = pChunk->find_comp_idx(term);
 						if (compIdx != BadIndex) {
 							pChunk->finish_write(compIdx, from, to);
 							return;
@@ -625,7 +625,7 @@ namespace gaia {
 					if (it.comp_indices() != nullptr && fieldIdx < ChunkHeader::MAX_COMPONENTS)
 						compIdx = it.comp_indices()[fieldIdx];
 					else if (!usesSparseStorage)
-						compIdx = (uint8_t)pChunk->comp_idx(term);
+						compIdx = (uint8_t)pChunk->comp_idx_any(term);
 
 					if (compIdx != 0xFF && !usesSparseStorage) {
 						pChunk->finish_write(compIdx, it.row_begin(), it.row_end());
@@ -722,9 +722,26 @@ namespace gaia {
 					GAIA_FOR(cnt)
 					func(data[from + i]);
 				} else if constexpr (!mem::is_soa_layout_v<U>) {
+					if constexpr (mem::is_strided_aos_v<U>) {
+						// An inheritable base read through a wider derived column steps by the column's own size.
+						// Columns of the base's own size keep the plain loop below.
+						const auto compIdx = pChunk->comp_idx_any(state.argIds[0]);
+						const auto stride = (uint32_t)pChunk->comp_stride(compIdx);
+						if (stride != (uint32_t)sizeof(U)) {
+							auto* data = pChunk->comp_rec_view()[compIdx].pData + (uintptr_t)from * stride;
+							GAIA_FOR(cnt)
+							func(*(U*)(void*)(data + (uintptr_t)i * stride));
+							return;
+						}
+					}
+
 					const auto* pData = chunkRun.pData != nullptr ? chunkRun.pData[0] : nullptr;
-					if (pData == nullptr)
-						pData = pChunk->comp_rec_view()[pChunk->comp_idx(state.argIds[0])].pData;
+					if (pData == nullptr) {
+						if constexpr (mem::is_strided_aos_v<U>)
+							pData = pChunk->comp_rec_view()[pChunk->comp_idx_any(state.argIds[0])].pData;
+						else
+							pData = pChunk->comp_rec_view()[pChunk->comp_idx(state.argIds[0])].pData;
+					}
 					auto* data = (U*)pData + from;
 					GAIA_FOR(cnt)
 					func(data[i]);
@@ -738,7 +755,8 @@ namespace gaia {
 			template <typename T>
 			GAIA_NODISCARD constexpr bool typed_direct_chunk_data_cacheable_arg() {
 				using U = typename actual_type_t<T>::Type;
-				return !std::is_same_v<U, Entity> && !mem::is_soa_layout_v<U>;
+				// Cached column pointers assume sizeof(U) rows. Inheritable bases use the strided chunk views instead.
+				return !std::is_same_v<U, Entity> && !mem::is_soa_layout_v<U> && !mem::is_strided_aos_v<U>;
 			}
 
 			template <typename... T>

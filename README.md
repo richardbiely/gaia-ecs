@@ -88,6 +88,7 @@ NOTE: Due to its extensive use of acceleration structures and caching, this libr
     * [Combination constraints](#combination-constraints)
     * [Exclusivity](#exclusivity)
     * [Entity inheritance](#entity-inheritance)
+    * [Component inheritance](#component-inheritance)
     * [Prefabs](#prefabs)
     * [Cleanup rules](#cleanup-rules)
     * [Hierarchies](#hierarchies)
@@ -2875,6 +2876,67 @@ Mutable query/system access does the same override step automatically before wri
 
 [Prefabs](#prefabs) use this same inherited-id mechanism. The prefab section below focuses on instantiation
 and prefab-specific rules, but the inheritance rule itself is not prefab-only.
+
+### Component inheritance
+A component can count as another component. Mark the base as inheritable and link the derived component to it with `Is`. Every entity that stores the derived component then has the base too. `has`, `get`, `set`, queries, typed iteration, command buffers and observers all see the base, and its data is read straight from the derived column. Nothing is copied.
+
+```cpp
+struct Unit {
+  GAIA_INHERITABLE(); // Unit can be supplied by derived components
+  int hp;
+};
+// A data base needs a derived layout that starts with the base layout
+struct Warrior { int hp; int rage; };
+struct Wizard { int hp; int mana; };
+
+ecs::World w;
+const auto unit = w.add<Unit>().entity;
+w.as(w.add<Warrior>().entity, unit);
+w.as(w.add<Wizard>().entity, unit);
+
+ecs::Entity e = w.add();
+w.add<Warrior>(e, {100, 5});
+
+bool isUnit = w.has<Unit>(e);  // true
+int hp = w.get<Unit>(e).hp;    // 100, read from the Warrior column
+w.set<Unit>(e) = {90};         // writes Warrior::hp
+
+// Warrior and Wizard entities both match
+w.query().all<Unit>().each([](const Unit& u) {
+  // ...
+});
+```
+
+Runtime components opt in by adding the `ecs::Inheritable` trait to the base entity.
+
+```cpp
+ecs::ComponentDesc baseDesc{};
+baseDesc.name = "Health";
+baseDesc.size = 4;
+baseDesc.alig = 4;
+const auto health = w.add(baseDesc).entity;
+w.add(health, ecs::Inheritable);
+
+ecs::ComponentDesc tankDesc{};
+tankDesc.name = "Tank";
+tankDesc.size = 12;
+tankDesc.alig = 4;
+const auto tank = w.add(tankDesc).entity;
+w.as(tank, health);
+
+ecs::Entity t = w.add();
+w.add(t, tank);
+bool hasHealth = w.has(t, health); // true
+auto raw = w.get_raw(t, health);   // 4 bytes at the start of the Tank column
+```
+
+Things to know:
+- Link components before you add the derived component to any entity.
+- A derived component must start with the same fields as its base, as `Warrior` and `Wizard` start with `hp` above.
+- Chains work. If `Elite` is a `Warrior`, an `Elite` entity is also a `Unit`.
+- Observers of `Unit` fire when an entity becomes a `Unit` or stops being one.
+
+Worlds that do not use component inheritance do not get slower. Reading `Unit` through `Warrior` reads the whole `Warrior` row, so keep derived components small if their base is iterated often.
 
 ### Prefabs
 Prefabs are entities tagged with `ecs::Prefab`. They are excluded from queries by default unless the query mentions `Prefab` explicitly or opts in with `match_prefab()`.
