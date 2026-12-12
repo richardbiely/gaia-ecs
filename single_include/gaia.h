@@ -69933,17 +69933,7 @@ namespace gaia {
 					if (e == EntityBad)
 						return false;
 
-					EntityLookupKey entityKey(m_entity);
-					EntityLookupKey eKey(e);
-
-					// m_entity -> {..., e}
-					auto& entity_to_e = m_world.m_entityToAsTargets[entityKey];
-					entity_to_e.insert(eKey);
-					m_world.m_entityToAsTargetsTravCache = {};
-					// e -> {..., m_entity}
-					auto& e_to_entity = m_world.m_entityToAsRelations[eKey];
-					e_to_entity.insert(entityKey);
-					m_world.m_entityToAsRelationsTravCache = {};
+					m_world.link_live_is_relation(m_entity, e);
 
 					// Make sure the relation entity is registered as archetype so queries can find it
 					// auto& ec = m_world.fetch(tgt);
@@ -78099,6 +78089,8 @@ namespace gaia {
 					}
 				}
 
+				relink_loaded_is_relations();
+
 #if GAIA_ASSERT_ENABLED
 				for (const auto& ec: m_recs.entities) {
 					GAIA_ASSERT(ec.idx < m_recs.entities.size());
@@ -80168,6 +80160,47 @@ namespace gaia {
 				}
 
 				clear_relation_caches();
+			}
+
+			//! Links one live semantic Is edge into the lookup maps read by is(), has() and inherited data.
+			//! The caller invalidates queries that depend on `(Is, target)`.
+			//! \param source Entity that owns the Is edge.
+			//! \param target Inheritance target.
+			void link_live_is_relation(Entity source, Entity target) {
+				const auto sourceKey = EntityLookupKey(source);
+				const auto targetKey = EntityLookupKey(target);
+
+				m_entityToAsTargets[sourceKey].insert(targetKey);
+				m_entityToAsTargetsTravCache = {};
+				m_entityToAsRelations[targetKey].insert(sourceKey);
+				m_entityToAsRelationsTravCache = {};
+			}
+
+			//! Rebuilds semantic Is lookup maps from the `(Is, target)` pairs stored in loaded archetypes.
+			//! Snapshots store the pairs, but not the maps that is(), has() and inherited data read.
+			void relink_loaded_is_relations() {
+				bool linked = false;
+				for (const auto* pArchetype: m_archetypes) {
+					for (const auto id: pArchetype->ids_view()) {
+						if (!id.pair() || id.id() != Is.id())
+							continue;
+
+						const auto target = try_get(id.gen());
+						if (target == EntityBad)
+							continue;
+
+						for (const auto* pChunk: pArchetype->chunks()) {
+							for (const auto source: pChunk->entity_view())
+								link_live_is_relation(source, target);
+						}
+
+						invalidate_queries_for_entity({Is, target});
+						linked = true;
+					}
+				}
+
+				if (linked)
+					invalidate_relation_caches(Is);
 			}
 
 			//! Unlinks one live semantic Is edge.

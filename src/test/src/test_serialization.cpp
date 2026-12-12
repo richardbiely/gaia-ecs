@@ -2061,6 +2061,85 @@ TEST_CASE("Serialization - world preserves Parent non-fragmenting relations") {
 		CHECK(sources[0] == loadedChild);
 }
 
+TEST_CASE("Serialization - world preserves Is relations and prefab inheritance") {
+	ecs::World in;
+	const auto position = in.add<Position>().entity;
+	in.add(position, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+	const auto base = in.add();
+	const auto derived = in.add();
+	const auto leaf = in.add();
+	in.name(base, "Base");
+	in.name(derived, "Derived");
+	in.name(leaf, "Leaf");
+	in.as(derived, base);
+	in.as(leaf, derived);
+
+	const auto prefab = in.prefab();
+	in.name(prefab, "Prefab");
+	in.add<Position>(prefab, {1.0f, 2.0f, 3.0f});
+	const auto instance = in.instantiate(prefab);
+	in.name(instance, "Instance");
+
+	CHECK(in.is(leaf, base));
+	CHECK(in.has<Position>(instance));
+
+	ser::bin_stream buffer;
+	in.set_serializer(buffer);
+	in.save();
+
+	TestWorld twld;
+	(void)wld.add<Position>();
+	CHECK(wld.load(buffer));
+
+	const auto loadedBase = wld.get("Base");
+	const auto loadedDerived = wld.get("Derived");
+	const auto loadedLeaf = wld.get("Leaf");
+	const auto loadedPrefab = wld.get("Prefab");
+	const auto loadedInstance = wld.get("Instance");
+	CHECK(loadedBase == base);
+	CHECK(loadedLeaf == leaf);
+	CHECK(loadedInstance == instance);
+
+	// Entity inheritance
+	CHECK(wld.has(loadedDerived, ecs::Pair(ecs::Is, loadedBase)));
+	CHECK(wld.has(loadedLeaf, ecs::Pair(ecs::Is, loadedDerived)));
+	CHECK(wld.is(loadedDerived, loadedBase));
+	CHECK(wld.is(loadedLeaf, loadedBase));
+	CHECK(wld.uquery().is(loadedBase).count() == 3);
+
+	// Prefab instances keep reading data from their prefab
+	CHECK(wld.is(loadedInstance, loadedPrefab));
+	CHECK(wld.has<Position>(loadedInstance));
+	CHECK_FALSE(wld.has_direct(loadedInstance, position));
+	if (wld.has<Position>(loadedInstance)) {
+		const auto& pos = wld.get<Position>(loadedInstance);
+		CHECK(pos.x == 1.0f);
+		CHECK(pos.y == 2.0f);
+		CHECK(pos.z == 3.0f);
+	}
+	CHECK(wld.uquery().all<Position>().count() == 1);
+
+	// New edges keep working on top of the loaded ones
+	const auto newLeaf = wld.add();
+	wld.as(newLeaf, loadedLeaf);
+	CHECK(wld.is(newLeaf, loadedBase));
+	CHECK(wld.uquery().is(loadedBase).count() == 4);
+
+	// JSON snapshots load through the same path
+	bool okJson = false;
+	const auto json = in.save_json(okJson);
+	CHECK(okJson);
+	TestWorld twldJson;
+	(void)twldJson.m_w.add<Position>();
+	CHECK(twldJson.m_w.load_json(json));
+	auto& wj = twldJson.m_w;
+	CHECK(wj.is(wj.get("Leaf"), wj.get("Base")));
+	CHECK(wj.is(wj.get("Instance"), wj.get("Prefab")));
+	CHECK(wj.has<Position>(wj.get("Instance")));
+	CHECK(wj.uquery().all<Position>().count() == 1);
+}
+
 TEST_CASE("Serialization - world preserves exact pair records") {
 	ecs::World in;
 	(void)in.add<Position>();
