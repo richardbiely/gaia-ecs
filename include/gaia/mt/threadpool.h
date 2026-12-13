@@ -179,13 +179,13 @@ namespace gaia {
 		private:
 			void free_worker_storage() {
 				if (m_workers != nullptr) {
-					GAIA_FOR(m_workersArrCnt) m_workers[i].~GAIA_THREAD();
+					core::call_dtor_n(m_workers, m_workersArrCnt);
 					mem::AllocHelper::free(m_workers);
 					m_workers = nullptr;
 					m_workersArrCnt = 0;
 				}
 				if (m_workersCtx != nullptr) {
-					GAIA_FOR(m_workersCtxCnt) m_workersCtx[i].~ThreadCtx();
+					core::call_dtor_n(m_workersCtx, m_workersCtxCnt);
 					mem::AllocHelper::free_alig(m_workersCtx);
 					m_workersCtx = nullptr;
 					m_workersCtxCnt = 0;
