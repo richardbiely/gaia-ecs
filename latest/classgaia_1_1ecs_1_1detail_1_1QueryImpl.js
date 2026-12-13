@@ -54,6 +54,7 @@ var classgaia_1_1ecs_1_1detail_1_1QueryImpl =
     [ "chunk_effective_range", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a06b4e5733b6a7cc04bc3ee94cc6080a7", null ],
     [ "clear_var", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a6b7a5061db0366175eb55c700a5e2e58", null ],
     [ "clear_vars", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#ad00a59145bb6d5a3a9e4bb9808227bf2", null ],
+    [ "compile", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#aee3d436c8753057de3a2981e3687d69b", null ],
     [ "conflicts_for_visibility", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a0592990cc02d412e2d4c92e02cb2a07e", null ],
     [ "conflicts_with", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#ac1abf80c1227b1e32ad41f27046fea2b", null ],
     [ "conflicts_with_changed", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#adaf4429e6e178e4c3ab2e11697416998", null ],

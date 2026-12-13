@@ -1,5 +1,7 @@
 var NAVTREEINDEX31 =
 {
+"structgaia_1_1mem_1_1data__view__policy_3_01DataLayout_1_1SoA_00_01ValueType_01_4.html":[9,0,0,4,20],
+"structgaia_1_1mem_1_1data__view__policy_3_01DataLayout_1_1SoA_00_01ValueType_01_4.html":[10,0,0,4,20],
 "structgaia_1_1mem_1_1data__view__policy__aos.html":[9,0,0,4,10],
 "structgaia_1_1mem_1_1data__view__policy__aos.html":[10,0,0,4,10],
 "structgaia_1_1mem_1_1data__view__policy__aos.html#a1186a60cde324d29821fcc8711a81adf":[9,0,0,4,10,8],
@@ -247,7 +249,5 @@ var NAVTREEINDEX31 =
 "structgaia_1_1mt_1_1Futex.html#a84edabe1e9ed58c2507e0409f518b185":[9,0,0,6,2,2],
 "structgaia_1_1mt_1_1Futex.html#a84edabe1e9ed58c2507e0409f518b185":[10,0,0,6,2,2],
 "structgaia_1_1mt_1_1Futex.html#a969a55f248b58be332b77226323ba66b":[9,0,0,6,2,0],
-"structgaia_1_1mt_1_1Futex.html#a969a55f248b58be332b77226323ba66b":[10,0,0,6,2,0],
-"structgaia_1_1mt_1_1Futex.html#a969a55f248b58be332b77226323ba66baba04f833425d12e668b7acf747192ffe":[9,0,0,6,2,0,1],
-"structgaia_1_1mt_1_1Futex.html#a969a55f248b58be332b77226323ba66baba04f833425d12e668b7acf747192ffe":[10,0,0,6,2,0,1]
+"structgaia_1_1mt_1_1Futex.html#a969a55f248b58be332b77226323ba66b":[10,0,0,6,2,0]
 };

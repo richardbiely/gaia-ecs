@@ -1,5 +1,7 @@
 var NAVTREEINDEX20 =
 {
+"stack__allocator_8h_source.html":[11,0,0,0,4,7],
+"str_8h_source.html":[11,0,0,0,8,4],
 "structgaia_1_1cnt_1_1const__page__iterator.html":[9,0,0,0,26],
 "structgaia_1_1cnt_1_1const__page__iterator.html":[10,0,0,0,25],
 "structgaia_1_1cnt_1_1const__page__iterator.html#a02e11735675bc352a3445c606d8cffa9":[9,0,0,0,26,12],
@@ -247,7 +249,5 @@ var NAVTREEINDEX20 =
 "structgaia_1_1cnt_1_1fwd__llist__link.html#a2c3b8effd9adaf0a34981209e8c44206":[9,0,0,0,4,0],
 "structgaia_1_1cnt_1_1fwd__llist__link.html#a2c3b8effd9adaf0a34981209e8c44206":[10,0,0,0,3,0],
 "structgaia_1_1cnt_1_1fwd__llist__link.html#a2ccd414276b2ca3ba646e64f2d6b446a":[9,0,0,0,4,2],
-"structgaia_1_1cnt_1_1fwd__llist__link.html#a2ccd414276b2ca3ba646e64f2d6b446a":[10,0,0,0,3,2],
-"structgaia_1_1cnt_1_1fwd__llist__link.html#a611aedd0b4a1b1be3c9418342b50c297":[9,0,0,0,4,1],
-"structgaia_1_1cnt_1_1fwd__llist__link.html#a611aedd0b4a1b1be3c9418342b50c297":[10,0,0,0,3,1]
+"structgaia_1_1cnt_1_1fwd__llist__link.html#a2ccd414276b2ca3ba646e64f2d6b446a":[10,0,0,0,3,2]
 };

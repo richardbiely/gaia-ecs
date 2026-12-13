@@ -1,5 +1,7 @@
 var NAVTREEINDEX19 =
 {
+"namespacegaia_1_1mem.html#a076c4fbbf67c3697375d94c5f7cebcd9":[9,0,0,4,73],
+"namespacegaia_1_1mem.html#a0b2d37bc320bc50cb00ff26102edcd1f":[9,0,0,4,55],
 "namespacegaia_1_1mem.html#a1487c0a8c5d9921fd7b452c4aa5c7083":[9,0,0,4,80],
 "namespacegaia_1_1mem.html#a1c5fcb9bc1dbba8fca84af167ef722b0":[9,0,0,4,43],
 "namespacegaia_1_1mem.html#a1e25c78485e941a1881013142213978f":[9,0,0,4,74],
@@ -247,7 +249,5 @@ var NAVTREEINDEX19 =
 "sparse__component__store_8h_source.html":[11,0,0,0,3,46],
 "sparse__storage_8h_source.html":[11,0,0,0,0,17],
 "spinlock_8h_source.html":[11,0,0,0,6,8],
-"sringbuffer_8h_source.html":[11,0,0,0,0,18],
-"stack__allocator_8h_source.html":[11,0,0,0,4,7],
-"str_8h_source.html":[11,0,0,0,8,4]
+"sringbuffer_8h_source.html":[11,0,0,0,0,18]
 };

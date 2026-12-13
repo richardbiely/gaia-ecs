@@ -1,5 +1,7 @@
 var NAVTREEINDEX15 =
 {
+"classgaia_1_1mt_1_1SpinLock.html":[9,0,0,6,15],
+"classgaia_1_1mt_1_1SpinLock.html":[10,0,0,6,15],
 "classgaia_1_1mt_1_1SpinLock.html#a3087ce09fd41f09e6836c88edb63d795":[9,0,0,6,15,0],
 "classgaia_1_1mt_1_1SpinLock.html#a3087ce09fd41f09e6836c88edb63d795":[10,0,0,6,15,0],
 "classgaia_1_1mt_1_1SpinLock.html#a56c457c57371dd1d15ba811df013c130":[9,0,0,6,15,2],
@@ -247,7 +249,5 @@ var NAVTREEINDEX15 =
 "config__core__end_8h_source.html":[11,0,0,0,1,2],
 "copy__scratch_8h_source.html":[11,0,0,0,3,21],
 "darray_8h_source.html":[11,0,0,0,0,3],
-"darray__ext_8h_source.html":[11,0,0,0,0,4],
-"darray__ext__impl_8h_source.html":[11,0,0,0,0,0,1],
-"darray__ext__soa_8h_source.html":[11,0,0,0,0,5]
+"darray__ext_8h_source.html":[11,0,0,0,0,4]
 };
