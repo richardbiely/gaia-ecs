@@ -4960,11 +4960,11 @@ During an ordinary single-threaded `Query::each()`, Gaia-ECS **locks** the `Worl
 
 Opening an `ecs::ExecScope` goes one step further and **freezes** the `World` (`world.frozen() == true`, which also implies `world.locked() == true`). While a `World` is frozen, shared internal caches and counters stay read-only and cache misses fall back to thread-local scratch buffers. This lets multiple worker threads safely run the following on the same `World` at the same time:
 
-- Pre-created retained queries (`q.each(...)`) whose component writes are disjoint
+- Pre-compiled retained queries (`w.query().all<...>().compile()`, then `q.each(...)`) whose component writes are disjoint
 - Uncached queries (`w.uquery()...`)
 - Direct component and relation lookups (`w.get()`, `w.has()`, `w.target()`, `w.targets()`, `w.sources()`, `w.is()`)
 
-Before starting workers that run retained queries, refresh any dirty cached queries on the coordinator by calling `w.sync_queries()` (or passing `{&pool, true}` to `ExecScope`). Do not create brand-new cached `w.query()` objects or register new component types from worker threads while frozen.
+Compile retained cached queries on the coordinator with `.compile()` before dispatching workers, and refresh any dirty cached queries by calling `w.sync_queries()` (or passing `{&pool, true}` to `ExecScope`. `World::systems_run()` refreshes dirty cached queries automatically before parallel batches and is O(1) when nothing changed). Do not create brand-new uncompiled cached `w.query()` objects or register new component types from worker threads while frozen.
 
 #### Driving a compiled `ExecGraph` from your own scheduler
 

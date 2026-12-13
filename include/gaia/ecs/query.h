@@ -1125,8 +1125,10 @@ namespace gaia {
 						// The only time when this can be nullptr is just once after Query::destroy is called.
 						if GAIA_LIKELY (pQueryInfo != nullptr) {
 							m_storage.cache_query_info(*pQueryInfo);
-							if GAIA_UNLIKELY (m_storage.m_identity.serId != QueryIdBad)
+							if GAIA_UNLIKELY (m_storage.m_identity.serId != QueryIdBad) {
 								recommit(pQueryInfo->ctx());
+								m_storage.m_pCache->mark_sync_dirty();
+							}
 							return *pQueryInfo;
 						}
 
@@ -5926,6 +5928,15 @@ namespace gaia {
 				//! \return True if the query is stored in the query cache. False otherwise.
 				GAIA_NODISCARD bool is_cached() const {
 					return uses_query_cache_storage() && m_storage.is_cached();
+				}
+
+				//! Compiles the query on the caller thread, populating its cached QueryInfo (for cached queries)
+				//! or owned plan (for uncached queries) so worker threads inside a frozen ExecScope can execute
+				//! it without mutating the query cache.
+				//! \return Self reference for fluent chaining.
+				QueryImpl& compile() {
+					(void)fetch();
+					return *this;
 				}
 
 				//------------------------------------------------

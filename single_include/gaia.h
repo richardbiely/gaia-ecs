@@ -54978,6 +54978,7 @@ namespace gaia {
 				add_sort_to_query_pairs(info.ctx(), handle);
 				add_sorted_query(info.ctx(), handle);
 				add_create_to_query_pairs(info.ctx(), handle);
+				m_syncDirty = true;
 
 				return info;
 			}
@@ -55034,6 +55035,8 @@ namespace gaia {
 			uint32_t m_createQueryHandleStamp = 1;
 			//! Counts of cached create selectors by pair shape so archetype registration can skip miss-only buckets.
 			uint32_t m_createQuerySelectorCnt[(size_t)CreateSelectorKind::Count] = {};
+			//! True when any cached query may need matching, group, or reverse-index synchronization before freezing.
+			bool m_syncDirty = false;
 
 		public:
 			QueryCache() {
@@ -55078,6 +55081,23 @@ namespace gaia {
 				m_createQueryHandleStamp = 1;
 				for (auto& cnt: m_createQuerySelectorCnt)
 					cnt = 0;
+				m_syncDirty = false;
+			}
+
+			//! Returns whether cached queries may require synchronization before freezing the world.
+			//! \return True when any cached query or archetype state changed since the last sync_queries().
+			GAIA_NODISCARD bool sync_dirty() const {
+				return m_syncDirty;
+			}
+
+			//! Marks cached queries as needing synchronization before the next frozen execution.
+			void mark_sync_dirty() {
+				m_syncDirty = true;
+			}
+
+			//! Clears the pending synchronization flag after World::sync_queries() completes.
+			void clear_sync_dirty() {
+				m_syncDirty = false;
 			}
 
 			//! Returns the lifetime of the current query state.
@@ -55091,6 +55111,7 @@ namespace gaia {
 			void clear_archetype_tracking() {
 				m_archetypeToQuery.clear();
 				m_queryToArchetype.clear();
+				m_syncDirty = !m_queryArr.empty();
 			}
 
 			//! Returns a QueryInfo object associated with \a handle.
@@ -55310,6 +55331,8 @@ namespace gaia {
 					return;
 
 				const auto& handles = it->second;
+				if (!handles.empty())
+					m_syncDirty = true;
 				for (const auto& handle: handles) {
 					auto& info = get(handle);
 					// World mutations invalidate cached results, but they do not change query shape.
@@ -55326,6 +55349,8 @@ namespace gaia {
 				if (it == m_relationToQuery.end())
 					return;
 
+				if (!it->second.empty())
+					m_syncDirty = true;
 				for (const auto handle: it->second) {
 					auto& info = get(handle);
 					// Relation changes affect dynamic freshness, not the query definition itself.
@@ -55354,6 +55379,8 @@ namespace gaia {
 				if (it == m_sortEntityToQuery.end())
 					return;
 
+				if (!it->second.empty())
+					m_syncDirty = true;
 				for (const auto handle: it->second) {
 					auto* pInfo = try_get(handle);
 					if (pInfo == nullptr || pInfo->refs() == 0)
@@ -55408,6 +55435,7 @@ namespace gaia {
 			//! Removes \a pArchetype from every cached query result that references it.
 			//! \param pArchetype Archetype leaving the world.
 			void remove_archetype_from_queries(Archetype* pArchetype) {
+				m_syncDirty = true;
 				const auto archetypeKey = ArchetypeIdLookupKey(pArchetype->id(), pArchetype->id_hash());
 				auto it = m_archetypeToQuery.find(archetypeKey);
 				if (it == m_archetypeToQuery.end())
@@ -55435,6 +55463,7 @@ namespace gaia {
 			//! Registers a newly created \a pArchetype with every cached query that may match it.
 			//! \param pArchetype Newly created archetype.
 			void register_archetype_with_queries(const Archetype* pArchetype) {
+				m_syncDirty = true;
 				if (m_entityToCreateQuery.empty()) {
 					(void)pArchetype;
 					return;
@@ -55775,6 +55804,8 @@ namespace gaia {
 				if (it == m_entityToCreateQuery.end())
 					return;
 
+				if (!it->second.empty())
+					m_syncDirty = true;
 				for (const auto handle: it->second) {
 					if (mark_create_query_handle(handle))
 						handles.push_back(CreateQueryCandidate{handle, selector});
@@ -57796,8 +57827,10 @@ namespace gaia {
 						// The only time when this can be nullptr is just once after Query::destroy is called.
 						if GAIA_LIKELY (pQueryInfo != nullptr) {
 							m_storage.cache_query_info(*pQueryInfo);
-							if GAIA_UNLIKELY (m_storage.m_identity.serId != QueryIdBad)
+							if GAIA_UNLIKELY (m_storage.m_identity.serId != QueryIdBad) {
 								recommit(pQueryInfo->ctx());
+								m_storage.m_pCache->mark_sync_dirty();
+							}
 							return *pQueryInfo;
 						}
 
@@ -62595,6 +62628,15 @@ namespace gaia {
 				//! \return True if the query is stored in the query cache. False otherwise.
 				GAIA_NODISCARD bool is_cached() const {
 					return uses_query_cache_storage() && m_storage.is_cached();
+				}
+
+				//! Compiles the query on the caller thread, populating its cached QueryInfo (for cached queries)
+				//! or owned plan (for uncached queries) so worker threads inside a frozen ExecScope can execute
+				//! it without mutating the query cache.
+				//! \return Self reference for fluent chaining.
+				QueryImpl& compile() {
+					(void)fetch();
+					return *this;
 				}
 
 				//------------------------------------------------
@@ -79354,6 +79396,8 @@ namespace gaia {
 			//! \see ExecScopeDesc::syncQueries
 			void sync_queries() {
 				GAIA_ASSERT(!m_frozen);
+				if (!m_queryCache.sync_dirty())
+					return;
 				const std::span<const Archetype*> allArchetypes{(const Archetype**)m_archetypes.data(), m_archetypes.size()};
 				const ArchetypeId lastArchetypeId = m_nextArchetypeId - 1;
 				const cnt::sarray<Entity, MaxVarCnt> emptyVars{};
@@ -79361,11 +79405,14 @@ namespace gaia {
 					if (!queryInfo.ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasVariableTerms)) {
 						queryInfo.ensure_matches(
 								m_entityToArchetypeMap, allArchetypes, m_entityToArchetypeMapVersions, lastArchetypeId, emptyVars, 0);
+						queryInfo.ensure_comp_indices();
+						queryInfo.ensure_inherited_data();
 						if (queryInfo.ctx().data.groupBy != EntityBad)
 							queryInfo.ensure_group_data(true);
 						m_queryCache.sync_archetype_cache(queryInfo);
 					}
 				}
+				m_queryCache.clear_sync_dirty();
 			}
 
 			//----------------------------------------------------------------------
@@ -81402,6 +81449,7 @@ namespace gaia {
 				++it->second;
 				if (it->second == 0)
 					it->second = 1;
+				m_queryCache.mark_sync_dirty();
 			}
 
 			//! Adds the archetype to <entity, archetype> map for quick lookups of archetypes by comp/tag/pair.
@@ -92935,6 +92983,9 @@ namespace gaia {
 					}
 
 					// Prepare only independent jobs together. No worker runs while another query is being prepared.
+					// Refresh dirty cached queries on the coordinator before freezing so parallel system callbacks
+					// that iterate compiled retained queries stay read-only across workers.
+					world.sync_queries();
 					QueryJobScope batch(world);
 					ctx.hasCurrent = false;
 					while (next < items.size() && prepare_system_entity(ctx, items[next]))

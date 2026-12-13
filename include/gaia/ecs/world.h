@@ -10512,6 +10512,8 @@ namespace gaia {
 			//! \see ExecScopeDesc::syncQueries
 			void sync_queries() {
 				GAIA_ASSERT(!m_frozen);
+				if (!m_queryCache.sync_dirty())
+					return;
 				const std::span<const Archetype*> allArchetypes{(const Archetype**)m_archetypes.data(), m_archetypes.size()};
 				const ArchetypeId lastArchetypeId = m_nextArchetypeId - 1;
 				const cnt::sarray<Entity, MaxVarCnt> emptyVars{};
@@ -10519,11 +10521,14 @@ namespace gaia {
 					if (!queryInfo.ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasVariableTerms)) {
 						queryInfo.ensure_matches(
 								m_entityToArchetypeMap, allArchetypes, m_entityToArchetypeMapVersions, lastArchetypeId, emptyVars, 0);
+						queryInfo.ensure_comp_indices();
+						queryInfo.ensure_inherited_data();
 						if (queryInfo.ctx().data.groupBy != EntityBad)
 							queryInfo.ensure_group_data(true);
 						m_queryCache.sync_archetype_cache(queryInfo);
 					}
 				}
+				m_queryCache.clear_sync_dirty();
 			}
 
 			//----------------------------------------------------------------------
@@ -12560,6 +12565,7 @@ namespace gaia {
 				++it->second;
 				if (it->second == 0)
 					it->second = 1;
+				m_queryCache.mark_sync_dirty();
 			}
 
 			//! Adds the archetype to <entity, archetype> map for quick lookups of archetypes by comp/tag/pair.
@@ -17727,6 +17733,9 @@ namespace gaia {
 					}
 
 					// Prepare only independent jobs together. No worker runs while another query is being prepared.
+					// Refresh dirty cached queries on the coordinator before freezing so parallel system callbacks
+					// that iterate compiled retained queries stay read-only across workers.
+					world.sync_queries();
 					QueryJobScope batch(world);
 					ctx.hasCurrent = false;
 					while (next < items.size() && prepare_system_entity(ctx, items[next]))

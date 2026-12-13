@@ -4555,3 +4555,88 @@ TEST_CASE("ECS - World teardown and queries survive post-TLS process exit fallba
 		// must use World-owned fallback storage cleanly without touching destroyed TLS.
 	}
 }
+
+TEST_CASE("ECS - Query::compile() and systems_run() sync retained queries for parallel workers") {
+	ecs::World world;
+
+	// Compile retained cached queries at construction on the coordinator before any worker runs.
+	auto qPos = world.query().all<const Position>().compile();
+	auto qGrouped = world.query().all<const Position>().group_by(ecs::ChildOf).compile();
+	CHECK(qPos.id() != ecs::QueryIdBad);
+	CHECK(qPos.is_cached());
+	CHECK(qGrouped.id() != ecs::QueryIdBad);
+	CHECK(qGrouped.is_cached());
+
+	const auto grpA = world.add();
+	const auto grpB = world.add();
+	const auto e0 = world.add();
+	world.add<Position>(e0, {1.0f, 0.0f, 0.0f});
+	world.child(e0, grpA);
+
+	struct ParallelTickTag {};
+	const auto tick = world.add();
+	world.add<ParallelTickTag>(tick);
+
+	std::atomic_uint32_t posSum{0};
+	std::atomic_uint32_t grpASum{0};
+	std::atomic_uint32_t siblingRuns{0};
+
+	// Two independent parallel systems in the same batch: one iterates compiled retained queries
+	// (ungrouped + grouped), the other runs concurrently alongside it on ThreadPool workers.
+	world.system()
+			.all<ParallelTickTag>()
+			.mode(ecs::QueryExecType::Parallel)
+			.on_each([&](ecs::Iter&) {
+				qPos.each([&](const Position& p) {
+					posSum.fetch_add((uint32_t)p.x, std::memory_order_relaxed);
+				});
+				qGrouped.group_id(grpA).each([&](const Position& p) {
+					grpASum.fetch_add((uint32_t)p.x, std::memory_order_relaxed);
+				});
+			});
+	world.system()
+			.all<ParallelTickTag>()
+			.mode(ecs::QueryExecType::Parallel)
+			.on_each([&](ecs::Iter&) {
+				siblingRuns.fetch_add(1U, std::memory_order_relaxed);
+			});
+
+	// Run multiple ticks before and after introducing a brand-new archetype so run_system_schedule()
+	// exercises both the dirty sync path and the O(1) clean fast path.
+	for (uint32_t i = 0; i < 4; ++i)
+		world.systems_run();
+	CHECK(posSum.load(std::memory_order_relaxed) == 4U);
+	CHECK(grpASum.load(std::memory_order_relaxed) == 4U);
+	CHECK(siblingRuns.load(std::memory_order_relaxed) == 4U);
+
+	// Add a brand-new archetype (Position + Acceleration + ChildOf grpA) and a second group (grpB)
+	// without manually calling world.sync_queries().
+	const auto e1 = world.add();
+	world.add<Position>(e1, {2.0f, 0.0f, 0.0f});
+	world.add<Acceleration>(e1, {3.0f, 0.0f, 0.0f});
+	world.child(e1, grpA);
+	const auto e2 = world.add();
+	world.add<Position>(e2, {5.0f, 0.0f, 0.0f});
+	world.child(e2, grpB);
+
+	for (uint32_t i = 0; i < 4; ++i)
+		world.systems_run();
+	CHECK(posSum.load(std::memory_order_relaxed) == 4U + 4U * (1U + 2U + 5U));
+	CHECK(grpASum.load(std::memory_order_relaxed) == 4U + 4U * (1U + 2U));
+	CHECK(siblingRuns.load(std::memory_order_relaxed) == 8U);
+
+	// Also verify explicit worker execution inside a frozen ExecScope with a compiled query.
+	world.sync_queries();
+	std::atomic_uint32_t workerSum{0};
+	{
+		ecs::ExecScope scope(world);
+		std::thread worker([&]() {
+			qPos.each([&](const Position& p) {
+				workerSum.fetch_add((uint32_t)p.x, std::memory_order_relaxed);
+			});
+		});
+		worker.join();
+		CHECK(scope.commit());
+	}
+	CHECK(workerSum.load(std::memory_order_relaxed) == 8U);
+}
