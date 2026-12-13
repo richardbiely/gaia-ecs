@@ -1,7 +1,6 @@
 #pragma once
 #include "gaia/config/config.h"
 
-#include <algorithm>
 #include <cstdint>
 
 #include "gaia/cnt/darray.h"
@@ -502,14 +501,13 @@ namespace gaia {
 				};
 
 				for (uint32_t i = 0; i < n; ++i) {
-					if (m_indegree[i] == 0) {
+					if (m_indegree[i] == 0)
 						m_ready.push_back(i);
-						std::push_heap(m_ready.begin(), m_ready.end(), later);
-					}
 				}
+				core::make_heap(m_ready, later);
 
 				while (!m_ready.empty()) {
-					std::pop_heap(m_ready.begin(), m_ready.end(), later);
+					core::pop_heap(m_ready, later);
 					const auto a = m_ready.back();
 					m_ready.pop_back();
 					m_order.push_back(a);
@@ -517,7 +515,7 @@ namespace gaia {
 						const auto b = m_compiledEdges[e].second;
 						if (--m_indegree[b] == 0) {
 							m_ready.push_back(b);
-							std::push_heap(m_ready.begin(), m_ready.end(), later);
+							core::push_heap(m_ready, later);
 						}
 					}
 				}

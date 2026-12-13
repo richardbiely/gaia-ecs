@@ -2246,5 +2246,207 @@ namespace gaia {
 			constexpr uint32_t Cap = fixed_capacity<std::remove_cv_t<C>>::value;
 			detail::sort_bounded<Cap != 0 ? Cap : (uint32_t)-1>(c.begin(), c.end(), cmpFunc, swapFunc);
 		}
+
+		//----------------------------------------------------------------------
+		// Binary heap algorithms (hole-shifting sift-up + Floyd bottom-up sift-down)
+		//----------------------------------------------------------------------
+
+		//! \cond INTERNAL
+		namespace detail {
+			//! Bounds for a binary-heap sift-down operation.
+			struct HeapSiftRange {
+				//! Root index of the subtree being restored.
+				size_t rootIdx;
+				//! Total number of elements in the heap.
+				size_t len;
+			};
+
+			//! Sifts \a val upward from \a range.len (starting hole) toward \a range.rootIdx using single-move hole shifting.
+			//! \tparam T Element type.
+			//! \tparam TCmpFunc Strict weak ordering predicate: true when first operand has lower priority.
+			//! \param pData Contiguous heap storage.
+			//! \param range Subtree root (`rootIdx`) and starting hole index (`len`).
+			//! \param val Element being placed into the heap.
+			//! \param cmpFunc Priority comparator.
+			template <typename T, typename TCmpFunc>
+			GAIA_FORCEINLINE void heap_sift_up_hole(T* pData, HeapSiftRange range, T&& val, TCmpFunc cmpFunc) {
+				size_t hole = range.len;
+				const size_t topIdx = range.rootIdx;
+				while (hole > topIdx) {
+					const size_t parent = (hole - 1U) >> 1;
+					if (!cmpFunc(pData[parent], val))
+						break;
+					pData[hole] = GAIA_MOV(pData[parent]);
+					hole = parent;
+				}
+				pData[hole] = GAIA_MOV(val);
+			}
+
+			//! Restores the binary-heap invariant at \a range.rootIdx using top-down hole shifting.
+			//! Optimal for make_heap() where many interior nodes already satisfy the heap property and exit with zero moves.
+			//! \tparam T Element type.
+			//! \tparam TCmpFunc Strict weak ordering predicate: true when first operand has lower priority.
+			//! \param pData Contiguous heap storage.
+			//! \param range Subtree root and total heap length (must have `len >= 2`).
+			//! \param cmpFunc Priority comparator.
+			template <typename T, typename TCmpFunc>
+			GAIA_FORCEINLINE void heap_sift_down_top_down(T* pData, HeapSiftRange range, TCmpFunc cmpFunc) {
+				const size_t len = range.len;
+				const size_t twoChildLimit = (len - 1U) >> 1;
+				size_t hole = range.rootIdx;
+
+				// Fast exit when the root is already >= its children (avoids moving the root at all).
+				size_t child = (hole << 1) + 1U;
+				if (hole < twoChildLimit) {
+					const size_t right = child + 1U;
+					child = cmpFunc(pData[child], pData[right]) ? right : child;
+				}
+				if (!cmpFunc(pData[hole], pData[child]))
+					return;
+
+				T val = GAIA_MOV(pData[hole]);
+				pData[hole] = GAIA_MOV(pData[child]);
+				hole = child;
+
+				while (hole < twoChildLimit) {
+					const size_t left = (hole << 1) + 1U;
+					const size_t right = left + 1U;
+					const size_t best = cmpFunc(pData[left], pData[right]) ? right : left;
+					if (!cmpFunc(val, pData[best])) {
+						pData[hole] = GAIA_MOV(val);
+						return;
+					}
+					pData[hole] = GAIA_MOV(pData[best]);
+					hole = best;
+				}
+				if ((len & 1U) == 0U && hole == ((len - 2U) >> 1)) {
+					const size_t left = (hole << 1) + 1U;
+					if (cmpFunc(val, pData[left])) {
+						pData[hole] = GAIA_MOV(pData[left]);
+						hole = left;
+					}
+				}
+				pData[hole] = GAIA_MOV(val);
+			}
+
+			//! Restores the binary-heap invariant at root 0 using Floyd's bottom-up sift-down.
+			//! Optimal for pop_heap() because the displaced leaf element almost always settles near the bottom,
+			//! cutting comparisons roughly in half (one branchless child comparison per level down).
+			//! \tparam T Element type.
+			//! \tparam TCmpFunc Strict weak ordering predicate: true when first operand has lower priority.
+			//! \param pData Contiguous heap storage.
+			//! \param len Remaining heap length after extracting the root (must be >= 2).
+			//! \param val Displaced tail element being reinserted.
+			//! \param cmpFunc Priority comparator.
+			template <typename T, typename TCmpFunc>
+			GAIA_FORCEINLINE void heap_sift_down_bottom_up(T* pData, size_t len, T&& val, TCmpFunc cmpFunc) {
+				const size_t twoChildLimit = (len - 1U) >> 1;
+				size_t hole = 0U;
+				while (hole < twoChildLimit) {
+					const size_t left = (hole << 1) + 1U;
+					const size_t right = left + 1U;
+					const size_t best = cmpFunc(pData[left], pData[right]) ? right : left;
+					pData[hole] = GAIA_MOV(pData[best]);
+					hole = best;
+				}
+				if ((len & 1U) == 0U && hole == ((len - 2U) >> 1)) {
+					const size_t left = (hole << 1) + 1U;
+					pData[hole] = GAIA_MOV(pData[left]);
+					hole = left;
+				}
+				heap_sift_up_hole(pData, HeapSiftRange{0U, hole}, GAIA_MOV(val), cmpFunc);
+			}
+		} // namespace detail
+		//! \endcond
+
+		//! Inserts the last element of `[pData, pData + cnt)` into the binary max-heap `[pData, pData + cnt - 1)`.
+		//! Uses single-move hole shifting for O(log N) comparisons and at most log2(N) + 2 moves.
+		//! \tparam T Element type.
+		//! \tparam TCmpFunc Strict weak ordering predicate: true when \a lhs has lower priority than \a rhs.
+		//! \param pData Contiguous heap storage.
+		//! \param cnt Total element count including the newly appended tail element.
+		//! \param cmpFunc Ordering predicate.
+		template <typename T, typename TCmpFunc>
+		GAIA_FORCEINLINE void push_heap(T* pData, size_t cnt, TCmpFunc cmpFunc) {
+			if GAIA_UNLIKELY (cnt <= 1U)
+				return;
+			GAIA_ASSERT(pData != nullptr);
+			const size_t tailIdx = cnt - 1U;
+			const size_t parent = (tailIdx - 1U) >> 1;
+			if (!cmpFunc(pData[parent], pData[tailIdx]))
+				return;
+			T val = GAIA_MOV(pData[tailIdx]);
+			pData[tailIdx] = GAIA_MOV(pData[parent]);
+			detail::heap_sift_up_hole(pData, detail::HeapSiftRange{0U, parent}, GAIA_MOV(val), cmpFunc);
+		}
+
+		//! Inserts the last element of \a c into the binary max-heap formed by the preceding elements.
+		//! \tparam C Contiguous Gaia container exposing `data()` and `size()`.
+		//! \tparam TCmpFunc Strict weak ordering predicate.
+		//! \param c Container holding the heap plus the newly appended element at `c.back()`.
+		//! \param cmpFunc Ordering predicate.
+		template <typename C, typename TCmpFunc>
+		GAIA_FORCEINLINE void push_heap(C& c, TCmpFunc cmpFunc) {
+			push_heap(c.data(), c.size(), cmpFunc);
+		}
+
+		//! Moves the highest-priority root element of `[pData, pData + cnt)` to `pData[cnt - 1]` and restores
+		//! the binary max-heap invariant on `[pData, pData + cnt - 1)` using Floyd's bottom-up sift-down.
+		//! \tparam T Element type.
+		//! \tparam TCmpFunc Strict weak ordering predicate: true when \a lhs has lower priority than \a rhs.
+		//! \param pData Contiguous heap storage.
+		//! \param cnt Element count before removal.
+		//! \param cmpFunc Ordering predicate.
+		template <typename T, typename TCmpFunc>
+		GAIA_FORCEINLINE void pop_heap(T* pData, size_t cnt, TCmpFunc cmpFunc) {
+			if GAIA_UNLIKELY (cnt <= 1U)
+				return;
+			GAIA_ASSERT(pData != nullptr);
+			const size_t newLen = cnt - 1U;
+			if GAIA_UNLIKELY (newLen == 1U) {
+				core::swap(pData[0], pData[1]);
+				return;
+			}
+			T tail = GAIA_MOV(pData[newLen]);
+			pData[newLen] = GAIA_MOV(pData[0]);
+			detail::heap_sift_down_bottom_up(pData, newLen, GAIA_MOV(tail), cmpFunc);
+		}
+
+		//! Moves the root element of \a c to `c.back()` and restores the heap on the preceding elements.
+		//! \tparam C Contiguous Gaia container exposing `data()` and `size()`.
+		//! \tparam TCmpFunc Strict weak ordering predicate.
+		//! \param c Container holding the heap.
+		//! \param cmpFunc Ordering predicate.
+		template <typename C, typename TCmpFunc>
+		GAIA_FORCEINLINE void pop_heap(C& c, TCmpFunc cmpFunc) {
+			pop_heap(c.data(), c.size(), cmpFunc);
+		}
+
+		//! Establishes a binary max-heap over `[pData, pData + cnt)` in O(N) time.
+		//! \tparam T Element type.
+		//! \tparam TCmpFunc Strict weak ordering predicate: true when \a lhs has lower priority than \a rhs.
+		//! \param pData Contiguous storage to heapify.
+		//! \param cnt Number of elements in \a pData.
+		//! \param cmpFunc Ordering predicate.
+		template <typename T, typename TCmpFunc>
+		GAIA_FORCEINLINE void make_heap(T* pData, size_t cnt, TCmpFunc cmpFunc) {
+			if GAIA_UNLIKELY (cnt <= 1U)
+				return;
+			GAIA_ASSERT(pData != nullptr);
+			for (size_t idx = cnt >> 1; idx > 0U;) {
+				--idx;
+				detail::heap_sift_down_top_down(pData, detail::HeapSiftRange{idx, cnt}, cmpFunc);
+			}
+		}
+
+		//! Establishes a binary max-heap over all elements of \a c in O(N) time.
+		//! \tparam C Contiguous Gaia container exposing `data()` and `size()`.
+		//! \tparam TCmpFunc Strict weak ordering predicate.
+		//! \param c Container to heapify.
+		//! \param cmpFunc Ordering predicate.
+		template <typename C, typename TCmpFunc>
+		GAIA_FORCEINLINE void make_heap(C& c, TCmpFunc cmpFunc) {
+			make_heap(c.data(), c.size(), cmpFunc);
+		}
 	} // namespace core
 } // namespace gaia

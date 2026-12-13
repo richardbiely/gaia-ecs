@@ -4454,3 +4454,98 @@ TEST_CASE("paged_ilist - iterates only live items across pages") {
 	CHECK(list.has(handles[1]));
 	CHECK(list.try_get(handles[1].id()) != nullptr);
 }
+
+TEST_CASE("Core - Binary heap (make_heap, push_heap, pop_heap)") {
+	const auto less = [](uint32_t a, uint32_t b) {
+		return a < b;
+	};
+	const auto greater = [](uint32_t a, uint32_t b) {
+		return a > b;
+	};
+	const auto checkHeapInvariant = [](const cnt::darray<uint32_t>& h, auto cmp) {
+		for (uint32_t i = 1; i < h.size(); ++i) {
+			const uint32_t parent = (i - 1U) >> 1;
+			CHECK_FALSE(cmp(h[parent], h[i]));
+		}
+	};
+
+	// Edge sizes 0..33: push_heap + pop_heap and make_heap + pop_heap for both min- and max-heaps.
+	for (uint32_t n = 0; n <= 33; ++n) {
+		cnt::darray<uint32_t> vals;
+		vals.reserve(n);
+		uint32_t seed = 0x9E3779B9U ^ (n * 2654435761U);
+		GAIA_FOR(n) {
+			seed ^= seed << 13;
+			seed ^= seed >> 17;
+			seed ^= seed << 5;
+			vals.push_back(seed % (n > 4 ? n / 2 : 5)); // includes duplicates
+		}
+
+		cnt::darray<uint32_t> sorted = vals;
+		core::sort(sorted, less);
+
+		// Max-heap via push_heap
+		cnt::darray<uint32_t> maxHeap;
+		for (uint32_t v: vals) {
+			maxHeap.push_back(v);
+			core::push_heap(maxHeap, less);
+			checkHeapInvariant(maxHeap, less);
+		}
+		for (uint32_t k = n; k > 0; --k) {
+			core::pop_heap(maxHeap, less);
+			CHECK(maxHeap.back() == sorted[k - 1U]);
+			maxHeap.pop_back();
+			checkHeapInvariant(maxHeap, less);
+		}
+
+		// Min-heap via make_heap + interleaved push/pop
+		cnt::darray<uint32_t> minHeap = vals;
+		core::make_heap(minHeap, greater);
+		checkHeapInvariant(minHeap, greater);
+		for (uint32_t k = 0; k < n; ++k) {
+			core::pop_heap(minHeap, greater);
+			CHECK(minHeap.back() == sorted[k]);
+			minHeap.pop_back();
+			checkHeapInvariant(minHeap, greater);
+		}
+	}
+
+	// Larger pseudo-random stress + move-only type verification.
+	struct MoveOnlyKey {
+		uint32_t key = 0;
+		MoveOnlyKey() = default;
+		explicit MoveOnlyKey(uint32_t k): key(k) {}
+		MoveOnlyKey(const MoveOnlyKey&) = delete;
+		MoveOnlyKey& operator=(const MoveOnlyKey&) = delete;
+		MoveOnlyKey(MoveOnlyKey&& o) noexcept: key(o.key) {
+			o.key = UINT32_MAX;
+		}
+		MoveOnlyKey& operator=(MoveOnlyKey&& o) noexcept {
+			if (this != &o) {
+				key = o.key;
+				o.key = UINT32_MAX;
+			}
+			return *this;
+		}
+	};
+	constexpr uint32_t BigN = 1024;
+	cnt::darray<MoveOnlyKey> moveHeap;
+	moveHeap.reserve(BigN);
+	const auto keyGreater = [](const MoveOnlyKey& a, const MoveOnlyKey& b) {
+		return a.key > b.key;
+	};
+	uint32_t s = 0x12345678U;
+	GAIA_FOR(BigN) {
+		s = s * 1664525U + 1013904223U;
+		moveHeap.push_back(MoveOnlyKey{s & 0xFFFFU});
+	}
+	core::make_heap(moveHeap, keyGreater);
+	uint32_t prev = 0;
+	GAIA_FOR(BigN) {
+		core::pop_heap(moveHeap, keyGreater);
+		const uint32_t cur = moveHeap.back().key;
+		moveHeap.pop_back();
+		CHECK(cur >= prev);
+		prev = cur;
+	}
+}
