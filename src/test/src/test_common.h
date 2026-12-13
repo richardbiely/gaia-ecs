@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <thread>
 #include <type_traits>
 
 #define GAIA_ENABLE_HOOKS 1
@@ -28,6 +29,18 @@ GAIA_MSVC_WARNING_DISABLE(4100)
 #include <cstdio>
 #include <cstring>
 #include <memory>
+
+namespace doctest {
+	//! Stringifies std::thread::id without instantiating std::operator<<(basic_ostream&, std::thread::id).
+	//! Without <ostream>, doctest only forward-declares std::basic_ostream, which fails to instantiate under
+	//! Clang with libstdc++ 15.
+	template <>
+	struct StringMaker<std::thread::id> {
+		static String convert(const std::thread::id& value) {
+			return toString(std::hash<std::thread::id>{}(value));
+		}
+	};
+} // namespace doctest
 
 namespace rnd {
 	struct pseudo_random {
