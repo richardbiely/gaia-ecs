@@ -426,6 +426,24 @@ Functions</h2></td></tr>
 <tr class="memitem:a6b62bf25f4f2f296e24010948a07e988" id="r_a6b62bf25f4f2f296e24010948a07e988"><td class="memTemplParams" colspan="2">template&lt;typename C, typename TCmpFunc, typename TSwapFunc&gt; </td></tr>
 <tr class="memitem:a6b62bf25f4f2f296e24010948a07e988 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6b62bf25f4f2f296e24010948a07e988">sort</a> (C &amp;c, TCmpFunc cmpFunc, TSwapFunc swapFunc)</td></tr>
 <tr class="memdesc:a6b62bf25f4f2f296e24010948a07e988"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sorts all elements in <em class="arg">c</em> using <em class="arg">cmpFunc</em> and a custom swap callback.  <br /></td></tr>
+<tr class="memitem:a76a1e77cb0f9b1a793a318b62b438e30" id="r_a76a1e77cb0f9b1a793a318b62b438e30"><td class="memTemplParams" colspan="2">template&lt;typename T, typename TCmpFunc&gt; </td></tr>
+<tr class="memitem:a76a1e77cb0f9b1a793a318b62b438e30 template"><td class="memItemLeft" align="right" valign="top">GAIA_FORCEINLINE void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a76a1e77cb0f9b1a793a318b62b438e30">push_heap</a> (T *pData, size_t <a class="el" href="namespacegaia_1_1cnt.html">cnt</a>, TCmpFunc cmpFunc)</td></tr>
+<tr class="memdesc:a76a1e77cb0f9b1a793a318b62b438e30"><td class="mdescLeft">&#160;</td><td class="mdescRight">Inserts the last element of <span class="tt">[pData, pData + <a class="el" href="namespacegaia_1_1cnt.html">cnt</a>)</span> into the binary max-heap <span class="tt">[pData, pData + <a class="el" href="namespacegaia_1_1cnt.html">cnt</a> - 1)</span>. Uses single-move hole shifting for O(log N) comparisons and at most log2(N) + 2 moves.  <br /></td></tr>
+<tr class="memitem:a89b19c6852cfb50a9b9d29011907e01c" id="r_a89b19c6852cfb50a9b9d29011907e01c"><td class="memTemplParams" colspan="2">template&lt;typename C, typename TCmpFunc&gt; </td></tr>
+<tr class="memitem:a89b19c6852cfb50a9b9d29011907e01c template"><td class="memItemLeft" align="right" valign="top">GAIA_FORCEINLINE void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a89b19c6852cfb50a9b9d29011907e01c">push_heap</a> (C &amp;c, TCmpFunc cmpFunc)</td></tr>
+<tr class="memdesc:a89b19c6852cfb50a9b9d29011907e01c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Inserts the last element of <em class="arg">c</em> into the binary max-heap formed by the preceding elements.  <br /></td></tr>
+<tr class="memitem:af682fee01944b3ec6a6101799449648e" id="r_af682fee01944b3ec6a6101799449648e"><td class="memTemplParams" colspan="2">template&lt;typename T, typename TCmpFunc&gt; </td></tr>
+<tr class="memitem:af682fee01944b3ec6a6101799449648e template"><td class="memItemLeft" align="right" valign="top">GAIA_FORCEINLINE void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af682fee01944b3ec6a6101799449648e">pop_heap</a> (T *pData, size_t <a class="el" href="namespacegaia_1_1cnt.html">cnt</a>, TCmpFunc cmpFunc)</td></tr>
+<tr class="memdesc:af682fee01944b3ec6a6101799449648e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Moves the highest-priority root element of <span class="tt">[pData, pData + <a class="el" href="namespacegaia_1_1cnt.html">cnt</a>)</span> to <span class="tt">pData[<a class="el" href="namespacegaia_1_1cnt.html">cnt</a> - 1]</span> and restores the binary max-heap invariant on <span class="tt">[pData, pData + <a class="el" href="namespacegaia_1_1cnt.html">cnt</a> - 1)</span> using Floyd's bottom-up sift-down.  <br /></td></tr>
+<tr class="memitem:aca8df2d7556fd83bd634690acf989457" id="r_aca8df2d7556fd83bd634690acf989457"><td class="memTemplParams" colspan="2">template&lt;typename C, typename TCmpFunc&gt; </td></tr>
+<tr class="memitem:aca8df2d7556fd83bd634690acf989457 template"><td class="memItemLeft" align="right" valign="top">GAIA_FORCEINLINE void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aca8df2d7556fd83bd634690acf989457">pop_heap</a> (C &amp;c, TCmpFunc cmpFunc)</td></tr>
+<tr class="memdesc:aca8df2d7556fd83bd634690acf989457"><td class="mdescLeft">&#160;</td><td class="mdescRight">Moves the root element of <em class="arg">c</em> to <span class="tt">c.back()</span> and restores the heap on the preceding elements.  <br /></td></tr>
+<tr class="memitem:a3889cfb7c314d4949077c369c315f1c8" id="r_a3889cfb7c314d4949077c369c315f1c8"><td class="memTemplParams" colspan="2">template&lt;typename T, typename TCmpFunc&gt; </td></tr>
+<tr class="memitem:a3889cfb7c314d4949077c369c315f1c8 template"><td class="memItemLeft" align="right" valign="top">GAIA_FORCEINLINE void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3889cfb7c314d4949077c369c315f1c8">make_heap</a> (T *pData, size_t <a class="el" href="namespacegaia_1_1cnt.html">cnt</a>, TCmpFunc cmpFunc)</td></tr>
+<tr class="memdesc:a3889cfb7c314d4949077c369c315f1c8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Establishes a binary max-heap over <span class="tt">[pData, pData + <a class="el" href="namespacegaia_1_1cnt.html">cnt</a>)</span> in O(N) time.  <br /></td></tr>
+<tr class="memitem:ac70fef516a0c36a40a76c00bc6a8595a" id="r_ac70fef516a0c36a40a76c00bc6a8595a"><td class="memTemplParams" colspan="2">template&lt;typename C, typename TCmpFunc&gt; </td></tr>
+<tr class="memitem:ac70fef516a0c36a40a76c00bc6a8595a template"><td class="memItemLeft" align="right" valign="top">GAIA_FORCEINLINE void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac70fef516a0c36a40a76c00bc6a8595a">make_heap</a> (C &amp;c, TCmpFunc cmpFunc)</td></tr>
+<tr class="memdesc:ac70fef516a0c36a40a76c00bc6a8595a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Establishes a binary max-heap over all elements of <em class="arg">c</em> in O(N) time.  <br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-var-members" class="groupheader"><a id="var-members" name="var-members"></a>
 Variables</h2></td></tr>
@@ -2904,6 +2922,90 @@ template&lt;typename T&gt; </div>
 
 </div>
 </div>
+<a id="ac70fef516a0c36a40a76c00bc6a8595a" name="ac70fef516a0c36a40a76c00bc6a8595a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac70fef516a0c36a40a76c00bc6a8595a">&#9670;&#160;</a></span>make_heap() <span class="overload">[1/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;typename C, typename TCmpFunc&gt; </div>
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_FORCEINLINE void gaia::core::make_heap </td>
+          <td>(</td>
+          <td class="paramtype">C &amp;</td>          <td class="paramname"><span class="paramname"><em>c</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">TCmpFunc</td>          <td class="paramname"><span class="paramname"><em>cmpFunc</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Establishes a binary max-heap over all elements of <em class="arg">c</em> in O(N) time. </p>
+<dl class="tparams"><dt>Template Parameters</dt><dd>
+  <table class="tparams">
+    <tr><td class="paramname">C</td><td>Contiguous Gaia container exposing <span class="tt">data()</span> and <span class="tt">size()</span>. </td></tr>
+    <tr><td class="paramname">TCmpFunc</td><td>Strict weak ordering predicate. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">c</td><td>Container to heapify. </td></tr>
+    <tr><td class="paramname">cmpFunc</td><td>Ordering predicate. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a3889cfb7c314d4949077c369c315f1c8" name="a3889cfb7c314d4949077c369c315f1c8"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3889cfb7c314d4949077c369c315f1c8">&#9670;&#160;</a></span>make_heap() <span class="overload">[2/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;typename T, typename TCmpFunc&gt; </div>
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_FORCEINLINE void gaia::core::make_heap </td>
+          <td>(</td>
+          <td class="paramtype">T *</td>          <td class="paramname"><span class="paramname"><em>pData</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t</td>          <td class="paramname"><span class="paramname"><em>cnt</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">TCmpFunc</td>          <td class="paramname"><span class="paramname"><em>cmpFunc</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Establishes a binary max-heap over <span class="tt">[pData, pData + <a class="el" href="namespacegaia_1_1cnt.html">cnt</a>)</span> in O(N) time. </p>
+<dl class="tparams"><dt>Template Parameters</dt><dd>
+  <table class="tparams">
+    <tr><td class="paramname">T</td><td>Element type. </td></tr>
+    <tr><td class="paramname">TCmpFunc</td><td>Strict weak ordering predicate: true when <em class="arg">lhs</em> has lower priority than <em class="arg">rhs</em>. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">pData</td><td>Contiguous storage to heapify. </td></tr>
+    <tr><td class="paramname">cnt</td><td>Number of elements in <em class="arg">pData</em>. </td></tr>
+    <tr><td class="paramname">cmpFunc</td><td>Ordering predicate. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
 <a id="a58d0ad07e1e47d1ec47714a6086265b0" name="a58d0ad07e1e47d1ec47714a6086265b0"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a58d0ad07e1e47d1ec47714a6086265b0">&#9670;&#160;</a></span>operator+()</h2>
 
@@ -2949,6 +3051,174 @@ template&lt;typename It, typename Diff&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Offset iterator. </dd></dl>
+
+</div>
+</div>
+<a id="aca8df2d7556fd83bd634690acf989457" name="aca8df2d7556fd83bd634690acf989457"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aca8df2d7556fd83bd634690acf989457">&#9670;&#160;</a></span>pop_heap() <span class="overload">[1/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;typename C, typename TCmpFunc&gt; </div>
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_FORCEINLINE void gaia::core::pop_heap </td>
+          <td>(</td>
+          <td class="paramtype">C &amp;</td>          <td class="paramname"><span class="paramname"><em>c</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">TCmpFunc</td>          <td class="paramname"><span class="paramname"><em>cmpFunc</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Moves the root element of <em class="arg">c</em> to <span class="tt">c.back()</span> and restores the heap on the preceding elements. </p>
+<dl class="tparams"><dt>Template Parameters</dt><dd>
+  <table class="tparams">
+    <tr><td class="paramname">C</td><td>Contiguous Gaia container exposing <span class="tt">data()</span> and <span class="tt">size()</span>. </td></tr>
+    <tr><td class="paramname">TCmpFunc</td><td>Strict weak ordering predicate. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">c</td><td>Container holding the heap. </td></tr>
+    <tr><td class="paramname">cmpFunc</td><td>Ordering predicate. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="af682fee01944b3ec6a6101799449648e" name="af682fee01944b3ec6a6101799449648e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af682fee01944b3ec6a6101799449648e">&#9670;&#160;</a></span>pop_heap() <span class="overload">[2/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;typename T, typename TCmpFunc&gt; </div>
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_FORCEINLINE void gaia::core::pop_heap </td>
+          <td>(</td>
+          <td class="paramtype">T *</td>          <td class="paramname"><span class="paramname"><em>pData</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t</td>          <td class="paramname"><span class="paramname"><em>cnt</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">TCmpFunc</td>          <td class="paramname"><span class="paramname"><em>cmpFunc</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Moves the highest-priority root element of <span class="tt">[pData, pData + <a class="el" href="namespacegaia_1_1cnt.html">cnt</a>)</span> to <span class="tt">pData[<a class="el" href="namespacegaia_1_1cnt.html">cnt</a> - 1]</span> and restores the binary max-heap invariant on <span class="tt">[pData, pData + <a class="el" href="namespacegaia_1_1cnt.html">cnt</a> - 1)</span> using Floyd's bottom-up sift-down. </p>
+<dl class="tparams"><dt>Template Parameters</dt><dd>
+  <table class="tparams">
+    <tr><td class="paramname">T</td><td>Element type. </td></tr>
+    <tr><td class="paramname">TCmpFunc</td><td>Strict weak ordering predicate: true when <em class="arg">lhs</em> has lower priority than <em class="arg">rhs</em>. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">pData</td><td>Contiguous heap storage. </td></tr>
+    <tr><td class="paramname">cnt</td><td>Element count before removal. </td></tr>
+    <tr><td class="paramname">cmpFunc</td><td>Ordering predicate. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a89b19c6852cfb50a9b9d29011907e01c" name="a89b19c6852cfb50a9b9d29011907e01c"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a89b19c6852cfb50a9b9d29011907e01c">&#9670;&#160;</a></span>push_heap() <span class="overload">[1/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;typename C, typename TCmpFunc&gt; </div>
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_FORCEINLINE void gaia::core::push_heap </td>
+          <td>(</td>
+          <td class="paramtype">C &amp;</td>          <td class="paramname"><span class="paramname"><em>c</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">TCmpFunc</td>          <td class="paramname"><span class="paramname"><em>cmpFunc</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Inserts the last element of <em class="arg">c</em> into the binary max-heap formed by the preceding elements. </p>
+<dl class="tparams"><dt>Template Parameters</dt><dd>
+  <table class="tparams">
+    <tr><td class="paramname">C</td><td>Contiguous Gaia container exposing <span class="tt">data()</span> and <span class="tt">size()</span>. </td></tr>
+    <tr><td class="paramname">TCmpFunc</td><td>Strict weak ordering predicate. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">c</td><td>Container holding the heap plus the newly appended element at <span class="tt">c.back()</span>. </td></tr>
+    <tr><td class="paramname">cmpFunc</td><td>Ordering predicate. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a76a1e77cb0f9b1a793a318b62b438e30" name="a76a1e77cb0f9b1a793a318b62b438e30"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a76a1e77cb0f9b1a793a318b62b438e30">&#9670;&#160;</a></span>push_heap() <span class="overload">[2/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;typename T, typename TCmpFunc&gt; </div>
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_FORCEINLINE void gaia::core::push_heap </td>
+          <td>(</td>
+          <td class="paramtype">T *</td>          <td class="paramname"><span class="paramname"><em>pData</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">size_t</td>          <td class="paramname"><span class="paramname"><em>cnt</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">TCmpFunc</td>          <td class="paramname"><span class="paramname"><em>cmpFunc</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Inserts the last element of <span class="tt">[pData, pData + <a class="el" href="namespacegaia_1_1cnt.html">cnt</a>)</span> into the binary max-heap <span class="tt">[pData, pData + <a class="el" href="namespacegaia_1_1cnt.html">cnt</a> - 1)</span>. Uses single-move hole shifting for O(log N) comparisons and at most log2(N) + 2 moves. </p>
+<dl class="tparams"><dt>Template Parameters</dt><dd>
+  <table class="tparams">
+    <tr><td class="paramname">T</td><td>Element type. </td></tr>
+    <tr><td class="paramname">TCmpFunc</td><td>Strict weak ordering predicate: true when <em class="arg">lhs</em> has lower priority than <em class="arg">rhs</em>. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">pData</td><td>Contiguous heap storage. </td></tr>
+    <tr><td class="paramname">cnt</td><td>Total element count including the newly appended tail element. </td></tr>
+    <tr><td class="paramname">cmpFunc</td><td>Ordering predicate. </td></tr>
+  </table>
+  </dd>
+</dl>
 
 </div>
 </div>

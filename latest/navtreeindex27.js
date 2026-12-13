@@ -1,5 +1,11 @@
 var NAVTREEINDEX27 =
 {
+"structgaia_1_1ecs_1_1QueryCtx_1_1Data_1_1LookupIdentity.html#a64c91a5355cb8de8e723fc58935cb62e":[9,0,0,2,97,0,1,2],
+"structgaia_1_1ecs_1_1QueryCtx_1_1Data_1_1LookupIdentity.html#a64c91a5355cb8de8e723fc58935cb62e":[10,0,0,2,97,0,1,2],
+"structgaia_1_1ecs_1_1QueryCtx_1_1Data_1_1LookupIdentity.html#add9b16e71e210c972b71e818059fa013":[9,0,0,2,97,0,1,1],
+"structgaia_1_1ecs_1_1QueryCtx_1_1Data_1_1LookupIdentity.html#add9b16e71e210c972b71e818059fa013":[10,0,0,2,97,0,1,1],
+"structgaia_1_1ecs_1_1QueryExecDesc.html":[9,0,0,2,85],
+"structgaia_1_1ecs_1_1QueryExecDesc.html":[10,0,0,2,85],
 "structgaia_1_1ecs_1_1QueryExecDesc.html#a356405bf4951a86c8f2dba0b2d9049c7":[9,0,0,2,85,3],
 "structgaia_1_1ecs_1_1QueryExecDesc.html#a356405bf4951a86c8f2dba0b2d9049c7":[10,0,0,2,85,3],
 "structgaia_1_1ecs_1_1QueryExecDesc.html#a5a84771d33fb555ad40dda6ef27410e8":[9,0,0,2,85,2],
@@ -243,11 +249,5 @@ var NAVTREEINDEX27 =
 "structgaia_1_1ecs_1_1RuntimeFieldMeta.html#aefdbe88c7c0122c94c869d3e8360389c":[9,0,0,2,25,5],
 "structgaia_1_1ecs_1_1RuntimeFieldMeta.html#aefdbe88c7c0122c94c869d3e8360389c":[10,0,0,2,25,5],
 "structgaia_1_1ecs_1_1RuntimeFieldMeta.html#af2cf946238017cb656b9919d2b991775":[9,0,0,2,25,9],
-"structgaia_1_1ecs_1_1RuntimeFieldMeta.html#af2cf946238017cb656b9919d2b991775":[10,0,0,2,25,9],
-"structgaia_1_1ecs_1_1RuntimeFieldMeta.html#af5843fcd625de2b318d60455f2fa6b99":[9,0,0,2,25,1],
-"structgaia_1_1ecs_1_1RuntimeFieldMeta.html#af5843fcd625de2b318d60455f2fa6b99":[10,0,0,2,25,1],
-"structgaia_1_1ecs_1_1RuntimeOpaqueAdapter.html":[9,0,0,2,32],
-"structgaia_1_1ecs_1_1RuntimeOpaqueAdapter.html":[10,0,0,2,32],
-"structgaia_1_1ecs_1_1RuntimeOpaqueAdapter.html#a73567c5008b66b77bcb66a277ac0be17":[9,0,0,2,32,1],
-"structgaia_1_1ecs_1_1RuntimeOpaqueAdapter.html#a73567c5008b66b77bcb66a277ac0be17":[10,0,0,2,32,1]
+"structgaia_1_1ecs_1_1RuntimeFieldMeta.html#af2cf946238017cb656b9919d2b991775":[10,0,0,2,25,9]
 };
