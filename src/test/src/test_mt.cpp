@@ -4523,3 +4523,35 @@ TEST_CASE("ECS - Compiled ExecGraph supports Queries, Systems, Custom Tasks in P
 	CHECK(state.tagHits == 16U);
 	CHECK(state.mainThreadRuns == 2U);
 }
+
+TEST_CASE("ECS - World teardown and queries survive post-TLS process exit fallback") {
+	// Simulates a static-duration World being destroyed during exit() after main-thread
+	// thread_local destructors have already torn down ThreadQueryMatchScratch.
+	auto& tlsDestroyed = ecs::detail::thread_query_match_scratch_destroyed();
+	const bool prevDestroyed = tlsDestroyed;
+	struct Guard {
+		bool& flag;
+		bool prev;
+		~Guard() {
+			flag = prev;
+		}
+	} guard{tlsDestroyed, prevDestroyed};
+
+	{
+		ecs::World w;
+		const auto e = w.add();
+		w.add<Position>(e, {1.0f, 2.0f, 3.0f});
+		w.system().all<const Position>().on_each([](const Position&) {});
+
+		// Flip the post-TLS flag before teardown/query matching runs.
+		tlsDestroyed = true;
+
+		uint32_t matched = 0;
+		w.query().all<const Position>().each([&](const Position&) {
+			++matched;
+		});
+		CHECK(matched == 1U);
+		// World::~World() -> teardown() -> systems_done() -> query_match_scratch_acquire()
+		// must use World-owned fallback storage cleanly without touching destroyed TLS.
+	}
+}

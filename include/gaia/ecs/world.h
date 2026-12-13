@@ -730,6 +730,11 @@ namespace gaia {
 			ComponentCache m_compCache;
 			//! Cache of queries
 			QueryCache m_queryCache;
+			//! Fallback reentrant query-match scratch stack used only during process teardown after
+			//! thread-local scratch has already been destroyed (e.g. static World destruction in exit()).
+			cnt::darray<QueryMatchScratch*> m_queryMatchScratchStack;
+			//! Active depth into m_queryMatchScratchStack during post-TLS teardown fallback.
+			uint32_t m_queryMatchScratchDepth = 0;
 			//! A map of [Query*, Buffer].
 			//! Contains serialization buffers used by queries during their initialization.
 			//! Kept here because it's only necessary for query initialization and would just
@@ -912,6 +917,15 @@ namespace gaia {
 			detail::SystemScheduleScratch m_systemScheduleScratch;
 			//! Scheduler used by ECS parallel query/system runtime paths.
 			Sched m_sched{};
+			//! Per-thread entity-visit stamp scratch so concurrent wildcard traversals never race on World.
+			struct EntityVisitScratch {
+				cnt::darray<uint64_t> stamps;
+				uint64_t stamp = 0;
+			};
+			//! Fallback entity-visit scratch used only during process teardown after TLS destruction.
+			mutable EntityVisitScratch m_entityVisitScratch;
+			//! Fallback relation-traversal scratch used only during process teardown after TLS destruction.
+			mutable cnt::darray<Entity> m_frozenRelScratchFallback;
 
 #if GAIA_USE_SAFE_ENTITY
 			//! Depth of chunk operations that can run component destructors, see CompDtorScope.
@@ -9098,15 +9112,30 @@ namespace gaia {
 				}
 			}
 
+			//! Tracks whether the calling thread's frozen relation scratch has been destroyed during thread/process teardown.
+			static bool& frozen_rel_scratch_destroyed() {
+				static thread_local bool destroyed = false;
+				return destroyed;
+			}
+
 			//! Thread-local scratch ring used for relation traversal cache misses while the World is frozen.
 			//! Avoids mutating shared World traversal maps from concurrent reader threads.
-			static cnt::darray<Entity>& frozen_rel_scratch(uint32_t kind) {
+			//! \param kind Traversal cache bucket index in [0, 6).
+			//! \return Cleared scratch buffer for the caller.
+			cnt::darray<Entity>& frozen_rel_scratch(uint32_t kind) const {
 				constexpr uint32_t KindCount = 6;
 				constexpr uint32_t RingSize = 4;
 				GAIA_ASSERT(kind < KindCount);
+				if GAIA_UNLIKELY (frozen_rel_scratch_destroyed()) {
+					m_frozenRelScratchFallback.clear();
+					return m_frozenRelScratchFallback;
+				}
 				struct Scratch {
 					cnt::darray<Entity> bufs[KindCount][RingSize];
 					uint32_t cursor[KindCount]{};
+					~Scratch() {
+						frozen_rel_scratch_destroyed() = true;
+					}
 				};
 				static thread_local Scratch s;
 				auto& out = s.bufs[kind][(s.cursor[kind]++) & (RingSize - 1U)];
@@ -9818,14 +9847,25 @@ namespace gaia {
 			}
 
 		private:
-			//! Per-thread entity-visit stamp scratch so concurrent wildcard traversals never race on World.
-			struct EntityVisitScratch {
-				cnt::darray<uint64_t> stamps;
-				uint64_t stamp = 0;
+			//! Tracks whether the calling thread's entity-visit scratch has been destroyed during thread/process teardown.
+			static bool& entity_visit_scratch_destroyed() {
+				static thread_local bool destroyed = false;
+				return destroyed;
+			}
+
+			//! Thread-local wrapper that marks TLS destruction on thread exit.
+			struct ThreadEntityVisitScratch: EntityVisitScratch {
+				~ThreadEntityVisitScratch() {
+					entity_visit_scratch_destroyed() = true;
+				}
 			};
 
-			static EntityVisitScratch& entity_visit_scratch() {
-				static thread_local EntityVisitScratch s;
+			//! Returns the calling thread's entity-visit scratch, falling back to World storage after TLS destruction.
+			//! \return Scratch storage reference.
+			EntityVisitScratch& entity_visit_scratch() const {
+				if GAIA_UNLIKELY (entity_visit_scratch_destroyed())
+					return m_entityVisitScratch;
+				static thread_local ThreadEntityVisitScratch s;
 				return s;
 			}
 
@@ -11036,6 +11076,14 @@ namespace gaia {
 					m_entityToArchetypeMap = {};
 					m_entityToArchetypeMapVersions = {};
 					m_queryCache.clear();
+					for (auto* pScratch: m_queryMatchScratchStack) {
+						if (pScratch != nullptr) {
+							pScratch->~QueryMatchScratch();
+							mem::AllocHelper::free(pScratch);
+						}
+					}
+					m_queryMatchScratchStack = {};
+					m_queryMatchScratchDepth = 0;
 					m_querySerMap = {};
 					m_nextQuerySerId = 0;
 				}
@@ -16067,9 +16115,19 @@ namespace gaia {
 				QuerySerBuffer buffer;
 			};
 
+			//! Tracks whether the calling thread's frozen query serialization store has been destroyed during teardown.
+			static bool& frozen_query_ser_store_destroyed() {
+				static thread_local bool destroyed = false;
+				return destroyed;
+			}
+
 			struct FrozenQuerySerStore {
 				cnt::darray<FrozenQuerySerEntry> entries;
 				uint32_t nextId = 0;
+
+				~FrozenQuerySerStore() {
+					frozen_query_ser_store_destroyed() = true;
+				}
 			};
 
 			static FrozenQuerySerStore& frozen_query_ser_store() {
@@ -16086,7 +16144,7 @@ namespace gaia {
 			//! \return Serialization buffer associated with \a serId.
 			QuerySerBuffer& query_buffer(QueryId& serId) {
 				const bool useFrozenStore =
-						(serId == QueryIdBad) ? m_frozen : ((serId & FrozenQuerySerBit) != 0);
+						!frozen_query_ser_store_destroyed() && ((serId == QueryIdBad) ? m_frozen : ((serId & FrozenQuerySerBit) != 0));
 				if GAIA_UNLIKELY (useFrozenStore) {
 					auto& store = frozen_query_ser_store();
 					if GAIA_UNLIKELY (serId == QueryIdBad) {
@@ -16142,13 +16200,15 @@ namespace gaia {
 			//! \param serId Query serialization id reset to QueryIdBad on return.
 			void query_buffer_reset(QueryId& serId) {
 				if GAIA_UNLIKELY (serId != QueryIdBad && (serId & FrozenQuerySerBit) != 0) {
-					auto& store = frozen_query_ser_store();
-					for (uint32_t i = 0; i < store.entries.size(); ++i) {
-						if (store.entries[i].id == serId) {
-							if (i + 1 < store.entries.size())
-								store.entries[i] = GAIA_MOV(store.entries.back());
-							store.entries.pop_back();
-							break;
+					if (!frozen_query_ser_store_destroyed()) {
+						auto& store = frozen_query_ser_store();
+						for (uint32_t i = 0; i < store.entries.size(); ++i) {
+							if (store.entries[i].id == serId) {
+								if (i + 1 < store.entries.size())
+									store.entries[i] = GAIA_MOV(store.entries.back());
+								store.entries.pop_back();
+								break;
+							}
 						}
 					}
 					serId = QueryIdBad;
@@ -17812,11 +17872,21 @@ namespace gaia {
 		}
 
 		namespace detail {
+			//! Tracks whether the calling thread's ThreadQueryMatchScratch has already been destroyed during teardown.
+			//! Static World instances destroyed during exit() run after main-thread thread_local destructors, so
+			//! query_match_scratch_acquire/release fall back to World-owned storage once this flag is set.
+			inline bool& thread_query_match_scratch_destroyed() {
+				static thread_local bool destroyed = false;
+				return destroyed;
+			}
+
+			//! Thread-local reentrant stack of QueryMatchScratch frames.
 			struct ThreadQueryMatchScratch {
 				cnt::darray<QueryMatchScratch*> stack;
 				uint32_t depth = 0;
 
 				~ThreadQueryMatchScratch() {
+					thread_query_match_scratch_destroyed() = true;
 					for (auto* pScratch: stack) {
 						if (pScratch != nullptr) {
 							pScratch->~QueryMatchScratch();
@@ -17826,6 +17896,8 @@ namespace gaia {
 				}
 			};
 
+			//! Returns the calling thread's query-match scratch stack (valid while !thread_query_match_scratch_destroyed()).
+			//! \return Thread-local scratch stack reference.
 			inline ThreadQueryMatchScratch& thread_query_match_scratch() {
 				static thread_local ThreadQueryMatchScratch s;
 				return s;
@@ -17836,9 +17908,22 @@ namespace gaia {
 		//! Stored thread-locally so concurrent uquery() and disjoint query matching never race on World.
 		//! Allocates via AllocHelper rather than SmallBlockAllocator so thread-local scratch neither holds
 		//! SmallBlockAllocator pages across World lifetimes nor depends on SmallBlockAllocator at thread exit.
-		//! \param world Owning world (unused; kept for signature compatibility).
+		//! Falls back to World-owned scratch if invoked during process teardown after TLS destruction.
+		//! \param world Owning world (used for post-TLS teardown fallback).
 		//! \return Scratch storage reference.
-		inline QueryMatchScratch& query_match_scratch_acquire([[maybe_unused]] World& world) {
+		inline QueryMatchScratch& query_match_scratch_acquire(World& world) {
+			if GAIA_UNLIKELY (detail::thread_query_match_scratch_destroyed()) {
+				if (world.m_queryMatchScratchDepth == world.m_queryMatchScratchStack.size()) {
+					auto* pScratch = mem::AllocHelper::alloc<QueryMatchScratch>(1);
+					::new (pScratch) QueryMatchScratch();
+					world.m_queryMatchScratchStack.push_back(pScratch);
+				}
+
+				auto& scratch = *world.m_queryMatchScratchStack[world.m_queryMatchScratchDepth++];
+				scratch.clear_temporary_matches();
+				return scratch;
+			}
+
 			auto& tls = detail::thread_query_match_scratch();
 			if (tls.depth == tls.stack.size()) {
 				auto* pScratch = mem::AllocHelper::alloc<QueryMatchScratch>(1);
@@ -17852,9 +17937,19 @@ namespace gaia {
 		}
 
 		//! Releases previously acquired query-match scratch storage.
-		//! \param world Owning world (unused; kept for signature compatibility).
+		//! \param world Owning world (used for post-TLS teardown fallback).
 		//! \param keepStamps Whether stamp buffers should be preserved.
-		inline void query_match_scratch_release([[maybe_unused]] World& world, bool keepStamps) {
+		inline void query_match_scratch_release(World& world, bool keepStamps) {
+			if GAIA_UNLIKELY (detail::thread_query_match_scratch_destroyed()) {
+				GAIA_ASSERT(world.m_queryMatchScratchDepth > 0);
+				auto& scratch = *world.m_queryMatchScratchStack[--world.m_queryMatchScratchDepth];
+				if (keepStamps)
+					scratch.clear_temporary_matches_keep_stamps();
+				else
+					scratch.clear_temporary_matches();
+				return;
+			}
+
 			auto& tls = detail::thread_query_match_scratch();
 			GAIA_ASSERT(tls.depth > 0);
 			auto& scratch = *tls.stack[--tls.depth];
