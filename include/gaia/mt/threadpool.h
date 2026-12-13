@@ -69,6 +69,36 @@ namespace gaia {
 		namespace detail {
 			//! Worker context for threads allocated by our thread pool
 			inline thread_local ThreadCtx* tl_workerCtx;
+
+			//! Stack-backed temporary JobHandle buffer that spills to AllocHelper only for large batches.
+			//! Avoids large alloca() frames on worker threads with smaller default stacks.
+			template <uint32_t InlineCap = 256>
+			class TempJobHandles {
+				JobHandle m_inline[InlineCap];
+				JobHandle* m_ptr = m_inline;
+				uint32_t m_count = 0;
+
+			public:
+				explicit TempJobHandles(uint32_t count): m_count(count) {
+					if GAIA_UNLIKELY (count > InlineCap)
+						m_ptr = mem::AllocHelper::alloc<JobHandle>(count);
+				}
+
+				~TempJobHandles() {
+					if GAIA_UNLIKELY (m_ptr != m_inline)
+						mem::AllocHelper::free(m_ptr);
+				}
+
+				TempJobHandles(const TempJobHandles&) = delete;
+				TempJobHandles& operator=(const TempJobHandles&) = delete;
+
+				GAIA_NODISCARD JobHandle* data() {
+					return m_ptr;
+				}
+				GAIA_NODISCARD uint32_t size() const {
+					return m_count;
+				}
+			};
 		} // namespace detail
 
 		GAIA_MSVC_WARNING_PUSH()
@@ -78,21 +108,22 @@ namespace gaia {
 		class GAIA_API ThreadPool final {
 			friend class JobManager;
 
-			//! Maximum number of worker threads of a given priority we can create.
-			//! TODO: The current implementation puts a hard limit on the number
-			//!       of workers. In the future consider revisiting this because
-			//!       the number of CPU cores is only going to increase.
-			static constexpr uint32_t MaxWorkers = JobState::DEP_BITS;
+			//! Maximum total execution contexts supported (main + frame workers + background workers).
+			static constexpr uint32_t MaxWorkers = 1024;
 
 			//! ID of the main thread
 			std::thread::id m_mainThreadId;
 
 			//! When true the pool is supposed to finish all work and terminate all threads
 			std::atomic_bool m_stop{};
-			//! Array of worker threads
-			cnt::sarray_ext<GAIA_THREAD, MaxWorkers> m_workers;
-			//! Array of data associated with workers
-			alignas(128) cnt::sarray_ext<ThreadCtx, MaxWorkers> m_workersCtx;
+			//! Dynamically allocated array of worker threads (size = m_workersArrCnt)
+			GAIA_THREAD* m_workers = nullptr;
+			uint32_t m_workersArrCnt = 0;
+			//! Dynamically allocated cache-line-aligned array of worker contexts (size = m_workersCtxCnt)
+			ThreadCtx* m_workersCtx = nullptr;
+			uint32_t m_workersCtxCnt = 0;
+			//! Optional lifecycle callbacks invoked on each spawned worker thread
+			WorkerHooks m_workerHooks{};
 			//! Global job queue
 			MpmcQueue<JobHandle, 1024> m_jobQueue[JobPriorityCnt];
 			//! Global queue for background jobs that may span multiple frames.
@@ -113,16 +144,19 @@ namespace gaia {
 			//! Semaphore controlling if background worker threads are allowed to run
 			SemaphoreFast m_semBackground;
 
-			//! Futex counter
-			std::atomic_uint32_t m_blockedInWorkUntil;
+			//! Number of threads currently inside the blocking phase of wait().
+			//! Forms a Dekker pair with JobManager::finalize() and process() so completion has zero
+			//! mutex/futex overhead when no thread is sleeping in wait().
+			alignas(128) std::atomic_uint32_t m_waiterCount{0};
+			//! Monotonic futex generation bumped whenever a waiter should re-check completion/work.
+			std::atomic_uint32_t m_waitEventGen{0};
 
 			//! Manager for internal jobs
 			JobManager m_jobManager;
 			//! Job allocation mutex
-			//! \note Job creation is expected from the main thread. Freeing can happen from any thread,
-			//! so allocation metadata remains locked.
+			//! \note Job creation and freeing can happen from any thread, so allocation metadata remains locked.
 			//! \note Job storage uses a fixed page table for the full handle range, so adding a job while
-			//! unrelated background jobs are running does not move existing job containers.
+			//! unrelated jobs are running does not move existing job containers.
 			GAIA_PROF_MUTEX(SpinLock, m_jobAllocMtx);
 
 #if GAIA_ECS_TEST_HOOKS
@@ -143,6 +177,55 @@ namespace gaia {
 			}
 
 		private:
+			void free_worker_storage() {
+				if (m_workers != nullptr) {
+					GAIA_FOR(m_workersArrCnt) m_workers[i].~GAIA_THREAD();
+					mem::AllocHelper::free(m_workers);
+					m_workers = nullptr;
+					m_workersArrCnt = 0;
+				}
+				if (m_workersCtx != nullptr) {
+					GAIA_FOR(m_workersCtxCnt) m_workersCtx[i].~ThreadCtx();
+					mem::AllocHelper::free_alig(m_workersCtx);
+					m_workersCtx = nullptr;
+					m_workersCtxCnt = 0;
+				}
+			}
+
+			void alloc_worker_storage(uint32_t totalCtxCnt) {
+				GAIA_ASSERT(totalCtxCnt >= 1U);
+				free_worker_storage();
+
+				m_workersCtx = mem::AllocHelper::alloc_alig<ThreadCtx>(alignof(ThreadCtx), totalCtxCnt);
+				GAIA_FOR(totalCtxCnt) new (&m_workersCtx[i]) ThreadCtx();
+				m_workersCtxCnt = totalCtxCnt;
+
+				const uint32_t threadCnt = totalCtxCnt - 1U;
+				if (threadCnt != 0) {
+					m_workers = mem::AllocHelper::alloc<GAIA_THREAD>(threadCnt);
+					GAIA_FOR(threadCnt) new (&m_workers[i]) GAIA_THREAD();
+					m_workersArrCnt = threadCnt;
+				}
+			}
+
+			void notify_waiters() {
+				if GAIA_UNLIKELY (m_waiterCount.load(std::memory_order_seq_cst) != 0) {
+					m_waitEventGen.fetch_add(1, std::memory_order_acq_rel);
+					Futex::wake(&m_waitEventGen, detail::WaitMaskAll);
+				}
+			}
+
+			GAIA_NODISCARD static uint32_t calc_par_group_size(uint32_t itemsToProcess, uint32_t cntWorkers) {
+				const uint32_t workers = core::get_max(1U, cntWorkers);
+				uint32_t targetTasks = workers;
+				if (itemsToProcess > workers * 8U)
+					targetTasks = workers * 4U;
+				else if (itemsToProcess > workers * 2U)
+					targetTasks = workers * 2U;
+				const uint32_t groupSize = itemsToProcess / targetTasks + (itemsToProcess % targetTasks != 0U ? 1U : 0U);
+				return core::get_max(1U, groupSize);
+			}
+
 			ThreadPool() {
 				m_stop.store(false);
 
@@ -172,12 +255,13 @@ namespace gaia {
 
 			~ThreadPool() {
 				reset();
+				free_worker_storage();
 			}
 
 			//! Make the calling thread the effective main thread from the thread pool perspective
 			void make_main_thread() {
 				m_mainThreadId = std::this_thread::get_id();
-				if (!m_workersCtx.empty())
+				if (m_workersCtxCnt != 0)
 					detail::tl_workerCtx = &m_workersCtx[0];
 			}
 
@@ -191,6 +275,68 @@ namespace gaia {
 			//! \return Spawned background worker count.
 			GAIA_NODISCARD uint32_t background_workers() const {
 				return m_backgroundWorkersCnt;
+			}
+
+			//! Returns total execution contexts in the pool (main thread + frame workers + background workers).
+			//! Dense worker indices returned by worker_idx() lie in [0, total_workers()).
+			//! \return Total execution context count.
+			GAIA_NODISCARD uint32_t total_workers() const {
+				return 1U + m_frameWorkersCnt + m_backgroundWorkersCnt;
+			}
+
+			//! Returns the dense worker index of the calling thread.
+			//! \return 0 for the effective main thread, 1..total_workers()-1 for spawned pool workers,
+			//!         or BadWorkerIdx for external threads.
+			GAIA_NODISCARD uint32_t worker_idx() const {
+				const auto* ctx = detail::tl_workerCtx;
+				if (ctx != nullptr && ctx->tp == this)
+					return ctx->workerIdx;
+				return main_thread() ? 0U : BadWorkerIdx;
+			}
+
+			//! Returns whether the calling thread is the effective main thread of this pool.
+			//! \return True on the effective main thread; false otherwise.
+			GAIA_NODISCARD bool is_main_thread() const {
+				return main_thread();
+			}
+
+			//! Returns whether the calling thread is a spawned worker thread of this pool.
+			//! \return True on a spawned pool worker thread; false on the main thread or external threads.
+			GAIA_NODISCARD bool is_worker_thread() const {
+				const auto* ctx = detail::tl_workerCtx;
+				return ctx != nullptr && ctx->tp == this && ctx->workerIdx != 0;
+			}
+
+			//! Installs optional lifecycle callbacks invoked on each spawned worker thread.
+			//! If worker threads are already running, they are cleanly stopped (invoking any previous onExit hook)
+			//! and recreated (invoking the new onStart hook).
+			//! \param hooks Lifecycle hooks to install.
+			//! \warning Must be called from the effective main thread. All active jobs are drained before recreating workers.
+			void set_worker_hooks(WorkerHooks hooks) {
+				GAIA_ASSERT(main_thread());
+
+				if (m_frameWorkersCnt == 0 && m_backgroundWorkersCnt == 0) {
+					m_workerHooks = hooks;
+					return;
+				}
+
+				const auto highWorkersCntOld = m_workerThreadsCnt[0];
+				reset();
+
+				m_workerHooks = hooks;
+
+				if (m_workersCtxCnt != 0) {
+					GAIA_FOR(m_workersCtxCnt) m_workersCtx[i].reset();
+					detail::tl_workerCtx = &m_workersCtx[0];
+					m_workersCtx[0].tp = this;
+					m_workersCtx[0].workerIdx = 0;
+					m_workersCtx[0].prio = JobPriority::High;
+				}
+				GAIA_FOR(m_workersArrCnt) m_workers[i] = {};
+
+				uint32_t workerIdx = 1;
+				set_workers_high_prio_inter(workerIdx, highWorkersCntOld);
+				create_background_worker_threads(workerIdx);
 			}
 
 			//! Set the maximum number of frame execution contexts for this system.
@@ -207,29 +353,19 @@ namespace gaia {
 				// Stop all threads first
 				reset();
 
-				// Reset previous worker contexts
-				for (auto& ctx: m_workersCtx)
-					ctx.reset();
-
 				m_frameWorkersCnt = workersCnt - 1;
 
 				// The main thread uses context 0. Frame workers follow, and
 				// background workers are appended after them.
-				m_workersCtx.resize(workersCnt + m_backgroundWorkersCnt);
-				// We also have the main thread so there's always one less worker spawned
-				m_workers.resize(m_frameWorkersCnt + m_backgroundWorkersCnt);
+				alloc_worker_storage(workersCnt + m_backgroundWorkersCnt);
 
 				// First worker is considered the main thread.
 				// It is also assigned high priority but it doesn't really matter.
 				// The main thread can steal any jobs, both low and high priority.
-				detail::tl_workerCtx = m_workersCtx.data();
+				detail::tl_workerCtx = &m_workersCtx[0];
 				m_workersCtx[0].tp = this;
 				m_workersCtx[0].workerIdx = 0;
 				m_workersCtx[0].prio = JobPriority::High;
-
-				// Reset the workers
-				for (auto& worker: m_workers)
-					worker = {};
 
 				// Create a new set of high and low priority threads (if any)
 				uint32_t workerIdx = 1;
@@ -274,7 +410,14 @@ namespace gaia {
 			void set_workers_high_prio(uint32_t count) {
 				// Stop all threads first
 				reset();
-				detail::tl_workerCtx = m_workersCtx.data();
+				if (m_workersCtxCnt != 0) {
+					GAIA_FOR(m_workersCtxCnt) m_workersCtx[i].reset();
+					detail::tl_workerCtx = &m_workersCtx[0];
+					m_workersCtx[0].tp = this;
+					m_workersCtx[0].workerIdx = 0;
+					m_workersCtx[0].prio = JobPriority::High;
+				}
+				GAIA_FOR(m_workersArrCnt) m_workers[i] = {};
 
 				uint32_t workerIdx = 1;
 				set_workers_high_prio_inter(workerIdx, count);
@@ -286,7 +429,14 @@ namespace gaia {
 			void set_workers_low_prio(uint32_t count) {
 				// Stop all threads first
 				reset();
-				detail::tl_workerCtx = m_workersCtx.data();
+				if (m_workersCtxCnt != 0) {
+					GAIA_FOR(m_workersCtxCnt) m_workersCtx[i].reset();
+					detail::tl_workerCtx = &m_workersCtx[0];
+					m_workersCtx[0].tp = this;
+					m_workersCtx[0].workerIdx = 0;
+					m_workersCtx[0].prio = JobPriority::High;
+				}
+				GAIA_FOR(m_workersArrCnt) m_workers[i] = {};
 
 				uint32_t workerIdx = 1;
 				set_workers_low_prio_inter(workerIdx, count);
@@ -313,19 +463,12 @@ namespace gaia {
 				const auto maxFrameWorkers = MaxWorkers - m_backgroundWorkersCnt - 1;
 				m_frameWorkersCnt = core::get_min(frameWorkersCntOld, maxFrameWorkers);
 
-				for (auto& ctx: m_workersCtx)
-					ctx.reset();
+				alloc_worker_storage(m_frameWorkersCnt + 1U + m_backgroundWorkersCnt);
 
-				m_workersCtx.resize(m_frameWorkersCnt + 1 + m_backgroundWorkersCnt);
-				m_workers.resize(m_frameWorkersCnt + m_backgroundWorkersCnt);
-
-				detail::tl_workerCtx = m_workersCtx.data();
+				detail::tl_workerCtx = &m_workersCtx[0];
 				m_workersCtx[0].tp = this;
 				m_workersCtx[0].workerIdx = 0;
 				m_workersCtx[0].prio = JobPriority::High;
-
-				for (auto& worker: m_workers)
-					worker = {};
 
 				uint32_t workerIdx = 1;
 				set_workers_high_prio_inter(workerIdx, highWorkersCntOld);
@@ -338,8 +481,6 @@ namespace gaia {
 			//! \param jobSecond The job that will run after \a jobFirst.
 			//! \warning This must be called before any of the listed jobs are scheduled.
 			void dep(JobHandle jobFirst, JobHandle jobSecond) {
-				GAIA_ASSERT(main_thread());
-
 				m_jobManager.dep(std::span(&jobFirst, 1), jobSecond);
 			}
 
@@ -347,10 +488,8 @@ namespace gaia {
 			//! This means \a jobSecond will not run until all jobs from \a jobsFirst finish.
 			//! \param jobsFirst Jobs that must complete first.
 			//! \param jobSecond The job that will run after \a jobsFirst.
-			//! \warning This must must to be called before any of the listed jobs are scheduled.
+			//! \warning This must be called before any of the listed jobs are scheduled.
 			void dep(std::span<JobHandle> jobsFirst, JobHandle jobSecond) {
-				GAIA_ASSERT(main_thread());
-
 				m_jobManager.dep(jobsFirst, jobSecond);
 			}
 
@@ -360,10 +499,7 @@ namespace gaia {
 			//! \param jobSecond The job that will run after \a jobFirst.
 			//! \note Unlike dep() this function needs to be called when job handles are reused.
 			//! \warning This must be called before any of the listed jobs are scheduled.
-			//! \warning This must be called from the main thread.
 			void dep_refresh(JobHandle jobFirst, JobHandle jobSecond) {
-				GAIA_ASSERT(main_thread());
-
 				m_jobManager.dep_refresh(std::span(&jobFirst, 1), jobSecond);
 			}
 
@@ -373,24 +509,17 @@ namespace gaia {
 			//! \param jobSecond The job that will run after \a jobsFirst.
 			//! \note Unlike dep() this function needs to be called when job handles are reused.
 			//! \warning This must be called before any of the listed jobs are scheduled.
-			//! \warning This must be called from the main thread.
 			void dep_refresh(std::span<JobHandle> jobsFirst, JobHandle jobSecond) {
-				GAIA_ASSERT(main_thread());
-
 				m_jobManager.dep_refresh(jobsFirst, jobSecond);
 			}
 
 			//! Creates a threadpool job from \a job.
+			//! May be called from the main thread, a pool worker thread, or an external thread.
 			//! \tparam TJob Job descriptor type convertible to Job.
 			//! \param job Job descriptor to allocate.
-			//! \warning Must be used from the main thread.
-			//! \warning Frame jobs should be created before frame work is submitted.
-			//!          It is valid to create new frame jobs while unrelated background jobs are running.
-			//! \return Job handle of the scheduled job.
+			//! \return Job handle of the allocated job.
 			template <typename TJob>
 			JobHandle add(TJob job) {
-				GAIA_ASSERT(main_thread());
-
 				job.priority = final_prio(job);
 
 				auto& mtx = GAIA_PROF_EXTRACT_MUTEX(m_jobAllocMtx);
@@ -402,7 +531,6 @@ namespace gaia {
 
 		private:
 			void add_n(JobPriority prio, std::span<JobHandle> jobHandles) {
-				GAIA_ASSERT(main_thread());
 				GAIA_ASSERT(!jobHandles.empty());
 
 				auto& mtx = GAIA_PROF_EXTRACT_MUTEX(m_jobAllocMtx);
@@ -525,14 +653,15 @@ namespace gaia {
 
 				GAIA_PROF_SCOPE(tp::submitn);
 
-				auto* pHandles = (JobHandle*)alloca(sizeof(JobHandle) * jobHandles.size());
+				detail::TempJobHandles<256> tmpHandles((uint32_t)jobHandles.size());
+				auto* pHandles = tmpHandles.data();
 
 				uint32_t cnt = 0;
 				for (auto handle: jobHandles) {
 					GAIA_ASSERT(handle != (JobHandle)JobNull_t{});
 
 					auto& jobData = m_jobManager.data(handle);
-					if GAIA_UNLIKELY (jobData.data.gen != handle.gen())
+					if GAIA_UNLIKELY (jobData.liveGen.load(std::memory_order_acquire) != handle.gen())
 						continue;
 
 					const auto state = m_jobManager.submit(jobData) & JobState::DEP_BITS_MASK;
@@ -545,6 +674,8 @@ namespace gaia {
 				}
 
 				auto* ctx = detail::tl_workerCtx;
+				if (ctx != nullptr && ctx->tp != this)
+					ctx = nullptr;
 				process(std::span(pHandles, cnt), ctx);
 			}
 
@@ -559,7 +690,7 @@ namespace gaia {
 				GAIA_PROF_SCOPE(tp::submit);
 
 				auto& jobData = m_jobManager.data(jobHandle);
-				if GAIA_UNLIKELY (jobData.data.gen != jobHandle.gen())
+				if GAIA_UNLIKELY (jobData.liveGen.load(std::memory_order_acquire) != jobHandle.gen())
 					return;
 
 				const auto state = m_jobManager.submit(jobData) & JobState::DEP_BITS_MASK;
@@ -567,6 +698,8 @@ namespace gaia {
 					return;
 
 				auto* ctx = detail::tl_workerCtx;
+				if (ctx != nullptr && ctx->tp != this)
+					ctx = nullptr;
 				process(std::span(&jobHandle, 1), ctx);
 			}
 
@@ -597,7 +730,6 @@ namespace gaia {
 				if (jobHandles.empty())
 					return;
 
-				GAIA_ASSERT(main_thread());
 				GAIA_PROF_SCOPE(tp::reset_wait);
 
 				// Wait first to avoid resetting one handle while another one still depends on it.
@@ -612,7 +744,9 @@ namespace gaia {
 						continue;
 
 					auto& jobData = m_jobManager.data(handle);
-					const auto state = jobData.state.load() & JobState::STATE_BITS_MASK;
+					if (jobData.liveGen.load(std::memory_order_acquire) != handle.gen())
+						continue;
+					const auto state = jobData.state.load(std::memory_order_acquire) & JobState::STATE_BITS_MASK;
 					// Auto-deleted jobs are released and cannot be reused through reset_state().
 					if (state == JobState::Released)
 						continue;
@@ -674,8 +808,6 @@ namespace gaia {
 			//! \warning Dependencies can't be modified for this job.
 			//! \return Job handle of the scheduled batch of jobs.
 			JobHandle sched_par(JobParallel job, uint32_t itemsToProcess, uint32_t groupSize) {
-				GAIA_ASSERT(main_thread());
-
 				// Empty data set are considered wrong inputs
 				GAIA_ASSERT(itemsToProcess != 0);
 				if (itemsToProcess == 0)
@@ -689,28 +821,12 @@ namespace gaia {
 				const auto prio = job.priority = final_prio(job);
 
 				// No group size was given, make a guess based on the set size
-				if (groupSize == 0) {
-					const auto cntWorkers = core::get_max(1U, m_workersCnt[(uint32_t)prio]);
-					groupSize = itemsToProcess / cntWorkers + (itemsToProcess % cntWorkers != 0);
+				if (groupSize == 0)
+					groupSize = calc_par_group_size(itemsToProcess, m_workersCnt[(uint32_t)prio]);
 
-					// If there are too many items we split them into multiple jobs.
-					// This way, if we wait for the result and some workers finish
-					// with our task faster, the finished worker can pick up a new
-					// job faster.
-					// On the other hand, too little items probably don't deserve
-					// multiple jobs.
-					constexpr uint32_t maxUnitsOfWorkPerGroup = 8;
-					groupSize = groupSize / maxUnitsOfWorkPerGroup;
-					if (groupSize <= 0)
-						groupSize = 1;
-				}
-
-				const auto jobs = itemsToProcess / groupSize + (itemsToProcess % groupSize != 0);
+				const auto jobs = (itemsToProcess / groupSize) + (itemsToProcess % groupSize != 0U ? 1U : 0U);
 
 				// Only one job is created, use the job directly.
-				// Generally, this is the case we would want to avoid because it means this particular case
-				// is not worth of being scheduled via sched_par. However, we can never know for sure what
-				// the reason for that is so let's stay silent.
 				if (jobs == 1) {
 					const uint32_t groupJobIdxEnd = groupSize < itemsToProcess ? groupSize : itemsToProcess;
 					// The only job owns the callback directly. The closure is larger than JobFunc::InlineSize, so it is
@@ -732,8 +848,8 @@ namespace gaia {
 				auto callbackHandle = add_parallel_callback(GAIA_MOV(job.func), jobs);
 
 				// Create a sync job and assign it as their dependency.
-
-				auto* pHandles = (JobHandle*)alloca(sizeof(JobHandle) * (jobs + 1));
+				detail::TempJobHandles<256> tmpHandles(jobs + 1);
+				auto* pHandles = tmpHandles.data();
 				std::span<JobHandle> handles(pHandles, jobs + 1);
 
 				add_n(prio, handles);
@@ -759,24 +875,24 @@ namespace gaia {
 					jobData.prio = prio;
 				}
 
-				// Assign the sync jobs as a dependency for work jobs
+				// Assign the sync job as a dependency for work jobs
 				dep(handles.subspan(0, jobs), pHandles[jobs]);
 
-				// Sumbit the jobs to the threadpool.
+				// Submit the jobs to the threadpool.
 				// This is a point of no return. After this point no more changes to jobs are possible.
+				const JobHandle syncHandle = pHandles[jobs];
 				submit(handles);
-				return pHandles[jobs];
+				return syncHandle;
 			}
 
 			//! Schedules a non-owning parallel job descriptor on worker threads.
+			//! May be called from the main thread, a pool worker thread, or an external thread.
 			//! \param job Non-owning job descriptor.
 			//! \param itemsToProcess Total number of work items.
 			//! \param groupSize Group size per created job. If zero the threadpool decides the group size.
-			//! \warning Must be used from the main thread.
 			//! \warning The pointed-to context must remain alive until the returned handle completes.
 			//! \return Job handle of the scheduled batch of jobs.
 			JobHandle sched_par(JobParallelRef job, uint32_t itemsToProcess, uint32_t groupSize) {
-				GAIA_ASSERT(main_thread());
 				GAIA_ASSERT(job.pCtx != nullptr);
 				GAIA_ASSERT(job.invoke != nullptr);
 
@@ -789,17 +905,10 @@ namespace gaia {
 
 				const auto prio = job.priority = final_prio(job);
 
-				if (groupSize == 0) {
-					const auto cntWorkers = core::get_max(1U, m_workersCnt[(uint32_t)prio]);
-					groupSize = itemsToProcess / cntWorkers + (itemsToProcess % cntWorkers != 0);
+				if (groupSize == 0)
+					groupSize = calc_par_group_size(itemsToProcess, m_workersCnt[(uint32_t)prio]);
 
-					constexpr uint32_t maxUnitsOfWorkPerGroup = 8;
-					groupSize = groupSize / maxUnitsOfWorkPerGroup;
-					if (groupSize <= 0)
-						groupSize = 1;
-				}
-
-				const auto jobs = itemsToProcess / groupSize + (itemsToProcess % groupSize != 0);
+				const auto jobs = itemsToProcess / groupSize + (itemsToProcess % groupSize != 0U ? 1U : 0U);
 
 				if (jobs == 1) {
 					const uint32_t groupJobIdxEnd = groupSize < itemsToProcess ? groupSize : itemsToProcess;
@@ -808,7 +917,8 @@ namespace gaia {
 					return handle;
 				}
 
-				auto* pHandles = (JobHandle*)alloca(sizeof(JobHandle) * (jobs + 1));
+				detail::TempJobHandles<256> tmpHandles(jobs + 1);
+				auto* pHandles = tmpHandles.data();
 				std::span<JobHandle> handles(pHandles, jobs + 1);
 
 				add_n(prio, handles);
@@ -833,81 +943,120 @@ namespace gaia {
 				}
 
 				dep(handles.subspan(0, jobs), pHandles[jobs]);
+				const JobHandle syncHandle = pHandles[jobs];
 				submit(handles);
-				return pHandles[jobs];
+				return syncHandle;
 			}
 
 			//! Checks whether \a jobHandle finished executing, without waiting and without running any job.
-			//! Once it returns true, everything the job wrote is visible to the calling thread. This lets the main
-			//! thread poll multi-frame background work once per frame and collect it when it is ready.
+			//! Once it returns true, everything the job wrote is visible to the calling thread.
 			//! \param jobHandle A ManualDelete job that was submitted and not deleted yet. An automatically deleted
 			//!                  job releases its handle when it finishes, so it can not be polled.
 			//! \return True when the job is done.
-			//! \warning Must be called from the effective main thread.
 			GAIA_NODISCARD bool done(JobHandle jobHandle) const {
-				GAIA_ASSERT(main_thread());
 				GAIA_ASSERT(jobHandle != (JobHandle)JobNull_t{});
 
 				const auto& jobData = m_jobManager.data(jobHandle);
-				GAIA_ASSERT(jobData.data.gen == jobHandle.gen());
+				GAIA_ASSERT(jobData.liveGen.load(std::memory_order_acquire) == jobHandle.gen());
 				return JobManager::done(jobData);
 			}
 
 			//! Wait until a job associated with the jobHandle finishes executing.
-			//! Cleans up any job allocations and dependencies associated with \a jobHandle.
-			//! The calling thread participates in frame job processing until \a jobHandle is done.
-			//! For background jobs, the calling thread only runs background work when no
-			//! background workers are configured.
+			//! May be called from the main thread, a pool worker thread (supporting nested fork-join),
+			//! or an external thread.
+			//! Pool threads participate in job processing while waiting so nested waits cannot deadlock.
+			//! For background jobs, frame threads only run background work when no background workers are configured.
 			//! \param jobHandle Job handle to wait for.
-			//! \warning Must be called from the effective main thread.
 			void wait(JobHandle jobHandle) {
 				GAIA_PROF_SCOPE(tp::wait);
-
-				GAIA_ASSERT(main_thread());
 
 				// Skip waiting for unset job handles.
 				if (jobHandle == (JobHandle)JobNull_t{})
 					return;
 
-				auto* ctx = detail::tl_workerCtx;
 				auto& jobData = m_jobManager.data(jobHandle);
+				const auto expectedGen = jobHandle.gen();
+				if (jobData.liveGen.load(std::memory_order_acquire) != expectedGen)
+					return;
+
 				const bool waitBackground = is_background(jobData);
-				auto state = jobData.state.load(std::memory_order_acquire);
+				const auto targetPrio = jobHandle.prio() != 0 ? JobPriority::Low : JobPriority::High;
+				// Re-check liveGen after reading non-atomic flags so a recycled slot never leaks flags.
+				if (jobData.liveGen.load(std::memory_order_acquire) != expectedGen)
+					return;
+
+				auto* ctx = detail::tl_workerCtx;
+				if (ctx != nullptr && ctx->tp != this)
+					ctx = nullptr;
+
+				auto isDone = [&]() -> bool {
+					const auto state = jobData.state.load(std::memory_order_acquire);
+					if ((state & JobState::STATE_BITS_MASK) >= JobState::Done)
+						return true;
+					return jobData.liveGen.load(std::memory_order_acquire) != expectedGen;
+				};
+
+				if (isDone())
+					return;
 
 				// Waiting for a job that has not been initialized is nonsense.
-				GAIA_ASSERT(state != 0);
+				GAIA_ASSERT(
+						jobData.state.load(std::memory_order_acquire) != 0 ||
+						jobData.liveGen.load(std::memory_order_acquire) != expectedGen);
 
-				// Wait until done
-				for (; (state & JobState::STATE_BITS_MASK) < JobState::Done;
-						 state = jobData.state.load(std::memory_order_acquire)) {
-					// The job we are waiting for is not finished yet, try running some other job in the meantime
+				auto tryHelpWork = [&](JobHandle& outHandle) -> bool {
+					if (ctx != nullptr) {
+						const bool canHelpBackground = waitBackground && (ctx->background || m_backgroundWorkersCnt == 0);
+						if (canHelpBackground && try_fetch_background_job(outHandle))
+							return true;
+						if (try_fetch_job(*ctx, outHandle))
+							return true;
+						// Cross-priority nested wait(): if our own queue has no work and we are waiting on a frame
+						// job of another priority class, help that target priority so workers cannot deadlock.
+						if (!waitBackground && (ctx->background || (ctx->workerIdx != 0 && ctx->prio != targetPrio))) {
+							if (try_fetch_prio(*ctx, targetPrio, outHandle))
+								return true;
+						}
+						return false;
+					}
+
+					// External non-pool thread: only help execute when there are no spawned workers for the target lane.
+					if (waitBackground)
+						return m_backgroundWorkersCnt == 0 && try_fetch_background_job(outHandle);
+					
+					if (m_workerThreadsCnt[(uint32_t)targetPrio] == 0) {
+						if (m_jobQueue[(uint32_t)targetPrio].try_pop(outHandle))
+							return true;
+						if (try_steal_external(targetPrio, outHandle))
+							return true;
+					}
+					return false;
+				};
+
+				while (!isDone()) {
 					JobHandle otherJobHandle;
-					const bool canHelpBackground = waitBackground && m_backgroundWorkersCnt == 0;
-					const bool hasBackgroundJob = canHelpBackground && try_fetch_background_job(otherJobHandle);
-					const bool hasJob = hasBackgroundJob || try_fetch_job(*ctx, otherJobHandle);
-					if (hasJob) {
+					if (tryHelpWork(otherJobHandle)) {
 						if (run(otherJobHandle, ctx))
 							continue;
 					}
 
-					// The job we are waiting for is already running.
-					// Wait until it signals it's finished.
-					if ((state & JobState::STATE_BITS_MASK) == JobState::Executing) {
-						const auto workerId = (state & JobState::DEP_BITS_MASK);
-						auto* jobDoneEvent = &m_workersCtx[workerId].event;
-						jobDoneEvent->wait();
-						continue;
+					// Dekker-ordered sleep protocol paired with notify_waiters() in run() and process().
+					const uint32_t gen = m_waitEventGen.load(std::memory_order_acquire);
+					m_waiterCount.fetch_add(1, std::memory_order_seq_cst);
+
+					const auto state = jobData.state.load(std::memory_order_seq_cst);
+					const bool finished = ((state & JobState::STATE_BITS_MASK) >= JobState::Done) ||
+																(jobData.liveGen.load(std::memory_order_acquire) != expectedGen);
+					if (!finished) {
+						if (tryHelpWork(otherJobHandle)) {
+							m_waiterCount.fetch_sub(1, std::memory_order_relaxed);
+							(void)run(otherJobHandle, ctx);
+							continue;
+						}
+						Futex::wait(&m_waitEventGen, gen, detail::WaitMaskAny);
 					}
 
-					// The worst case scenario.
-					// We have nothing to do and the job we are waiting for is not executing still.
-					// Let's wait for any job to start executing.
-					const auto workerBit = 1U << ctx->workerIdx;
-					const auto oldBlockedMask = m_blockedInWorkUntil.fetch_or(workerBit);
-					const auto newState = jobData.state.load();
-					if (newState == state) // still not JobState::Done?
-						Futex::wait(&m_blockedInWorkUntil, oldBlockedMask | workerBit, detail::WaitMaskAny);
-					m_blockedInWorkUntil.fetch_and(~workerBit);
+					m_waiterCount.fetch_sub(1, std::memory_order_relaxed);
 				}
 			}
 
@@ -1057,8 +1206,14 @@ namespace gaia {
 				// Set the worker thread priority
 				ctx.tp->set_thread_priority(ctx.workerIdx, ctx.prio);
 
+				if (ctx.tp->m_workerHooks.onStart != nullptr)
+					ctx.tp->m_workerHooks.onStart(ctx.tp->m_workerHooks.pCtx, ctx.workerIdx);
+
 				// Process jobs
 				ctx.tp->worker_loop(ctx);
+
+				if (ctx.tp->m_workerHooks.onExit != nullptr)
+					ctx.tp->m_workerHooks.onExit(ctx.tp->m_workerHooks.pCtx, ctx.workerIdx);
 
 				detail::tl_workerCtx = nullptr;
 
@@ -1180,7 +1335,7 @@ namespace gaia {
 			//! Joins a worker thread with the main thread (graceful thread termination)
 			//! \param workerIdx Worker index
 			void join_thread(uint32_t workerIdx) {
-				if GAIA_UNLIKELY (workerIdx > m_workers.size())
+				if GAIA_UNLIKELY (workerIdx == 0 || workerIdx > m_workersArrCnt)
 					return;
 
 #if GAIA_THREAD_PLATFORM == GAIA_THREAD_STD
@@ -1351,7 +1506,7 @@ namespace gaia {
 			//! \param[out] jobHandle Receives the stolen job handle when one is available.
 			//! \return True when a valid job was obtained. False otherwise.
 			GAIA_NODISCARD bool try_steal_job(ThreadCtx& ctx, JobPriority prio, JobHandle& jobHandle) {
-				const auto workerCnt = m_workersCtx.size();
+				const auto workerCnt = m_workersCtxCnt;
 				for (uint32_t i = 0; i < workerCnt;) {
 					// Keep stealing within the same priority class and skip our own queue
 					if (i == ctx.workerIdx || m_workersCtx[i].background || m_workersCtx[i].prio != prio) {
@@ -1367,6 +1522,27 @@ namespace gaia {
 					// Stealing can return true if the queue is empty.
 					// We return right away only if we receive a valid handle which means
 					// when there was an idle job in the queue.
+					if (jobHandle != (JobHandle)JobNull_t{})
+						return true;
+
+					++i;
+				}
+
+				return false;
+			}
+
+			GAIA_NODISCARD bool try_steal_external(JobPriority prio, JobHandle& jobHandle) {
+				const auto workerCnt = m_workersCtxCnt;
+				for (uint32_t i = 0; i < workerCnt;) {
+					if (m_workersCtx[i].background || m_workersCtx[i].prio != prio) {
+						++i;
+						continue;
+					}
+
+					const auto res = m_workersCtx[i].jobQueue.try_steal(jobHandle);
+					if (!res)
+						continue;
+
 					if (jobHandle != (JobHandle)JobNull_t{})
 						return true;
 
@@ -1441,9 +1617,9 @@ namespace gaia {
 			}
 
 			//! Helps the scheduler make progress when a priority queue is temporarily full.
-			//! \param ctx Calling worker context.
+			//! \param ctx Calling worker context. May be null for external threads.
 			//! \param jobData Job whose target queue is saturated.
-			void wait_for_queue_space(ThreadCtx& ctx, const JobContainer& jobData) {
+			void wait_for_queue_space(ThreadCtx* ctx, const JobContainer& jobData) {
 				const bool background = is_background(jobData);
 
 				// Wake one worker from the target class in case all of them are asleep while
@@ -1458,12 +1634,14 @@ namespace gaia {
 				}
 
 				// Keep the current worker productive without violating the priority boundary.
-				JobHandle otherJobHandle;
-				const bool hasWork =
-						ctx.background ? try_fetch_background_job(otherJobHandle) : try_fetch_prio(ctx, ctx.prio, otherJobHandle);
-				if (hasWork) {
-					(void)run(otherJobHandle, &ctx);
-					return;
+				if (ctx != nullptr) {
+					JobHandle otherJobHandle;
+					const bool hasWork = ctx->background ? try_fetch_background_job(otherJobHandle)
+																							 : try_fetch_prio(*ctx, ctx->prio, otherJobHandle);
+					if (hasWork) {
+						(void)run(otherJobHandle, ctx);
+						return;
+					}
 				}
 
 				std::this_thread::yield();
@@ -1498,7 +1676,7 @@ namespace gaia {
 
 			//! Finishes all jobs and stops all worker threads
 			void reset() {
-				if (m_workers.empty())
+				if (m_workersArrCnt == 0)
 					return;
 
 				// Request stopping
@@ -1513,7 +1691,7 @@ namespace gaia {
 					m_semBackground.release((int32_t)m_backgroundWorkersCnt);
 
 				auto* ctx = detail::tl_workerCtx;
-				if (ctx == nullptr) {
+				if (ctx == nullptr || ctx->tp != this) {
 					// reset() can be reached during static teardown from a thread that never
 					// entered the pool and therefore has no TLS worker context bound.
 					ctx = &m_workersCtx[0];
@@ -1532,7 +1710,7 @@ namespace gaia {
 				detail::tl_workerCtx = nullptr;
 
 				// Join threads with the main one
-				GAIA_FOR(m_workers.size()) join_thread(i + 1);
+				GAIA_FOR(m_workersArrCnt) join_thread(i + 1);
 
 				// All threads have been stopped. Allow new threads to run if necessary.
 				m_stop.store(false);
@@ -1605,7 +1783,11 @@ namespace gaia {
 			//! \param jobHandles Ready job handles to process.
 			//! \param ctx Calling worker context. Null when the submission comes from outside worker execution.
 			void process(std::span<JobHandle> jobHandles, ThreadCtx* ctx) {
-				auto* pHandles = (JobHandle*)alloca(sizeof(JobHandle) * jobHandles.size());
+				if (jobHandles.empty())
+					return;
+
+				detail::TempJobHandles<256> tmpHandles((uint32_t)jobHandles.size());
+				auto* pHandles = tmpHandles.data();
 				uint32_t handlesCnt = 0;
 
 				for (auto handle: jobHandles) {
@@ -1665,6 +1847,12 @@ namespace gaia {
 					if (backgroundCnt != 0)
 						m_semBackground.release((int32_t)backgroundCnt);
 
+					// Wake any threads sleeping inside wait() so they can help steal newly pushed nested work.
+					if (pushed != 0) {
+						std::atomic_thread_fence(std::memory_order_seq_cst);
+						notify_waiters();
+					}
+
 					handles = handles.subspan(pushed);
 					if (!handles.empty()) {
 						const auto handle = handles[0];
@@ -1676,8 +1864,7 @@ namespace gaia {
 							run(handle, ctx);
 							handles = handles.subspan(1);
 						} else {
-							GAIA_ASSERT(ctx != nullptr);
-							wait_for_queue_space(*ctx, jobData);
+							wait_for_queue_space(ctx, jobData);
 						}
 					}
 				}
@@ -1691,13 +1878,7 @@ namespace gaia {
 				const bool manualDelete = (jobData.flags & JobCreationFlags::ManualDelete) != 0U;
 				const bool canWait = (jobData.flags & JobCreationFlags::CanWait) != 0U;
 
-				m_jobManager.executing(jobData, ctx->workerIdx);
-
-				if (m_blockedInWorkUntil.load() != 0) {
-					const auto blockedCnt = m_blockedInWorkUntil.exchange(0);
-					if (blockedCnt != 0)
-						Futex::wake(&m_blockedInWorkUntil, detail::WaitMaskAll);
-				}
+				m_jobManager.executing(jobData, ctx != nullptr ? ctx->workerIdx : 0U);
 
 				GAIA_ASSERT(jobData.idx != (uint32_t)-1 && jobData.data.gen != (uint32_t)-1);
 
@@ -1714,11 +1895,13 @@ namespace gaia {
 				if (jobData.edges.depCnt == 0) {
 					test_before_finalize(jobHandle);
 					JobManager::finalize(jobData);
+					notify_waiters();
 				} else {
 					// Copy the outgoing edges first. Once Done is published, whoever owns this job may delete it,
 					// which frees the edge storage and recycles the slot.
 					const auto edgeCnt = jobData.edges.depCnt;
-					auto* pEdges = (JobHandle*)alloca(sizeof(JobHandle) * edgeCnt);
+					detail::TempJobHandles<64> tmpEdges(edgeCnt);
+					auto* pEdges = tmpEdges.data();
 					copy_edges(jobData, pEdges);
 					if (!manualDelete)
 						JobManager::free_edges(jobData);
@@ -1728,13 +1911,12 @@ namespace gaia {
 					// job once its sync job is done). This job must already be Done by then.
 					test_before_finalize(jobHandle);
 					JobManager::finalize(jobData);
+					notify_waiters();
 
 					const auto readyCnt = signal_edges(std::span<const JobHandle>(pEdges, edgeCnt), pEdges);
 					process(std::span(pEdges, readyCnt), ctx);
 				}
 
-				// Signal we finished
-				ctx->event.set();
 				if (canWait) {
 					const auto* pFutexValue = &jobData.state;
 					Futex::wake(pFutexValue, detail::WaitMaskAll);

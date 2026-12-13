@@ -1030,7 +1030,8 @@ namespace gaia {
 					return;
 
 				if (boundState.hasWriteArgs)
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 				const bool canSkipProcessCheck =
 						!queryInfo.result_cache_may_need_prefab_filter() && (plan.flags & QueryPlanFlag_BarrierCache) == 0;
@@ -1077,7 +1078,8 @@ namespace gaia {
 				auto boundState = state;
 				bind_typed_sparse_stores(boundState, world, types);
 				if (boundState.hasWriteArgs)
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 				auto execEntity = [&](Entity entity) {
 					invoke_typed_sparse_entity(world, entity, boundState, func, types, std::index_sequence_for<T...>{});
@@ -1140,7 +1142,8 @@ namespace gaia {
 					return;
 
 				if (state.hasWriteArgs)
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 				const bool canSkipProcessCheck =
 						!queryInfo.result_cache_may_need_prefab_filter() && (plan.flags & QueryPlanFlag_BarrierCache) == 0;
@@ -1261,7 +1264,8 @@ namespace gaia {
 					return;
 
 				if (state.hasWriteArgs)
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 				lock(*m_storage.world());
 				Iter it;
@@ -1310,7 +1314,8 @@ namespace gaia {
 					return;
 
 				if (state.hasWriteArgs)
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 				GAIA_ASSERT(plan.mode == QueryPlanMode::DirectDense);
 				const bool hasFilters = (plan.flags & QueryPlanFlag_Filtered) != 0;
@@ -1562,8 +1567,18 @@ namespace gaia {
 					}
 				}
 
+				if (state.canUseDirectChunkEval) {
+					TypedDirectChunkRun chunkRun{};
+					chunkRun.pChunk = const_cast<Chunk*>(it.chunk());
+					chunkRun.from = it.row_begin();
+					chunkRun.to = it.row_end();
+					run_typed_direct_chunk_rows(chunkRun, func, state, types);
+					finish_typed_chunk_state(*it.world(), chunkRun.pChunk, chunkRun.from, chunkRun.to, state);
+					return;
+				}
+
 				run_typed_chunk_views(
-						nullptr, it, &func, state.canUseDirectChunkEval, noop_row_done,
+						nullptr, it, &func, false, noop_row_done,
 						&invoke_typed_query_row_erased<
 								Func, std::tuple<decltype(std::declval<Iter&>().template sview_auto<T>())...>, T...>,
 						&invoke_typed_query_row_erased<
@@ -1589,12 +1604,9 @@ namespace gaia {
 				if constexpr (!std::is_same_v<U, Entity>) {
 					auto owner = entity;
 					if (!world.has_direct(owner, state.argIds[index])) {
-						for (auto target: world.as_targets_trav_cache(entity)) {
-							if (world.has_direct(target, state.argIds[index])) {
-								owner = target;
-								break;
-							}
-						}
+						const auto inherited = detail::world_inherited_id_owner(world, entity, state.argIds[index]);
+						if (inherited != EntityBad)
+							owner = inherited;
 					}
 
 					const auto& ec = world.fetch(owner);
@@ -1642,6 +1654,37 @@ namespace gaia {
 					 }
 				 }()),
 				 ...);
+			}
+
+			//! Returns true when every non-Entity typed argument in \a state is stored directly as a dense,
+			//! fragmenting column in every matched batch's chunk (no prefab inheritance, sparse, or non-fragmenting lookup).
+			//! Runs in O(archetypes * argCount) instead of O(entities * argCount).
+			template <typename Batch>
+			GAIA_NODISCARD inline bool batches_have_all_typed_args_direct(
+					const World& world, const TypedQueryExecState& state, std::span<const Batch> batches) {
+				for (uint32_t i = 0; i < state.argCount; ++i) {
+					const auto argId = state.argIds[i];
+					if (argId == EntityBad)
+						continue;
+					if (argId.pair() || world_component_uses_sparse_storage(world, argId) ||
+							world_component_is_non_fragmenting(world, argId))
+						return false;
+				}
+
+				const Archetype* pLastArch = nullptr;
+				for (const auto& batch: batches) {
+					if (batch.pArchetype == pLastArch)
+						continue;
+					pLastArch = batch.pArchetype;
+					for (uint32_t i = 0; i < state.argCount; ++i) {
+						const auto argId = state.argIds[i];
+						if (argId == EntityBad)
+							continue;
+						if (batch.pChunk->find_comp_idx(argId) == BadIndex)
+							return false;
+					}
+				}
+				return true;
 			}
 
 			//! Reads an already-resolved payload without world/cache access or structural writes.
@@ -1736,7 +1779,8 @@ namespace gaia {
 						return {};
 					}
 
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 					m_batches.clear();
 
 					if (plan.mode == QueryPlanMode::EntitySeed) {
@@ -1767,10 +1811,18 @@ namespace gaia {
 					else
 						collect_runtime_parallel_batches<false>(queryInfo, plan, Constraints::EnabledOnly);
 
+					// Fast path: when all typed arguments live directly as dense chunk columns on every matched archetype,
+					// skip the O(entities) override scan and per-batch inherited arg bindings completely.
+					const bool allTypedDirect =
+							typedState != nullptr && !m_batches.empty() &&
+							batches_have_all_typed_args_direct(
+									*m_storage.world(), *typedState, std::span<const ChunkBatch>{m_batches.data(), m_batches.size()});
+					auto* effectivePrepareArgs = allTypedDirect ? nullptr : prepareArgs;
+
 					// Missing inherited overrides are rejected for both table and sparse storage.
 					// Preparation may run while sibling jobs already pin chunks, so materializing
 					// overrides here would invalidate their bindings (or reallocate sparse stores).
-					if (typedState != nullptr && typedState->hasInheritedTerms && typedState->hasWriteArgs) {
+					if (!allTypedDirect && typedState != nullptr && typedState->hasInheritedTerms && typedState->hasWriteArgs) {
 						for (const auto& batch: m_batches) {
 							for (uint32_t row = batch.from; row < batch.to; ++row) {
 								const auto entity = batch.pChunk->entity_view()[row];
@@ -1795,22 +1847,22 @@ namespace gaia {
 						case QueryExecType::Default:
 							out = add_parallel_query_job<Callback, IterModeEnabled, QueryExecType::Default>(
 									GAIA_MOV(callback), queryInfo, typedState != nullptr ? typedState->argCount : 0, typedState,
-									prepareArgs);
+									effectivePrepareArgs);
 							break;
 						case QueryExecType::Parallel:
 							out = add_parallel_query_job<Callback, IterModeEnabled, QueryExecType::Parallel>(
 									GAIA_MOV(callback), queryInfo, typedState != nullptr ? typedState->argCount : 0, typedState,
-									prepareArgs);
+									effectivePrepareArgs);
 							break;
 						case QueryExecType::ParallelPerf:
 							out = add_parallel_query_job<Callback, IterModeEnabled, QueryExecType::ParallelPerf>(
 									GAIA_MOV(callback), queryInfo, typedState != nullptr ? typedState->argCount : 0, typedState,
-									prepareArgs);
+									effectivePrepareArgs);
 							break;
 						case QueryExecType::ParallelEff:
 							out = add_parallel_query_job<Callback, IterModeEnabled, QueryExecType::ParallelEff>(
 									GAIA_MOV(callback), queryInfo, typedState != nullptr ? typedState->argCount : 0, typedState,
-									prepareArgs);
+									effectivePrepareArgs);
 							break;
 					}
 					if (status != nullptr)

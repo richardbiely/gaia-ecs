@@ -369,32 +369,44 @@ namespace gaia {
 			JobPriority priority = JobPriority::High;
 		};
 
+		//! Sentinel returned by ThreadPool::worker_idx() when the calling thread is not a pool thread.
+		static inline constexpr uint32_t BadWorkerIdx = (uint32_t)-1;
+
+		//! Lifecycle callbacks invoked on each ThreadPool worker thread.
+		struct WorkerHooks {
+			//! Opaque user context passed to lifecycle callbacks.
+			void* pCtx = nullptr;
+			//! Invoked once on each spawned worker thread before entering its work loop.
+			void (*onStart)(void* pCtx, uint32_t workerIdx) = nullptr;
+			//! Invoked once on each spawned worker thread right before exiting.
+			void (*onExit)(void* pCtx, uint32_t workerIdx) = nullptr;
+		};
+
 		class ThreadPool;
 
 		//! Per-thread execution state owned by ThreadPool.
-		struct ThreadCtx {
+		//! Cache-line aligned so peer worker deques do not false-share.
+		struct alignas(128) ThreadCtx {
 			//! Thread pool pointer
-			ThreadPool* tp;
+			ThreadPool* tp = nullptr;
 			//! Worker index
-			uint32_t workerIdx;
+			uint32_t workerIdx = 0;
 			//! Job priority
-			JobPriority prio;
+			JobPriority prio = JobPriority::High;
 			//! True when the worker executes background jobs.
 			bool background = false;
 			//! True when the worker thread has been successfully created.
 			bool threadCreated = false;
-			//! Event signaled when a job is executed
-			Event event;
 			//! Lock-free work stealing queue for the jobs
 			JobQueue<512> jobQueue;
 
 			ThreadCtx() = default;
 			~ThreadCtx() = default;
 
+			//! Resets transient worker state and clears this worker's local job queue.
 			void reset() {
 				background = false;
 				threadCreated = false;
-				event.reset();
 				jobQueue.clear();
 			}
 

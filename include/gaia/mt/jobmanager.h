@@ -78,6 +78,8 @@ namespace gaia {
 			//!   Executing  | worker_idx of the worker executing the job
 			//!   Done       | 0, wait() stops when job reaches this state
 			std::atomic_uint32_t state;
+			//! Atomic mirror of data.gen so waiters can detect auto-deleted slot recycling lock-free.
+			std::atomic_uint32_t liveGen;
 			//! Job priority
 			JobPriority prio;
 			//! Job flags
@@ -94,7 +96,8 @@ namespace gaia {
 			JobContainer& operator=(const JobContainer& other) = delete;
 
 			JobContainer(JobContainer&& other): cnt::ilist_item(GAIA_MOV(other)) {
-				state = other.state.load();
+				state.store(other.state.load(std::memory_order_relaxed), std::memory_order_relaxed);
+				liveGen.store(other.liveGen.load(std::memory_order_relaxed), std::memory_order_relaxed);
 				prio = other.prio;
 				flags = other.flags;
 				func = GAIA_MOV(other.func);
@@ -107,7 +110,8 @@ namespace gaia {
 			JobContainer& operator=(JobContainer&& other) {
 				GAIA_ASSERT(core::addressof(other) != this);
 				cnt::ilist_item::operator=(GAIA_MOV(other));
-				state = other.state.load();
+				state.store(other.state.load(std::memory_order_relaxed), std::memory_order_relaxed);
+				liveGen.store(other.liveGen.load(std::memory_order_relaxed), std::memory_order_relaxed);
 				prio = other.prio;
 				flags = other.flags;
 				func = GAIA_MOV(other.func);
@@ -131,6 +135,7 @@ namespace gaia {
 				JobContainer jc{};
 				jc.idx = index;
 				jc.data.gen = generation;
+				jc.liveGen.store(generation, std::memory_order_relaxed);
 				jc.prio = ctx->priority;
 
 				return jc;
@@ -264,7 +269,7 @@ namespace gaia {
 
 			//! Allocates a new job container identified by a unique JobHandle.
 			//! \return JobHandle
-			//! \warning Must be used from the main thread.
+			//! \warning Caller must serialize job-pool allocation/free access.
 			GAIA_NODISCARD JobHandle alloc_job(Job job) {
 				JobAllocCtx ctx{job.priority};
 
@@ -276,9 +281,10 @@ namespace gaia {
 
 				j.edges = {};
 				j.prio = ctx.priority;
-				j.state.store(0);
-				j.func = GAIA_MOV(job.func);
 				j.flags = job.flags;
+				j.func = GAIA_MOV(job.func);
+				j.liveGen.store(handle.gen(), std::memory_order_relaxed);
+				j.state.store(0, std::memory_order_release);
 				return handle;
 			}
 
@@ -305,7 +311,9 @@ namespace gaia {
 				JobFunc func = GAIA_MOV(jobData.func);
 				free_edges(jobData);
 				jobData.state.store(JobState::Released, std::memory_order_release);
-				jobData.data.gen = (jobHandle.gen() + 1) & JobHandle::GenMask;
+				const auto nextGen = (jobHandle.gen() + 1) & JobHandle::GenMask;
+				jobData.data.gen = nextGen;
+				jobData.liveGen.store(nextGen, std::memory_order_release);
 				m_jobData.free_keep_live(jobHandle);
 				return func;
 			}
@@ -462,14 +470,9 @@ namespace gaia {
 			//! Marks a job as executing on the worker identified by \a workerIdx.
 			//! \param jobData Job to transition.
 			//! \param workerIdx Worker executing the job.
-			//! \note The store is sequentially consistent on purpose. ThreadPool::run() reads
-			//!       ThreadPool::m_blockedInWorkUntil right after this call while ThreadPool::wait()
-			//!       sets its bit there and then re-reads the job state. Both sides must not observe
-			//!       the old value or the waiter sleeps on the futex forever. A release store allows
-			//!       StoreLoad reordering on x86 (it does not on ARM64, where stlr/ldar are ordered).
 			static void executing(JobContainer& jobData, uint32_t workerIdx) {
 				GAIA_ASSERT(processing(const_cast<const JobContainer&>(jobData)));
-				jobData.state.store(JobState::Executing | workerIdx, std::memory_order_seq_cst);
+				jobData.state.store(JobState::Executing | (workerIdx & JobState::DEP_BITS_MASK), std::memory_order_release);
 #if GAIA_LOG_JOB_STATES
 				GAIA_LOG_N("JobHandle %u.%u - EXECUTING", jobData.idx, jobData.gen);
 #endif
@@ -477,8 +480,11 @@ namespace gaia {
 
 			//! Marks a job as finished.
 			//! \param jobData Job to transition.
+			//! \note The store is sequentially consistent so it forms a Dekker pair with
+			//!       ThreadPool::m_waiterCount checked right after finalize() vs. ThreadPool::wait()
+			//!       incrementing m_waiterCount and re-reading jobData.state before sleeping.
 			static void finalize(JobContainer& jobData) {
-				jobData.state.store(JobState::Done, std::memory_order_release);
+				jobData.state.store(JobState::Done, std::memory_order_seq_cst);
 #if GAIA_LOG_JOB_STATES
 				GAIA_LOG_N("JobHandle %u.%u - DONE", jobData.idx, jobData.gen);
 #endif

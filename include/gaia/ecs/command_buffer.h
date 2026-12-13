@@ -511,11 +511,12 @@ namespace gaia {
 					return (Entity)Pair(relation, target);
 				}
 
-				//! Allocates real entities for one instantiate record and any later matching records.
+				//! Allocates real entities for one instantiate record and any later matching records within [firstIdx, opIdxEnd).
 				//! Matching means the same prefab and parent keys. Results are replayed through
 				//! World::instantiate / instantiate_n so Prefab, Is, and child-hierarchy rules stay identical.
 				//! \param firstIdx Index of the first INSTANTIATE_ENTITY operation to allocate.
-				void allocate_instantiate_group(uint32_t firstIdx) {
+				//! \param opIdxEnd Exclusive upper bound of the operation slice.
+				void allocate_instantiate_group(uint32_t firstIdx, uint32_t opIdxEnd) {
 					const Op& first = m_ops[firstIdx];
 					const Entity prefab = resolve(first.other);
 					if (prefab == EntityBad)
@@ -529,7 +530,7 @@ namespace gaia {
 					}
 
 					cnt::darray_ext<uint32_t, 16> tempIds;
-					for (uint32_t j = firstIdx; j < m_ops.size(); ++j) {
+					for (uint32_t j = firstIdx; j < opIdxEnd; ++j) {
 						const Op& op = m_ops[j];
 						if (op.type != OpType::INSTANTIATE_ENTITY || op.other != first.other || op.pairTarget != first.pairTarget)
 							continue;
@@ -1003,11 +1004,10 @@ namespace gaia {
 					m_ops.push_back(GAIA_MOV(op));
 				}
 
-				//! Replays all requests in insertion order without sorting, cancellation or batching.
-				//! Temporary entities become available exactly at their creation record. As with direct
-				//! World calls, later requests must refer to entities and components that are still valid.
-				void replay_plain() {
-					for (const Op& op: m_ops) {
+				//! Replays a half-open slice of requests in insertion order without sorting, cancellation or batching.
+				void replay_plain_range(uint32_t opIdxStart, uint32_t opIdxEnd) {
+					for (uint32_t idx = opIdxStart; idx < opIdxEnd; ++idx) {
+						const Op& op = m_ops[idx];
 						switch (op.type) {
 							case OpType::ADD_ENTITY:
 								m_temp2real[op.target.id()] = m_world.add();
@@ -1043,6 +1043,51 @@ namespace gaia {
 				//! \endcond
 
 			public:
+				//! Returns the number of currently recorded operations.
+				//! \return Queued operation count.
+				GAIA_NODISCARD uint32_t op_cnt() const {
+					return (uint32_t)m_ops.size();
+				}
+
+				//! Returns the number of currently allocated temporary entities.
+				//! \return Temporary entity count.
+				GAIA_NODISCARD uint32_t temp_cnt() const {
+					return m_nextTemp;
+				}
+
+				//! Clears all recorded operations and temporary entities without committing them.
+				void clear_buffer() {
+					core::lock_scope lock(m_acc);
+					clear();
+				}
+
+				//! Commits a single self-contained slice [slice.opIdxStart, slice.opIdxEnd) without clearing the buffer.
+				//! Call clear_buffer() after all slices have been committed.
+				//! \param slice Operation and temporary-entity range produced by one batch.
+				//! \warning Must be called on the coordinator thread while the World is unlocked.
+				void commit_slice(CommandBufferSlice slice) {
+					core::lock_scope lock(m_acc);
+					if (slice.opIdxStart >= slice.opIdxEnd)
+						return;
+					GAIA_ASSERT(slice.opIdxEnd <= m_ops.size());
+
+					GAIA_PROF_SCOPE(cmdbuf::commit_slice);
+
+					if constexpr (!Optimize) {
+						replay_plain_range(slice.opIdxStart, slice.opIdxEnd);
+					} else {
+						bool sliceNeedsSort = false;
+						for (uint32_t i = slice.opIdxStart + 1; i < slice.opIdxEnd; ++i) {
+							if (less_op_key(m_ops[i], m_ops[i - 1])) {
+								sliceNeedsSort = true;
+								break;
+							}
+						}
+						commit_optimized_range(
+								slice.opIdxStart, slice.opIdxEnd, slice.tempIdxEnd > slice.tempIdxStart, sliceNeedsSort);
+					}
+				}
+
 				//! Commits all queued changes.
 				//! Plain buffers replay every request in recorded order, including entity creation and deletion.
 				//! In optimizing buffers, entity create, copy, and instantiate records are allocated first, then component
@@ -1062,25 +1107,26 @@ namespace gaia {
 					GAIA_PROF_SCOPE(cmdbuf::commit);
 
 					if constexpr (!Optimize)
-						replay_plain();
+						replay_plain_range(0, (uint32_t)m_ops.size());
 					else
-						commit_optimized();
+						commit_optimized_range(0, (uint32_t)m_ops.size(), m_nextTemp > 0, m_needsSort);
 					clear();
 				}
 
 			private:
-				//! Replays queued operations with entity allocation first, merged component operations next and
-				//! entity deletions last. See commit() for the merging rules.
-				void commit_optimized() {
+				//! Replays queued operations in [opIdxStart, opIdxEnd) with entity allocation first, merged component
+				//! operations next and entity deletions last. See commit() for the merging rules.
+				void commit_optimized_range(uint32_t opIdxStart, uint32_t opIdxEnd, bool hasTemps, bool needsSort) {
 					// Build flags + allocate entities
-					if (m_nextTemp > 0) {
+					if (hasTemps && m_nextTemp > 0) {
 						GAIA_PROF_SCOPE(cmdbuf::alloc);
 
 						// Bit layout for each temporary entity:
 						// bit 0 -> marked for destruction (DEL_ENTITY recorded)
 						// bit 1 -> used as a relation target (appeared as target in component ops)
 						// bit 2 -> used as a relation source / dependency (appeared as other in component ops)
-						m_tmpFlags.resize(m_nextTemp * 3);
+						if (m_tmpFlags.size() < m_nextTemp * 3)
+							m_tmpFlags.resize(m_nextTemp * 3);
 
 						// Pre-map surviving temps for ADD/CPY/INSTANTIATE (avoid allocating canceled temps)
 						if (m_temp2real.size() < m_nextTemp) {
@@ -1089,8 +1135,9 @@ namespace gaia {
 							GAIA_FOR2(from, m_nextTemp) m_temp2real[i] = EntityBad;
 						}
 
-						// Build all flags
-						for (const Op& o: m_ops) {
+						// Build all flags for this slice
+						for (uint32_t i = opIdxStart; i < opIdxEnd; ++i) {
+							const Op& o = m_ops[i];
 							// Set flag bits
 							if (is_tmp(o.target)) {
 								const uint32_t ti = o.target.id();
@@ -1107,8 +1154,8 @@ namespace gaia {
 								m_tmpFlags.set((o.pairTarget.id() * 3) + 2, true);
 						}
 
-						// Allocate real entities for the surviving temporaries
-						for (uint32_t i = 0; i < m_ops.size(); ++i) {
+						// Allocate real entities for the surviving temporaries in this slice
+						for (uint32_t i = opIdxStart; i < opIdxEnd; ++i) {
 							const Op& o = m_ops[i];
 							if (!is_tmp(o.target))
 								continue;
@@ -1124,18 +1171,17 @@ namespace gaia {
 								if (src != EntityBad)
 									m_temp2real[ti] = m_world.copy(src);
 							} else if (o.type == OpType::INSTANTIATE_ENTITY) {
-								allocate_instantiate_group(i);
+								allocate_instantiate_group(i, opIdxEnd);
 							}
 						}
 					}
 
 					// Sort by (target, other), reduce each component group, apply relations.
 					// Preserve recorded order within each component group and each target's pair operations.
-					if (m_needsSort) {
+					if (needsSort) {
 						GAIA_PROF_SCOPE(cmdbuf::sort);
 
-						m_needsSort = false;
-						core::sort(m_ops.begin(), m_ops.end(), [](const Op& a, const Op& b) {
+						core::sort(m_ops.begin() + opIdxStart, m_ops.begin() + opIdxEnd, [](const Op& a, const Op& b) {
 							if (less_op_key(a, b))
 								return true;
 							if (less_op_key(b, a))
@@ -1157,7 +1203,7 @@ namespace gaia {
 					cnt::darray_ext<Entity, 16> deleteTargets;
 					{
 						GAIA_PROF_SCOPE(cmdbuf::merges);
-						for (uint32_t p = 0; p < m_ops.size();) {
+						for (uint32_t p = opIdxStart; p < opIdxEnd;) {
 							GAIA_PROF_SCOPE(cmdbuf::merge);
 
 							const Entity tgtKey = m_ops[p].target;
@@ -1170,7 +1216,7 @@ namespace gaia {
 							// Range for this target
 							uint32_t q = p;
 							bool hasDelEntity = false;
-							while (q < m_ops.size() && m_ops[q].target == tgtKey) {
+							while (q < opIdxEnd && m_ops[q].target == tgtKey) {
 								if (m_ops[q].type == OpType::DEL_ENTITY)
 									hasDelEntity = true;
 								++q;
@@ -1313,6 +1359,29 @@ namespace gaia {
 		//! \param cmdBuffer Command buffer to replay into the world.
 		inline void cmd_buffer_commit(CommandBufferST& cmdBuffer) {
 			cmdBuffer.commit();
+		}
+		//! Returns the number of queued operations in \a cmdBuffer.
+		//! \param cmdBuffer Single-threaded command buffer to inspect.
+		//! \return Number of recorded operations.
+		inline uint32_t cmd_buffer_op_cnt(const CommandBufferST& cmdBuffer) {
+			return cmdBuffer.op_cnt();
+		}
+		//! Returns the number of allocated temporary entities in \a cmdBuffer.
+		//! \param cmdBuffer Single-threaded command buffer to inspect.
+		//! \return Number of temporary entities allocated in the buffer.
+		inline uint32_t cmd_buffer_temp_cnt(const CommandBufferST& cmdBuffer) {
+			return cmdBuffer.temp_cnt();
+		}
+		//! Commits one self-contained slice from \a cmdBuffer without clearing the buffer.
+		//! \param cmdBuffer Single-threaded command buffer holding the recorded commands.
+		//! \param slice Half-open operation and temporary-entity slice to replay.
+		inline void cmd_buffer_commit_slice(CommandBufferST& cmdBuffer, CommandBufferSlice slice) {
+			cmdBuffer.commit_slice(slice);
+		}
+		//! Clears all queued operations from \a cmdBuffer after slice commits finish.
+		//! \param cmdBuffer Single-threaded command buffer to clear.
+		inline void cmd_buffer_clear(CommandBufferST& cmdBuffer) {
+			cmdBuffer.clear_buffer();
 		}
 
 		//! Creates a heap-allocated multi-threaded command buffer.

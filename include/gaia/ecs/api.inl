@@ -193,6 +193,16 @@ namespace gaia {
 		GAIA_NODISCARD inline bool locked(const World& world) {
 			return world.locked();
 		}
+		GAIA_NODISCARD inline bool frozen(const World& world) {
+			return world.frozen();
+		}
+#if GAIA_ASSERT_ENABLED
+		namespace detail {
+			GAIA_NODISCARD inline bool frozen_on_worker(const World& world) {
+				return world.frozen_on_worker();
+			}
+		} // namespace detail
+#endif
 
 		// CommandBuffer API
 
@@ -209,7 +219,7 @@ namespace gaia {
 		inline void commit_cmd_buffer_st(World& world) {
 			if (world.locked())
 				return;
-			detail::defer_query_jobs_drain(world, nullptr);
+			detail::exec_drain_world_pending(world);
 			cmd_buffer_commit(world.cmd_buffer_st());
 		}
 

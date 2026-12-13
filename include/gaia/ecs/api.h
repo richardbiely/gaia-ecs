@@ -1,7 +1,9 @@
 #pragma once
 #include "gaia/config/config.h"
 
+#include <atomic>
 #include <cstdarg>
+#include <cstdint>
 
 #include "gaia/core/span.h"
 #include "gaia/ecs/command_buffer_fwd.h"
@@ -17,8 +19,20 @@ namespace gaia {
 		struct EntityContainer;
 		struct Entity;
 
-		//! Outcome of preparing a query job. Empty matches are not a preparation failure.
-		enum class QueryJobStatus : uint8_t { Ready, Empty, InvalidMode, UnsupportedScheduler, MissingOverride };
+		//! Outcome of preparing a query job or QueryWork snapshot.
+		//! Empty matches are not a preparation failure.
+		enum class QueryJobStatus : uint8_t {
+			//! Matching rows were prepared and are ready to execute.
+			Ready,
+			//! No rows matched the query; no work needs to be scheduled.
+			Empty,
+			//! The requested QueryExecType is not valid for this path.
+			InvalidMode,
+			//! The installed ecs::Sched lacks required deferred callbacks.
+			UnsupportedScheduler,
+			//! A writable typed inherited component lacked a preexisting local override.
+			MissingOverride
+		};
 
 		// Component API
 
@@ -157,157 +171,299 @@ namespace gaia {
 		//! \param world World to unlock.
 		void unlock(World& world);
 
-		//! Checks if \a world is locked for structural changes.
+		//! Checks if \a world is locked against structural changes.
+		//!
+		//! A locked world forbids structural mutations (such as entity creation, deletion, or component
+		//! add/remove), while still permitting single-threaded internal bookkeeping updates (version bumps,
+		//! lazy relation caches, and query cache updates).
 		//! \param world World to inspect.
 		//! \return True while at least one structural-change lock is held. False otherwise.
+		//! \see frozen(const World&)
 		bool locked(const World& world);
 
-#if GAIA_OBSERVERS_ENABLED
-		// Deferred observer-notification API
-		//
-		// Observer dispatch mutates world-owned state and runs user callbacks, so it cannot happen
-		// on a worker thread. Regions whose writes may run in parallel record notifications instead
-		// and let the coordinator deliver them after the region joins.
+		//! Checks if an ExecScope currently holds a multi-threaded read-only freeze on \a world.
+		//!
+		//! Unlike locked(), which is a single-threaded structural guard, frozen() additionally freezes
+		//! shared internal World and QueryInfo caches/counters so multiple worker threads can safely
+		//! read and iterate the same World concurrently without data races. Frozen always implies locked.
+		//! \param world World to inspect.
+		//! \return True while an ExecScope freeze is active on \a world. False otherwise.
+		//! \see locked(const World&)
+		//! \see ExecScope
+		bool frozen(const World& world);
 
-		void world_defer_on_set_begin(World& world, uint32_t slotCount);
-		void world_defer_on_set_end(World& world);
+		//! Half-open batch or row index range [idxStart, idxEnd).
+		struct ExecRange {
+			//! Inclusive start index.
+			uint32_t idxStart = 0;
+			//! Exclusive end index.
+			uint32_t idxEnd = 0;
+		};
+
+		class WorkerExecCtx;
+		class ExecPool;
+		class WorkerBind;
+		class ExecScope;
+		class QueryWork;
+		class ExecGraph;
+		struct QueryPrepareDesc;
+
+		//! Options for opening an ExecScope on a World.
+		struct ExecScopeDesc {
+			//! Optional caller-owned ExecPool. When null, World's reusable default ExecPool is used.
+			ExecPool* pPool = nullptr;
+			//! When true, refreshes all dirty cached queries on the coordinator before freezing the World.
+			bool syncQueries = false;
+		};
+
+		//! \cond INTERNAL
+		namespace detail {
+#if GAIA_ASSERT_ENABLED
+			//! Returns true in debug builds when \a world is frozen and the caller is a non-coordinator thread.
+			//! \param world World to inspect.
+			//! \return True when called from a worker thread while \a world is frozen.
+			bool frozen_on_worker(const World& world);
 #endif
 
-		// Deferred sorted-query invalidation API
-		//
-		// Sorted-query invalidation flips a shared `SortEntities` dirty bit on every sorted query
-		// keyed by the written component. That shared flag is not safe to touch from a worker
-		// thread, so regions whose writes may run in parallel record which component entities were
-		// written and the coordinator applies the invalidation once the region joins. Work items
-		// identify themselves with the shared deferral slot below, which the observer (`OnSet`)
-		// channel uses as well.
-
-		//! Slot value used while no deferred region is active on this thread.
-		inline static constexpr uint32_t BadDeferSlot = (uint32_t)-1;
-
-		void world_defer_sort_inv_begin(World& world, uint32_t slotCount);
-		void world_defer_sort_inv_end(World& world);
-
-		//! Opens both the `OnSet` and sorted-query-invalidation deferral regions of a parallel
-		//! region as one unit; see world.h for the definitions.
-		void world_defer_parallel_begin(World& world, uint32_t itemCount);
-		void world_defer_parallel_end(World& world);
-
-		namespace detail {
-			//! Opaque deferred effects retained until the owning completion boundary.
-			struct DeferredQueryJob;
-			//! Returns the current work item's private command buffer, or null outside a prepared job.
+			//! Returns the current worker's private command buffer, or null outside deferred execution.
 			//! \param world World owning the requested commands.
-			//! \return Lazily allocated, reusable work-item buffer.
+			//! \return Lazily allocated, reusable worker command buffer, or null when unbound.
 			CommandBufferST* defer_query_cmd_buffer(World& world);
 
-			//! Records a prepared worker's chunk-version write for coordinator completion.
+			//! Records a worker's chunk-version write for coordinator commit.
 			//! \param world World owning the pinned chunk.
-			//! \param versions Chunk version array, with the entity version at index zero.
+			//! \param pVersions Chunk version array, with the entity version at index zero.
 			//! \param component Component index within the chunk.
-			//! \param version Version to publish after joining.
-			//! \return False outside a prepared job for this World.
-			bool defer_chunk_version(World& world, uint32_t* versions, uint32_t component, uint32_t version);
+			//! \param version Version to publish on commit.
+			//! \return False outside deferred execution for this World.
+			bool defer_chunk_version(World& world, uint32_t* pVersions, uint32_t component, uint32_t version);
 
-			//! Opens a coordinator-owned job region and allocates disjoint work-item queues.
+			//! Returns World's reusable default ExecPool, lazily allocating or growing it as needed.
 			//! \param world Owning world.
-			//! \param itemCount Number of independently scheduled work items.
-			//! \return Stable job-owned queues, recycled after the completion boundary.
-			DeferredQueryJob* defer_query_job_begin(World& world, uint32_t itemCount);
+			//! \return Reference to the world's default ExecPool.
+			ExecPool& world_default_exec_pool(World& world);
 
-			//! Completes one job on the coordinator or retains effects for its explicit batch.
+			//! Returns the inherited owner of \a id for \a entity, respecting component inheritance and OnInstantiate::Inherit.
 			//! \param world Owning world.
-			//! \param job Completed job whose effects are ready.
-			void defer_query_job_end(World& world, DeferredQueryJob* job);
-			//! Drains completed jobs in list order and recycles their queues.
-			//! \param world Owning world.
-			//! \param head First completed job in the boundary, or null for empty work.
-			void defer_query_jobs_drain(World& world, DeferredQueryJob* head);
+			//! \param entity Entity whose inherited owner is resolved.
+			//! \param id Component or pair id to resolve.
+			//! \return Inherited owner entity, or EntityBad when none provides \a id.
+			Entity world_inherited_id_owner(const World& world, Entity entity, Entity id);
 
-			//! One thread-local binding for both legacy parallel regions and prepared jobs.
+			struct ComponentIdPair;
+
+			//! Returns whether \a world currently has any component-inheritance base mappings.
+			//! \param world World to inspect.
+			//! \return True when at least one derived-to-base mapping is registered.
+			GAIA_NODISCARD bool world_has_component_bases(const World& world);
+
+			//! Returns whether two non-pair component ids alias through component inheritance in \a world.
+			//! \param world World owning the inheritance hierarchy.
+			//! \param ids Pair of component ids to test.
+			//! \return True when both ids are equal or one inherits from the other.
+			GAIA_NODISCARD bool world_component_ids_alias(const World& world, ComponentIdPair ids);
+
+			//! Records a deferred OnSet notification if the calling thread has a WorkerExecCtx bound for \a world.
+			//! \param world World owning the entity.
+			//! \param term Component or pair id that was written.
+			//! \param entity Entity whose component was written.
+			//! \return True when deferred; false when the caller should dispatch immediately.
+			bool worker_exec_try_record_on_set(World& world, Entity term, Entity entity);
+
+			//! Records a deferred OnSet notification for a chunk row range if bound for \a world.
+			//! \param world World owning the entities.
+			//! \param term Component or pair id that was written.
+			//! \param entities Span of entities whose component was written.
+			//! \return True when deferred; false when the caller should dispatch immediately.
+			bool worker_exec_try_record_on_set_range(World& world, Entity term, std::span<const Entity> entities);
+
+			//! Records a deferred sorted-query invalidation if the calling thread has a WorkerExecCtx bound for \a world.
+			//! \param world World owning the sorted queries.
+			//! \param entity Component entity whose values changed.
+			//! \return True when deferred; false when the caller should invalidate immediately.
+			bool worker_exec_try_record_sort_inv(World& world, Entity entity);
+
+			//! Destroys a World-owned default ExecPool during teardown.
+			//! \param pPool Pool pointer to destroy and reset to null.
+			void exec_pool_destroy(ExecPool*& pPool);
+
+			class QueryImpl;
+
+			//! Prepares \a work from \a query for a system callback of type \a Func (defined in exec.h).
+			//! \tparam Func System callback type.
+			//! \param work Target reusable QueryWork snapshot.
+			//! \param query Source query to prepare.
+			//! \param desc Preparation constraints and optional work order.
+			//! \return Preparation outcome.
+			template <typename Func>
+			QueryJobStatus system_prepare_query_work(QueryWork& work, QueryImpl& query, QueryPrepareDesc desc);
+
+			//! Executes range \a range of \a work for a system callback of type \a Func (defined in exec.h).
+			//! \tparam Func System callback type.
+			//! \param work Prepared QueryWork snapshot.
+			//! \param range Half-open batch range [from, to).
+			//! \param workerCtx Private worker context bound to the calling thread.
+			//! \param func System callback instance.
+			template <typename Func>
+			void system_run_query_work_range(
+					const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx, Func& func);
+
+			//! Opaque ticket returned when registering a Query::job() or Query::each(..., Parallel) run.
+			struct ExecJobTicket {
+				ExecPool* pPool = nullptr;
+				ExecScope* pScope = nullptr;
+				uint32_t workOrder = 0;
+				bool enrolledInScope = false;
+			};
+
+			//! Registers a parallel/prepared execution with either the active ExecScope or World's default ExecPool.
+			//! \param world World owning the execution.
+			//! \return Ticket passed to exec_job_end() upon completion or cancellation.
+			ExecJobTicket exec_job_begin(World& world);
+
+			//! Completes a registered execution and drains World's default ExecPool when no locks remain.
+			//! \param world World owning the execution.
+			//! \param ticket Ticket previously returned by exec_job_begin().
+			void exec_job_end(World& world, const ExecJobTicket& ticket);
+
+			//! Drains any pending deferred effects on World's default ExecPool when unlocked.
+			//! \param world World to drain.
+			void exec_drain_world_pending(World& world);
+
+			//! Worker-side lease binding one WorkerExecCtx from an ExecPool for a batch range.
+			struct ExecWorkerLease {
+				ExecPool* pPool = nullptr;
+				WorkerExecCtx* pCtx = nullptr;
+				WorkerExecCtx* pPrevCtx = nullptr;
+				uint64_t prevSortKey = 0;
+				bool claimed = false;
+			};
+
+			//! Acquires a WorkerExecCtx from \a pool (dense index fast path or atomic slot-claim fallback)
+			//! and binds it to the calling thread.
+			//! \param world World owning the pool.
+			//! \param pool Pool supplying worker arenas.
+			//! \param hintWorkerIdx Dense worker index hint, or mt::BadWorkerIdx for slot-claim fallback.
+			//! \return Active worker lease to be released via exec_worker_release().
+			ExecWorkerLease exec_worker_acquire(World& world, ExecPool& pool, uint32_t hintWorkerIdx);
+
+			//! Updates the active deterministic (workOrder, batchIdx) sort key on a bound WorkerExecCtx.
+			//! \param ctx Worker context to update.
+			//! \param sortKey New deterministic sort key.
+			void exec_worker_set_batch(WorkerExecCtx& ctx, uint64_t sortKey);
+
+			//! Ends any open command slice, restores prior thread-local binding, and releases claimed slot.
+			//! \param lease Lease previously returned by exec_worker_acquire().
+			void exec_worker_release(ExecWorkerLease& lease);
+
+			//! Thread-local deferral binding for worker threads inside ExecScope / prepared jobs.
 			struct DeferContext {
-				uint32_t slot = BadDeferSlot;
-				DeferredQueryJob* job = nullptr;
+				WorkerExecCtx* pWorkerCtx = nullptr;
 			};
 
 			//! Returns the calling thread's deferral binding.
+			//! \return Mutable reference to the calling thread's DeferContext.
 			inline DeferContext& defer_context_ref() {
 				static thread_local DeferContext ctx;
 				return ctx;
 			}
-
-			//! Returns the current worker's job binding, independently of coordinator counters.
-			//! \return Thread-local binding, null outside prepared job callbacks.
-			inline DeferredQueryJob*& defer_query_job_ref() {
-				return defer_context_ref().job;
-			}
 		} // namespace detail
+		//! \endcond
 
-		//! Explicit coordinator-owned completion boundary for query jobs created within this scope.
-		//! Prepare all jobs before submitting any. Wait or delete every job before finishing the scope.
-		//! The World must outlive this non-movable scope. Nested scopes on one World are not supported.
-		class QueryJobScope final {
+		//! Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.
+		//!
+		//! While an ExecScope is active on a World:
+		//! - Structural mutations are forbidden (`World::locked()` and `World::frozen()` are both true).
+		//! - Shared internal World/QueryInfo caches are frozen read-only so worker threads can safely
+		//!   execute disjoint retained queries, `uquery()`, and relation lookups concurrently.
+		//! - Deferred chunk versions, sorted-query invalidations, `OnSet` observers, and per-worker
+		//!   command slices are recorded lock-free in O(workers) memory inside pool().
+		//! - On commit(), all effects are applied deterministically on the coordinator in
+		//!   `(workOrder, batchIdx)` order.
+		//! \see ExecPool
+		//! \see WorkerExecCtx
+		//! \see QueryWork
+		class ExecScope final {
 			friend class World;
-			friend detail::DeferredQueryJob* detail::defer_query_job_begin(World&, uint32_t);
-			friend void detail::defer_query_job_end(World&, detail::DeferredQueryJob*);
+			friend class QueryJobScope;
+			friend detail::ExecJobTicket detail::exec_job_begin(World&);
+			friend void detail::exec_job_end(World&, const detail::ExecJobTicket&);
 
-			World* m_world;
-			detail::DeferredQueryJob* m_head = nullptr;
-			detail::DeferredQueryJob* m_tail = nullptr;
-			uint32_t m_pending = 0;
+			World* m_pWorld = nullptr;
+			ExecPool* m_pPool = nullptr;
+			std::atomic_uint32_t m_nextWorkOrder{0};
+			uint32_t m_pendingJobs = 0;
+
+		public:
+			//! Opens a multi-threaded freeze and commit boundary on \a world.
+			//! \param world World to freeze until commit().
+			//! \param desc Optional pool override and query pre-sync configuration.
+			//! \warning Must be constructed and committed on the coordinator thread. Nested ExecScopes on
+			//!          one World are not supported.
+			explicit ExecScope(World& world, ExecScopeDesc desc = {});
+
+			//! Commits any remaining effects if commit() was not already called.
+			//! \warning All worker tasks referencing this scope must have joined before destruction.
+			~ExecScope();
+
+			ExecScope(const ExecScope&) = delete;
+			ExecScope(ExecScope&&) = delete;
+			ExecScope& operator=(const ExecScope&) = delete;
+			ExecScope& operator=(ExecScope&&) = delete;
+
+			//! Allocates the next deterministic work-order key within this scope (thread-safe).
+			//! \return Monotonically increasing 1-based work order.
+			GAIA_NODISCARD uint32_t next_work_order() {
+				return m_nextWorkOrder.fetch_add(1, std::memory_order_relaxed) + 1U;
+			}
+
+			//! Returns the World bound to this scope, or null after commit().
+			//! \return Bound world pointer, or nullptr once committed.
+			GAIA_NODISCARD World* world() const {
+				return m_pWorld;
+			}
+
+			//! Returns the ExecPool bound to this scope for worker dispatch.
+			//! \return Reference to the ExecPool used by this scope.
+			GAIA_NODISCARD ExecPool& pool() {
+				GAIA_ASSERT(m_pPool != nullptr);
+				return *m_pPool;
+			}
+
+			//! Releases the freeze and deterministically commits all recorded effects from pool().
+			//!
+			//! Must be called on the coordinator only after all worker tasks using this scope have joined.
+			//! If an enclosing structural lock is still held, effects remain queued until that lock drops.
+			//! \return False while enrolled SchedJob instances have not yet finished or been deleted;
+			//!         true once the scope has been finalized.
+			bool commit();
+		};
+
+		//! Backwards-compatible alias wrapper around ExecScope for prepared Query::job() batches.
+		//! Prefer ExecScope directly for new code.
+		//! \see ExecScope
+		class QueryJobScope final {
+			ExecScope m_scope;
 
 		public:
 			//! Opens a structural-change boundary and enrolls subsequently prepared jobs.
 			//! \param world World used by every job in this scope.
-			explicit QueryJobScope(World& world);
-			~QueryJobScope();
+			explicit QueryJobScope(World& world): m_scope(world) {}
+
+			//! Finalizes the underlying ExecScope on destruction.
+			~QueryJobScope() = default;
+
 			QueryJobScope(const QueryJobScope&) = delete;
 			QueryJobScope(QueryJobScope&&) = delete;
 			QueryJobScope& operator=(const QueryJobScope&) = delete;
 			QueryJobScope& operator=(QueryJobScope&&) = delete;
 
 			//! Releases this scope's structural protection after all enrolled jobs have completed.
-			//! Effects remain deferred while an enclosing structural lock is held.
-			//! \return False while jobs still need waiting or deletion. True when the scope is finalized.
-			bool finish();
-		};
-
-		//! Work-item slot the calling thread records deferred notifications into. Both the
-		//! observer (`OnSet`) and sorted-query-invalidation channels read it, so a work item
-		//! writes into one slot-aligned queue per channel. Thread-local so a work item keeps
-		//! its own slot regardless of which thread runs it, including schedulers that execute
-		//! work inline on the caller thread.
-		GAIA_NODISCARD inline uint32_t& defer_slot_ref() {
-			return detail::defer_context_ref().slot;
-		}
-
-		//! Returns the deferred-notification slot owned by the calling thread.
-		GAIA_NODISCARD inline uint32_t defer_slot() {
-			return defer_slot_ref();
-		}
-
-		//! Binds the calling thread to a work-item deferral slot for the lifetime of the scope.
-		class DeferSlotScope final {
-			detail::DeferContext& m_current;
-			detail::DeferContext m_prev;
-
-		public:
-			//! Binds a work-item slot and optional prepared-job queues to this thread.
-			//! \param slot Work-item index within the selected queues.
-			//! \param job Prepared-job queues, or null for the enclosing World deferral region.
-			explicit DeferSlotScope(uint32_t slot, detail::DeferredQueryJob* job = nullptr):
-					m_current(detail::defer_context_ref()), m_prev(m_current) {
-				m_current = {slot, job};
+			//! \return False while enrolled jobs still need waiting or deletion. True when finalized.
+			//! \see ExecScope::commit()
+			bool finish() {
+				return m_scope.commit();
 			}
-
-			~DeferSlotScope() {
-				m_current = m_prev;
-			}
-
-			DeferSlotScope(DeferSlotScope&&) = delete;
-			DeferSlotScope(const DeferSlotScope&) = delete;
-			DeferSlotScope& operator=(DeferSlotScope&&) = delete;
-			DeferSlotScope& operator=(const DeferSlotScope&) = delete;
 		};
 
 		// CommandBuffer API

@@ -977,6 +977,14 @@ namespace gaia {
 			}
 		};
 
+		namespace detail {
+			//! Two entity/component ids grouped into a struct for conflict/aliasing helpers.
+			struct ComponentIdPair {
+				Entity first = EntityBad;
+				Entity second = EntityBad;
+			};
+		} // namespace detail
+
 	} // namespace ecs
 
 	namespace cnt {

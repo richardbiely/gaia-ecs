@@ -121,6 +121,8 @@ namespace gaia {
 				World* pWorld = nullptr;
 				//! Pending scheduler jobs in the current phase/system-dependency batch.
 				cnt::darray<PendingSystemJob>* pPending = nullptr;
+				//! Scratch indices of pending jobs that the current system depends on via sched.dep.
+				cnt::darray<uint32_t> depIndices;
 				//! Current scheduling batch key.
 				SystemScheduleItem current{};
 				//! True once \a current has been initialized.

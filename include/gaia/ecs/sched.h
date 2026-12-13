@@ -108,6 +108,32 @@ namespace gaia {
 			//! \param pCtx Scheduler-owned context.
 			//! \param token Opaque synchronization token returned by sched(), sched_par(), add(), or add_par().
 			void (*del)(void* pCtx, SchedToken token) = nullptr;
+
+			// Optional extensions (null => safe fallback):
+
+			//! Non-blocking completion poll for a submitted token.
+			//! \param pCtx Scheduler-owned context.
+			//! \param token Opaque synchronization token.
+			//! \return True when the work has completed.
+			bool (*done)(void* pCtx, SchedToken token) = nullptr;
+			//! Returns the total number of execution contexts (including coordinator) for sizing per-worker state.
+			//! \param pCtx Scheduler-owned context.
+			//! \return Worker count, or 0 if unspecified.
+			uint32_t (*worker_cnt)(void* pCtx) = nullptr;
+			//! Returns the dense [0, worker_cnt()) index of the calling thread, or mt::BadWorkerIdx.
+			//! \param pCtx Scheduler-owned context.
+			//! \return Dense worker index or mt::BadWorkerIdx.
+			uint32_t (*worker_idx)(void* pCtx) = nullptr;
+			//! Submits a batch of previously added tokens in one call.
+			//! \param pCtx Scheduler-owned context.
+			//! \param pTokens Array of tokens to submit.
+			//! \param count Number of tokens in \a pTokens.
+			void (*submit_n)(void* pCtx, const SchedToken* pTokens, uint32_t count) = nullptr;
+			//! Waits for a batch of submitted tokens in one call.
+			//! \param pCtx Scheduler-owned context.
+			//! \param pTokens Array of tokens to wait for.
+			//! \param count Number of tokens in \a pTokens.
+			void (*wait_n)(void* pCtx, const SchedToken* pTokens, uint32_t count) = nullptr;
 		};
 
 		//! Move-only wrapper for scheduler-owned ECS work.
@@ -134,7 +160,9 @@ namespace gaia {
 
 			GAIA_NODISCARD static bool same_sched(const Sched& a, const Sched& b) {
 				return a.pCtx == b.pCtx && a.sched == b.sched && a.sched_par == b.sched_par && a.add == b.add &&
-							 a.add_par == b.add_par && a.submit == b.submit && a.dep == b.dep && a.wait == b.wait && a.del == b.del;
+							 a.add_par == b.add_par && a.submit == b.submit && a.dep == b.dep && a.wait == b.wait && a.del == b.del &&
+							 a.done == b.done && a.worker_cnt == b.worker_cnt && a.worker_idx == b.worker_idx &&
+							 a.submit_n == b.submit_n && a.wait_n == b.wait_n;
 			}
 
 		public:
@@ -212,6 +240,10 @@ namespace gaia {
 			//! \see sched_dep()
 			//! \see mt::ThreadPool::dep()
 			void dep(const SchedJob& jobFirst);
+			//! Non-blocking completion check for submitted work.
+			//! \return True if the job is already waited, invalid, or the scheduler reports completion; false otherwise.
+			//! \see sched_done()
+			GAIA_NODISCARD bool done() const;
 			//! Waits for submitted work to complete.
 			//! \warning Waiting does not submit deferred work. Call submit() first.
 			void wait();
@@ -305,21 +337,43 @@ namespace gaia {
 					const bool background = sched_flags_background(pDesc->flags);
 					const auto workers =
 							background ? core::get_max(1U, tp.background_workers()) : core::get_max(1U, tp.workers() + 1U);
-					groupSize = (pDesc->itemCount + workers - 1) / workers;
-					constexpr uint32_t maxUnitsOfWorkPerGroup = 8;
-					groupSize = groupSize / maxUnitsOfWorkPerGroup;
+					uint32_t targetTasks = workers;
+					if (pDesc->itemCount > workers * 8U)
+						targetTasks = workers * 4U;
+					else if (pDesc->itemCount > workers * 2U)
+						targetTasks = workers * 2U;
+					groupSize = pDesc->itemCount / targetTasks + (pDesc->itemCount % targetTasks != 0U ? 1U : 0U);
 					if (groupSize == 0)
 						groupSize = 1;
 				}
 
-				const auto jobs = (pDesc->itemCount + groupSize - 1) / groupSize;
+				const auto jobs = pDesc->itemCount / groupSize + (pDesc->itemCount % groupSize != 0U ? 1U : 0U);
+				if (jobs == 1) {
+					auto* pData = new SchedTokenDefData();
+					pData->kind = SchedTokenKind::Single;
+					pData->handles.resize(1);
+
+					const uint32_t idxEnd = pDesc->itemCount;
+					auto func = [pCtx = pDesc->pCtx, invoke = pDesc->invoke, idxEnd]() {
+						invoke(pCtx, 0, idxEnd);
+					};
+					static_assert(mt::JobFunc::stores_inline<decltype(func)>(), "Scheduler jobs must not allocate");
+
+					mt::Job job;
+					job.priority = prio;
+					job.flags = job_creation_flags(pDesc->flags);
+					job.func = GAIA_MOV(func);
+					pData->handles[0] = tp.add(GAIA_MOV(job));
+					return make_sched_token(pData);
+				}
+
 				auto* pData = new SchedTokenDefData();
 				pData->kind = SchedTokenKind::Parallel;
 				pData->handles.resize(jobs + 1);
 
 				for (uint32_t jobIndex = 0; jobIndex < jobs; ++jobIndex) {
 					const uint32_t idxStart = jobIndex * groupSize;
-					const uint32_t idxEnd = core::get_min(idxStart + groupSize, pDesc->itemCount);
+					const uint32_t idxEnd = core::get_min(groupSize, pDesc->itemCount - idxStart) + idxStart;
 
 					auto func = [pCtx = pDesc->pCtx, invoke = pDesc->invoke, idxStart, idxEnd]() {
 						invoke(pCtx, idxStart, idxEnd);
@@ -395,6 +449,60 @@ namespace gaia {
 				}
 				delete pData;
 			}
+
+			inline bool sched_done_def([[maybe_unused]] void* pCtx, SchedToken token) {
+				auto* pData = sched_token_data(token);
+				if (pData == nullptr || pData->handles.empty())
+					return true;
+				return mt::ThreadPool::get().done(pData->handles.back());
+			}
+
+			inline uint32_t sched_worker_cnt_def([[maybe_unused]] void* pCtx) {
+				return mt::ThreadPool::get().total_workers();
+			}
+
+			inline uint32_t sched_worker_idx_def([[maybe_unused]] void* pCtx) {
+				return mt::ThreadPool::get().worker_idx();
+			}
+
+			inline void sched_submit_n_def([[maybe_unused]] void* pCtx, const SchedToken* pTokens, uint32_t count) {
+				if (pTokens == nullptr || count == 0)
+					return;
+
+				uint32_t totalHandles = 0;
+				GAIA_FOR(count) {
+					auto* pData = sched_token_data(pTokens[i]);
+					if (pData != nullptr && !pData->submitted)
+						totalHandles += (uint32_t)pData->handles.size();
+				}
+				if (totalHandles == 0)
+					return;
+
+				mt::detail::TempJobHandles<256> tmpHandles(totalHandles);
+				auto* pOut = tmpHandles.data();
+				uint32_t outCnt = 0;
+				GAIA_FOR(count) {
+					auto* pData = sched_token_data(pTokens[i]);
+					if (pData == nullptr || pData->submitted)
+						continue;
+					for (auto handle: pData->handles)
+						pOut[outCnt++] = handle;
+					pData->submitted = true;
+				}
+				mt::ThreadPool::get().submit(std::span(pOut, outCnt));
+			}
+
+			inline void sched_wait_n_def([[maybe_unused]] void* pCtx, const SchedToken* pTokens, uint32_t count) {
+				if (pTokens == nullptr || count == 0)
+					return;
+				auto& tp = mt::ThreadPool::get();
+				GAIA_FOR(count) {
+					auto* pData = sched_token_data(pTokens[i]);
+					if (pData == nullptr || pData->handles.empty())
+						continue;
+					tp.wait(pData->handles.back());
+				}
+			}
 		} // namespace detail
 		//! \endcond
 
@@ -411,6 +519,11 @@ namespace gaia {
 				b.dep = &detail::sched_dep_def;
 				b.wait = &detail::sched_wait_def;
 				b.del = &detail::sched_del_def;
+				b.done = &detail::sched_done_def;
+				b.worker_cnt = &detail::sched_worker_cnt_def;
+				b.worker_idx = &detail::sched_worker_idx_def;
+				b.submit_n = &detail::sched_submit_n_def;
+				b.wait_n = &detail::sched_wait_n_def;
 				return b;
 			}();
 			return sched;
@@ -551,6 +664,75 @@ namespace gaia {
 			const auto& resolved = sched_resolve(sched);
 			if (resolved.del != nullptr)
 				resolved.del(resolved.pCtx, token);
+		}
+
+		//! Checks whether the submitted work referenced by \a token has completed without blocking.
+		//! \param sched Scheduler descriptor.
+		//! \param token Opaque synchronization token.
+		//! \return True when the scheduler provides done() and reports completion, false otherwise.
+		GAIA_NODISCARD inline bool sched_done(const Sched& sched, SchedToken token) {
+			const auto& resolved = sched_resolve(sched);
+			return resolved.done != nullptr ? resolved.done(resolved.pCtx, token) : false;
+		}
+
+		//! Returns the scheduler's worker context count (including coordinator), or 0 when unspecified.
+		//! \param sched Scheduler descriptor.
+		//! \return Worker count or 0.
+		GAIA_NODISCARD inline uint32_t sched_worker_cnt(const Sched& sched) {
+			const auto& resolved = sched_resolve(sched);
+			return resolved.worker_cnt != nullptr ? resolved.worker_cnt(resolved.pCtx) : 0U;
+		}
+
+		//! Returns the calling thread's dense worker index in [0, sched_worker_cnt()), or mt::BadWorkerIdx.
+		//! \param sched Scheduler descriptor.
+		//! \return Dense worker index or mt::BadWorkerIdx.
+		GAIA_NODISCARD inline uint32_t sched_worker_idx(const Sched& sched) {
+			const auto& resolved = sched_resolve(sched);
+			return resolved.worker_idx != nullptr ? resolved.worker_idx(resolved.pCtx) : mt::BadWorkerIdx;
+		}
+
+		//! Submits a batch of added scheduler tokens.
+		//! Uses Sched::submit_n when provided, otherwise submits each token individually.
+		//! \param sched Scheduler descriptor.
+		//! \param pTokens Array of tokens to submit.
+		//! \param count Number of tokens in \a pTokens.
+		inline void sched_submit_n(const Sched& sched, const SchedToken* pTokens, uint32_t count) {
+			if (pTokens == nullptr || count == 0)
+				return;
+			const auto& resolved = sched_resolve(sched);
+			if (resolved.submit_n != nullptr) {
+				resolved.submit_n(resolved.pCtx, pTokens, count);
+				return;
+			}
+			if (resolved.submit != nullptr) {
+				GAIA_FOR(count) resolved.submit(resolved.pCtx, pTokens[i]);
+			}
+		}
+
+		//! Waits for a batch of submitted scheduler tokens.
+		//! Uses Sched::wait_n when provided, otherwise waits on each token individually.
+		//! \param sched Scheduler descriptor.
+		//! \param pTokens Array of tokens to wait for.
+		//! \param count Number of tokens in \a pTokens.
+		inline void sched_wait_n(const Sched& sched, const SchedToken* pTokens, uint32_t count) {
+			if (pTokens == nullptr || count == 0)
+				return;
+			const auto& resolved = sched_resolve(sched);
+			if (resolved.wait_n != nullptr) {
+				resolved.wait_n(resolved.pCtx, pTokens, count);
+				return;
+			}
+			if (resolved.wait != nullptr) {
+				GAIA_FOR(count) resolved.wait(resolved.pCtx, pTokens[i]);
+			}
+		}
+
+		inline bool SchedJob::done() const {
+			if (!m_valid || m_waited)
+				return true;
+			if (!m_submitted)
+				return false;
+			return sched_done(m_sched, m_token);
 		}
 
 		inline void SchedJob::submit() {

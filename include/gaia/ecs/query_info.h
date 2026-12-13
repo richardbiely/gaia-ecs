@@ -2283,6 +2283,28 @@ namespace gaia {
 			//! \param runtimeGroupId Group id to look up.
 			//! \return Group range for the requested group, or nullptr if the group does not exist.
 			GAIA_NODISCARD const GroupData* selected_group_data(GroupId runtimeGroupId) const {
+				if GAIA_UNLIKELY (m_plan.ctx.w != nullptr && frozen(*m_plan.ctx.w)) {
+					if (m_plan.ctx.data.groupBy == EntityBad || runtimeGroupId == 0)
+						return nullptr;
+					GAIA_ASSERT(
+							!m_state.grouped.dataPending &&
+							"Call World::sync_queries() or ExecScopeDesc{.syncQueries = true} before concurrent grouped queries");
+					uint32_t left = 0;
+					uint32_t right = (uint32_t)m_state.grouped.archetypeGroupData.size();
+					while (left < right) {
+						const uint32_t mid = left + ((right - left) >> 1);
+						const auto midGroupId = m_state.grouped.archetypeGroupData[mid].groupId;
+						if (midGroupId < runtimeGroupId)
+							left = mid + 1;
+						else
+							right = mid;
+					}
+					if (left < m_state.grouped.archetypeGroupData.size() &&
+							m_state.grouped.archetypeGroupData[left].groupId == runtimeGroupId)
+						return &m_state.grouped.archetypeGroupData[left];
+					return nullptr;
+				}
+
 				const_cast<QueryInfo*>(this)->ensure_group_data(true);
 				if (m_plan.ctx.data.groupBy == EntityBad || runtimeGroupId == 0)
 					return nullptr;

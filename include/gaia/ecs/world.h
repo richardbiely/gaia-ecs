@@ -80,40 +80,6 @@ namespace gaia {
 		template <typename T>
 		decltype(auto) world_query_entity_arg_by_id_raw(World& world, Entity entity, Entity id);
 
-		namespace detail {
-			//! Deferred writes from one prepared query run. Queue shape is immutable on workers.
-			struct DeferredQueryJob {
-				//! World against which the thread-local binding is validated.
-				World* world = nullptr;
-				//! Explicit completion owner, or null for an independently finalized job.
-				QueryJobScope* batch = nullptr;
-				//! Coordinator-only preparation-order list, never traversed by workers.
-				DeferredQueryJob* next = nullptr;
-#if GAIA_OBSERVERS_ENABLED
-				//! Component/entity pair recorded for coordinator-side observer delivery.
-				struct OnSet {
-					Entity term;
-					Entity entity;
-				};
-				cnt::darray<cnt::darray<OnSet>> onSet;
-#endif
-				//! Component ids whose sorted-query caches must be invalidated after joining.
-				cnt::darray<cnt::darray<Entity>> sortInv;
-				//! Coalesced component-version writes for one pinned chunk.
-				struct VersionWrite {
-					uint32_t* versions;
-					uint32_t mask;
-					uint32_t version;
-				};
-				//! Each work item normally writes one chunk, stored inline without worker allocation.
-				cnt::darray<cnt::darray_ext<VersionWrite, 1>> versions;
-				//! Private command buffers retained at their high-water slot count for reuse.
-				cnt::darray<CommandBufferST*> commands;
-			};
-			//! Drains nonempty prepared-job effects outside the synchronous fast path.
-			void defer_query_jobs_drain_pending(World& world, DeferredQueryJob* pending);
-		} // namespace detail
-
 		//! Owns entities, components, archetypes, queries, observers, and systems.
 		class GAIA_API World final {
 		public:
@@ -136,13 +102,21 @@ namespace gaia {
 			friend struct ComponentSetter;
 			friend void lock(World&);
 			friend void unlock(World&);
-			friend detail::DeferredQueryJob* detail::defer_query_job_begin(World&, uint32_t);
-			friend void detail::defer_query_job_end(World&, detail::DeferredQueryJob*);
-			friend void detail::defer_query_jobs_drain(World&, detail::DeferredQueryJob*);
-			friend void detail::defer_query_jobs_drain_pending(World&, detail::DeferredQueryJob*);
-			friend bool detail::defer_chunk_version(World&, uint32_t*, uint32_t, uint32_t);
+			friend class ExecPool;
+			friend class ExecScope;
 			friend class QueryJobScope;
+			friend class QueryWork;
 			friend class QueryJobBatch;
+			friend class ExecGraph;
+			friend ExecPool& detail::world_default_exec_pool(World&);
+			friend CommandBufferST* detail::defer_query_cmd_buffer(World&);
+			friend bool detail::defer_chunk_version(World&, uint32_t*, uint32_t, uint32_t);
+			friend detail::ExecJobTicket detail::exec_job_begin(World&);
+			friend void detail::exec_job_end(World&, const detail::ExecJobTicket&);
+			friend void detail::exec_drain_world_pending(World&);
+			friend Entity detail::world_inherited_id_owner(const World&, Entity, Entity);
+			friend bool detail::world_has_component_bases(const World&);
+			friend bool detail::world_component_ids_alias(const World&, detail::ComponentIdPair);
 			friend EntityContainer* try_fetch_mut(World&, Entity);
 #if GAIA_USE_SAFE_ENTITY
 			friend void safe_entity_acquire(World&, Entity);
@@ -756,11 +730,6 @@ namespace gaia {
 			ComponentCache m_compCache;
 			//! Cache of queries
 			QueryCache m_queryCache;
-			//! Reentrant per-world scratch frames reused by QueryInfo while matching archetypes.
-			//! Each active match() acquires one frame so nested queries don't clobber outer scratch.
-			cnt::darray<QueryMatchScratch*> m_queryMatchScratchStack;
-			//! Number of currently acquired scratch frames.
-			uint32_t m_queryMatchScratchDepth = 0;
 			//! A map of [Query*, Buffer].
 			//! Contains serialization buffers used by queries during their initialization.
 			//! Kept here because it's only necessary for query initialization and would just
@@ -893,50 +862,38 @@ namespace gaia {
 			//! Observers
 			ObserverRegistry m_observers;
 
-			//! One deferred `OnSet` notification recorded by a worker thread.
-			struct DeferredOnSet {
-				//! Component or pair id that was written.
-				Entity term;
-				//! Entity the write applied to.
-				Entity entity;
-			};
-
-			//! Notifications recorded while writes run outside the coordinator thread. One queue per
-			//! recording slot so workers never share a container. Drained once the region joins.
-			cnt::darray<cnt::darray<DeferredOnSet>> m_deferredOnSet;
-			//! Greater than zero while writes must record notifications instead of dispatching them.
-			uint32_t m_deferOnSetDepth = 0;
 #endif
-
-			//! One deferred sorted-query invalidation recorded by a worker thread.
-			//!
-			//! Sorted-query invalidation flips the shared `SortEntities` dirty bit on every sorted
-			//! query keyed by the written component. That shared flag is not safe to touch from a
-			//! worker thread, so parallel write regions record which component entities were written
-			//! and the coordinator applies the invalidation once the region joins. Invalidation is
-			//! idempotent, so recording the same entity from several workers is harmless.
-			struct DeferredSortInv {
-				//! Component entity whose version was bumped by a parallel write.
-				Entity entity;
+			//! Command slice stashed across a nested observer lock during commit.
+			struct PendingCmdSlice {
+				uint64_t sortKey;
+				uint32_t seq;
+				CommandBufferST* pCmdBuf;
+				CommandBufferSlice slice;
 			};
 
-			//! Sorted-query invalidations recorded while a parallel region is open. One queue per
-			//! recording slot so workers never share a container. Drained once the region joins.
-			cnt::darray<cnt::darray<DeferredSortInv>> m_deferredSortInv;
-			//! Greater than zero while writes must record sorted invalidations instead of applying them.
-			uint32_t m_deferSortInvDepth = 0;
-
-			//! Scope receiving newly prepared jobs on the coordinator.
-			QueryJobScope* m_queryJobBatch = nullptr;
-			//! Coordinator-owned lifetime count, not an implicit completion boundary.
-			uint32_t m_deferredQueryCount = 0;
-			//! Changes only before the first worker or after the last join, unlike the coordinator count.
-			bool m_deferredQueryActive = false;
-			//! Completed job queues reused on the coordinator and released at World destruction.
-			detail::DeferredQueryJob* m_deferredQueryFree = nullptr;
-			//! Completed jobs retaining all effects until enclosing structural locks are released.
-			detail::DeferredQueryJob* m_deferredQueryPendingHead = nullptr;
-			detail::DeferredQueryJob* m_deferredQueryPendingTail = nullptr;
+			//! Active ExecScope on the coordinator, or null when not inside an explicit scope.
+			ExecScope* m_execScope = nullptr;
+			//! Reusable World-owned ExecPool sized to worker count (lazily allocated).
+			ExecPool* m_pDefaultExecPool = nullptr;
+			//! Active deferred-execution ref count (scopes + unscoped prepared jobs).
+			uint32_t m_deferredExecCount = 0;
+			//! Monotonic preparation order counter for unscoped parallel/prepared jobs.
+			uint32_t m_unscopedWorkOrder = 0;
+			//! Fast-path flag checked on hot write paths; zero TLS access when false.
+			bool m_deferredExecActive = false;
+			//! True while an ExecScope holds a structural freeze on this World.
+			bool m_frozen = false;
+			//! True when completed deferred effects are waiting for an enclosing lock to release.
+			bool m_pendingExecDrain = false;
+			//! Command slices & detached buffers deferred across a nested observer lock.
+			cnt::darray<PendingCmdSlice> m_pendingCmdSlices;
+			cnt::darray<CommandBufferST*> m_pendingCmdBufs;
+			//! Recycled command buffers detached during re-entrant drain.
+			cnt::darray<CommandBufferST*> m_execFreeCmdBufs;
+#if GAIA_ASSERT_ENABLED
+			//! Monotonic structural epoch incremented on cleanup and structural mutations to catch stale QueryWork.
+			uint64_t m_structuralEpoch = 1;
+#endif
 
 #if GAIA_SYSTEMS_ENABLED
 			//! System runtime payload kept outside ECS component storage.
@@ -955,10 +912,6 @@ namespace gaia {
 			detail::SystemScheduleScratch m_systemScheduleScratch;
 			//! Scheduler used by ECS parallel query/system runtime paths.
 			Sched m_sched{};
-			//! Scratch entity-visit stamps reused by wildcard relationship traversal helpers.
-			mutable cnt::darray<uint64_t> m_entityVisitStamps;
-			//! Monotonic stamp used with m_entityVisitStamps for O(1) per-call dedup.
-			mutable uint64_t m_entityVisitStamp = 0;
 
 #if GAIA_USE_SAFE_ENTITY
 			//! Depth of chunk operations that can run component destructors, see CompDtorScope.
@@ -9145,6 +9098,51 @@ namespace gaia {
 				}
 			}
 
+			//! Thread-local scratch ring used for relation traversal cache misses while the World is frozen.
+			//! Avoids mutating shared World traversal maps from concurrent reader threads.
+			static cnt::darray<Entity>& frozen_rel_scratch(uint32_t kind) {
+				constexpr uint32_t KindCount = 6;
+				constexpr uint32_t RingSize = 4;
+				GAIA_ASSERT(kind < KindCount);
+				struct Scratch {
+					cnt::darray<Entity> bufs[KindCount][RingSize];
+					uint32_t cursor[KindCount]{};
+				};
+				static thread_local Scratch s;
+				auto& out = s.bufs[kind][(s.cursor[kind]++) & (RingSize - 1U)];
+				out.clear();
+				return out;
+			}
+
+			//! Recursive depth-order computation used on cache miss while the World is frozen.
+			GAIA_NODISCARD uint32_t
+			depth_order_frozen_inter(Entity relation, Entity sourceTarget, cnt::darray_ext<Entity, 32>& visiting) const {
+				const auto key = EntityLookupKey(Pair(relation, sourceTarget));
+				const auto itCache = m_depthOrderCache.find(key);
+				if (itCache != m_depthOrderCache.end()) {
+					GAIA_ASSERT(itCache->second != GroupIdMax && "depth_order requires an acyclic relation graph");
+					return itCache->second;
+				}
+				if (!valid(relation) || !valid(sourceTarget))
+					return 0;
+
+				GAIA_ASSERT(!core::has(visiting, sourceTarget) && "depth_order requires an acyclic relation graph");
+				visiting.push_back(sourceTarget);
+
+				uint32_t depth = 1;
+				targets(sourceTarget, relation, [&](Entity next) {
+					const auto nextDepth = depth_order_frozen_inter(relation, next, visiting);
+					if (nextDepth == 0)
+						return;
+					const auto candidate = nextDepth + 1;
+					if (candidate > depth)
+						depth = candidate;
+				});
+
+				visiting.pop_back();
+				return depth;
+			}
+
 			//! Returns the cached transitive `Is` descendants for a target entity.
 			//! The cache is rebuilt lazily and cleared whenever an `Is` edge changes.
 			//! \param target Base entity whose derived entities are requested.
@@ -9155,7 +9153,7 @@ namespace gaia {
 				if (itCache != m_entityToAsRelationsTravCache.end())
 					return itCache->second;
 
-				auto& cache = m_entityToAsRelationsTravCache[key];
+				auto& cache = m_frozen ? frozen_rel_scratch(0) : m_entityToAsRelationsTravCache[key];
 				const auto it = m_entityToAsRelations.find(key);
 				if (it == m_entityToAsRelations.end())
 					return cache;
@@ -9194,7 +9192,7 @@ namespace gaia {
 				if (itCache != m_entityToAsTargetsTravCache.end())
 					return itCache->second;
 
-				auto& cache = m_entityToAsTargetsTravCache[key];
+				auto& cache = m_frozen ? frozen_rel_scratch(1) : m_entityToAsTargetsTravCache[key];
 				const auto it = m_entityToAsTargets.find(key);
 				if (it == m_entityToAsTargets.end())
 					return cache;
@@ -9234,8 +9232,9 @@ namespace gaia {
 				if (itCache != m_targetsTravCache.end())
 					return itCache->second;
 
-				auto& cache = m_targetsTravCache[key];
-				m_relationCachesPopulated = true;
+				auto& cache = m_frozen ? frozen_rel_scratch(2) : m_targetsTravCache[key];
+				if (!m_frozen)
+					m_relationCachesPopulated = true;
 				if (try_live_record(relation) == nullptr || try_live_record(source) == nullptr)
 					return cache;
 
@@ -9262,8 +9261,9 @@ namespace gaia {
 				if (itCache != m_targetsAllCache.end())
 					return itCache->second;
 
-				auto& cache = m_targetsAllCache[key];
-				m_relationCachesPopulated = true;
+				auto& cache = m_frozen ? frozen_rel_scratch(3) : m_targetsAllCache[key];
+				if (!m_frozen)
+					m_relationCachesPopulated = true;
 				const auto* pEc = try_live_record(source);
 				if (pEc == nullptr)
 					return cache;
@@ -9303,8 +9303,9 @@ namespace gaia {
 				if (itCache != m_sourcesAllCache.end())
 					return itCache->second;
 
-				auto& cache = m_sourcesAllCache[key];
-				m_relationCachesPopulated = true;
+				auto& cache = m_frozen ? frozen_rel_scratch(4) : m_sourcesAllCache[key];
+				if (!m_frozen)
+					m_relationCachesPopulated = true;
 				if (try_live_record(target) == nullptr)
 					return cache;
 
@@ -9410,8 +9411,9 @@ namespace gaia {
 				if (itCache != m_srcBfsTravCache.end())
 					return itCache->second;
 
-				auto& cache = m_srcBfsTravCache[key];
-				m_relationCachesPopulated = true;
+				auto& cache = m_frozen ? frozen_rel_scratch(5) : m_srcBfsTravCache[key];
+				if (!m_frozen)
+					m_relationCachesPopulated = true;
 				if (!valid(relation) || !valid(rootTarget))
 					return cache;
 
@@ -9462,6 +9464,11 @@ namespace gaia {
 
 				if (!valid(relation) || !valid(sourceTarget))
 					return 0;
+
+				if GAIA_UNLIKELY (m_frozen) {
+					cnt::darray_ext<Entity, 32> visiting;
+					return depth_order_frozen_inter(relation, sourceTarget, visiting);
+				}
 
 				// Mark this node as in-flight so cycles trip a debug assert instead of recursing forever.
 				m_relationCachesPopulated = true;
@@ -9811,20 +9818,32 @@ namespace gaia {
 			}
 
 		private:
+			//! Per-thread entity-visit stamp scratch so concurrent wildcard traversals never race on World.
+			struct EntityVisitScratch {
+				cnt::darray<uint64_t> stamps;
+				uint64_t stamp = 0;
+			};
+
+			static EntityVisitScratch& entity_visit_scratch() {
+				static thread_local EntityVisitScratch s;
+				return s;
+			}
+
 			//! Allocates a nonzero stamp for deduplicating one traversal.
 			//! \return Fresh traversal stamp.
 			GAIA_NODISCARD uint64_t next_entity_visit_stamp() const {
-				++m_entityVisitStamp;
-				if (m_entityVisitStamp != 0)
-					return m_entityVisitStamp;
+				auto& scratch = entity_visit_scratch();
+				++scratch.stamp;
+				if (scratch.stamp != 0)
+					return scratch.stamp;
 
-				const auto cnt = (uint32_t)m_entityVisitStamps.size();
+				const auto cnt = (uint32_t)scratch.stamps.size();
 				GAIA_FOR(cnt) {
-					m_entityVisitStamps[i] = 0;
+					scratch.stamps[i] = 0;
 				}
 
-				m_entityVisitStamp = 1;
-				return m_entityVisitStamp;
+				scratch.stamp = 1;
+				return scratch.stamp;
 			}
 
 			//! Marks an entity for the current traversal unless it was already visited.
@@ -9833,10 +9852,11 @@ namespace gaia {
 			//! \return True when this call marked the entity for the first time.
 			GAIA_NODISCARD bool try_mark_entity_visited(Entity entity, uint64_t stamp) const {
 				GAIA_ASSERT(!entity.pair());
-				if (entity.id() >= m_entityVisitStamps.size())
-					m_entityVisitStamps.resize(m_recs.entities.size(), 0, cnt::ResizePolicy::Scale);
+				auto& scratch = entity_visit_scratch();
+				if (entity.id() >= scratch.stamps.size())
+					scratch.stamps.resize(m_recs.entities.size(), 0, cnt::ResizePolicy::Scale);
 
-				auto& slot = m_entityVisitStamps[entity.id()];
+				auto& slot = scratch.stamps[entity.id()];
 				if (slot == stamp)
 					return false;
 
@@ -10402,120 +10422,68 @@ namespace gaia {
 			const ObserverRegistry& observers() const {
 				return m_observers;
 			}
-
-			//! Starts recording `OnSet` notifications instead of dispatching them right away.
-			//! Called by the coordinator before a region whose writes may run on worker threads.
-			//! \param slotCount Number of work items that can record concurrently.
-			void defer_on_set_begin(uint32_t slotCount) {
-				GAIA_ASSERT(m_deferOnSetDepth != (uint32_t)-1);
-				if (m_deferOnSetDepth++ != 0)
-					return;
-
-				// One queue per work item. Items are distributed to threads in disjoint ranges, so a
-				// queue is only ever touched by the single thread processing that item and no
-				// synchronization is needed while the region is open.
-				m_deferredOnSet.resize(slotCount);
-				for (auto& queue: m_deferredOnSet)
-					queue.clear();
-			}
-
-			//! Stops recording `OnSet` notifications and dispatches everything recorded since the
-			//! matching defer_on_set_begin(). Notifications run on the calling thread in work-item
-			//! order, so observers see the same sequence no matter how work was distributed.
-			void defer_on_set_end() {
-				GAIA_ASSERT(m_deferOnSetDepth > 0);
-				if (--m_deferOnSetDepth != 0)
-					return;
-
-				// Observer callbacks may trigger writes of their own. Those are dispatched directly
-				// because the recording region already ended, so move the queues aside before
-				// walking them.
-				auto pending = GAIA_MOV(m_deferredOnSet);
-				m_deferredOnSet = {};
-				for (const auto& queue: pending) {
-					for (const auto& item: queue)
-						world_notify_on_set_entity(*this, item.term, item.entity);
-				}
-			}
-
-			//! Returns whether `OnSet` notifications are currently being recorded.
-			GAIA_NODISCARD bool defer_on_set_active() const {
-				const auto* job = detail::defer_query_job_ref();
-				return (job != nullptr && job->world == this) || m_deferOnSetDepth != 0;
-			}
-
-			//! Records an `OnSet` notification for later dispatch.
-			//! \param slot Work-item slot owned exclusively by the calling thread.
-			//! \param term Component or pair id that was written.
-			//! \param entity Entity the write applied to.
-			void defer_on_set_record(uint32_t slot, Entity term, Entity entity) {
-				auto* job = detail::defer_query_job_ref();
-				if (job != nullptr && job->world == this) {
-					GAIA_ASSERT(slot < job->onSet.size());
-					job->onSet[slot].push_back({term, entity});
-					return;
-				}
-
-				GAIA_ASSERT(slot < m_deferredOnSet.size());
-				m_deferredOnSet[slot].push_back({term, entity});
-			}
-
 #endif
 
-			//! Starts recording sorted-query invalidations instead of applying them right away.
-			//! Called by the coordinator before a region whose writes may run on worker threads.
-			//! \param slotCount Number of work items that can record concurrently.
-			void defer_sort_inv_begin(uint32_t slotCount) {
-				GAIA_ASSERT(m_deferSortInvDepth != (uint32_t)-1);
-				if (m_deferSortInvDepth++ != 0)
-					return;
-
-				// One queue per work item. Items are distributed to threads in disjoint ranges, so a
-				// queue is only ever touched by the single thread processing that item and no
-				// synchronization is needed while the region is open.
-				m_deferredSortInv.resize(slotCount);
-				for (auto& queue: m_deferredSortInv)
-					queue.clear();
+			//! Returns true while deferred parallel or prepared-job recording is active on this world.
+			//! \return True when deferred writes/commands are routed into an ExecPool.
+			GAIA_NODISCARD bool deferred_exec_active() const {
+				return m_deferredExecActive;
 			}
 
-			//! Stops recording sorted-query invalidations and applies everything recorded since the
-			//! matching defer_sort_inv_begin(). Invalidation runs on the calling thread, which is the
-			//! coordinator once the parallel region joins.
-			void defer_sort_inv_end() {
-				GAIA_ASSERT(m_deferSortInvDepth > 0);
-				if (--m_deferSortInvDepth != 0)
-					return;
+			//! Returns true while an ExecScope holds a multi-threaded read-only freeze on this world.
+			//!
+			//! Unlike locked() — which is a single-threaded structural-mutation guard that still updates
+			//! World/QueryInfo bookkeeping caches — frozen() additionally freezes shared internal caches
+			//! and counters so multiple worker threads can safely read, run disjoint retained queries,
+			//! invoke uquery(), and traverse relations concurrently without data races.
+			//! A frozen world is always locked(), but a locked world is not necessarily frozen().
+			//! \return True while an ExecScope freeze is active on this world.
+			//! \see locked()
+			//! \see ExecScope
+			//! \see sync_queries()
+			GAIA_NODISCARD bool frozen() const {
+				return m_frozen;
+			}
 
-				// The coordinator may itself write during apply (e.g. through nested queries), so move
-				// the queue aside before walking it, matching the observer path.
-				auto pending = GAIA_MOV(m_deferredSortInv);
-				m_deferredSortInv = {};
-				for (const auto& queue: pending) {
-					for (const auto& item: queue)
-						invalidate_sorted_queries_for_entity(item.entity);
+#if GAIA_ASSERT_ENABLED
+			//! \cond INTERNAL
+			//! Returns true in debug builds when this world is frozen and the calling thread is not the coordinator.
+			//! \return True when called from a worker thread while frozen.
+			GAIA_NODISCARD bool frozen_on_worker() const {
+				return m_frozen && std::this_thread::get_id() != m_lockOwner.load(std::memory_order_acquire);
+			}
+			//! \endcond
+#endif
+
+#if GAIA_ASSERT_ENABLED
+			//! \cond INTERNAL
+			//! Returns the monotonic structural epoch used by debug builds to validate QueryWork snapshots.
+			//! \return Current structural mutation epoch.
+			GAIA_NODISCARD uint64_t structural_epoch() const {
+				return m_structuralEpoch;
+			}
+			//! \endcond
+#endif
+
+			//! Refreshes all dirty non-variable cached queries (including grouping and archetype cache links)
+			//! on the coordinator so those queries are completely read-only inside an ExecScope.
+			//! \warning Must be called on the coordinator thread while the world is not frozen.
+			//! \see ExecScope
+			//! \see ExecScopeDesc::syncQueries
+			void sync_queries() {
+				GAIA_ASSERT(!m_frozen);
+				const std::span<const Archetype*> allArchetypes{(const Archetype**)m_archetypes.data(), m_archetypes.size()};
+				const ArchetypeId lastArchetypeId = m_nextArchetypeId - 1;
+				const cnt::sarray<Entity, MaxVarCnt> emptyVars{};
+				for (auto& queryInfo: m_queryCache) {
+					if (!queryInfo.ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasVariableTerms)) {
+						queryInfo.ensure_matches(
+								m_entityToArchetypeMap, allArchetypes, m_entityToArchetypeMapVersions, lastArchetypeId, emptyVars, 0);
+						if (queryInfo.ctx().data.groupBy != EntityBad)
+							queryInfo.ensure_group_data(true);
+						m_queryCache.sync_archetype_cache(queryInfo);
+					}
 				}
-			}
-
-			//! Returns whether sorted-query invalidations are currently being recorded.
-			//! \return True while deferred sorted-query invalidation is active.
-			GAIA_NODISCARD bool defer_sort_inv_active() const {
-				const auto* job = detail::defer_query_job_ref();
-				return (job != nullptr && job->world == this) || m_deferSortInvDepth != 0;
-			}
-
-			//! Records a sorted-query invalidation for later application.
-			//! \param slot Work-item slot owned exclusively by the calling thread.
-			//! \param entity Component entity whose version was bumped by a write.
-			void defer_sort_inv_record(uint32_t slot, Entity entity) {
-				auto* job = detail::defer_query_job_ref();
-				if (job != nullptr && job->world == this) {
-					GAIA_ASSERT(slot < job->sortInv.size());
-					job->sortInv[slot].push_back(entity);
-					return;
-				}
-
-				GAIA_ASSERT(slot < m_deferredSortInv.size());
-				m_deferredSortInv[slot].push_back({entity});
 			}
 
 			//----------------------------------------------------------------------
@@ -11062,13 +11030,12 @@ namespace gaia {
 
 				// Clear caches
 				{
+#if GAIA_ASSERT_ENABLED
+					++m_structuralEpoch;
+#endif
 					m_entityToArchetypeMap = {};
 					m_entityToArchetypeMapVersions = {};
 					m_queryCache.clear();
-					for (auto* pScratch: m_queryMatchScratchStack)
-						delete pScratch;
-					m_queryMatchScratchStack = {};
-					m_queryMatchScratchDepth = 0;
 					m_querySerMap = {};
 					m_nextQuerySerId = 0;
 				}
@@ -11199,6 +11166,11 @@ namespace gaia {
 			//!          That includes two threads calling Query::each() even on disjoint queries.
 			//!          Assert builds abort when a second thread enters while the lock is held.
 			void lock() {
+				// While an ExecScope holds the structural freeze, nested lock/unlock from concurrent
+				// read-only / disjoint queries are no-ops (m_structuralChangesLocked is already >= 1).
+				if GAIA_UNLIKELY (m_frozen)
+					return;
+
 #if GAIA_ASSERT_ENABLED
 				const auto me = std::this_thread::get_id();
 				auto owner = m_lockOwner.load(std::memory_order_acquire);
@@ -11231,6 +11203,9 @@ namespace gaia {
 			//! While locked, no new entities or components can be added or removed.
 			//! While locked, no entities can be enabled or disabled.
 			void unlock() {
+				if GAIA_UNLIKELY (m_frozen)
+					return;
+
 #if GAIA_ASSERT_ENABLED
 				const auto me = std::this_thread::get_id();
 				const auto owner = m_lockOwner.load(std::memory_order_acquire);
@@ -15879,21 +15854,19 @@ namespace gaia {
 			void done() {
 				cleanup_inter();
 
-				GAIA_ASSERT(m_deferredQueryCount == 0);
-				if (m_deferredQueryPendingHead != nullptr) {
-					m_deferredQueryPendingTail->next = m_deferredQueryFree;
-					m_deferredQueryFree = m_deferredQueryPendingHead;
-					m_deferredQueryPendingHead = m_deferredQueryPendingTail = nullptr;
+				GAIA_ASSERT(m_deferredExecCount == 0);
+				m_pendingCmdSlices.clear();
+				for (auto* pBuf: m_pendingCmdBufs) {
+					if (pBuf != nullptr)
+						cmd_buffer_destroy(*pBuf);
 				}
-
-				while (m_deferredQueryFree != nullptr) {
-					auto* job = m_deferredQueryFree;
-					m_deferredQueryFree = job->next;
-					for (auto* buffer: job->commands)
-						if (buffer != nullptr)
-							cmd_buffer_destroy(*buffer);
-					delete job;
+				m_pendingCmdBufs.clear();
+				for (auto* pBuf: m_execFreeCmdBufs) {
+					if (pBuf != nullptr)
+						cmd_buffer_destroy(*pBuf);
 				}
+				m_execFreeCmdBufs.clear();
+				detail::exec_pool_destroy(m_pDefaultExecPool);
 
 #if GAIA_ECS_CHUNK_ALLOCATOR
 				ChunkAllocator::get().flush();
@@ -15905,6 +15878,9 @@ namespace gaia {
 			//! \param entity Entity
 			void assign_entity(Entity entity, Archetype& archetype) {
 				GAIA_ASSERT(!entity.pair());
+#if GAIA_ASSERT_ENABLED
+				++m_structuralEpoch;
+#endif
 
 				auto* pChunk = archetype.foc_free_chunk();
 				store_entity(m_recs.entities[entity.id()], entity, &archetype, pChunk);
@@ -16083,12 +16059,53 @@ namespace gaia {
 				del_empty_archetypes();
 			}
 
+		private:
+			static constexpr QueryId FrozenQuerySerBit = 0x80000000U;
+
+			struct FrozenQuerySerEntry {
+				QueryId id = QueryIdBad;
+				QuerySerBuffer buffer;
+			};
+
+			struct FrozenQuerySerStore {
+				cnt::darray<FrozenQuerySerEntry> entries;
+				uint32_t nextId = 0;
+			};
+
+			static FrozenQuerySerStore& frozen_query_ser_store() {
+				static thread_local FrozenQuerySerStore s;
+				return s;
+			}
+
 		public:
 			//! Returns the temporary serialization buffer used while building a query.
 			//! A fresh query id is allocated lazily when \a serId is QueryIdBad.
+			//! While frozen (inside an ExecScope), uses thread-local storage so concurrent uquery()
+			//! builders never contend or race on World::m_querySerMap.
 			//! \param serId Query serialization id
 			//! \return Serialization buffer associated with \a serId.
 			QuerySerBuffer& query_buffer(QueryId& serId) {
+				const bool useFrozenStore =
+						(serId == QueryIdBad) ? m_frozen : ((serId & FrozenQuerySerBit) != 0);
+				if GAIA_UNLIKELY (useFrozenStore) {
+					auto& store = frozen_query_ser_store();
+					if GAIA_UNLIKELY (serId == QueryIdBad) {
+						uint32_t next = (++store.nextId) & ~FrozenQuerySerBit;
+						if (next == 0)
+							next = 1;
+						const QueryId cand = next | FrozenQuerySerBit;
+						serId = cand;
+						store.entries.push_back({cand, {}});
+						return store.entries.back().buffer;
+					}
+					for (auto& entry: store.entries) {
+						if (entry.id == serId)
+							return entry.buffer;
+					}
+					store.entries.push_back({serId, {}});
+					return store.entries.back().buffer;
+				}
+
 				// No serialization id set on the query, try creating a new record
 				if GAIA_UNLIKELY (serId == QueryIdBad) {
 #if GAIA_ASSERT_ENABLED
@@ -16103,8 +16120,9 @@ namespace gaia {
 #endif
 
 						serId = ++m_nextQuerySerId;
-						// Make sure we do not overflow
-						GAIA_ASSERT(serId != 0);
+						// Make sure we do not overflow into the frozen-thread-local bit
+						if GAIA_UNLIKELY ((serId & FrozenQuerySerBit) != 0 || serId == 0)
+							serId = m_nextQuerySerId = 1;
 
 						// If the id is already found, try again.
 						// Note, this is essentially never going to repeat. We would have to prepare millions if
@@ -16123,6 +16141,20 @@ namespace gaia {
 			//! Releases the temporary serialization buffer associated with \a serId.
 			//! \param serId Query serialization id reset to QueryIdBad on return.
 			void query_buffer_reset(QueryId& serId) {
+				if GAIA_UNLIKELY (serId != QueryIdBad && (serId & FrozenQuerySerBit) != 0) {
+					auto& store = frozen_query_ser_store();
+					for (uint32_t i = 0; i < store.entries.size(); ++i) {
+						if (store.entries[i].id == serId) {
+							if (i + 1 < store.entries.size())
+								store.entries[i] = GAIA_MOV(store.entries.back());
+							store.entries.pop_back();
+							break;
+						}
+					}
+					serId = QueryIdBad;
+					return;
+				}
+
 				auto it = m_querySerMap.find(serId);
 				if (it == m_querySerMap.end())
 					return;
@@ -17540,19 +17572,30 @@ namespace gaia {
 				if (!system_exec_uses_scheduler(sys.execType) || sys.query.main_thread_required())
 					return false;
 
-				// Dependencies on conflicting jobs must complete before matching, not only before execution.
-				for (const auto& pendingJob: pending) {
-					auto prevSs = world.acc_mut(pendingJob.entity);
+				// Visibility conflicts (structural mutations, changed() filters, unmatched custom writes) require the
+				// earlier batch to commit before this system prepares. Payload-only conflicts stay in the same ExecScope
+				// and are ordered through sched.dep so independent systems continue to overlap.
+				ctx.depIndices.clear();
+				for (uint32_t i = 0; i < pending.size(); ++i) {
+					auto prevSs = world.acc_mut(pending[i].entity);
 					auto& prevSys = prevSs.smut<ecs::System_>();
-					if (!prevSys.query.can_run_parallel(sys.query))
+					if (prevSys.query.conflicts_for_visibility(sys.query))
 						return false;
+					if (prevSys.query.conflicts_with(sys.query))
+						ctx.depIndices.push_back(i);
 				}
 
 				ctx.current = item;
 				ctx.hasCurrent = true;
-				auto job = sys.job(world);
-				if (job.valid())
+				QueryJobStatus status = QueryJobStatus::Ready;
+				auto job = sys.job(world, &status);
+				if (job.valid()) {
+					for (const uint32_t depIdx: ctx.depIndices)
+						job.dep(pending[depIdx].job);
 					pending.emplace_back(systemEntity, GAIA_MOV(job));
+				} else {
+					GAIA_ASSERT(status == QueryJobStatus::Empty || status == QueryJobStatus::Ready);
+				}
 
 				return true;
 			}
@@ -17768,223 +17811,58 @@ namespace gaia {
 			});
 		}
 
-		//! Acquires temporary scratch storage used during query matching.
-		//! \param world World providing the scratch stack.
-		//! \return Scratch storage reference.
-		inline QueryMatchScratch& query_match_scratch_acquire(World& world) {
-			if (world.m_queryMatchScratchDepth == world.m_queryMatchScratchStack.size())
-				world.m_queryMatchScratchStack.push_back(new QueryMatchScratch());
+		namespace detail {
+			struct ThreadQueryMatchScratch {
+				cnt::darray<QueryMatchScratch*> stack;
+				uint32_t depth = 0;
 
-			auto& scratch = *world.m_queryMatchScratchStack[world.m_queryMatchScratchDepth++];
+				~ThreadQueryMatchScratch() {
+					for (auto* pScratch: stack) {
+						if (pScratch != nullptr) {
+							pScratch->~QueryMatchScratch();
+							mem::AllocHelper::free(pScratch);
+						}
+					}
+				}
+			};
+
+			inline ThreadQueryMatchScratch& thread_query_match_scratch() {
+				static thread_local ThreadQueryMatchScratch s;
+				return s;
+			}
+		} // namespace detail
+
+		//! Acquires temporary scratch storage used during query matching.
+		//! Stored thread-locally so concurrent uquery() and disjoint query matching never race on World.
+		//! Allocates via AllocHelper rather than SmallBlockAllocator so thread-local scratch neither holds
+		//! SmallBlockAllocator pages across World lifetimes nor depends on SmallBlockAllocator at thread exit.
+		//! \param world Owning world (unused; kept for signature compatibility).
+		//! \return Scratch storage reference.
+		inline QueryMatchScratch& query_match_scratch_acquire([[maybe_unused]] World& world) {
+			auto& tls = detail::thread_query_match_scratch();
+			if (tls.depth == tls.stack.size()) {
+				auto* pScratch = mem::AllocHelper::alloc<QueryMatchScratch>(1);
+				::new (pScratch) QueryMatchScratch();
+				tls.stack.push_back(pScratch);
+			}
+
+			auto& scratch = *tls.stack[tls.depth++];
 			scratch.clear_temporary_matches();
 			return scratch;
 		}
 
 		//! Releases previously acquired query-match scratch storage.
-		//! \param world World providing the scratch stack.
+		//! \param world Owning world (unused; kept for signature compatibility).
 		//! \param keepStamps Whether stamp buffers should be preserved.
-		inline void query_match_scratch_release(World& world, bool keepStamps) {
-			GAIA_ASSERT(world.m_queryMatchScratchDepth > 0);
-			auto& scratch = *world.m_queryMatchScratchStack[--world.m_queryMatchScratchDepth];
+		inline void query_match_scratch_release([[maybe_unused]] World& world, bool keepStamps) {
+			auto& tls = detail::thread_query_match_scratch();
+			GAIA_ASSERT(tls.depth > 0);
+			auto& scratch = *tls.stack[--tls.depth];
 			if (keepStamps)
 				scratch.clear_temporary_matches_keep_stamps();
 			else
 				scratch.clear_temporary_matches();
 		}
-
-		inline QueryJobScope::QueryJobScope(World& world): m_world(&world) {
-			GAIA_ASSERT(world.m_queryJobBatch == nullptr);
-			world.lock();
-			world.m_queryJobBatch = this;
-		}
-
-		inline QueryJobScope::~QueryJobScope() {
-			const bool completed = finish();
-			GAIA_ASSERT(completed);
-			(void)completed;
-		}
-
-		inline bool QueryJobScope::finish() {
-			if (m_world == nullptr)
-				return true;
-			if (m_pending != 0)
-				return false;
-
-			auto& world = *m_world;
-			GAIA_ASSERT(world.m_queryJobBatch == this);
-			world.m_queryJobBatch = nullptr;
-			m_world = nullptr;
-			world.unlock();
-
-			// Unbind before callbacks so observers can open their own execution batch.
-			detail::defer_query_jobs_drain(world, m_head);
-			m_head = m_tail = nullptr;
-			commit_cmd_buffer_st(world);
-			commit_cmd_buffer_mt(world);
-			return true;
-		}
-
-		namespace detail {
-			inline DeferredQueryJob* defer_query_job_begin(World& world, uint32_t itemCount) {
-				auto* job = world.m_deferredQueryFree;
-				if (job != nullptr)
-					world.m_deferredQueryFree = job->next;
-				else
-					job = new DeferredQueryJob();
-
-				job->next = nullptr;
-				job->versions.resize(itemCount);
-				if (job->commands.size() < itemCount)
-					job->commands.resize(itemCount, nullptr);
-				job->world = &world;
-				job->sortInv.resize(itemCount);
-#if GAIA_OBSERVERS_ENABLED
-				job->onSet.resize(itemCount);
-#endif
-
-				job->batch = world.m_queryJobBatch;
-				if (auto* batch = job->batch) {
-					if (batch->m_tail != nullptr)
-						batch->m_tail->next = job;
-					else
-						batch->m_head = job;
-					batch->m_tail = job;
-					++batch->m_pending;
-				}
-
-				if (world.m_deferredQueryCount++ == 0)
-					world.m_deferredQueryActive = true;
-
-				return job;
-			}
-
-			inline bool defer_chunk_version(World& world, uint32_t* versions, uint32_t component, uint32_t version) {
-				// Ordinary serial writes avoid thread-local access entirely.
-				if (!world.m_deferredQueryActive)
-					return false;
-
-				const auto& context = defer_context_ref();
-				auto* job = context.job;
-				if (job == nullptr || job->world != &world)
-					return false;
-
-				GAIA_ASSERT(component < ChunkHeader::MAX_COMPONENTS);
-				const auto slot = context.slot;
-				GAIA_ASSERT(slot < job->versions.size());
-
-				auto& queue = job->versions[slot];
-				if (!queue.empty() && queue.back().versions == versions)
-					queue.back().mask |= uint32_t(1) << component;
-				else
-					queue.push_back({versions, uint32_t(1) << component, version});
-
-				return true;
-			}
-
-			inline void defer_query_job_end(World& world, DeferredQueryJob* job) {
-				GAIA_ASSERT(world.m_deferredQueryCount != 0);
-				if (--world.m_deferredQueryCount == 0)
-					world.m_deferredQueryActive = false;
-
-				if (job->batch != nullptr) {
-					GAIA_ASSERT(job->batch->m_pending != 0);
-					--job->batch->m_pending;
-					return;
-				}
-
-				defer_query_jobs_drain(world, job);
-			}
-
-			inline CommandBufferST* defer_query_cmd_buffer(World& world) {
-				const auto& context = defer_context_ref();
-				auto* job = context.job;
-				if (job == nullptr || job->world != &world)
-					return nullptr;
-				GAIA_ASSERT(context.slot < job->commands.size());
-				auto*& buffer = job->commands[context.slot];
-				if (buffer == nullptr)
-					buffer = cmd_buffer_st_create(world);
-				return buffer;
-			}
-
-			//! Keeps ordinary synchronous commits out of the deferred-effect drain machinery.
-			inline void defer_query_jobs_drain(World& world, DeferredQueryJob* pending) {
-				if (pending == nullptr && world.m_deferredQueryPendingHead == nullptr)
-					return;
-				defer_query_jobs_drain_pending(world, pending);
-			}
-
-			inline void defer_query_jobs_drain_pending(World& world, DeferredQueryJob* pending) {
-				// Observers can read sibling payloads, so every effect waits for stable storage.
-				if (world.locked()) {
-					if (pending != nullptr) {
-						if (world.m_deferredQueryPendingTail != nullptr)
-							world.m_deferredQueryPendingTail->next = pending;
-						else
-							world.m_deferredQueryPendingHead = pending;
-						for (auto* job = pending; job != nullptr; job = job->next)
-							world.m_deferredQueryPendingTail = job;
-					}
-					return;
-				}
-				if (world.m_deferredQueryPendingHead != nullptr) {
-					world.m_deferredQueryPendingTail->next = pending;
-					pending = world.m_deferredQueryPendingHead;
-					world.m_deferredQueryPendingHead = world.m_deferredQueryPendingTail = nullptr;
-				}
-				// Publish every version before observers evaluate changed filters.
-				for (auto* job = pending; job != nullptr; job = job->next) {
-					for (auto& queue: job->versions) {
-						for (const auto& item: queue) {
-							for (auto mask = item.mask; mask != 0; mask &= mask - 1)
-								item.versions[GAIA_CLZ(mask) + 1] = item.version;
-						}
-						queue.clear();
-					}
-				}
-
-				// Invalidate every sibling before any observer can execute a sorted query.
-				for (auto* job = pending; job != nullptr; job = job->next) {
-					for (const auto& queue: job->sortInv) {
-						for (auto entity: queue)
-							world_invalidate_sorted_queries_for_entity(world, entity);
-					}
-				}
-
-				for (auto* job = pending; job != nullptr; job = job->next) {
-#if GAIA_OBSERVERS_ENABLED
-					for (const auto& queue: job->onSet) {
-						for (const auto& item: queue)
-							world_notify_on_set_entity(world, item.term, item.entity);
-					}
-#endif
-
-					for (auto& queue: job->sortInv)
-						queue.clear();
-
-#if GAIA_OBSERVERS_ENABLED
-					for (auto& queue: job->onSet)
-						queue.clear();
-#endif
-				}
-
-				// Observer callbacks may prepare new work and pin storage again.
-				if (world.locked()) {
-					defer_query_jobs_drain(world, pending);
-					return;
-				}
-
-				while (pending != nullptr) {
-					auto* job = pending;
-					pending = job->next;
-					for (auto* buffer: job->commands)
-						if (buffer != nullptr)
-							cmd_buffer_commit(*buffer);
-					job->next = world.m_deferredQueryFree;
-					world.m_deferredQueryFree = job;
-				}
-			}
-		} // namespace detail
 
 		//! Invalidates sorted queries affected by \a entity.
 		//! \param world World owning the queries.
@@ -17995,15 +17873,13 @@ namespace gaia {
 			if GAIA_LIKELY (!world.has_sorted_queries())
 				return;
 
-			if (world.defer_sort_inv_active()) {
+			if (world.deferred_exec_active()) {
 				// Only record entities a sorted query actually depends on, so the defer queue stays
 				// empty for the common case where no component carried a sorted query.
 				if (!world.has_sorted_queries_for_entity(entity))
 					return;
-				const auto slot = defer_slot();
-				GAIA_ASSERT(slot != BadDeferSlot);
-				world.defer_sort_inv_record(slot, entity);
-				return;
+				if (detail::worker_exec_try_record_sort_inv(world, entity))
+					return;
 			}
 			world.invalidate_sorted_queries_for_entity(entity);
 		}
@@ -18013,58 +17889,6 @@ namespace gaia {
 		inline void world_invalidate_sorted_queries(World& world) {
 			world.invalidate_sorted_queries();
 		}
-
-		//! Starts recording sorted-query invalidations in \a world instead of applying them.
-		//! \param world World owning the query cache.
-		//! \param slotCount Number of work items that can record concurrently.
-		inline void world_defer_sort_inv_begin(World& world, uint32_t slotCount) {
-			world.defer_sort_inv_begin(slotCount);
-		}
-
-		//! Applies the sorted-query invalidations recorded in \a world since the matching
-		//! world_defer_sort_inv_begin().
-		//! \param world World owning the query cache.
-		inline void world_defer_sort_inv_end(World& world) {
-			world.defer_sort_inv_end();
-		}
-
-		//! Starts recording both `OnSet` notifications and sorted-query invalidations produced
-		//! by a parallel region instead of applying them right away. The observer channel is
-		//! active only when GAIA_OBSERVERS_ENABLED; sorted-query invalidation always defers.
-		//! \param world World owning the query cache and observers.
-		//! \param itemCount Number of work items that can record concurrently.
-		inline void world_defer_parallel_begin(World& world, uint32_t itemCount) {
-#if GAIA_OBSERVERS_ENABLED
-			world_defer_on_set_begin(world, itemCount);
-#endif
-			world_defer_sort_inv_begin(world, itemCount);
-		}
-
-		//! Applies the `OnSet` notifications and sorted-query invalidations recorded since the
-		//! matching world_defer_parallel_begin().
-		//! \param world World owning the query cache and observers.
-		inline void world_defer_parallel_end(World& world) {
-			world_defer_sort_inv_end(world);
-#if GAIA_OBSERVERS_ENABLED
-			world_defer_on_set_end(world);
-#endif
-		}
-
-#if GAIA_OBSERVERS_ENABLED
-		//! Starts recording `OnSet` notifications in \a world instead of dispatching them.
-		//! \param world World owning the observers.
-		//! \param slotCount Number of work items that can record concurrently.
-		inline void world_defer_on_set_begin(World& world, uint32_t slotCount) {
-			world.defer_on_set_begin(slotCount);
-		}
-
-		//! Dispatches the `OnSet` notifications recorded in \a world since the matching
-		//! world_defer_on_set_begin().
-		//! \param world World owning the observers.
-		inline void world_defer_on_set_end(World& world) {
-			world.defer_on_set_end();
-		}
-#endif
 
 		//! Checks whether \a entity satisfies \a term using normal semantic matching.
 		//! \param world World to query.
@@ -18335,6 +18159,38 @@ namespace gaia {
 		//! \param archetype Archetype to inspect.
 		//! \param term Term to resolve.
 		//! \return First inherited owner providing \a term, or EntityBad.
+		namespace detail {
+			//! Returns the inherited owner of \a id for \a entity using World's full inheritance rules.
+			inline Entity world_inherited_id_owner(const World& world, Entity entity, Entity id) {
+				return world.inherited_id_owner(entity, id);
+			}
+
+			//! Returns whether \a world has any component-inheritance base mappings.
+			inline bool world_has_component_bases(const World& world) {
+				return !world.m_componentBases.empty();
+			}
+
+			//! Returns whether two non-pair component ids alias through component inheritance in \a world.
+			inline bool world_component_ids_alias(const World& world, ComponentIdPair ids) {
+				const auto left = ids.first;
+				const auto right = ids.second;
+				if (left == right)
+					return true;
+				if (left == EntityBad || right == EntityBad || left.pair() || right.pair())
+					return false;
+				if (world.m_componentBases.empty())
+					return false;
+
+				const auto itL = world.m_componentBases.find(EntityLookupKey(left));
+				if (itL != world.m_componentBases.end() && core::has(itL->second, right))
+					return true;
+				const auto itR = world.m_componentBases.find(EntityLookupKey(right));
+				if (itR != world.m_componentBases.end() && core::has(itR->second, left))
+					return true;
+				return false;
+			}
+		} // namespace detail
+
 		inline Entity world_query_first_inherited_owner(const World& world, const Archetype& archetype, Entity term) {
 			const auto& chunks = archetype.chunks();
 			const Chunk* pFirstChunk = nullptr;
@@ -18752,13 +18608,9 @@ namespace gaia {
 			// Observer dispatch mutates world-owned state and runs user code. Neither is safe from a
 			// worker thread, so inside a deferring region the notification is only recorded here and
 			// the coordinator dispatches it after the region joins.
-			if (world.defer_on_set_active()) {
-				const auto slot = defer_slot();
-				GAIA_ASSERT(slot != BadDeferSlot);
-				for (uint32_t row = from; row < to; ++row)
-					world.defer_on_set_record(slot, term, entities[row]);
+			if (world.deferred_exec_active() &&
+					detail::worker_exec_try_record_on_set_range(world, term, EntitySpan{entities.data() + from, uint32_t(to - from)}))
 				return;
-			}
 
 			world.observers().on_set(world, term, EntitySpan{entities.data() + from, uint32_t(to - from)});
 #else
@@ -18909,12 +18761,8 @@ namespace gaia {
 
 			// See world_notify_on_set(): inside a deferring region the notification is recorded and
 			// dispatched by the coordinator once the region joins.
-			if (world.defer_on_set_active()) {
-				const auto slot = defer_slot();
-				GAIA_ASSERT(slot != BadDeferSlot);
-				world.defer_on_set_record(slot, term, entity);
+			if (world.deferred_exec_active() && detail::worker_exec_try_record_on_set(world, term, entity))
 				return;
-			}
 
 			world.observers().on_set(world, term, EntitySpan{&entity, 1});
 #else
@@ -18983,4 +18831,6 @@ namespace gaia {
 } // namespace gaia
 #endif
 
+#include "gaia/ecs/exec.h"
 #include "gaia/ecs/query_job_batch.h"
+#include "gaia/ecs/exec_graph.h"

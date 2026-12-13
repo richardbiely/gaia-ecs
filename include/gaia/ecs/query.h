@@ -52,6 +52,19 @@ namespace gaia {
 			Default = Serial,
 		};
 
+		//! Options for Query::each(func, QueryExecDesc) execution.
+		struct QueryExecDesc {
+			//! Serial or parallel execution mode.
+			QueryExecType execType = QueryExecType::Default;
+			//! Entity row enablement constraints.
+			Constraints constraints = Constraints::EnabledOnly;
+			//! Preferred batch group size for parallel dispatch (0 => scheduler default).
+			uint32_t groupSize = 0;
+			//! When non-zero and total matched entities is below this threshold, parallel modes
+			//! automatically fall back to serial execution on the calling thread with zero dispatch overhead.
+			uint32_t minEntitiesForParallel = 0;
+		};
+
 		//! Hard cache-kind requirement for a query.
 		enum class QueryCacheKind : uint8_t {
 			//! Disable result caching. The query keeps its immutable compiled plan locally
@@ -539,6 +552,7 @@ namespace gaia {
 			class QueryImpl {
 				static constexpr uint32_t ChunkBatchSize = 32;
 				friend class SystemBuilder;
+				friend class ::gaia::ecs::QueryWork;
 
 				struct ChunkBatch {
 					const Archetype* pArchetype;
@@ -713,8 +727,11 @@ namespace gaia {
 				//! World version seen by this query instance for changed() filters.
 				uint32_t m_changedWorldVersion = 0;
 				//! Batches used for parallel query processing
-				//! TODO: This is just temporary until a smarter system is introduced
 				cnt::darray<ChunkBatch> m_batches;
+				//! Optional group size override for parallel each(func, QueryExecDesc).
+				uint32_t m_execGroupSize = 0;
+				//! Optional minimum matched entity count required before parallel dispatch.
+				uint32_t m_execMinParallelEntities = 0;
 				//! User-requested cache-kind restriction.
 				QueryCacheKind m_cacheKind = QueryCacheKind::Default;
 				//! User-requested cache-scope selection.
@@ -725,6 +742,8 @@ namespace gaia {
 				void* m_ctx = nullptr;
 				//! True when this query must run on the main thread/serial path.
 				bool m_mainThread = false;
+				//! True when this query emits structural commands that must commit before conflicting successors prepare.
+				bool m_structural = false;
 				//! User-declared accesses that are not part of the query term shape.
 				QueryAccessSet m_access;
 
@@ -875,6 +894,7 @@ namespace gaia {
 					fresh.m_cacheSrcTrav = m_cacheSrcTrav;
 					fresh.m_ctx = m_ctx;
 					fresh.m_mainThread = m_mainThread;
+					fresh.m_structural = m_structural;
 					*this = GAIA_MOV(fresh);
 				}
 
@@ -890,29 +910,54 @@ namespace gaia {
 					return QueryAccess::None;
 				}
 
+				//! Context passed to internal conflict-checking helpers.
+				struct QueryConflictCtx {
+					const World* pWorld = nullptr;
+					const QueryCtx::Data* pLeftData = nullptr;
+					const QueryAccessSet* pLeftAccess = nullptr;
+					const QueryCtx::Data* pRightData = nullptr;
+					const QueryAccessSet* pRightAccess = nullptr;
+				};
+
 				//! Returns whether two scheduling ids can refer to the same component or pair column.
-				//! \param left First component id or pair pattern.
-				//! \param right Second component id or pair pattern.
-				//! \return True for equal ids or overlapping pair patterns, treating variables as unbound.
-				GAIA_NODISCARD static bool access_ids_overlap(Entity left, Entity right) {
+				//! \tparam MatchPairs Whether wildcard and variable pairs may overlap other pair ids.
+				//! \tparam MatchBases Whether component-inheritance base/derived ids may alias.
+				//! \param pWorld World owning component-inheritance metadata (used only when \a MatchBases is true).
+				//! \param ids First and second component id or pair pattern.
+				//! \return True for equal ids, component-inheritance aliases, or overlapping pair patterns.
+				template <bool MatchPairs, bool MatchBases = false>
+				GAIA_NODISCARD static bool access_ids_overlap(const World* pWorld, ComponentIdPair ids) {
+					const auto left = ids.first;
+					const auto right = ids.second;
 					if (left == right)
 						return true;
-					if (!left.pair() || !right.pair())
-						return false;
-					const auto endpointOverlaps = [](EntityId a, EntityId b) {
-						return a == b || is_wildcard(a) || is_wildcard(b) || is_variable(a) || is_variable(b);
-					};
-					return endpointOverlaps((EntityId)left.id(), (EntityId)right.id()) &&
-								 endpointOverlaps((EntityId)left.gen(), (EntityId)right.gen());
+					if constexpr (MatchBases) {
+						if (!left.pair() && !right.pair() && pWorld != nullptr &&
+								world_component_ids_alias(*pWorld, {left, right}))
+							return true;
+					}
+					if constexpr (MatchPairs) {
+						if (!left.pair() || !right.pair())
+							return false;
+						const auto endpointOverlaps = [](EntityId a, EntityId b) {
+							return a == b || is_wildcard(a) || is_wildcard(b) || is_variable(a) || is_variable(b);
+						};
+						return endpointOverlaps((EntityId)left.id(), (EntityId)right.id()) &&
+									 endpointOverlaps((EntityId)left.gen(), (EntityId)right.gen());
+					}
+					return false;
 				}
 
 				//! Returns access requested by required, OR, or optional terms for an id or pair pattern.
 				//! \tparam MatchPairs Whether wildcard and variable pairs may overlap other pair ids.
+				//! \tparam MatchBases Whether component-inheritance base/derived ids may alias.
+				//! \param pWorld World owning component-inheritance metadata.
 				//! \param data Compiled query data.
 				//! \param entity Component/entity id to inspect.
 				//! \return Access inferred from query terms, or None when no data access is declared by the query shape.
-				template <bool MatchPairs>
-				GAIA_NODISCARD GAIA_FORCEINLINE static QueryAccess term_access(const QueryCtx::Data& data, Entity entity) {
+				template <bool MatchPairs, bool MatchBases = false>
+				GAIA_NODISCARD GAIA_FORCEINLINE static QueryAccess
+				term_access(const World* pWorld, const QueryCtx::Data& data, Entity entity) {
 					if (entity == EntityBad)
 						return QueryAccess::None;
 
@@ -920,7 +965,11 @@ namespace gaia {
 					const auto terms = data.terms_view();
 					GAIA_FOR((uint32_t)terms.size()) {
 						const auto& term = terms[i];
-						const bool matches = MatchPairs ? access_ids_overlap(term.id, entity) : term.id == entity;
+						bool matches = false;
+						if constexpr (MatchPairs || MatchBases)
+							matches = access_ids_overlap<MatchPairs, MatchBases>(pWorld, {term.id, entity});
+						else
+							matches = (term.id == entity);
 						if (!matches ||
 								(term.op != QueryOpKind::All && term.op != QueryOpKind::Or && term.op != QueryOpKind::Any) ||
 								term.access == QueryAccess::Match)
@@ -936,29 +985,33 @@ namespace gaia {
 
 				//! Returns effective access from query terms plus explicit user declarations.
 				//! \tparam MatchPairs Whether wildcard and variable pairs may overlap other pair ids.
+				//! \tparam MatchBases Whether component-inheritance base/derived ids may alias.
+				//! \param pWorld World owning component-inheritance metadata.
 				//! \param data Compiled query data.
 				//! \param accessSet Explicit user access declarations.
 				//! \param entity Component/entity id to inspect.
 				//! \return Effective access mode.
-				template <bool MatchPairs>
-				GAIA_NODISCARD GAIA_FORCEINLINE static QueryAccess
-				effective_access(const QueryCtx::Data& data, const QueryAccessSet& accessSet, Entity entity) {
-					const auto access = term_access<MatchPairs>(data, entity);
-					if constexpr (!MatchPairs)
+				template <bool MatchPairs, bool MatchBases = false>
+				GAIA_NODISCARD GAIA_FORCEINLINE static QueryAccess effective_access(
+						const World* pWorld, const QueryCtx::Data& data, const QueryAccessSet& accessSet, Entity entity) {
+					const auto access = term_access<MatchPairs, MatchBases>(pWorld, data, entity);
+					if constexpr (!MatchPairs && !MatchBases)
 						return merge_access(access, accessSet.access(entity));
 					else {
-						if (!entity.pair())
-							return merge_access(access, accessSet.access(entity));
+						if constexpr (!MatchBases) {
+							if (!entity.pair())
+								return merge_access(access, accessSet.access(entity));
+						}
 						if (access == QueryAccess::Write)
 							return access;
 						for (const auto id: accessSet.writes_view()) {
-							if (access_ids_overlap(id, entity))
+							if (access_ids_overlap<MatchPairs, MatchBases>(pWorld, {id, entity}))
 								return QueryAccess::Write;
 						}
 						if (access == QueryAccess::Read)
 							return access;
 						for (const auto id: accessSet.reads_view()) {
-							if (access_ids_overlap(id, entity))
+							if (access_ids_overlap<MatchPairs, MatchBases>(pWorld, {id, entity}))
 								return QueryAccess::Read;
 						}
 						return QueryAccess::None;
@@ -976,15 +1029,16 @@ namespace gaia {
 
 				//! Checks one access set against another query's effective access declarations.
 				//! \tparam MatchPairs Whether wildcard and variable pairs may overlap other pair ids.
-				//! \param leftData Compiled query data for the left query.
-				//! \param leftAccess Explicit access set for the left query.
-				//! \param rightData Compiled query data for the right query.
-				//! \param rightAccess Explicit access set for the right query.
+				//! \tparam MatchBases Whether component-inheritance base/derived ids may alias.
+				//! \param ctx Conflict check context.
 				//! \return True when any access on the left conflicts with the right query.
-				template <bool MatchPairs>
-				GAIA_NODISCARD static bool conflicts_one_way(
-						const QueryCtx::Data& leftData, const QueryAccessSet& leftAccess, const QueryCtx::Data& rightData,
-						const QueryAccessSet& rightAccess) {
+				template <bool MatchPairs, bool MatchBases = false>
+				GAIA_NODISCARD static bool conflicts_one_way(const QueryConflictCtx& ctx) {
+					const auto& leftData = *ctx.pLeftData;
+					const auto& leftAccess = *ctx.pLeftAccess;
+					const auto& rightData = *ctx.pRightData;
+					const auto& rightAccess = *ctx.pRightAccess;
+
 					const auto terms = leftData.terms_view();
 					GAIA_FOR((uint32_t)terms.size()) {
 						const auto& term = terms[i];
@@ -995,16 +1049,20 @@ namespace gaia {
 							continue;
 						// This term's access is already known. Duplicate ids are still checked individually.
 						const auto access = term.access == QueryAccess::Write ? QueryAccess::Write : QueryAccess::Read;
-						if (access_conflicts(access, effective_access<MatchPairs>(rightData, rightAccess, id)))
+						if (access_conflicts(access, effective_access<MatchPairs, MatchBases>(ctx.pWorld, rightData, rightAccess, id)))
 							return true;
 					}
 
 					for (const auto id: leftAccess.reads_view()) {
-						if (access_conflicts(QueryAccess::Read, effective_access<MatchPairs>(rightData, rightAccess, id)))
+						if (access_conflicts(
+										QueryAccess::Read,
+										effective_access<MatchPairs, MatchBases>(ctx.pWorld, rightData, rightAccess, id)))
 							return true;
 					}
 					for (const auto id: leftAccess.writes_view()) {
-						if (access_conflicts(QueryAccess::Write, effective_access<MatchPairs>(rightData, rightAccess, id)))
+						if (access_conflicts(
+										QueryAccess::Write,
+										effective_access<MatchPairs, MatchBases>(ctx.pWorld, rightData, rightAccess, id)))
 							return true;
 					}
 
@@ -1076,6 +1134,11 @@ namespace gaia {
 					}
 
 					// No queryId is set which means QueryInfo needs to be created
+#if GAIA_ASSERT_ENABLED
+					GAIA_ASSERT(
+							!detail::frozen_on_worker(*m_storage.world()) &&
+							"Compile cached queries on the coordinator before dispatching workers (or use world.uquery())");
+#endif
 					QueryCtx ctx;
 					ctx.init(m_storage.world());
 					commit(ctx);
@@ -1109,7 +1172,8 @@ namespace gaia {
 					queryInfo.ensure_matches(
 							*m_entityToArchetypeMap, all_archetypes_view(), *m_entityToArchetypeMapVersions, last_archetype_id(),
 							m_varBindings, m_varBindingsMask);
-					m_storage.m_pCache->sync_archetype_cache(queryInfo);
+					if (!frozen(*m_storage.world()))
+						m_storage.m_pCache->sync_archetype_cache(queryInfo);
 				}
 
 				//! Matches the query against a single archetype.
@@ -1231,6 +1295,26 @@ namespace gaia {
 				GAIA_NODISCARD bool main_thread_required() const {
 					return m_mainThread;
 				}
+
+				//! Marks whether this query emits structural commands that must commit before conflicting successors prepare.
+				//! \param required True when conflicting successors require a visibility boundary after this query.
+				//! \return Self reference.
+				QueryImpl& structural(bool required = true) {
+					m_structural = required;
+					return *this;
+				}
+
+				//! Returns whether this query is marked as emitting structural commands.
+				//! \return True when structural(true) was set.
+				GAIA_NODISCARD bool is_structural() const {
+					return m_structural;
+				}
+
+				//! Returns whether this query has any changed() filters configured.
+				//! \return True when at least one changed() filter is present.
+				GAIA_NODISCARD bool has_changed_filters() {
+					return !fetch().ctx().data.changed_view().empty();
+				}
 				//! \}
 
 				//! \name Query access declarations
@@ -1303,26 +1387,150 @@ namespace gaia {
 				//! \return Effective access mode for the id.
 				GAIA_NODISCARD QueryAccess access(Entity entity) {
 					const auto& data = fetch().ctx().data;
-					return entity.pair() ? effective_access<true>(data, m_access, entity)
-															 : effective_access<false>(data, m_access, entity);
+					const auto* pWorld = m_storage.world();
+					const bool matchBases = world_has_component_bases(*pWorld);
+					if GAIA_UNLIKELY (matchBases) {
+						return entity.pair() ? effective_access<true, true>(pWorld, data, m_access, entity)
+																 : effective_access<false, true>(pWorld, data, m_access, entity);
+					}
+					return entity.pair() ? effective_access<true, false>(pWorld, data, m_access, entity)
+															 : effective_access<false, false>(pWorld, data, m_access, entity);
 				}
 
 				//! Returns whether this query conflicts with another query's effective access declarations.
 				//!
-				//! Two queries conflict when both access the same id and at least one side writes it. This check uses component
-				//! access declared by positive query terms plus custom reads()/writes() declarations. It does not account for
-				//! world structural mutation or arbitrary side effects.
+				//! Two queries conflict when both access the same id (or component-inheritance-aliased base/derived ids)
+				//! and at least one side writes it. This check uses component access declared by positive query terms plus
+				//! custom reads()/writes() declarations. It does not account for undeclared world structural mutation or
+				//! arbitrary side effects.
 				//! \param other Query to compare against.
 				//! \return True if the two queries should not run concurrently based on declared access.
 				GAIA_NODISCARD bool conflicts_with(QueryImpl& other) {
 					const auto& leftData = fetch().ctx().data;
 					const auto& rightData = other.fetch().ctx().data;
-					// Select pair-pattern matching once, keeping the exact-id loops free of its extra work.
+					const auto* pWorld = m_storage.world();
+					const QueryConflictCtx ctx{pWorld, &leftData, &m_access, &rightData, &other.m_access};
+					// Select pair-pattern and component-inheritance matching once, keeping the exact-id loops free of extra work.
 					const auto patternFlags = QueryCtx::DependencyHasWildcardTerms | QueryCtx::DependencyHasVariableTerms;
-					if (((leftData.deps.flags | rightData.deps.flags) & patternFlags) != 0 || m_access.hasPairPatterns ||
-							other.m_access.hasPairPatterns)
-						return conflicts_one_way<true>(leftData, m_access, rightData, other.m_access);
-					return conflicts_one_way<false>(leftData, m_access, rightData, other.m_access);
+					const bool matchPairs = ((leftData.deps.flags | rightData.deps.flags) & patternFlags) != 0 ||
+																	m_access.hasPairPatterns || other.m_access.hasPairPatterns;
+					const bool matchBases = world_has_component_bases(*pWorld);
+					if GAIA_UNLIKELY (matchBases)
+						return matchPairs ? conflicts_one_way<true, true>(ctx) : conflicts_one_way<false, true>(ctx);
+					return matchPairs ? conflicts_one_way<true, false>(ctx) : conflicts_one_way<false, false>(ctx);
+				}
+
+				//! Returns whether any write declared by this query overlaps any changed() filter on \a other.
+				//! \param other Later query whose changed() filters are inspected.
+				//! \return True when this query's deferred versions must commit before \a other prepares.
+				GAIA_NODISCARD bool conflicts_with_changed(QueryImpl& other) {
+					const auto& rightData = other.fetch().ctx().data;
+					const auto changed = rightData.changed_view();
+					if (changed.empty())
+						return false;
+
+					const auto& leftData = fetch().ctx().data;
+					const auto* pWorld = m_storage.world();
+					const auto patternFlags = QueryCtx::DependencyHasWildcardTerms | QueryCtx::DependencyHasVariableTerms;
+					const bool matchPairs =
+							((leftData.deps.flags | rightData.deps.flags) & patternFlags) != 0 || m_access.hasPairPatterns;
+					const bool matchBases = world_has_component_bases(*pWorld);
+
+					auto overlaps = [&](Entity writtenId, Entity changedId) {
+						if (matchPairs) {
+							return matchBases ? access_ids_overlap<true, true>(pWorld, {writtenId, changedId})
+																: access_ids_overlap<true, false>(pWorld, {writtenId, changedId});
+						}
+						return matchBases ? access_ids_overlap<false, true>(pWorld, {writtenId, changedId})
+															: access_ids_overlap<false, false>(pWorld, {writtenId, changedId});
+					};
+
+					const auto terms = leftData.terms_view();
+					for (const auto changedId: changed) {
+						if (changedId == EntityBad)
+							continue;
+						for (const auto& term: terms) {
+							if (term.id == EntityBad ||
+									(term.op != QueryOpKind::All && term.op != QueryOpKind::Or && term.op != QueryOpKind::Any) ||
+									term.access != QueryAccess::Write)
+								continue;
+							if (overlaps(term.id, changedId))
+								return true;
+						}
+						for (const auto writeId: m_access.writes_view()) {
+							if (overlaps(writeId, changedId))
+								return true;
+						}
+					}
+					return false;
+				}
+
+				//! Returns whether this query has an explicit custom writes() id that is not a positive matched term of this
+				//! query and overlaps any term of \a other.
+				//! \param other Later query whose terms are inspected.
+				//! \return True when custom writes may structurally alter \a other's matched entities.
+				GAIA_NODISCARD bool custom_writes_overlap_terms(QueryImpl& other) {
+					const auto customWrites = m_access.writes_view();
+					if (customWrites.empty())
+						return false;
+
+					const auto& leftData = fetch().ctx().data;
+					const auto& rightData = other.fetch().ctx().data;
+					const auto rightTerms = rightData.terms_view();
+					if (rightTerms.empty())
+						return false;
+
+					const auto leftTerms = leftData.terms_view();
+					const auto* pWorld = m_storage.world();
+					const auto patternFlags = QueryCtx::DependencyHasWildcardTerms | QueryCtx::DependencyHasVariableTerms;
+					const bool matchPairs =
+							((leftData.deps.flags | rightData.deps.flags) & patternFlags) != 0 || m_access.hasPairPatterns;
+					const bool matchBases = world_has_component_bases(*pWorld);
+
+					auto overlaps = [&](Entity a, Entity b) {
+						if (matchPairs) {
+							return matchBases ? access_ids_overlap<true, true>(pWorld, {a, b})
+																: access_ids_overlap<true, false>(pWorld, {a, b});
+						}
+						return matchBases ? access_ids_overlap<false, true>(pWorld, {a, b})
+															: access_ids_overlap<false, false>(pWorld, {a, b});
+					};
+
+					for (const auto writeId: customWrites) {
+						if (writeId == EntityBad)
+							continue;
+
+						bool matchedLocally = false;
+						for (const auto& lterm: leftTerms) {
+							if (lterm.id != EntityBad &&
+									(lterm.op == QueryOpKind::All || lterm.op == QueryOpKind::Or || lterm.op == QueryOpKind::Any) &&
+									overlaps(lterm.id, writeId)) {
+								matchedLocally = true;
+								break;
+							}
+						}
+						if (matchedLocally)
+							continue;
+
+						for (const auto& rterm: rightTerms) {
+							if (rterm.id != EntityBad && overlaps(writeId, rterm.id))
+								return true;
+						}
+					}
+					return false;
+				}
+
+				//! Returns whether this query's deferred effects must be committed before \a other prepares.
+				//! \param other Later query in execution order.
+				//! \return True when \a other requires a visibility boundary after this query completes.
+				GAIA_NODISCARD bool conflicts_for_visibility(QueryImpl& other) {
+					if (conflicts_with_changed(other))
+						return true;
+					if (custom_writes_overlap_terms(other))
+						return true;
+					if (m_structural && conflicts_with(other))
+						return true;
+					return false;
 				}
 
 				//! Returns whether this query can run concurrently with another query based on declared scheduling metadata.
@@ -2168,45 +2376,11 @@ namespace gaia {
 					return true;
 				}
 
-				//! Records `OnSet` notifications and sorted-query invalidations produced by a parallel
-				//! region instead of applying them from worker threads, then applies them on the
-				//! coordinator thread once the region joins. Observers therefore always run on the thread
-				//! that started the query, in work-item order, exactly like the serial path. Sorted-query
-				//! invalidation flips a shared `SortEntities` dirty bit that is not safe to touch from a
-				//! worker thread. The observer channel is active only when GAIA_OBSERVERS_ENABLED; the
-				//! sorted-query channel always defers.
-				class ParallelScope final {
-					World* m_pWorld;
-
-				public:
-					ParallelScope(World& world, uint32_t itemCount): m_pWorld(&world) {
-						world_defer_parallel_begin(*m_pWorld, itemCount);
-					}
-					~ParallelScope() {
-						world_defer_parallel_end(*m_pWorld);
-					}
-
-					ParallelScope(ParallelScope&&) = delete;
-					ParallelScope(const ParallelScope&) = delete;
-					ParallelScope& operator=(ParallelScope&&) = delete;
-					ParallelScope& operator=(const ParallelScope&) = delete;
-				};
-
-				//! Binds a parallel work-item range to its shared deferred-notification slot for the
-				//! lifetime of the scope. Work items are distributed in disjoint ranges, so the first
-				//! item of a range identifies a queue no other thread writes to. Both the observer
-				//! (`OnSet`) and sorted-query-invalidation deferral channels read this same slot, so
-				//! a single binding serves both.
-				class ParallelSlot final {
-					DeferSlotScope m_scope;
-
-				public:
-					explicit ParallelSlot(uint32_t idxStart, DeferredQueryJob* job = nullptr): m_scope(idxStart, job) {}
-
-					ParallelSlot(ParallelSlot&&) = delete;
-					ParallelSlot(const ParallelSlot&) = delete;
-					ParallelSlot& operator=(ParallelSlot&&) = delete;
-					ParallelSlot& operator=(const ParallelSlot&) = delete;
+				//! Per-worker batch key metadata passed when running parallel chunk ranges.
+				struct ParallelBatchExecState {
+					WorkerExecCtx* pCtx = nullptr;
+					uint64_t orderHi = 0;
+					uint32_t baseIdx = 0;
 				};
 
 				//! \cond INTERNAL
@@ -2418,12 +2592,15 @@ namespace gaia {
 				//! \param pWorld World owning the chunk batches.
 				//! \param func Callback invoked once per initialized chunk iterator.
 				//! \param batches Prepared chunk batches to iterate.
+				//! \param pExec Optional parallel batch execution state for deterministic worker batch keys.
 				//! \see run_query_func(World*, Func, ChunkBatch&)
 				template <typename Func, typename TMode>
-				static void run_query_func(World* pWorld, Func func, std::span<ChunkBatch> batches) {
+				static void run_query_func(
+						World* pWorld, Func func, std::span<ChunkBatch> batches,
+						const ParallelBatchExecState* pExec = nullptr) {
 					GAIA_PROF_SCOPE(query::run_query_func);
 
-					const auto chunkCnt = batches.size();
+					const auto chunkCnt = (uint32_t)batches.size();
 					GAIA_ASSERT(chunkCnt > 0);
 
 					Iter it;
@@ -2434,7 +2611,10 @@ namespace gaia {
 					InheritedTermDataView lastInheritedData{};
 					GroupId lastGroupId = GroupIdMax;
 
-					const auto apply_batch = [&](const ChunkBatch& batch) {
+					const auto apply_batch = [&](uint32_t localIdx, const ChunkBatch& batch) {
+						if (pExec != nullptr)
+							detail::exec_worker_set_batch(*pExec->pCtx, pExec->orderHi | uint64_t(pExec->baseIdx + localIdx));
+
 						if (batch.pArchetype != pLastArchetype) {
 							it.set_archetype(batch.pArchetype);
 							pLastArchetype = batch.pArchetype;
@@ -2463,28 +2643,78 @@ namespace gaia {
 
 					// We only have one chunk to process.
 					if GAIA_UNLIKELY (chunkCnt == 1) {
-						apply_batch(batches[0]);
+						apply_batch(0, batches[0]);
 						return;
 					}
 
-					// We have many chunks to process.
-					// Chunks might be located at different memory locations. Not even in the same memory page.
-					// Therefore, to make it easier for the CPU we give it a hint that we want to prefetch data
-					// for the next chunk explicitly so we do not end up stalling later.
-					// Note, this is a micro optimization and on average it brings no performance benefit. It only
-					// helps with edge cases.
-					// Let us be conservative for now and go with T2. That means we will try to keep our data at
-					// least in L3 cache or higher.
+					// Prefetch next chunk to L3/L2 while executing the current chunk.
 					gaia::prefetch(batches[1].pChunk, PrefetchHint::PREFETCH_HINT_T2);
-					apply_batch(batches[0]);
+					apply_batch(0, batches[0]);
 
 					uint32_t chunkIdx = 1;
 					for (; chunkIdx < chunkCnt - 1; ++chunkIdx) {
 						gaia::prefetch(batches[chunkIdx + 1].pChunk, PrefetchHint::PREFETCH_HINT_T2);
-						apply_batch(batches[chunkIdx]);
+						apply_batch(chunkIdx, batches[chunkIdx]);
 					}
 
-					apply_batch(batches[chunkIdx]);
+					apply_batch(chunkIdx, batches[chunkIdx]);
+				}
+
+				template <QueryExecType ExecType, typename TMode, typename Func>
+				void dispatch_parallel_batches(Func& func) {
+					auto* pWorld = m_storage.world();
+					if (m_execMinParallelEntities != 0) {
+						uint32_t totalRows = 0;
+						for (const auto& b: m_batches) {
+							totalRows += (uint32_t)(b.to - b.from);
+							if (totalRows >= m_execMinParallelEntities)
+								break;
+						}
+						if (totalRows < m_execMinParallelEntities) {
+							run_query_func<Func, TMode>(pWorld, func, std::span(m_batches.data(), m_batches.size()));
+							m_batches.clear();
+							unlock(*pWorld);
+							commit_cmd_buffer_st(*pWorld);
+							commit_cmd_buffer_mt(*pWorld);
+							return;
+						}
+					}
+
+					auto ticket = detail::exec_job_begin(*pWorld);
+					const auto& sched = world_sched(*pWorld);
+
+					struct ParallelQueryBatchCtx {
+						QueryImpl* pSelf;
+						Func* pFunc;
+						ExecPool* pPool;
+						const Sched* pSched;
+						uint64_t orderHi;
+					};
+					ParallelQueryBatchCtx ctx{this, &func, ticket.pPool, &sched, uint64_t(ticket.workOrder) << 32};
+					SchedParDesc desc{};
+					desc.pCtx = &ctx;
+					desc.itemCount = (uint32_t)m_batches.size();
+					desc.groupSize = m_execGroupSize;
+					desc.execType = ExecType;
+					desc.invoke = [](void* pCtx, uint32_t idxStart, uint32_t idxEnd) {
+						auto& c = *reinterpret_cast<ParallelQueryBatchCtx*>(pCtx);
+						auto* pWld = c.pSelf->m_storage.world();
+						auto lease = detail::exec_worker_acquire(*pWld, *c.pPool, sched_worker_idx(*c.pSched));
+						const ParallelBatchExecState execState{lease.pCtx, c.orderHi, idxStart};
+						run_query_func<Func, TMode>(
+								pWld, *c.pFunc, std::span(&c.pSelf->m_batches[idxStart], idxEnd - idxStart), &execState);
+						detail::exec_worker_release(lease);
+					};
+
+					const auto token = sched_par(sched, desc);
+					sched_wait(sched, token);
+					sched_del(sched, token);
+					m_batches.clear();
+
+					unlock(*pWorld);
+					detail::exec_job_end(*pWorld, ticket);
+					commit_cmd_buffer_st(*pWorld);
+					commit_cmd_buffer_mt(*pWorld);
 				}
 
 				//------------------------------------------------
@@ -2521,8 +2751,8 @@ namespace gaia {
 					cnt::darray<QueryJobBatchData> batches;
 					Func func;
 
-					//! Stable effects queues owned by this prepared run, not by its local slot index.
-					DeferredQueryJob* deferred = nullptr;
+					//! Unified ExecPool/ExecScope registration for O(workers) deterministic deferral.
+					detail::ExecJobTicket ticket{};
 					//! Empty for cached ranges, whose pinned query already owns field mappings.
 					cnt::darray<QueryJobFieldMapping> fieldMappings;
 					cnt::darray<QueryJobArgData> argData;
@@ -2530,7 +2760,8 @@ namespace gaia {
 					GAIA_USE_SMALLBLOCK(QueryJobCtx)
 				};
 
-				//! Executes only already-matched batches. Field mappings and callback state are immutable.
+				//! Executes only already-matched batches with hoisted Iter, archetype caching, and prefetch.
+				//! Field mappings and callback state are immutable.
 				//! \tparam Func Prepared callback type.
 				//! \tparam TMode Row constraint tag.
 				//! \param ctx Owned prepared execution.
@@ -2538,22 +2769,59 @@ namespace gaia {
 				//! \param to Exclusive last batch index.
 				template <typename Func, typename TMode>
 				static void run_prepared_query_job(QueryJobCtx<Func, TMode>& ctx, uint32_t from, uint32_t to) {
+					if (from >= to)
+						return;
+
+					const auto& sched = world_sched(*ctx.pWorld);
+					auto lease = detail::exec_worker_acquire(*ctx.pWorld, *ctx.ticket.pPool, sched_worker_idx(sched));
+
 					auto func = ctx.func;
+					Iter it;
+					it.init_query_state(ctx.pWorld, iter_mode_constraints<TMode>(), false);
+
+					const Archetype* pLastArchetype = nullptr;
+					const uint8_t* pLastIndices = nullptr;
+					const Entity* pLastTermIds = nullptr;
+					InheritedTermDataView lastInheritedData{};
+					GroupId lastGroupId = GroupIdMax;
+					const uint64_t orderHi = uint64_t(ctx.ticket.workOrder) << 32;
+
 					for (uint32_t i = from; i < to; ++i) {
-						ParallelSlot slot(i, ctx.deferred);
+						if (i + 1 < to)
+							gaia::prefetch(ctx.batches[i + 1].batch.pChunk, PrefetchHint::PREFETCH_HINT_T2);
+
+						detail::exec_worker_set_batch(*lease.pCtx, orderHi | uint64_t(i));
+
 						auto& prepared = ctx.batches[i];
 						auto& batch = prepared.batch;
-						Iter it;
-						it.init_query_state(ctx.pWorld, iter_mode_constraints<TMode>(), false);
-						it.set_archetype(batch.pArchetype);
+						if (batch.pArchetype != pLastArchetype) {
+							it.set_archetype(batch.pArchetype);
+							pLastArchetype = batch.pArchetype;
+						}
 						it.set_chunk(batch.pChunk, batch.from, batch.to);
-						it.set_comp_indices(batch.pCompIndices);
-						it.set_term_ids(prepared.termIds);
-						it.set_inherited_data(batch.inheritedData);
-						it.set_group_id(batch.groupId);
+						if (batch.pCompIndices != pLastIndices) {
+							it.set_comp_indices(batch.pCompIndices);
+							pLastIndices = batch.pCompIndices;
+						}
+						if (prepared.termIds != pLastTermIds) {
+							it.set_term_ids(prepared.termIds);
+							pLastTermIds = prepared.termIds;
+						}
+						if (batch.inheritedData.data() != lastInheritedData.data()) {
+							it.set_inherited_data(batch.inheritedData);
+							lastInheritedData = batch.inheritedData;
+						}
+						if (batch.groupId != lastGroupId) {
+							it.set_group_id(batch.groupId);
+							lastGroupId = batch.groupId;
+						}
+
 						func(it, ctx.argData.empty() ? nullptr : ctx.argData.data() + prepared.argOffset);
 						finish_iter_writes(it);
+						it.clear_touched_writes();
 					}
+
+					detail::exec_worker_release(lease);
 				}
 
 				template <typename Func, typename TMode>
@@ -2566,8 +2834,8 @@ namespace gaia {
 					if (pWorld != nullptr) {
 						unlock(*pWorld);
 
-						// An explicit batch retains effects until its completion boundary.
-						defer_query_job_end(*pWorld, pJobCtx->deferred);
+						// An explicit ExecScope retains effects until its commit boundary.
+						detail::exec_job_end(*pWorld, pJobCtx->ticket);
 						commit_cmd_buffer_st(*pWorld);
 						commit_cmd_buffer_mt(*pWorld);
 						if (pJobCtx->pSelf != nullptr)
@@ -2590,7 +2858,7 @@ namespace gaia {
 					auto* pWorld = m_storage.world();
 					lock(*pWorld);
 
-					auto* pCtx = new QueryJobCtx<Func, TMode>{this, pWorld, {}, GAIA_MOV(func), nullptr, {}, {}};
+					auto* pCtx = new QueryJobCtx<Func, TMode>{this, pWorld, {}, GAIA_MOV(func), {}, {}, {}};
 					pCtx->batches.resize(m_batches.size());
 
 					// Materialize field mappings on the coordinator, never through fetch() on a worker.
@@ -2625,8 +2893,9 @@ namespace gaia {
 					test_job_binding_count = (uint32_t)pCtx->argData.size();
 #endif
 
+					pCtx->ticket = detail::exec_job_begin(*pWorld);
+
 					if constexpr (ExecType == QueryExecType::Default) {
-						pCtx->deferred = defer_query_job_begin(*pWorld, (uint32_t)pCtx->batches.size());
 						SchedTaskDesc task{};
 						task.pCtx = pCtx;
 						task.execType = ExecType;
@@ -2649,9 +2918,6 @@ namespace gaia {
 
 						run_prepared_query_job(ctx, idxStart, idxEnd);
 					};
-
-					// Retain per-run queues through the final sibling cleanup, including cancelled jobs.
-					pCtx->deferred = defer_query_job_begin(*pWorld, desc.itemCount);
 
 					return sched_add_par(world_sched(*pWorld), desc, pCtx, &cleanup_query_job<Func, TMode>);
 				}
@@ -2932,43 +3198,7 @@ namespace gaia {
 
 					lock(*m_storage.world());
 
-					struct ParallelQueryBatchCtx {
-						QueryImpl* pSelf;
-						Func* pFunc;
-					};
-					ParallelQueryBatchCtx ctx{this, &func};
-					SchedParDesc desc{};
-					desc.pCtx = &ctx;
-					desc.itemCount = (uint32_t)m_batches.size();
-					desc.groupSize = 0;
-					desc.execType = ExecType;
-					desc.invoke = [](void* pCtx, uint32_t idxStart, uint32_t idxEnd) {
-						auto& ctx = *reinterpret_cast<ParallelQueryBatchCtx*>(pCtx);
-						ParallelSlot slot(idxStart);
-						run_query_func<Func, TMode>(
-								ctx.pSelf->m_storage.world(), *ctx.pFunc,
-								std::span(&ctx.pSelf->m_batches[idxStart], idxEnd - idxStart));
-					};
-
-					{
-						// Observers recorded by workers are dispatched when this scope ends, after the
-						// world is unlocked again, so callbacks see the same world state as on the
-						// serial path.
-						ParallelScope scope(*m_storage.world(), desc.itemCount);
-
-						const auto& sched = world_sched(*m_storage.world());
-						const auto token = sched_par(sched, desc);
-						sched_wait(sched, token);
-						sched_del(sched, token);
-						m_batches.clear();
-
-						unlock(*m_storage.world());
-					}
-
-					// Commit the command buffer.
-					// TODO: Smart handling necessary
-					commit_cmd_buffer_st(*m_storage.world());
-					commit_cmd_buffer_mt(*m_storage.world());
+					dispatch_parallel_batches<ExecType, TMode>(func);
 				}
 
 				template <bool HasFilters, typename TMode, typename Func>
@@ -3117,40 +3347,7 @@ namespace gaia {
 
 					lock(*m_storage.world());
 
-					struct ParallelQueryBatchCtx {
-						QueryImpl* pSelf;
-						Func* pFunc;
-					};
-					ParallelQueryBatchCtx ctx{this, &func};
-					SchedParDesc desc{};
-					desc.pCtx = &ctx;
-					desc.itemCount = (uint32_t)m_batches.size();
-					desc.groupSize = 0;
-					desc.execType = ExecType;
-					desc.invoke = [](void* pCtx, uint32_t idxStart, uint32_t idxEnd) {
-						auto& ctx = *reinterpret_cast<ParallelQueryBatchCtx*>(pCtx);
-						ParallelSlot slot(idxStart);
-						run_query_func<Func, TMode>(
-								ctx.pSelf->m_storage.world(), *ctx.pFunc,
-								std::span(&ctx.pSelf->m_batches[idxStart], idxEnd - idxStart));
-					};
-
-					{
-						ParallelScope scope(*m_storage.world(), desc.itemCount);
-
-						const auto& sched = world_sched(*m_storage.world());
-						const auto token = sched_par(sched, desc);
-						sched_wait(sched, token);
-						sched_del(sched, token);
-						m_batches.clear();
-
-						unlock(*m_storage.world());
-					}
-
-					// Commit the command buffer.
-					// TODO: Smart handling necessary
-					commit_cmd_buffer_st(*m_storage.world());
-					commit_cmd_buffer_mt(*m_storage.world());
+					dispatch_parallel_batches<ExecType, TMode>(func);
 				}
 
 				//------------------------------------------------
@@ -3237,7 +3434,8 @@ namespace gaia {
 				template <QueryExecType ExecType, typename TMode, typename Func>
 				void run_query_on_chunks(QueryInfo& queryInfo, Func func) {
 					// Update the world version
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 					const bool hasFilters = queryInfo.has_filters();
 					if (hasFilters)
@@ -3250,11 +3448,12 @@ namespace gaia {
 				}
 
 				template <typename Func>
-				static void
-				run_query_func_runtime(World* pWorld, Func func, std::span<ChunkBatch> batches, Constraints constraints) {
+				static void run_query_func_runtime(
+						World* pWorld, Func func, std::span<ChunkBatch> batches, Constraints constraints,
+						const ParallelBatchExecState* pExec = nullptr) {
 					GAIA_PROF_SCOPE(query::run_query_func);
 
-					const auto chunkCnt = batches.size();
+					const auto chunkCnt = (uint32_t)batches.size();
 					GAIA_ASSERT(chunkCnt > 0);
 
 					Iter it;
@@ -3265,7 +3464,10 @@ namespace gaia {
 					InheritedTermDataView lastInheritedData{};
 					GroupId lastGroupId = GroupIdMax;
 
-					const auto apply_batch = [&](const ChunkBatch& batch) {
+					const auto apply_batch = [&](uint32_t localIdx, const ChunkBatch& batch) {
+						if (pExec != nullptr)
+							detail::exec_worker_set_batch(*pExec->pCtx, pExec->orderHi | uint64_t(pExec->baseIdx + localIdx));
+
 						if (batch.pArchetype != pLastArchetype) {
 							it.set_archetype(batch.pArchetype);
 							pLastArchetype = batch.pArchetype;
@@ -3293,20 +3495,79 @@ namespace gaia {
 					};
 
 					if GAIA_UNLIKELY (chunkCnt == 1) {
-						apply_batch(batches[0]);
+						apply_batch(0, batches[0]);
 						return;
 					}
 
 					gaia::prefetch(batches[1].pChunk, PrefetchHint::PREFETCH_HINT_T2);
-					apply_batch(batches[0]);
+					apply_batch(0, batches[0]);
 
 					uint32_t chunkIdx = 1;
 					for (; chunkIdx < chunkCnt - 1; ++chunkIdx) {
 						gaia::prefetch(batches[chunkIdx + 1].pChunk, PrefetchHint::PREFETCH_HINT_T2);
-						apply_batch(batches[chunkIdx]);
+						apply_batch(chunkIdx, batches[chunkIdx]);
 					}
 
-					apply_batch(batches[chunkIdx]);
+					apply_batch(chunkIdx, batches[chunkIdx]);
+				}
+
+				template <QueryExecType ExecType, typename Func>
+				void dispatch_parallel_batches_runtime(Func& func, Constraints constraints) {
+					auto* pWorld = m_storage.world();
+					if (m_execMinParallelEntities != 0) {
+						uint32_t totalRows = 0;
+						for (const auto& b: m_batches) {
+							totalRows += (uint32_t)(b.to - b.from);
+							if (totalRows >= m_execMinParallelEntities)
+								break;
+						}
+						if (totalRows < m_execMinParallelEntities) {
+							run_query_func_runtime(pWorld, func, std::span(m_batches.data(), m_batches.size()), constraints);
+							m_batches.clear();
+							unlock(*pWorld);
+							commit_cmd_buffer_st(*pWorld);
+							commit_cmd_buffer_mt(*pWorld);
+							return;
+						}
+					}
+
+					auto ticket = detail::exec_job_begin(*pWorld);
+					const auto& sched = world_sched(*pWorld);
+
+					struct ParallelQueryBatchCtx {
+						QueryImpl* pSelf;
+						Func* pFunc;
+						ExecPool* pPool;
+						const Sched* pSched;
+						uint64_t orderHi;
+						Constraints constraints;
+					};
+					ParallelQueryBatchCtx ctx{this, &func, ticket.pPool, &sched, uint64_t(ticket.workOrder) << 32, constraints};
+					SchedParDesc desc{};
+					desc.pCtx = &ctx;
+					desc.itemCount = (uint32_t)m_batches.size();
+					desc.groupSize = m_execGroupSize;
+					desc.execType = ExecType;
+					desc.invoke = [](void* pCtx, uint32_t idxStart, uint32_t idxEnd) {
+						auto& c = *reinterpret_cast<ParallelQueryBatchCtx*>(pCtx);
+						auto* pWld = c.pSelf->m_storage.world();
+						auto lease = detail::exec_worker_acquire(*pWld, *c.pPool, sched_worker_idx(*c.pSched));
+						const ParallelBatchExecState execState{lease.pCtx, c.orderHi, idxStart};
+						run_query_func_runtime(
+								pWld, *c.pFunc, std::span(&c.pSelf->m_batches[idxStart], idxEnd - idxStart), c.constraints,
+								&execState);
+						detail::exec_worker_release(lease);
+					};
+
+					const auto token = sched_par(sched, desc);
+					sched_wait(sched, token);
+					sched_del(sched, token);
+					m_batches.clear();
+
+					unlock(*pWorld);
+					detail::exec_job_end(*pWorld, ticket);
+					commit_cmd_buffer_st(*pWorld);
+					commit_cmd_buffer_mt(*pWorld);
 				}
 
 				template <bool HasFilters, typename Func>
@@ -3506,39 +3767,7 @@ namespace gaia {
 
 					lock(*m_storage.world());
 
-					struct ParallelQueryBatchCtx {
-						QueryImpl* pSelf;
-						Func* pFunc;
-						Constraints constraints;
-					};
-					ParallelQueryBatchCtx ctx{this, &func, constraints};
-					SchedParDesc desc{};
-					desc.pCtx = &ctx;
-					desc.itemCount = (uint32_t)m_batches.size();
-					desc.groupSize = 0;
-					desc.execType = ExecType;
-					desc.invoke = [](void* pCtx, uint32_t idxStart, uint32_t idxEnd) {
-						auto& ctx = *reinterpret_cast<ParallelQueryBatchCtx*>(pCtx);
-						ParallelSlot slot(idxStart);
-						run_query_func_runtime(
-								ctx.pSelf->m_storage.world(), *ctx.pFunc, std::span(&ctx.pSelf->m_batches[idxStart], idxEnd - idxStart),
-								ctx.constraints);
-					};
-
-					{
-						ParallelScope scope(*m_storage.world(), desc.itemCount);
-
-						const auto& sched = world_sched(*m_storage.world());
-						const auto token = sched_par(sched, desc);
-						sched_wait(sched, token);
-						sched_del(sched, token);
-						m_batches.clear();
-
-						unlock(*m_storage.world());
-					}
-
-					commit_cmd_buffer_st(*m_storage.world());
-					commit_cmd_buffer_mt(*m_storage.world());
+					dispatch_parallel_batches_runtime<ExecType>(func, constraints);
 				}
 
 				template <bool HasFilters, typename Func>
@@ -3662,39 +3891,7 @@ namespace gaia {
 
 					lock(*m_storage.world());
 
-					struct ParallelQueryBatchCtx {
-						QueryImpl* pSelf;
-						Func* pFunc;
-						Constraints constraints;
-					};
-					ParallelQueryBatchCtx ctx{this, &func, constraints};
-					SchedParDesc desc{};
-					desc.pCtx = &ctx;
-					desc.itemCount = (uint32_t)m_batches.size();
-					desc.groupSize = 0;
-					desc.execType = ExecType;
-					desc.invoke = [](void* pCtx, uint32_t idxStart, uint32_t idxEnd) {
-						auto& ctx = *reinterpret_cast<ParallelQueryBatchCtx*>(pCtx);
-						ParallelSlot slot(idxStart);
-						run_query_func_runtime(
-								ctx.pSelf->m_storage.world(), *ctx.pFunc, std::span(&ctx.pSelf->m_batches[idxStart], idxEnd - idxStart),
-								ctx.constraints);
-					};
-
-					{
-						ParallelScope scope(*m_storage.world(), desc.itemCount);
-
-						const auto& sched = world_sched(*m_storage.world());
-						const auto token = sched_par(sched, desc);
-						sched_wait(sched, token);
-						sched_del(sched, token);
-						m_batches.clear();
-
-						unlock(*m_storage.world());
-					}
-
-					commit_cmd_buffer_st(*m_storage.world());
-					commit_cmd_buffer_mt(*m_storage.world());
+					dispatch_parallel_batches_runtime<ExecType>(func, constraints);
 				}
 
 				template <bool HasFilters, QueryExecType ExecType, typename Func>
@@ -3731,7 +3928,8 @@ namespace gaia {
 					if (plan.mode == QueryPlanMode::Empty)
 						return;
 
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 					if ((plan.flags & QueryPlanFlag_Filtered) != 0)
 						run_query_runtime_planned<true, ExecType>(queryInfo, plan, constraints, func);
 					else
@@ -3933,7 +4131,8 @@ namespace gaia {
 				template <bool HasFilters, bool HasGroups, typename Func>
 				void run_query_on_chunks_runtime_direct_plain_impl(
 						QueryInfo& queryInfo, const QueryPlan& plan, Constraints constraints, Func& func) {
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 					auto cacheView = queryInfo.cache_archetype_view();
 					lock(*m_storage.world());
@@ -6616,6 +6815,37 @@ namespace gaia {
 				template <typename Func, std::enable_if_t<!detail::is_query_iter_callback_v<Func>, int> = 0>
 				void each(Func func, QueryExecType execType);
 
+				//! Iterates query matches with an iterator or typed callback using explicit execution options
+				//! (execution mode, row constraints, parallel group size, and serial fallback threshold).
+				//! \tparam Func Iterator (`Iter&`) or typed component callback.
+				//! \param func Callable invoked for each match.
+				//! \param desc Execution options.
+				template <typename Func>
+				void each(Func func, QueryExecDesc desc) {
+					struct ExecOptsGuard {
+						QueryImpl& self;
+						uint32_t prevGroup;
+						uint32_t prevMin;
+						ExecOptsGuard(QueryImpl& s, uint32_t g, uint32_t m):
+								self(s), prevGroup(s.m_execGroupSize), prevMin(s.m_execMinParallelEntities) {
+							self.m_execGroupSize = g;
+							self.m_execMinParallelEntities = m;
+						}
+						~ExecOptsGuard() {
+							self.m_execGroupSize = prevGroup;
+							self.m_execMinParallelEntities = prevMin;
+						}
+					} guard(*this, desc.groupSize, desc.minEntitiesForParallel);
+
+					if constexpr (detail::is_query_iter_callback_v<Func>) {
+						each(GAIA_MOV(func), desc.execType, desc.constraints);
+					} else {
+						GAIA_ASSERT(desc.constraints == Constraints::EnabledOnly &&
+												"Typed Query::each(func, QueryExecDesc) currently supports Constraints::EnabledOnly");
+						each(GAIA_MOV(func), desc.execType);
+					}
+				}
+
 				//! Runs a typed callback against an already prepared iterator.
 				//! This is used by higher-level adapters that normalize execution to `Iter&` first and
 				//! then materialize typed arguments on top of the iterator.
@@ -6714,7 +6944,8 @@ namespace gaia {
 				void each_entity_enabled(void* pCtx, void (*func)(void*, Entity)) {
 					auto& queryInfo = fetch();
 					match_all(queryInfo);
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 					if (!queryInfo.has_filters() && m_groupIdSet == 0 && can_use_direct_entity_seed_eval(queryInfo)) {
 						auto& world = *queryInfo.world();
@@ -6802,7 +7033,8 @@ namespace gaia {
 				void collect_entities_enabled(cnt::darray<Entity>& out) {
 					auto& queryInfo = fetch();
 					match_all(queryInfo);
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 					if (!queryInfo.has_filters() && m_groupIdSet == 0 && can_use_direct_entity_seed_eval(queryInfo)) {
 						auto& world = *queryInfo.world();

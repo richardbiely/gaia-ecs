@@ -70,6 +70,14 @@ namespace gaia {
 			AcceptAll
 		};
 
+		//! Options for preparing a reusable QueryWork snapshot on the coordinator.
+		struct QueryPrepareDesc {
+			//! Row enablement filter applied while collecting matching batches.
+			Constraints constraints = Constraints::EnabledOnly;
+			//! Explicit deterministic work order key. When 0, automatically assigned from the active ExecScope or World.
+			uint32_t workOrder = 0;
+		};
+
 		//! \cond INTERNAL
 		namespace detail {
 			class ChunkIterImpl;

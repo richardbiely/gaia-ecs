@@ -28595,32 +28595,44 @@ namespace gaia {
 			JobPriority priority = JobPriority::High;
 		};
 
+		//! Sentinel returned by ThreadPool::worker_idx() when the calling thread is not a pool thread.
+		static inline constexpr uint32_t BadWorkerIdx = (uint32_t)-1;
+
+		//! Lifecycle callbacks invoked on each ThreadPool worker thread.
+		struct WorkerHooks {
+			//! Opaque user context passed to lifecycle callbacks.
+			void* pCtx = nullptr;
+			//! Invoked once on each spawned worker thread before entering its work loop.
+			void (*onStart)(void* pCtx, uint32_t workerIdx) = nullptr;
+			//! Invoked once on each spawned worker thread right before exiting.
+			void (*onExit)(void* pCtx, uint32_t workerIdx) = nullptr;
+		};
+
 		class ThreadPool;
 
 		//! Per-thread execution state owned by ThreadPool.
-		struct ThreadCtx {
+		//! Cache-line aligned so peer worker deques do not false-share.
+		struct alignas(128) ThreadCtx {
 			//! Thread pool pointer
-			ThreadPool* tp;
+			ThreadPool* tp = nullptr;
 			//! Worker index
-			uint32_t workerIdx;
+			uint32_t workerIdx = 0;
 			//! Job priority
-			JobPriority prio;
+			JobPriority prio = JobPriority::High;
 			//! True when the worker executes background jobs.
 			bool background = false;
 			//! True when the worker thread has been successfully created.
 			bool threadCreated = false;
-			//! Event signaled when a job is executed
-			Event event;
 			//! Lock-free work stealing queue for the jobs
 			JobQueue<512> jobQueue;
 
 			ThreadCtx() = default;
 			~ThreadCtx() = default;
 
+			//! Resets transient worker state and clears this worker's local job queue.
 			void reset() {
 				background = false;
 				threadCreated = false;
-				event.reset();
 				jobQueue.clear();
 			}
 
@@ -28700,6 +28712,8 @@ namespace gaia {
 			//!   Executing  | worker_idx of the worker executing the job
 			//!   Done       | 0, wait() stops when job reaches this state
 			std::atomic_uint32_t state;
+			//! Atomic mirror of data.gen so waiters can detect auto-deleted slot recycling lock-free.
+			std::atomic_uint32_t liveGen;
 			//! Job priority
 			JobPriority prio;
 			//! Job flags
@@ -28716,7 +28730,8 @@ namespace gaia {
 			JobContainer& operator=(const JobContainer& other) = delete;
 
 			JobContainer(JobContainer&& other): cnt::ilist_item(GAIA_MOV(other)) {
-				state = other.state.load();
+				state.store(other.state.load(std::memory_order_relaxed), std::memory_order_relaxed);
+				liveGen.store(other.liveGen.load(std::memory_order_relaxed), std::memory_order_relaxed);
 				prio = other.prio;
 				flags = other.flags;
 				func = GAIA_MOV(other.func);
@@ -28729,7 +28744,8 @@ namespace gaia {
 			JobContainer& operator=(JobContainer&& other) {
 				GAIA_ASSERT(core::addressof(other) != this);
 				cnt::ilist_item::operator=(GAIA_MOV(other));
-				state = other.state.load();
+				state.store(other.state.load(std::memory_order_relaxed), std::memory_order_relaxed);
+				liveGen.store(other.liveGen.load(std::memory_order_relaxed), std::memory_order_relaxed);
 				prio = other.prio;
 				flags = other.flags;
 				func = GAIA_MOV(other.func);
@@ -28753,6 +28769,7 @@ namespace gaia {
 				JobContainer jc{};
 				jc.idx = index;
 				jc.data.gen = generation;
+				jc.liveGen.store(generation, std::memory_order_relaxed);
 				jc.prio = ctx->priority;
 
 				return jc;
@@ -28886,7 +28903,7 @@ namespace gaia {
 
 			//! Allocates a new job container identified by a unique JobHandle.
 			//! \return JobHandle
-			//! \warning Must be used from the main thread.
+			//! \warning Caller must serialize job-pool allocation/free access.
 			GAIA_NODISCARD JobHandle alloc_job(Job job) {
 				JobAllocCtx ctx{job.priority};
 
@@ -28898,9 +28915,10 @@ namespace gaia {
 
 				j.edges = {};
 				j.prio = ctx.priority;
-				j.state.store(0);
-				j.func = GAIA_MOV(job.func);
 				j.flags = job.flags;
+				j.func = GAIA_MOV(job.func);
+				j.liveGen.store(handle.gen(), std::memory_order_relaxed);
+				j.state.store(0, std::memory_order_release);
 				return handle;
 			}
 
@@ -28927,7 +28945,9 @@ namespace gaia {
 				JobFunc func = GAIA_MOV(jobData.func);
 				free_edges(jobData);
 				jobData.state.store(JobState::Released, std::memory_order_release);
-				jobData.data.gen = (jobHandle.gen() + 1) & JobHandle::GenMask;
+				const auto nextGen = (jobHandle.gen() + 1) & JobHandle::GenMask;
+				jobData.data.gen = nextGen;
+				jobData.liveGen.store(nextGen, std::memory_order_release);
 				m_jobData.free_keep_live(jobHandle);
 				return func;
 			}
@@ -29084,14 +29104,9 @@ namespace gaia {
 			//! Marks a job as executing on the worker identified by \a workerIdx.
 			//! \param jobData Job to transition.
 			//! \param workerIdx Worker executing the job.
-			//! \note The store is sequentially consistent on purpose. ThreadPool::run() reads
-			//!       ThreadPool::m_blockedInWorkUntil right after this call while ThreadPool::wait()
-			//!       sets its bit there and then re-reads the job state. Both sides must not observe
-			//!       the old value or the waiter sleeps on the futex forever. A release store allows
-			//!       StoreLoad reordering on x86 (it does not on ARM64, where stlr/ldar are ordered).
 			static void executing(JobContainer& jobData, uint32_t workerIdx) {
 				GAIA_ASSERT(processing(const_cast<const JobContainer&>(jobData)));
-				jobData.state.store(JobState::Executing | workerIdx, std::memory_order_seq_cst);
+				jobData.state.store(JobState::Executing | (workerIdx & JobState::DEP_BITS_MASK), std::memory_order_release);
 #if GAIA_LOG_JOB_STATES
 				GAIA_LOG_N("JobHandle %u.%u - EXECUTING", jobData.idx, jobData.gen);
 #endif
@@ -29099,8 +29114,11 @@ namespace gaia {
 
 			//! Marks a job as finished.
 			//! \param jobData Job to transition.
+			//! \note The store is sequentially consistent so it forms a Dekker pair with
+			//!       ThreadPool::m_waiterCount checked right after finalize() vs. ThreadPool::wait()
+			//!       incrementing m_waiterCount and re-reading jobData.state before sleeping.
 			static void finalize(JobContainer& jobData) {
-				jobData.state.store(JobState::Done, std::memory_order_release);
+				jobData.state.store(JobState::Done, std::memory_order_seq_cst);
 #if GAIA_LOG_JOB_STATES
 				GAIA_LOG_N("JobHandle %u.%u - DONE", jobData.idx, jobData.gen);
 #endif
@@ -29479,6 +29497,36 @@ namespace gaia {
 		namespace detail {
 			//! Worker context for threads allocated by our thread pool
 			inline thread_local ThreadCtx* tl_workerCtx;
+
+			//! Stack-backed temporary JobHandle buffer that spills to AllocHelper only for large batches.
+			//! Avoids large alloca() frames on worker threads with smaller default stacks.
+			template <uint32_t InlineCap = 256>
+			class TempJobHandles {
+				JobHandle m_inline[InlineCap];
+				JobHandle* m_ptr = m_inline;
+				uint32_t m_count = 0;
+
+			public:
+				explicit TempJobHandles(uint32_t count): m_count(count) {
+					if GAIA_UNLIKELY (count > InlineCap)
+						m_ptr = mem::AllocHelper::alloc<JobHandle>(count);
+				}
+
+				~TempJobHandles() {
+					if GAIA_UNLIKELY (m_ptr != m_inline)
+						mem::AllocHelper::free(m_ptr);
+				}
+
+				TempJobHandles(const TempJobHandles&) = delete;
+				TempJobHandles& operator=(const TempJobHandles&) = delete;
+
+				GAIA_NODISCARD JobHandle* data() {
+					return m_ptr;
+				}
+				GAIA_NODISCARD uint32_t size() const {
+					return m_count;
+				}
+			};
 		} // namespace detail
 
 		GAIA_MSVC_WARNING_PUSH()
@@ -29488,21 +29536,22 @@ namespace gaia {
 		class GAIA_API ThreadPool final {
 			friend class JobManager;
 
-			//! Maximum number of worker threads of a given priority we can create.
-			//! TODO: The current implementation puts a hard limit on the number
-			//!       of workers. In the future consider revisiting this because
-			//!       the number of CPU cores is only going to increase.
-			static constexpr uint32_t MaxWorkers = JobState::DEP_BITS;
+			//! Maximum total execution contexts supported (main + frame workers + background workers).
+			static constexpr uint32_t MaxWorkers = 1024;
 
 			//! ID of the main thread
 			std::thread::id m_mainThreadId;
 
 			//! When true the pool is supposed to finish all work and terminate all threads
 			std::atomic_bool m_stop{};
-			//! Array of worker threads
-			cnt::sarray_ext<GAIA_THREAD, MaxWorkers> m_workers;
-			//! Array of data associated with workers
-			alignas(128) cnt::sarray_ext<ThreadCtx, MaxWorkers> m_workersCtx;
+			//! Dynamically allocated array of worker threads (size = m_workersArrCnt)
+			GAIA_THREAD* m_workers = nullptr;
+			uint32_t m_workersArrCnt = 0;
+			//! Dynamically allocated cache-line-aligned array of worker contexts (size = m_workersCtxCnt)
+			ThreadCtx* m_workersCtx = nullptr;
+			uint32_t m_workersCtxCnt = 0;
+			//! Optional lifecycle callbacks invoked on each spawned worker thread
+			WorkerHooks m_workerHooks{};
 			//! Global job queue
 			MpmcQueue<JobHandle, 1024> m_jobQueue[JobPriorityCnt];
 			//! Global queue for background jobs that may span multiple frames.
@@ -29523,16 +29572,19 @@ namespace gaia {
 			//! Semaphore controlling if background worker threads are allowed to run
 			SemaphoreFast m_semBackground;
 
-			//! Futex counter
-			std::atomic_uint32_t m_blockedInWorkUntil;
+			//! Number of threads currently inside the blocking phase of wait().
+			//! Forms a Dekker pair with JobManager::finalize() and process() so completion has zero
+			//! mutex/futex overhead when no thread is sleeping in wait().
+			alignas(128) std::atomic_uint32_t m_waiterCount{0};
+			//! Monotonic futex generation bumped whenever a waiter should re-check completion/work.
+			std::atomic_uint32_t m_waitEventGen{0};
 
 			//! Manager for internal jobs
 			JobManager m_jobManager;
 			//! Job allocation mutex
-			//! \note Job creation is expected from the main thread. Freeing can happen from any thread,
-			//! so allocation metadata remains locked.
+			//! \note Job creation and freeing can happen from any thread, so allocation metadata remains locked.
 			//! \note Job storage uses a fixed page table for the full handle range, so adding a job while
-			//! unrelated background jobs are running does not move existing job containers.
+			//! unrelated jobs are running does not move existing job containers.
 			GAIA_PROF_MUTEX(SpinLock, m_jobAllocMtx);
 
 #if GAIA_ECS_TEST_HOOKS
@@ -29553,6 +29605,55 @@ namespace gaia {
 			}
 
 		private:
+			void free_worker_storage() {
+				if (m_workers != nullptr) {
+					GAIA_FOR(m_workersArrCnt) m_workers[i].~GAIA_THREAD();
+					mem::AllocHelper::free(m_workers);
+					m_workers = nullptr;
+					m_workersArrCnt = 0;
+				}
+				if (m_workersCtx != nullptr) {
+					GAIA_FOR(m_workersCtxCnt) m_workersCtx[i].~ThreadCtx();
+					mem::AllocHelper::free_alig(m_workersCtx);
+					m_workersCtx = nullptr;
+					m_workersCtxCnt = 0;
+				}
+			}
+
+			void alloc_worker_storage(uint32_t totalCtxCnt) {
+				GAIA_ASSERT(totalCtxCnt >= 1U);
+				free_worker_storage();
+
+				m_workersCtx = mem::AllocHelper::alloc_alig<ThreadCtx>(alignof(ThreadCtx), totalCtxCnt);
+				GAIA_FOR(totalCtxCnt) new (&m_workersCtx[i]) ThreadCtx();
+				m_workersCtxCnt = totalCtxCnt;
+
+				const uint32_t threadCnt = totalCtxCnt - 1U;
+				if (threadCnt != 0) {
+					m_workers = mem::AllocHelper::alloc<GAIA_THREAD>(threadCnt);
+					GAIA_FOR(threadCnt) new (&m_workers[i]) GAIA_THREAD();
+					m_workersArrCnt = threadCnt;
+				}
+			}
+
+			void notify_waiters() {
+				if GAIA_UNLIKELY (m_waiterCount.load(std::memory_order_seq_cst) != 0) {
+					m_waitEventGen.fetch_add(1, std::memory_order_acq_rel);
+					Futex::wake(&m_waitEventGen, detail::WaitMaskAll);
+				}
+			}
+
+			GAIA_NODISCARD static uint32_t calc_par_group_size(uint32_t itemsToProcess, uint32_t cntWorkers) {
+				const uint32_t workers = core::get_max(1U, cntWorkers);
+				uint32_t targetTasks = workers;
+				if (itemsToProcess > workers * 8U)
+					targetTasks = workers * 4U;
+				else if (itemsToProcess > workers * 2U)
+					targetTasks = workers * 2U;
+				const uint32_t groupSize = itemsToProcess / targetTasks + (itemsToProcess % targetTasks != 0U ? 1U : 0U);
+				return core::get_max(1U, groupSize);
+			}
+
 			ThreadPool() {
 				m_stop.store(false);
 
@@ -29582,12 +29683,13 @@ namespace gaia {
 
 			~ThreadPool() {
 				reset();
+				free_worker_storage();
 			}
 
 			//! Make the calling thread the effective main thread from the thread pool perspective
 			void make_main_thread() {
 				m_mainThreadId = std::this_thread::get_id();
-				if (!m_workersCtx.empty())
+				if (m_workersCtxCnt != 0)
 					detail::tl_workerCtx = &m_workersCtx[0];
 			}
 
@@ -29601,6 +29703,68 @@ namespace gaia {
 			//! \return Spawned background worker count.
 			GAIA_NODISCARD uint32_t background_workers() const {
 				return m_backgroundWorkersCnt;
+			}
+
+			//! Returns total execution contexts in the pool (main thread + frame workers + background workers).
+			//! Dense worker indices returned by worker_idx() lie in [0, total_workers()).
+			//! \return Total execution context count.
+			GAIA_NODISCARD uint32_t total_workers() const {
+				return 1U + m_frameWorkersCnt + m_backgroundWorkersCnt;
+			}
+
+			//! Returns the dense worker index of the calling thread.
+			//! \return 0 for the effective main thread, 1..total_workers()-1 for spawned pool workers,
+			//!         or BadWorkerIdx for external threads.
+			GAIA_NODISCARD uint32_t worker_idx() const {
+				const auto* ctx = detail::tl_workerCtx;
+				if (ctx != nullptr && ctx->tp == this)
+					return ctx->workerIdx;
+				return main_thread() ? 0U : BadWorkerIdx;
+			}
+
+			//! Returns whether the calling thread is the effective main thread of this pool.
+			//! \return True on the effective main thread; false otherwise.
+			GAIA_NODISCARD bool is_main_thread() const {
+				return main_thread();
+			}
+
+			//! Returns whether the calling thread is a spawned worker thread of this pool.
+			//! \return True on a spawned pool worker thread; false on the main thread or external threads.
+			GAIA_NODISCARD bool is_worker_thread() const {
+				const auto* ctx = detail::tl_workerCtx;
+				return ctx != nullptr && ctx->tp == this && ctx->workerIdx != 0;
+			}
+
+			//! Installs optional lifecycle callbacks invoked on each spawned worker thread.
+			//! If worker threads are already running, they are cleanly stopped (invoking any previous onExit hook)
+			//! and recreated (invoking the new onStart hook).
+			//! \param hooks Lifecycle hooks to install.
+			//! \warning Must be called from the effective main thread. All active jobs are drained before recreating workers.
+			void set_worker_hooks(WorkerHooks hooks) {
+				GAIA_ASSERT(main_thread());
+
+				if (m_frameWorkersCnt == 0 && m_backgroundWorkersCnt == 0) {
+					m_workerHooks = hooks;
+					return;
+				}
+
+				const auto highWorkersCntOld = m_workerThreadsCnt[0];
+				reset();
+
+				m_workerHooks = hooks;
+
+				if (m_workersCtxCnt != 0) {
+					GAIA_FOR(m_workersCtxCnt) m_workersCtx[i].reset();
+					detail::tl_workerCtx = &m_workersCtx[0];
+					m_workersCtx[0].tp = this;
+					m_workersCtx[0].workerIdx = 0;
+					m_workersCtx[0].prio = JobPriority::High;
+				}
+				GAIA_FOR(m_workersArrCnt) m_workers[i] = {};
+
+				uint32_t workerIdx = 1;
+				set_workers_high_prio_inter(workerIdx, highWorkersCntOld);
+				create_background_worker_threads(workerIdx);
 			}
 
 			//! Set the maximum number of frame execution contexts for this system.
@@ -29617,29 +29781,19 @@ namespace gaia {
 				// Stop all threads first
 				reset();
 
-				// Reset previous worker contexts
-				for (auto& ctx: m_workersCtx)
-					ctx.reset();
-
 				m_frameWorkersCnt = workersCnt - 1;
 
 				// The main thread uses context 0. Frame workers follow, and
 				// background workers are appended after them.
-				m_workersCtx.resize(workersCnt + m_backgroundWorkersCnt);
-				// We also have the main thread so there's always one less worker spawned
-				m_workers.resize(m_frameWorkersCnt + m_backgroundWorkersCnt);
+				alloc_worker_storage(workersCnt + m_backgroundWorkersCnt);
 
 				// First worker is considered the main thread.
 				// It is also assigned high priority but it doesn't really matter.
 				// The main thread can steal any jobs, both low and high priority.
-				detail::tl_workerCtx = m_workersCtx.data();
+				detail::tl_workerCtx = &m_workersCtx[0];
 				m_workersCtx[0].tp = this;
 				m_workersCtx[0].workerIdx = 0;
 				m_workersCtx[0].prio = JobPriority::High;
-
-				// Reset the workers
-				for (auto& worker: m_workers)
-					worker = {};
 
 				// Create a new set of high and low priority threads (if any)
 				uint32_t workerIdx = 1;
@@ -29684,7 +29838,14 @@ namespace gaia {
 			void set_workers_high_prio(uint32_t count) {
 				// Stop all threads first
 				reset();
-				detail::tl_workerCtx = m_workersCtx.data();
+				if (m_workersCtxCnt != 0) {
+					GAIA_FOR(m_workersCtxCnt) m_workersCtx[i].reset();
+					detail::tl_workerCtx = &m_workersCtx[0];
+					m_workersCtx[0].tp = this;
+					m_workersCtx[0].workerIdx = 0;
+					m_workersCtx[0].prio = JobPriority::High;
+				}
+				GAIA_FOR(m_workersArrCnt) m_workers[i] = {};
 
 				uint32_t workerIdx = 1;
 				set_workers_high_prio_inter(workerIdx, count);
@@ -29696,7 +29857,14 @@ namespace gaia {
 			void set_workers_low_prio(uint32_t count) {
 				// Stop all threads first
 				reset();
-				detail::tl_workerCtx = m_workersCtx.data();
+				if (m_workersCtxCnt != 0) {
+					GAIA_FOR(m_workersCtxCnt) m_workersCtx[i].reset();
+					detail::tl_workerCtx = &m_workersCtx[0];
+					m_workersCtx[0].tp = this;
+					m_workersCtx[0].workerIdx = 0;
+					m_workersCtx[0].prio = JobPriority::High;
+				}
+				GAIA_FOR(m_workersArrCnt) m_workers[i] = {};
 
 				uint32_t workerIdx = 1;
 				set_workers_low_prio_inter(workerIdx, count);
@@ -29723,19 +29891,12 @@ namespace gaia {
 				const auto maxFrameWorkers = MaxWorkers - m_backgroundWorkersCnt - 1;
 				m_frameWorkersCnt = core::get_min(frameWorkersCntOld, maxFrameWorkers);
 
-				for (auto& ctx: m_workersCtx)
-					ctx.reset();
+				alloc_worker_storage(m_frameWorkersCnt + 1U + m_backgroundWorkersCnt);
 
-				m_workersCtx.resize(m_frameWorkersCnt + 1 + m_backgroundWorkersCnt);
-				m_workers.resize(m_frameWorkersCnt + m_backgroundWorkersCnt);
-
-				detail::tl_workerCtx = m_workersCtx.data();
+				detail::tl_workerCtx = &m_workersCtx[0];
 				m_workersCtx[0].tp = this;
 				m_workersCtx[0].workerIdx = 0;
 				m_workersCtx[0].prio = JobPriority::High;
-
-				for (auto& worker: m_workers)
-					worker = {};
 
 				uint32_t workerIdx = 1;
 				set_workers_high_prio_inter(workerIdx, highWorkersCntOld);
@@ -29748,8 +29909,6 @@ namespace gaia {
 			//! \param jobSecond The job that will run after \a jobFirst.
 			//! \warning This must be called before any of the listed jobs are scheduled.
 			void dep(JobHandle jobFirst, JobHandle jobSecond) {
-				GAIA_ASSERT(main_thread());
-
 				m_jobManager.dep(std::span(&jobFirst, 1), jobSecond);
 			}
 
@@ -29757,10 +29916,8 @@ namespace gaia {
 			//! This means \a jobSecond will not run until all jobs from \a jobsFirst finish.
 			//! \param jobsFirst Jobs that must complete first.
 			//! \param jobSecond The job that will run after \a jobsFirst.
-			//! \warning This must must to be called before any of the listed jobs are scheduled.
+			//! \warning This must be called before any of the listed jobs are scheduled.
 			void dep(std::span<JobHandle> jobsFirst, JobHandle jobSecond) {
-				GAIA_ASSERT(main_thread());
-
 				m_jobManager.dep(jobsFirst, jobSecond);
 			}
 
@@ -29770,10 +29927,7 @@ namespace gaia {
 			//! \param jobSecond The job that will run after \a jobFirst.
 			//! \note Unlike dep() this function needs to be called when job handles are reused.
 			//! \warning This must be called before any of the listed jobs are scheduled.
-			//! \warning This must be called from the main thread.
 			void dep_refresh(JobHandle jobFirst, JobHandle jobSecond) {
-				GAIA_ASSERT(main_thread());
-
 				m_jobManager.dep_refresh(std::span(&jobFirst, 1), jobSecond);
 			}
 
@@ -29783,24 +29937,17 @@ namespace gaia {
 			//! \param jobSecond The job that will run after \a jobsFirst.
 			//! \note Unlike dep() this function needs to be called when job handles are reused.
 			//! \warning This must be called before any of the listed jobs are scheduled.
-			//! \warning This must be called from the main thread.
 			void dep_refresh(std::span<JobHandle> jobsFirst, JobHandle jobSecond) {
-				GAIA_ASSERT(main_thread());
-
 				m_jobManager.dep_refresh(jobsFirst, jobSecond);
 			}
 
 			//! Creates a threadpool job from \a job.
+			//! May be called from the main thread, a pool worker thread, or an external thread.
 			//! \tparam TJob Job descriptor type convertible to Job.
 			//! \param job Job descriptor to allocate.
-			//! \warning Must be used from the main thread.
-			//! \warning Frame jobs should be created before frame work is submitted.
-			//!          It is valid to create new frame jobs while unrelated background jobs are running.
-			//! \return Job handle of the scheduled job.
+			//! \return Job handle of the allocated job.
 			template <typename TJob>
 			JobHandle add(TJob job) {
-				GAIA_ASSERT(main_thread());
-
 				job.priority = final_prio(job);
 
 				auto& mtx = GAIA_PROF_EXTRACT_MUTEX(m_jobAllocMtx);
@@ -29812,7 +29959,6 @@ namespace gaia {
 
 		private:
 			void add_n(JobPriority prio, std::span<JobHandle> jobHandles) {
-				GAIA_ASSERT(main_thread());
 				GAIA_ASSERT(!jobHandles.empty());
 
 				auto& mtx = GAIA_PROF_EXTRACT_MUTEX(m_jobAllocMtx);
@@ -29935,14 +30081,15 @@ namespace gaia {
 
 				GAIA_PROF_SCOPE(tp::submitn);
 
-				auto* pHandles = (JobHandle*)alloca(sizeof(JobHandle) * jobHandles.size());
+				detail::TempJobHandles<256> tmpHandles((uint32_t)jobHandles.size());
+				auto* pHandles = tmpHandles.data();
 
 				uint32_t cnt = 0;
 				for (auto handle: jobHandles) {
 					GAIA_ASSERT(handle != (JobHandle)JobNull_t{});
 
 					auto& jobData = m_jobManager.data(handle);
-					if GAIA_UNLIKELY (jobData.data.gen != handle.gen())
+					if GAIA_UNLIKELY (jobData.liveGen.load(std::memory_order_acquire) != handle.gen())
 						continue;
 
 					const auto state = m_jobManager.submit(jobData) & JobState::DEP_BITS_MASK;
@@ -29955,6 +30102,8 @@ namespace gaia {
 				}
 
 				auto* ctx = detail::tl_workerCtx;
+				if (ctx != nullptr && ctx->tp != this)
+					ctx = nullptr;
 				process(std::span(pHandles, cnt), ctx);
 			}
 
@@ -29969,7 +30118,7 @@ namespace gaia {
 				GAIA_PROF_SCOPE(tp::submit);
 
 				auto& jobData = m_jobManager.data(jobHandle);
-				if GAIA_UNLIKELY (jobData.data.gen != jobHandle.gen())
+				if GAIA_UNLIKELY (jobData.liveGen.load(std::memory_order_acquire) != jobHandle.gen())
 					return;
 
 				const auto state = m_jobManager.submit(jobData) & JobState::DEP_BITS_MASK;
@@ -29977,6 +30126,8 @@ namespace gaia {
 					return;
 
 				auto* ctx = detail::tl_workerCtx;
+				if (ctx != nullptr && ctx->tp != this)
+					ctx = nullptr;
 				process(std::span(&jobHandle, 1), ctx);
 			}
 
@@ -30007,7 +30158,6 @@ namespace gaia {
 				if (jobHandles.empty())
 					return;
 
-				GAIA_ASSERT(main_thread());
 				GAIA_PROF_SCOPE(tp::reset_wait);
 
 				// Wait first to avoid resetting one handle while another one still depends on it.
@@ -30022,7 +30172,9 @@ namespace gaia {
 						continue;
 
 					auto& jobData = m_jobManager.data(handle);
-					const auto state = jobData.state.load() & JobState::STATE_BITS_MASK;
+					if (jobData.liveGen.load(std::memory_order_acquire) != handle.gen())
+						continue;
+					const auto state = jobData.state.load(std::memory_order_acquire) & JobState::STATE_BITS_MASK;
 					// Auto-deleted jobs are released and cannot be reused through reset_state().
 					if (state == JobState::Released)
 						continue;
@@ -30084,8 +30236,6 @@ namespace gaia {
 			//! \warning Dependencies can't be modified for this job.
 			//! \return Job handle of the scheduled batch of jobs.
 			JobHandle sched_par(JobParallel job, uint32_t itemsToProcess, uint32_t groupSize) {
-				GAIA_ASSERT(main_thread());
-
 				// Empty data set are considered wrong inputs
 				GAIA_ASSERT(itemsToProcess != 0);
 				if (itemsToProcess == 0)
@@ -30099,28 +30249,12 @@ namespace gaia {
 				const auto prio = job.priority = final_prio(job);
 
 				// No group size was given, make a guess based on the set size
-				if (groupSize == 0) {
-					const auto cntWorkers = core::get_max(1U, m_workersCnt[(uint32_t)prio]);
-					groupSize = itemsToProcess / cntWorkers + (itemsToProcess % cntWorkers != 0);
+				if (groupSize == 0)
+					groupSize = calc_par_group_size(itemsToProcess, m_workersCnt[(uint32_t)prio]);
 
-					// If there are too many items we split them into multiple jobs.
-					// This way, if we wait for the result and some workers finish
-					// with our task faster, the finished worker can pick up a new
-					// job faster.
-					// On the other hand, too little items probably don't deserve
-					// multiple jobs.
-					constexpr uint32_t maxUnitsOfWorkPerGroup = 8;
-					groupSize = groupSize / maxUnitsOfWorkPerGroup;
-					if (groupSize <= 0)
-						groupSize = 1;
-				}
-
-				const auto jobs = itemsToProcess / groupSize + (itemsToProcess % groupSize != 0);
+				const auto jobs = (itemsToProcess / groupSize) + (itemsToProcess % groupSize != 0U ? 1U : 0U);
 
 				// Only one job is created, use the job directly.
-				// Generally, this is the case we would want to avoid because it means this particular case
-				// is not worth of being scheduled via sched_par. However, we can never know for sure what
-				// the reason for that is so let's stay silent.
 				if (jobs == 1) {
 					const uint32_t groupJobIdxEnd = groupSize < itemsToProcess ? groupSize : itemsToProcess;
 					// The only job owns the callback directly. The closure is larger than JobFunc::InlineSize, so it is
@@ -30142,8 +30276,8 @@ namespace gaia {
 				auto callbackHandle = add_parallel_callback(GAIA_MOV(job.func), jobs);
 
 				// Create a sync job and assign it as their dependency.
-
-				auto* pHandles = (JobHandle*)alloca(sizeof(JobHandle) * (jobs + 1));
+				detail::TempJobHandles<256> tmpHandles(jobs + 1);
+				auto* pHandles = tmpHandles.data();
 				std::span<JobHandle> handles(pHandles, jobs + 1);
 
 				add_n(prio, handles);
@@ -30169,24 +30303,24 @@ namespace gaia {
 					jobData.prio = prio;
 				}
 
-				// Assign the sync jobs as a dependency for work jobs
+				// Assign the sync job as a dependency for work jobs
 				dep(handles.subspan(0, jobs), pHandles[jobs]);
 
-				// Sumbit the jobs to the threadpool.
+				// Submit the jobs to the threadpool.
 				// This is a point of no return. After this point no more changes to jobs are possible.
+				const JobHandle syncHandle = pHandles[jobs];
 				submit(handles);
-				return pHandles[jobs];
+				return syncHandle;
 			}
 
 			//! Schedules a non-owning parallel job descriptor on worker threads.
+			//! May be called from the main thread, a pool worker thread, or an external thread.
 			//! \param job Non-owning job descriptor.
 			//! \param itemsToProcess Total number of work items.
 			//! \param groupSize Group size per created job. If zero the threadpool decides the group size.
-			//! \warning Must be used from the main thread.
 			//! \warning The pointed-to context must remain alive until the returned handle completes.
 			//! \return Job handle of the scheduled batch of jobs.
 			JobHandle sched_par(JobParallelRef job, uint32_t itemsToProcess, uint32_t groupSize) {
-				GAIA_ASSERT(main_thread());
 				GAIA_ASSERT(job.pCtx != nullptr);
 				GAIA_ASSERT(job.invoke != nullptr);
 
@@ -30199,17 +30333,10 @@ namespace gaia {
 
 				const auto prio = job.priority = final_prio(job);
 
-				if (groupSize == 0) {
-					const auto cntWorkers = core::get_max(1U, m_workersCnt[(uint32_t)prio]);
-					groupSize = itemsToProcess / cntWorkers + (itemsToProcess % cntWorkers != 0);
+				if (groupSize == 0)
+					groupSize = calc_par_group_size(itemsToProcess, m_workersCnt[(uint32_t)prio]);
 
-					constexpr uint32_t maxUnitsOfWorkPerGroup = 8;
-					groupSize = groupSize / maxUnitsOfWorkPerGroup;
-					if (groupSize <= 0)
-						groupSize = 1;
-				}
-
-				const auto jobs = itemsToProcess / groupSize + (itemsToProcess % groupSize != 0);
+				const auto jobs = itemsToProcess / groupSize + (itemsToProcess % groupSize != 0U ? 1U : 0U);
 
 				if (jobs == 1) {
 					const uint32_t groupJobIdxEnd = groupSize < itemsToProcess ? groupSize : itemsToProcess;
@@ -30218,7 +30345,8 @@ namespace gaia {
 					return handle;
 				}
 
-				auto* pHandles = (JobHandle*)alloca(sizeof(JobHandle) * (jobs + 1));
+				detail::TempJobHandles<256> tmpHandles(jobs + 1);
+				auto* pHandles = tmpHandles.data();
 				std::span<JobHandle> handles(pHandles, jobs + 1);
 
 				add_n(prio, handles);
@@ -30243,81 +30371,120 @@ namespace gaia {
 				}
 
 				dep(handles.subspan(0, jobs), pHandles[jobs]);
+				const JobHandle syncHandle = pHandles[jobs];
 				submit(handles);
-				return pHandles[jobs];
+				return syncHandle;
 			}
 
 			//! Checks whether \a jobHandle finished executing, without waiting and without running any job.
-			//! Once it returns true, everything the job wrote is visible to the calling thread. This lets the main
-			//! thread poll multi-frame background work once per frame and collect it when it is ready.
+			//! Once it returns true, everything the job wrote is visible to the calling thread.
 			//! \param jobHandle A ManualDelete job that was submitted and not deleted yet. An automatically deleted
 			//!                  job releases its handle when it finishes, so it can not be polled.
 			//! \return True when the job is done.
-			//! \warning Must be called from the effective main thread.
 			GAIA_NODISCARD bool done(JobHandle jobHandle) const {
-				GAIA_ASSERT(main_thread());
 				GAIA_ASSERT(jobHandle != (JobHandle)JobNull_t{});
 
 				const auto& jobData = m_jobManager.data(jobHandle);
-				GAIA_ASSERT(jobData.data.gen == jobHandle.gen());
+				GAIA_ASSERT(jobData.liveGen.load(std::memory_order_acquire) == jobHandle.gen());
 				return JobManager::done(jobData);
 			}
 
 			//! Wait until a job associated with the jobHandle finishes executing.
-			//! Cleans up any job allocations and dependencies associated with \a jobHandle.
-			//! The calling thread participates in frame job processing until \a jobHandle is done.
-			//! For background jobs, the calling thread only runs background work when no
-			//! background workers are configured.
+			//! May be called from the main thread, a pool worker thread (supporting nested fork-join),
+			//! or an external thread.
+			//! Pool threads participate in job processing while waiting so nested waits cannot deadlock.
+			//! For background jobs, frame threads only run background work when no background workers are configured.
 			//! \param jobHandle Job handle to wait for.
-			//! \warning Must be called from the effective main thread.
 			void wait(JobHandle jobHandle) {
 				GAIA_PROF_SCOPE(tp::wait);
-
-				GAIA_ASSERT(main_thread());
 
 				// Skip waiting for unset job handles.
 				if (jobHandle == (JobHandle)JobNull_t{})
 					return;
 
-				auto* ctx = detail::tl_workerCtx;
 				auto& jobData = m_jobManager.data(jobHandle);
+				const auto expectedGen = jobHandle.gen();
+				if (jobData.liveGen.load(std::memory_order_acquire) != expectedGen)
+					return;
+
 				const bool waitBackground = is_background(jobData);
-				auto state = jobData.state.load(std::memory_order_acquire);
+				const auto targetPrio = jobHandle.prio() != 0 ? JobPriority::Low : JobPriority::High;
+				// Re-check liveGen after reading non-atomic flags so a recycled slot never leaks flags.
+				if (jobData.liveGen.load(std::memory_order_acquire) != expectedGen)
+					return;
+
+				auto* ctx = detail::tl_workerCtx;
+				if (ctx != nullptr && ctx->tp != this)
+					ctx = nullptr;
+
+				auto isDone = [&]() -> bool {
+					const auto state = jobData.state.load(std::memory_order_acquire);
+					if ((state & JobState::STATE_BITS_MASK) >= JobState::Done)
+						return true;
+					return jobData.liveGen.load(std::memory_order_acquire) != expectedGen;
+				};
+
+				if (isDone())
+					return;
 
 				// Waiting for a job that has not been initialized is nonsense.
-				GAIA_ASSERT(state != 0);
+				GAIA_ASSERT(
+						jobData.state.load(std::memory_order_acquire) != 0 ||
+						jobData.liveGen.load(std::memory_order_acquire) != expectedGen);
 
-				// Wait until done
-				for (; (state & JobState::STATE_BITS_MASK) < JobState::Done;
-						 state = jobData.state.load(std::memory_order_acquire)) {
-					// The job we are waiting for is not finished yet, try running some other job in the meantime
+				auto tryHelpWork = [&](JobHandle& outHandle) -> bool {
+					if (ctx != nullptr) {
+						const bool canHelpBackground = waitBackground && (ctx->background || m_backgroundWorkersCnt == 0);
+						if (canHelpBackground && try_fetch_background_job(outHandle))
+							return true;
+						if (try_fetch_job(*ctx, outHandle))
+							return true;
+						// Cross-priority nested wait(): if our own queue has no work and we are waiting on a frame
+						// job of another priority class, help that target priority so workers cannot deadlock.
+						if (!waitBackground && (ctx->background || (ctx->workerIdx != 0 && ctx->prio != targetPrio))) {
+							if (try_fetch_prio(*ctx, targetPrio, outHandle))
+								return true;
+						}
+						return false;
+					}
+
+					// External non-pool thread: only help execute when there are no spawned workers for the target lane.
+					if (waitBackground)
+						return m_backgroundWorkersCnt == 0 && try_fetch_background_job(outHandle);
+
+					if (m_workerThreadsCnt[(uint32_t)targetPrio] == 0) {
+						if (m_jobQueue[(uint32_t)targetPrio].try_pop(outHandle))
+							return true;
+						if (try_steal_external(targetPrio, outHandle))
+							return true;
+					}
+					return false;
+				};
+
+				while (!isDone()) {
 					JobHandle otherJobHandle;
-					const bool canHelpBackground = waitBackground && m_backgroundWorkersCnt == 0;
-					const bool hasBackgroundJob = canHelpBackground && try_fetch_background_job(otherJobHandle);
-					const bool hasJob = hasBackgroundJob || try_fetch_job(*ctx, otherJobHandle);
-					if (hasJob) {
+					if (tryHelpWork(otherJobHandle)) {
 						if (run(otherJobHandle, ctx))
 							continue;
 					}
 
-					// The job we are waiting for is already running.
-					// Wait until it signals it's finished.
-					if ((state & JobState::STATE_BITS_MASK) == JobState::Executing) {
-						const auto workerId = (state & JobState::DEP_BITS_MASK);
-						auto* jobDoneEvent = &m_workersCtx[workerId].event;
-						jobDoneEvent->wait();
-						continue;
+					// Dekker-ordered sleep protocol paired with notify_waiters() in run() and process().
+					const uint32_t gen = m_waitEventGen.load(std::memory_order_acquire);
+					m_waiterCount.fetch_add(1, std::memory_order_seq_cst);
+
+					const auto state = jobData.state.load(std::memory_order_seq_cst);
+					const bool finished = ((state & JobState::STATE_BITS_MASK) >= JobState::Done) ||
+																(jobData.liveGen.load(std::memory_order_acquire) != expectedGen);
+					if (!finished) {
+						if (tryHelpWork(otherJobHandle)) {
+							m_waiterCount.fetch_sub(1, std::memory_order_relaxed);
+							(void)run(otherJobHandle, ctx);
+							continue;
+						}
+						Futex::wait(&m_waitEventGen, gen, detail::WaitMaskAny);
 					}
 
-					// The worst case scenario.
-					// We have nothing to do and the job we are waiting for is not executing still.
-					// Let's wait for any job to start executing.
-					const auto workerBit = 1U << ctx->workerIdx;
-					const auto oldBlockedMask = m_blockedInWorkUntil.fetch_or(workerBit);
-					const auto newState = jobData.state.load();
-					if (newState == state) // still not JobState::Done?
-						Futex::wait(&m_blockedInWorkUntil, oldBlockedMask | workerBit, detail::WaitMaskAny);
-					m_blockedInWorkUntil.fetch_and(~workerBit);
+					m_waiterCount.fetch_sub(1, std::memory_order_relaxed);
 				}
 			}
 
@@ -30467,8 +30634,14 @@ namespace gaia {
 				// Set the worker thread priority
 				ctx.tp->set_thread_priority(ctx.workerIdx, ctx.prio);
 
+				if (ctx.tp->m_workerHooks.onStart != nullptr)
+					ctx.tp->m_workerHooks.onStart(ctx.tp->m_workerHooks.pCtx, ctx.workerIdx);
+
 				// Process jobs
 				ctx.tp->worker_loop(ctx);
+
+				if (ctx.tp->m_workerHooks.onExit != nullptr)
+					ctx.tp->m_workerHooks.onExit(ctx.tp->m_workerHooks.pCtx, ctx.workerIdx);
 
 				detail::tl_workerCtx = nullptr;
 
@@ -30590,7 +30763,7 @@ namespace gaia {
 			//! Joins a worker thread with the main thread (graceful thread termination)
 			//! \param workerIdx Worker index
 			void join_thread(uint32_t workerIdx) {
-				if GAIA_UNLIKELY (workerIdx > m_workers.size())
+				if GAIA_UNLIKELY (workerIdx == 0 || workerIdx > m_workersArrCnt)
 					return;
 
 #if GAIA_THREAD_PLATFORM == GAIA_THREAD_STD
@@ -30761,7 +30934,7 @@ namespace gaia {
 			//! \param[out] jobHandle Receives the stolen job handle when one is available.
 			//! \return True when a valid job was obtained. False otherwise.
 			GAIA_NODISCARD bool try_steal_job(ThreadCtx& ctx, JobPriority prio, JobHandle& jobHandle) {
-				const auto workerCnt = m_workersCtx.size();
+				const auto workerCnt = m_workersCtxCnt;
 				for (uint32_t i = 0; i < workerCnt;) {
 					// Keep stealing within the same priority class and skip our own queue
 					if (i == ctx.workerIdx || m_workersCtx[i].background || m_workersCtx[i].prio != prio) {
@@ -30777,6 +30950,27 @@ namespace gaia {
 					// Stealing can return true if the queue is empty.
 					// We return right away only if we receive a valid handle which means
 					// when there was an idle job in the queue.
+					if (jobHandle != (JobHandle)JobNull_t{})
+						return true;
+
+					++i;
+				}
+
+				return false;
+			}
+
+			GAIA_NODISCARD bool try_steal_external(JobPriority prio, JobHandle& jobHandle) {
+				const auto workerCnt = m_workersCtxCnt;
+				for (uint32_t i = 0; i < workerCnt;) {
+					if (m_workersCtx[i].background || m_workersCtx[i].prio != prio) {
+						++i;
+						continue;
+					}
+
+					const auto res = m_workersCtx[i].jobQueue.try_steal(jobHandle);
+					if (!res)
+						continue;
+
 					if (jobHandle != (JobHandle)JobNull_t{})
 						return true;
 
@@ -30851,9 +31045,9 @@ namespace gaia {
 			}
 
 			//! Helps the scheduler make progress when a priority queue is temporarily full.
-			//! \param ctx Calling worker context.
+			//! \param ctx Calling worker context. May be null for external threads.
 			//! \param jobData Job whose target queue is saturated.
-			void wait_for_queue_space(ThreadCtx& ctx, const JobContainer& jobData) {
+			void wait_for_queue_space(ThreadCtx* ctx, const JobContainer& jobData) {
 				const bool background = is_background(jobData);
 
 				// Wake one worker from the target class in case all of them are asleep while
@@ -30868,12 +31062,14 @@ namespace gaia {
 				}
 
 				// Keep the current worker productive without violating the priority boundary.
-				JobHandle otherJobHandle;
-				const bool hasWork =
-						ctx.background ? try_fetch_background_job(otherJobHandle) : try_fetch_prio(ctx, ctx.prio, otherJobHandle);
-				if (hasWork) {
-					(void)run(otherJobHandle, &ctx);
-					return;
+				if (ctx != nullptr) {
+					JobHandle otherJobHandle;
+					const bool hasWork = ctx->background ? try_fetch_background_job(otherJobHandle)
+																							 : try_fetch_prio(*ctx, ctx->prio, otherJobHandle);
+					if (hasWork) {
+						(void)run(otherJobHandle, ctx);
+						return;
+					}
 				}
 
 				std::this_thread::yield();
@@ -30908,7 +31104,7 @@ namespace gaia {
 
 			//! Finishes all jobs and stops all worker threads
 			void reset() {
-				if (m_workers.empty())
+				if (m_workersArrCnt == 0)
 					return;
 
 				// Request stopping
@@ -30923,7 +31119,7 @@ namespace gaia {
 					m_semBackground.release((int32_t)m_backgroundWorkersCnt);
 
 				auto* ctx = detail::tl_workerCtx;
-				if (ctx == nullptr) {
+				if (ctx == nullptr || ctx->tp != this) {
 					// reset() can be reached during static teardown from a thread that never
 					// entered the pool and therefore has no TLS worker context bound.
 					ctx = &m_workersCtx[0];
@@ -30942,7 +31138,7 @@ namespace gaia {
 				detail::tl_workerCtx = nullptr;
 
 				// Join threads with the main one
-				GAIA_FOR(m_workers.size()) join_thread(i + 1);
+				GAIA_FOR(m_workersArrCnt) join_thread(i + 1);
 
 				// All threads have been stopped. Allow new threads to run if necessary.
 				m_stop.store(false);
@@ -31015,7 +31211,11 @@ namespace gaia {
 			//! \param jobHandles Ready job handles to process.
 			//! \param ctx Calling worker context. Null when the submission comes from outside worker execution.
 			void process(std::span<JobHandle> jobHandles, ThreadCtx* ctx) {
-				auto* pHandles = (JobHandle*)alloca(sizeof(JobHandle) * jobHandles.size());
+				if (jobHandles.empty())
+					return;
+
+				detail::TempJobHandles<256> tmpHandles((uint32_t)jobHandles.size());
+				auto* pHandles = tmpHandles.data();
 				uint32_t handlesCnt = 0;
 
 				for (auto handle: jobHandles) {
@@ -31075,6 +31275,12 @@ namespace gaia {
 					if (backgroundCnt != 0)
 						m_semBackground.release((int32_t)backgroundCnt);
 
+					// Wake any threads sleeping inside wait() so they can help steal newly pushed nested work.
+					if (pushed != 0) {
+						std::atomic_thread_fence(std::memory_order_seq_cst);
+						notify_waiters();
+					}
+
 					handles = handles.subspan(pushed);
 					if (!handles.empty()) {
 						const auto handle = handles[0];
@@ -31086,8 +31292,7 @@ namespace gaia {
 							run(handle, ctx);
 							handles = handles.subspan(1);
 						} else {
-							GAIA_ASSERT(ctx != nullptr);
-							wait_for_queue_space(*ctx, jobData);
+							wait_for_queue_space(ctx, jobData);
 						}
 					}
 				}
@@ -31101,13 +31306,7 @@ namespace gaia {
 				const bool manualDelete = (jobData.flags & JobCreationFlags::ManualDelete) != 0U;
 				const bool canWait = (jobData.flags & JobCreationFlags::CanWait) != 0U;
 
-				m_jobManager.executing(jobData, ctx->workerIdx);
-
-				if (m_blockedInWorkUntil.load() != 0) {
-					const auto blockedCnt = m_blockedInWorkUntil.exchange(0);
-					if (blockedCnt != 0)
-						Futex::wake(&m_blockedInWorkUntil, detail::WaitMaskAll);
-				}
+				m_jobManager.executing(jobData, ctx != nullptr ? ctx->workerIdx : 0U);
 
 				GAIA_ASSERT(jobData.idx != (uint32_t)-1 && jobData.data.gen != (uint32_t)-1);
 
@@ -31124,11 +31323,13 @@ namespace gaia {
 				if (jobData.edges.depCnt == 0) {
 					test_before_finalize(jobHandle);
 					JobManager::finalize(jobData);
+					notify_waiters();
 				} else {
 					// Copy the outgoing edges first. Once Done is published, whoever owns this job may delete it,
 					// which frees the edge storage and recycles the slot.
 					const auto edgeCnt = jobData.edges.depCnt;
-					auto* pEdges = (JobHandle*)alloca(sizeof(JobHandle) * edgeCnt);
+					detail::TempJobHandles<64> tmpEdges(edgeCnt);
+					auto* pEdges = tmpEdges.data();
 					copy_edges(jobData, pEdges);
 					if (!manualDelete)
 						JobManager::free_edges(jobData);
@@ -31138,13 +31339,12 @@ namespace gaia {
 					// job once its sync job is done). This job must already be Done by then.
 					test_before_finalize(jobHandle);
 					JobManager::finalize(jobData);
+					notify_waiters();
 
 					const auto readyCnt = signal_edges(std::span<const JobHandle>(pEdges, edgeCnt), pEdges);
 					process(std::span(pEdges, readyCnt), ctx);
 				}
 
-				// Signal we finished
-				ctx->event.set();
 				if (canWait) {
 					const auto* pFutexValue = &jobData.state;
 					Futex::wake(pFutexValue, detail::WaitMaskAll);
@@ -31166,7 +31366,9 @@ namespace gaia {
 
 // #include "gaia/cnt/dbitset.h"
 
+#include <atomic>
 #include <cstdarg>
+#include <cstdint>
 
 namespace gaia {
 	namespace ecs {
@@ -31183,9 +31385,26 @@ namespace gaia {
 		using CommandBufferPlainST = detail::CommandBuffer<AccessContextST, false>;
 		using CommandBufferPlainMT = detail::CommandBuffer<AccessContextMT, false>;
 
+		//! Half-open slice of queued commands and temporary entities inside a CommandBufferST.
+		//! Used by WorkerExecCtx to replay per-batch structural commands in deterministic order.
+		struct CommandBufferSlice {
+			//! Inclusive start index in the command buffer's operation queue.
+			uint32_t opIdxStart = 0;
+			//! Exclusive end index in the command buffer's operation queue.
+			uint32_t opIdxEnd = 0;
+			//! Inclusive start index in the command buffer's temporary-entity table.
+			uint32_t tempIdxStart = 0;
+			//! Exclusive end index in the command buffer's temporary-entity table.
+			uint32_t tempIdxEnd = 0;
+		};
+
 		CommandBufferST* cmd_buffer_st_create(World& world);
 		void cmd_buffer_destroy(CommandBufferST& cmdBuffer);
 		void cmd_buffer_commit(CommandBufferST& cmdBuffer);
+		uint32_t cmd_buffer_op_cnt(const CommandBufferST& cmdBuffer);
+		uint32_t cmd_buffer_temp_cnt(const CommandBufferST& cmdBuffer);
+		void cmd_buffer_commit_slice(CommandBufferST& cmdBuffer, CommandBufferSlice slice);
+		void cmd_buffer_clear(CommandBufferST& cmdBuffer);
 
 		CommandBufferMT* cmd_buffer_mt_create(World& world);
 		void cmd_buffer_destroy(CommandBufferMT& cmdBuffer);
@@ -31242,8 +31461,20 @@ namespace gaia {
 		struct EntityContainer;
 		struct Entity;
 
-		//! Outcome of preparing a query job. Empty matches are not a preparation failure.
-		enum class QueryJobStatus : uint8_t { Ready, Empty, InvalidMode, UnsupportedScheduler, MissingOverride };
+		//! Outcome of preparing a query job or QueryWork snapshot.
+		//! Empty matches are not a preparation failure.
+		enum class QueryJobStatus : uint8_t {
+			//! Matching rows were prepared and are ready to execute.
+			Ready,
+			//! No rows matched the query; no work needs to be scheduled.
+			Empty,
+			//! The requested QueryExecType is not valid for this path.
+			InvalidMode,
+			//! The installed ecs::Sched lacks required deferred callbacks.
+			UnsupportedScheduler,
+			//! A writable typed inherited component lacked a preexisting local override.
+			MissingOverride
+		};
 
 		// Component API
 
@@ -31382,157 +31613,299 @@ namespace gaia {
 		//! \param world World to unlock.
 		void unlock(World& world);
 
-		//! Checks if \a world is locked for structural changes.
+		//! Checks if \a world is locked against structural changes.
+		//!
+		//! A locked world forbids structural mutations (such as entity creation, deletion, or component
+		//! add/remove), while still permitting single-threaded internal bookkeeping updates (version bumps,
+		//! lazy relation caches, and query cache updates).
 		//! \param world World to inspect.
 		//! \return True while at least one structural-change lock is held. False otherwise.
+		//! \see frozen(const World&)
 		bool locked(const World& world);
 
-#if GAIA_OBSERVERS_ENABLED
-		// Deferred observer-notification API
-		//
-		// Observer dispatch mutates world-owned state and runs user callbacks, so it cannot happen
-		// on a worker thread. Regions whose writes may run in parallel record notifications instead
-		// and let the coordinator deliver them after the region joins.
+		//! Checks if an ExecScope currently holds a multi-threaded read-only freeze on \a world.
+		//!
+		//! Unlike locked(), which is a single-threaded structural guard, frozen() additionally freezes
+		//! shared internal World and QueryInfo caches/counters so multiple worker threads can safely
+		//! read and iterate the same World concurrently without data races. Frozen always implies locked.
+		//! \param world World to inspect.
+		//! \return True while an ExecScope freeze is active on \a world. False otherwise.
+		//! \see locked(const World&)
+		//! \see ExecScope
+		bool frozen(const World& world);
 
-		void world_defer_on_set_begin(World& world, uint32_t slotCount);
-		void world_defer_on_set_end(World& world);
+		//! Half-open batch or row index range [idxStart, idxEnd).
+		struct ExecRange {
+			//! Inclusive start index.
+			uint32_t idxStart = 0;
+			//! Exclusive end index.
+			uint32_t idxEnd = 0;
+		};
+
+		class WorkerExecCtx;
+		class ExecPool;
+		class WorkerBind;
+		class ExecScope;
+		class QueryWork;
+		class ExecGraph;
+		struct QueryPrepareDesc;
+
+		//! Options for opening an ExecScope on a World.
+		struct ExecScopeDesc {
+			//! Optional caller-owned ExecPool. When null, World's reusable default ExecPool is used.
+			ExecPool* pPool = nullptr;
+			//! When true, refreshes all dirty cached queries on the coordinator before freezing the World.
+			bool syncQueries = false;
+		};
+
+		//! \cond INTERNAL
+		namespace detail {
+#if GAIA_ASSERT_ENABLED
+			//! Returns true in debug builds when \a world is frozen and the caller is a non-coordinator thread.
+			//! \param world World to inspect.
+			//! \return True when called from a worker thread while \a world is frozen.
+			bool frozen_on_worker(const World& world);
 #endif
 
-		// Deferred sorted-query invalidation API
-		//
-		// Sorted-query invalidation flips a shared `SortEntities` dirty bit on every sorted query
-		// keyed by the written component. That shared flag is not safe to touch from a worker
-		// thread, so regions whose writes may run in parallel record which component entities were
-		// written and the coordinator applies the invalidation once the region joins. Work items
-		// identify themselves with the shared deferral slot below, which the observer (`OnSet`)
-		// channel uses as well.
-
-		//! Slot value used while no deferred region is active on this thread.
-		inline static constexpr uint32_t BadDeferSlot = (uint32_t)-1;
-
-		void world_defer_sort_inv_begin(World& world, uint32_t slotCount);
-		void world_defer_sort_inv_end(World& world);
-
-		//! Opens both the `OnSet` and sorted-query-invalidation deferral regions of a parallel
-		//! region as one unit; see world.h for the definitions.
-		void world_defer_parallel_begin(World& world, uint32_t itemCount);
-		void world_defer_parallel_end(World& world);
-
-		namespace detail {
-			//! Opaque deferred effects retained until the owning completion boundary.
-			struct DeferredQueryJob;
-			//! Returns the current work item's private command buffer, or null outside a prepared job.
+			//! Returns the current worker's private command buffer, or null outside deferred execution.
 			//! \param world World owning the requested commands.
-			//! \return Lazily allocated, reusable work-item buffer.
+			//! \return Lazily allocated, reusable worker command buffer, or null when unbound.
 			CommandBufferST* defer_query_cmd_buffer(World& world);
 
-			//! Records a prepared worker's chunk-version write for coordinator completion.
+			//! Records a worker's chunk-version write for coordinator commit.
 			//! \param world World owning the pinned chunk.
-			//! \param versions Chunk version array, with the entity version at index zero.
+			//! \param pVersions Chunk version array, with the entity version at index zero.
 			//! \param component Component index within the chunk.
-			//! \param version Version to publish after joining.
-			//! \return False outside a prepared job for this World.
-			bool defer_chunk_version(World& world, uint32_t* versions, uint32_t component, uint32_t version);
+			//! \param version Version to publish on commit.
+			//! \return False outside deferred execution for this World.
+			bool defer_chunk_version(World& world, uint32_t* pVersions, uint32_t component, uint32_t version);
 
-			//! Opens a coordinator-owned job region and allocates disjoint work-item queues.
+			//! Returns World's reusable default ExecPool, lazily allocating or growing it as needed.
 			//! \param world Owning world.
-			//! \param itemCount Number of independently scheduled work items.
-			//! \return Stable job-owned queues, recycled after the completion boundary.
-			DeferredQueryJob* defer_query_job_begin(World& world, uint32_t itemCount);
+			//! \return Reference to the world's default ExecPool.
+			ExecPool& world_default_exec_pool(World& world);
 
-			//! Completes one job on the coordinator or retains effects for its explicit batch.
+			//! Returns the inherited owner of \a id for \a entity, respecting component inheritance and
+			//! OnInstantiate::Inherit.
 			//! \param world Owning world.
-			//! \param job Completed job whose effects are ready.
-			void defer_query_job_end(World& world, DeferredQueryJob* job);
-			//! Drains completed jobs in list order and recycles their queues.
-			//! \param world Owning world.
-			//! \param head First completed job in the boundary, or null for empty work.
-			void defer_query_jobs_drain(World& world, DeferredQueryJob* head);
+			//! \param entity Entity whose inherited owner is resolved.
+			//! \param id Component or pair id to resolve.
+			//! \return Inherited owner entity, or EntityBad when none provides \a id.
+			Entity world_inherited_id_owner(const World& world, Entity entity, Entity id);
 
-			//! One thread-local binding for both legacy parallel regions and prepared jobs.
+			struct ComponentIdPair;
+
+			//! Returns whether \a world currently has any component-inheritance base mappings.
+			//! \param world World to inspect.
+			//! \return True when at least one derived-to-base mapping is registered.
+			GAIA_NODISCARD bool world_has_component_bases(const World& world);
+
+			//! Returns whether two non-pair component ids alias through component inheritance in \a world.
+			//! \param world World owning the inheritance hierarchy.
+			//! \param ids Pair of component ids to test.
+			//! \return True when both ids are equal or one inherits from the other.
+			GAIA_NODISCARD bool world_component_ids_alias(const World& world, ComponentIdPair ids);
+
+			//! Records a deferred OnSet notification if the calling thread has a WorkerExecCtx bound for \a world.
+			//! \param world World owning the entity.
+			//! \param term Component or pair id that was written.
+			//! \param entity Entity whose component was written.
+			//! \return True when deferred; false when the caller should dispatch immediately.
+			bool worker_exec_try_record_on_set(World& world, Entity term, Entity entity);
+
+			//! Records a deferred OnSet notification for a chunk row range if bound for \a world.
+			//! \param world World owning the entities.
+			//! \param term Component or pair id that was written.
+			//! \param entities Span of entities whose component was written.
+			//! \return True when deferred; false when the caller should dispatch immediately.
+			bool worker_exec_try_record_on_set_range(World& world, Entity term, std::span<const Entity> entities);
+
+			//! Records a deferred sorted-query invalidation if the calling thread has a WorkerExecCtx bound for \a world.
+			//! \param world World owning the sorted queries.
+			//! \param entity Component entity whose values changed.
+			//! \return True when deferred; false when the caller should invalidate immediately.
+			bool worker_exec_try_record_sort_inv(World& world, Entity entity);
+
+			//! Destroys a World-owned default ExecPool during teardown.
+			//! \param pPool Pool pointer to destroy and reset to null.
+			void exec_pool_destroy(ExecPool*& pPool);
+
+			class QueryImpl;
+
+			//! Prepares \a work from \a query for a system callback of type \a Func (defined in exec.h).
+			//! \tparam Func System callback type.
+			//! \param work Target reusable QueryWork snapshot.
+			//! \param query Source query to prepare.
+			//! \param desc Preparation constraints and optional work order.
+			//! \return Preparation outcome.
+			template <typename Func>
+			QueryJobStatus system_prepare_query_work(QueryWork& work, QueryImpl& query, QueryPrepareDesc desc);
+
+			//! Executes range \a range of \a work for a system callback of type \a Func (defined in exec.h).
+			//! \tparam Func System callback type.
+			//! \param work Prepared QueryWork snapshot.
+			//! \param range Half-open batch range [from, to).
+			//! \param workerCtx Private worker context bound to the calling thread.
+			//! \param func System callback instance.
+			template <typename Func>
+			void system_run_query_work_range(const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx, Func& func);
+
+			//! Opaque ticket returned when registering a Query::job() or Query::each(..., Parallel) run.
+			struct ExecJobTicket {
+				ExecPool* pPool = nullptr;
+				ExecScope* pScope = nullptr;
+				uint32_t workOrder = 0;
+				bool enrolledInScope = false;
+			};
+
+			//! Registers a parallel/prepared execution with either the active ExecScope or World's default ExecPool.
+			//! \param world World owning the execution.
+			//! \return Ticket passed to exec_job_end() upon completion or cancellation.
+			ExecJobTicket exec_job_begin(World& world);
+
+			//! Completes a registered execution and drains World's default ExecPool when no locks remain.
+			//! \param world World owning the execution.
+			//! \param ticket Ticket previously returned by exec_job_begin().
+			void exec_job_end(World& world, const ExecJobTicket& ticket);
+
+			//! Drains any pending deferred effects on World's default ExecPool when unlocked.
+			//! \param world World to drain.
+			void exec_drain_world_pending(World& world);
+
+			//! Worker-side lease binding one WorkerExecCtx from an ExecPool for a batch range.
+			struct ExecWorkerLease {
+				ExecPool* pPool = nullptr;
+				WorkerExecCtx* pCtx = nullptr;
+				WorkerExecCtx* pPrevCtx = nullptr;
+				uint64_t prevSortKey = 0;
+				bool claimed = false;
+			};
+
+			//! Acquires a WorkerExecCtx from \a pool (dense index fast path or atomic slot-claim fallback)
+			//! and binds it to the calling thread.
+			//! \param world World owning the pool.
+			//! \param pool Pool supplying worker arenas.
+			//! \param hintWorkerIdx Dense worker index hint, or mt::BadWorkerIdx for slot-claim fallback.
+			//! \return Active worker lease to be released via exec_worker_release().
+			ExecWorkerLease exec_worker_acquire(World& world, ExecPool& pool, uint32_t hintWorkerIdx);
+
+			//! Updates the active deterministic (workOrder, batchIdx) sort key on a bound WorkerExecCtx.
+			//! \param ctx Worker context to update.
+			//! \param sortKey New deterministic sort key.
+			void exec_worker_set_batch(WorkerExecCtx& ctx, uint64_t sortKey);
+
+			//! Ends any open command slice, restores prior thread-local binding, and releases claimed slot.
+			//! \param lease Lease previously returned by exec_worker_acquire().
+			void exec_worker_release(ExecWorkerLease& lease);
+
+			//! Thread-local deferral binding for worker threads inside ExecScope / prepared jobs.
 			struct DeferContext {
-				uint32_t slot = BadDeferSlot;
-				DeferredQueryJob* job = nullptr;
+				WorkerExecCtx* pWorkerCtx = nullptr;
 			};
 
 			//! Returns the calling thread's deferral binding.
+			//! \return Mutable reference to the calling thread's DeferContext.
 			inline DeferContext& defer_context_ref() {
 				static thread_local DeferContext ctx;
 				return ctx;
 			}
-
-			//! Returns the current worker's job binding, independently of coordinator counters.
-			//! \return Thread-local binding, null outside prepared job callbacks.
-			inline DeferredQueryJob*& defer_query_job_ref() {
-				return defer_context_ref().job;
-			}
 		} // namespace detail
+		//! \endcond
 
-		//! Explicit coordinator-owned completion boundary for query jobs created within this scope.
-		//! Prepare all jobs before submitting any. Wait or delete every job before finishing the scope.
-		//! The World must outlive this non-movable scope. Nested scopes on one World are not supported.
-		class QueryJobScope final {
+		//! Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.
+		//!
+		//! While an ExecScope is active on a World:
+		//! - Structural mutations are forbidden (`World::locked()` and `World::frozen()` are both true).
+		//! - Shared internal World/QueryInfo caches are frozen read-only so worker threads can safely
+		//!   execute disjoint retained queries, `uquery()`, and relation lookups concurrently.
+		//! - Deferred chunk versions, sorted-query invalidations, `OnSet` observers, and per-worker
+		//!   command slices are recorded lock-free in O(workers) memory inside pool().
+		//! - On commit(), all effects are applied deterministically on the coordinator in
+		//!   `(workOrder, batchIdx)` order.
+		//! \see ExecPool
+		//! \see WorkerExecCtx
+		//! \see QueryWork
+		class ExecScope final {
 			friend class World;
-			friend detail::DeferredQueryJob* detail::defer_query_job_begin(World&, uint32_t);
-			friend void detail::defer_query_job_end(World&, detail::DeferredQueryJob*);
+			friend class QueryJobScope;
+			friend detail::ExecJobTicket detail::exec_job_begin(World&);
+			friend void detail::exec_job_end(World&, const detail::ExecJobTicket&);
 
-			World* m_world;
-			detail::DeferredQueryJob* m_head = nullptr;
-			detail::DeferredQueryJob* m_tail = nullptr;
-			uint32_t m_pending = 0;
+			World* m_pWorld = nullptr;
+			ExecPool* m_pPool = nullptr;
+			std::atomic_uint32_t m_nextWorkOrder{0};
+			uint32_t m_pendingJobs = 0;
+
+		public:
+			//! Opens a multi-threaded freeze and commit boundary on \a world.
+			//! \param world World to freeze until commit().
+			//! \param desc Optional pool override and query pre-sync configuration.
+			//! \warning Must be constructed and committed on the coordinator thread. Nested ExecScopes on
+			//!          one World are not supported.
+			explicit ExecScope(World& world, ExecScopeDesc desc = {});
+
+			//! Commits any remaining effects if commit() was not already called.
+			//! \warning All worker tasks referencing this scope must have joined before destruction.
+			~ExecScope();
+
+			ExecScope(const ExecScope&) = delete;
+			ExecScope(ExecScope&&) = delete;
+			ExecScope& operator=(const ExecScope&) = delete;
+			ExecScope& operator=(ExecScope&&) = delete;
+
+			//! Allocates the next deterministic work-order key within this scope (thread-safe).
+			//! \return Monotonically increasing 1-based work order.
+			GAIA_NODISCARD uint32_t next_work_order() {
+				return m_nextWorkOrder.fetch_add(1, std::memory_order_relaxed) + 1U;
+			}
+
+			//! Returns the World bound to this scope, or null after commit().
+			//! \return Bound world pointer, or nullptr once committed.
+			GAIA_NODISCARD World* world() const {
+				return m_pWorld;
+			}
+
+			//! Returns the ExecPool bound to this scope for worker dispatch.
+			//! \return Reference to the ExecPool used by this scope.
+			GAIA_NODISCARD ExecPool& pool() {
+				GAIA_ASSERT(m_pPool != nullptr);
+				return *m_pPool;
+			}
+
+			//! Releases the freeze and deterministically commits all recorded effects from pool().
+			//!
+			//! Must be called on the coordinator only after all worker tasks using this scope have joined.
+			//! If an enclosing structural lock is still held, effects remain queued until that lock drops.
+			//! \return False while enrolled SchedJob instances have not yet finished or been deleted;
+			//!         true once the scope has been finalized.
+			bool commit();
+		};
+
+		//! Backwards-compatible alias wrapper around ExecScope for prepared Query::job() batches.
+		//! Prefer ExecScope directly for new code.
+		//! \see ExecScope
+		class QueryJobScope final {
+			ExecScope m_scope;
 
 		public:
 			//! Opens a structural-change boundary and enrolls subsequently prepared jobs.
 			//! \param world World used by every job in this scope.
-			explicit QueryJobScope(World& world);
-			~QueryJobScope();
+			explicit QueryJobScope(World& world): m_scope(world) {}
+
+			//! Finalizes the underlying ExecScope on destruction.
+			~QueryJobScope() = default;
+
 			QueryJobScope(const QueryJobScope&) = delete;
 			QueryJobScope(QueryJobScope&&) = delete;
 			QueryJobScope& operator=(const QueryJobScope&) = delete;
 			QueryJobScope& operator=(QueryJobScope&&) = delete;
 
 			//! Releases this scope's structural protection after all enrolled jobs have completed.
-			//! Effects remain deferred while an enclosing structural lock is held.
-			//! \return False while jobs still need waiting or deletion. True when the scope is finalized.
-			bool finish();
-		};
-
-		//! Work-item slot the calling thread records deferred notifications into. Both the
-		//! observer (`OnSet`) and sorted-query-invalidation channels read it, so a work item
-		//! writes into one slot-aligned queue per channel. Thread-local so a work item keeps
-		//! its own slot regardless of which thread runs it, including schedulers that execute
-		//! work inline on the caller thread.
-		GAIA_NODISCARD inline uint32_t& defer_slot_ref() {
-			return detail::defer_context_ref().slot;
-		}
-
-		//! Returns the deferred-notification slot owned by the calling thread.
-		GAIA_NODISCARD inline uint32_t defer_slot() {
-			return defer_slot_ref();
-		}
-
-		//! Binds the calling thread to a work-item deferral slot for the lifetime of the scope.
-		class DeferSlotScope final {
-			detail::DeferContext& m_current;
-			detail::DeferContext m_prev;
-
-		public:
-			//! Binds a work-item slot and optional prepared-job queues to this thread.
-			//! \param slot Work-item index within the selected queues.
-			//! \param job Prepared-job queues, or null for the enclosing World deferral region.
-			explicit DeferSlotScope(uint32_t slot, detail::DeferredQueryJob* job = nullptr):
-					m_current(detail::defer_context_ref()), m_prev(m_current) {
-				m_current = {slot, job};
+			//! \return False while enrolled jobs still need waiting or deletion. True when finalized.
+			//! \see ExecScope::commit()
+			bool finish() {
+				return m_scope.commit();
 			}
-
-			~DeferSlotScope() {
-				m_current = m_prev;
-			}
-
-			DeferSlotScope(DeferSlotScope&&) = delete;
-			DeferSlotScope(const DeferSlotScope&) = delete;
-			DeferSlotScope& operator=(DeferSlotScope&&) = delete;
-			DeferSlotScope& operator=(const DeferSlotScope&) = delete;
 		};
 
 		// CommandBuffer API
@@ -32515,6 +32888,14 @@ namespace gaia {
 				return current == EntityIdKind::All ? bit : (current | bit);
 			}
 		};
+
+		namespace detail {
+			//! Two entity/component ids grouped into a struct for conflict/aliasing helpers.
+			struct ComponentIdPair {
+				Entity first = EntityBad;
+				Entity second = EntityBad;
+			};
+		} // namespace detail
 
 	} // namespace ecs
 
@@ -43986,6 +44367,14 @@ namespace gaia {
 			AcceptAll
 		};
 
+		//! Options for preparing a reusable QueryWork snapshot on the coordinator.
+		struct QueryPrepareDesc {
+			//! Row enablement filter applied while collecting matching batches.
+			Constraints constraints = Constraints::EnabledOnly;
+			//! Explicit deterministic work order key. When 0, automatically assigned from the active ExecScope or World.
+			uint32_t workOrder = 0;
+		};
+
 		//! \cond INTERNAL
 		namespace detail {
 			class ChunkIterImpl;
@@ -53777,6 +54166,28 @@ namespace gaia {
 			//! \param runtimeGroupId Group id to look up.
 			//! \return Group range for the requested group, or nullptr if the group does not exist.
 			GAIA_NODISCARD const GroupData* selected_group_data(GroupId runtimeGroupId) const {
+				if GAIA_UNLIKELY (m_plan.ctx.w != nullptr && frozen(*m_plan.ctx.w)) {
+					if (m_plan.ctx.data.groupBy == EntityBad || runtimeGroupId == 0)
+						return nullptr;
+					GAIA_ASSERT(
+							!m_state.grouped.dataPending &&
+							"Call World::sync_queries() or ExecScopeDesc{.syncQueries = true} before concurrent grouped queries");
+					uint32_t left = 0;
+					uint32_t right = (uint32_t)m_state.grouped.archetypeGroupData.size();
+					while (left < right) {
+						const uint32_t mid = left + ((right - left) >> 1);
+						const auto midGroupId = m_state.grouped.archetypeGroupData[mid].groupId;
+						if (midGroupId < runtimeGroupId)
+							left = mid + 1;
+						else
+							right = mid;
+					}
+					if (left < m_state.grouped.archetypeGroupData.size() &&
+							m_state.grouped.archetypeGroupData[left].groupId == runtimeGroupId)
+						return &m_state.grouped.archetypeGroupData[left];
+					return nullptr;
+				}
+
 				const_cast<QueryInfo*>(this)->ensure_group_data(true);
 				if (m_plan.ctx.data.groupBy == EntityBad || runtimeGroupId == 0)
 					return nullptr;
@@ -55415,6 +55826,32 @@ namespace gaia {
 			//! \param pCtx Scheduler-owned context.
 			//! \param token Opaque synchronization token returned by sched(), sched_par(), add(), or add_par().
 			void (*del)(void* pCtx, SchedToken token) = nullptr;
+
+			// Optional extensions (null => safe fallback):
+
+			//! Non-blocking completion poll for a submitted token.
+			//! \param pCtx Scheduler-owned context.
+			//! \param token Opaque synchronization token.
+			//! \return True when the work has completed.
+			bool (*done)(void* pCtx, SchedToken token) = nullptr;
+			//! Returns the total number of execution contexts (including coordinator) for sizing per-worker state.
+			//! \param pCtx Scheduler-owned context.
+			//! \return Worker count, or 0 if unspecified.
+			uint32_t (*worker_cnt)(void* pCtx) = nullptr;
+			//! Returns the dense [0, worker_cnt()) index of the calling thread, or mt::BadWorkerIdx.
+			//! \param pCtx Scheduler-owned context.
+			//! \return Dense worker index or mt::BadWorkerIdx.
+			uint32_t (*worker_idx)(void* pCtx) = nullptr;
+			//! Submits a batch of previously added tokens in one call.
+			//! \param pCtx Scheduler-owned context.
+			//! \param pTokens Array of tokens to submit.
+			//! \param count Number of tokens in \a pTokens.
+			void (*submit_n)(void* pCtx, const SchedToken* pTokens, uint32_t count) = nullptr;
+			//! Waits for a batch of submitted tokens in one call.
+			//! \param pCtx Scheduler-owned context.
+			//! \param pTokens Array of tokens to wait for.
+			//! \param count Number of tokens in \a pTokens.
+			void (*wait_n)(void* pCtx, const SchedToken* pTokens, uint32_t count) = nullptr;
 		};
 
 		//! Move-only wrapper for scheduler-owned ECS work.
@@ -55441,7 +55878,9 @@ namespace gaia {
 
 			GAIA_NODISCARD static bool same_sched(const Sched& a, const Sched& b) {
 				return a.pCtx == b.pCtx && a.sched == b.sched && a.sched_par == b.sched_par && a.add == b.add &&
-							 a.add_par == b.add_par && a.submit == b.submit && a.dep == b.dep && a.wait == b.wait && a.del == b.del;
+							 a.add_par == b.add_par && a.submit == b.submit && a.dep == b.dep && a.wait == b.wait && a.del == b.del &&
+							 a.done == b.done && a.worker_cnt == b.worker_cnt && a.worker_idx == b.worker_idx &&
+							 a.submit_n == b.submit_n && a.wait_n == b.wait_n;
 			}
 
 		public:
@@ -55519,6 +55958,10 @@ namespace gaia {
 			//! \see sched_dep()
 			//! \see mt::ThreadPool::dep()
 			void dep(const SchedJob& jobFirst);
+			//! Non-blocking completion check for submitted work.
+			//! \return True if the job is already waited, invalid, or the scheduler reports completion; false otherwise.
+			//! \see sched_done()
+			GAIA_NODISCARD bool done() const;
 			//! Waits for submitted work to complete.
 			//! \warning Waiting does not submit deferred work. Call submit() first.
 			void wait();
@@ -55612,21 +56055,43 @@ namespace gaia {
 					const bool background = sched_flags_background(pDesc->flags);
 					const auto workers =
 							background ? core::get_max(1U, tp.background_workers()) : core::get_max(1U, tp.workers() + 1U);
-					groupSize = (pDesc->itemCount + workers - 1) / workers;
-					constexpr uint32_t maxUnitsOfWorkPerGroup = 8;
-					groupSize = groupSize / maxUnitsOfWorkPerGroup;
+					uint32_t targetTasks = workers;
+					if (pDesc->itemCount > workers * 8U)
+						targetTasks = workers * 4U;
+					else if (pDesc->itemCount > workers * 2U)
+						targetTasks = workers * 2U;
+					groupSize = pDesc->itemCount / targetTasks + (pDesc->itemCount % targetTasks != 0U ? 1U : 0U);
 					if (groupSize == 0)
 						groupSize = 1;
 				}
 
-				const auto jobs = (pDesc->itemCount + groupSize - 1) / groupSize;
+				const auto jobs = pDesc->itemCount / groupSize + (pDesc->itemCount % groupSize != 0U ? 1U : 0U);
+				if (jobs == 1) {
+					auto* pData = new SchedTokenDefData();
+					pData->kind = SchedTokenKind::Single;
+					pData->handles.resize(1);
+
+					const uint32_t idxEnd = pDesc->itemCount;
+					auto func = [pCtx = pDesc->pCtx, invoke = pDesc->invoke, idxEnd]() {
+						invoke(pCtx, 0, idxEnd);
+					};
+					static_assert(mt::JobFunc::stores_inline<decltype(func)>(), "Scheduler jobs must not allocate");
+
+					mt::Job job;
+					job.priority = prio;
+					job.flags = job_creation_flags(pDesc->flags);
+					job.func = GAIA_MOV(func);
+					pData->handles[0] = tp.add(GAIA_MOV(job));
+					return make_sched_token(pData);
+				}
+
 				auto* pData = new SchedTokenDefData();
 				pData->kind = SchedTokenKind::Parallel;
 				pData->handles.resize(jobs + 1);
 
 				for (uint32_t jobIndex = 0; jobIndex < jobs; ++jobIndex) {
 					const uint32_t idxStart = jobIndex * groupSize;
-					const uint32_t idxEnd = core::get_min(idxStart + groupSize, pDesc->itemCount);
+					const uint32_t idxEnd = core::get_min(groupSize, pDesc->itemCount - idxStart) + idxStart;
 
 					auto func = [pCtx = pDesc->pCtx, invoke = pDesc->invoke, idxStart, idxEnd]() {
 						invoke(pCtx, idxStart, idxEnd);
@@ -55702,6 +56167,60 @@ namespace gaia {
 				}
 				delete pData;
 			}
+
+			inline bool sched_done_def([[maybe_unused]] void* pCtx, SchedToken token) {
+				auto* pData = sched_token_data(token);
+				if (pData == nullptr || pData->handles.empty())
+					return true;
+				return mt::ThreadPool::get().done(pData->handles.back());
+			}
+
+			inline uint32_t sched_worker_cnt_def([[maybe_unused]] void* pCtx) {
+				return mt::ThreadPool::get().total_workers();
+			}
+
+			inline uint32_t sched_worker_idx_def([[maybe_unused]] void* pCtx) {
+				return mt::ThreadPool::get().worker_idx();
+			}
+
+			inline void sched_submit_n_def([[maybe_unused]] void* pCtx, const SchedToken* pTokens, uint32_t count) {
+				if (pTokens == nullptr || count == 0)
+					return;
+
+				uint32_t totalHandles = 0;
+				GAIA_FOR(count) {
+					auto* pData = sched_token_data(pTokens[i]);
+					if (pData != nullptr && !pData->submitted)
+						totalHandles += (uint32_t)pData->handles.size();
+				}
+				if (totalHandles == 0)
+					return;
+
+				mt::detail::TempJobHandles<256> tmpHandles(totalHandles);
+				auto* pOut = tmpHandles.data();
+				uint32_t outCnt = 0;
+				GAIA_FOR(count) {
+					auto* pData = sched_token_data(pTokens[i]);
+					if (pData == nullptr || pData->submitted)
+						continue;
+					for (auto handle: pData->handles)
+						pOut[outCnt++] = handle;
+					pData->submitted = true;
+				}
+				mt::ThreadPool::get().submit(std::span(pOut, outCnt));
+			}
+
+			inline void sched_wait_n_def([[maybe_unused]] void* pCtx, const SchedToken* pTokens, uint32_t count) {
+				if (pTokens == nullptr || count == 0)
+					return;
+				auto& tp = mt::ThreadPool::get();
+				GAIA_FOR(count) {
+					auto* pData = sched_token_data(pTokens[i]);
+					if (pData == nullptr || pData->handles.empty())
+						continue;
+					tp.wait(pData->handles.back());
+				}
+			}
 		} // namespace detail
 		//! \endcond
 
@@ -55718,6 +56237,11 @@ namespace gaia {
 				b.dep = &detail::sched_dep_def;
 				b.wait = &detail::sched_wait_def;
 				b.del = &detail::sched_del_def;
+				b.done = &detail::sched_done_def;
+				b.worker_cnt = &detail::sched_worker_cnt_def;
+				b.worker_idx = &detail::sched_worker_idx_def;
+				b.submit_n = &detail::sched_submit_n_def;
+				b.wait_n = &detail::sched_wait_n_def;
 				return b;
 			}();
 			return sched;
@@ -55860,6 +56384,75 @@ namespace gaia {
 				resolved.del(resolved.pCtx, token);
 		}
 
+		//! Checks whether the submitted work referenced by \a token has completed without blocking.
+		//! \param sched Scheduler descriptor.
+		//! \param token Opaque synchronization token.
+		//! \return True when the scheduler provides done() and reports completion, false otherwise.
+		GAIA_NODISCARD inline bool sched_done(const Sched& sched, SchedToken token) {
+			const auto& resolved = sched_resolve(sched);
+			return resolved.done != nullptr ? resolved.done(resolved.pCtx, token) : false;
+		}
+
+		//! Returns the scheduler's worker context count (including coordinator), or 0 when unspecified.
+		//! \param sched Scheduler descriptor.
+		//! \return Worker count or 0.
+		GAIA_NODISCARD inline uint32_t sched_worker_cnt(const Sched& sched) {
+			const auto& resolved = sched_resolve(sched);
+			return resolved.worker_cnt != nullptr ? resolved.worker_cnt(resolved.pCtx) : 0U;
+		}
+
+		//! Returns the calling thread's dense worker index in [0, sched_worker_cnt()), or mt::BadWorkerIdx.
+		//! \param sched Scheduler descriptor.
+		//! \return Dense worker index or mt::BadWorkerIdx.
+		GAIA_NODISCARD inline uint32_t sched_worker_idx(const Sched& sched) {
+			const auto& resolved = sched_resolve(sched);
+			return resolved.worker_idx != nullptr ? resolved.worker_idx(resolved.pCtx) : mt::BadWorkerIdx;
+		}
+
+		//! Submits a batch of added scheduler tokens.
+		//! Uses Sched::submit_n when provided, otherwise submits each token individually.
+		//! \param sched Scheduler descriptor.
+		//! \param pTokens Array of tokens to submit.
+		//! \param count Number of tokens in \a pTokens.
+		inline void sched_submit_n(const Sched& sched, const SchedToken* pTokens, uint32_t count) {
+			if (pTokens == nullptr || count == 0)
+				return;
+			const auto& resolved = sched_resolve(sched);
+			if (resolved.submit_n != nullptr) {
+				resolved.submit_n(resolved.pCtx, pTokens, count);
+				return;
+			}
+			if (resolved.submit != nullptr) {
+				GAIA_FOR(count) resolved.submit(resolved.pCtx, pTokens[i]);
+			}
+		}
+
+		//! Waits for a batch of submitted scheduler tokens.
+		//! Uses Sched::wait_n when provided, otherwise waits on each token individually.
+		//! \param sched Scheduler descriptor.
+		//! \param pTokens Array of tokens to wait for.
+		//! \param count Number of tokens in \a pTokens.
+		inline void sched_wait_n(const Sched& sched, const SchedToken* pTokens, uint32_t count) {
+			if (pTokens == nullptr || count == 0)
+				return;
+			const auto& resolved = sched_resolve(sched);
+			if (resolved.wait_n != nullptr) {
+				resolved.wait_n(resolved.pCtx, pTokens, count);
+				return;
+			}
+			if (resolved.wait != nullptr) {
+				GAIA_FOR(count) resolved.wait(resolved.pCtx, pTokens[i]);
+			}
+		}
+
+		inline bool SchedJob::done() const {
+			if (!m_valid || m_waited)
+				return true;
+			if (!m_submitted)
+				return false;
+			return sched_done(m_sched, m_token);
+		}
+
 		inline void SchedJob::submit() {
 			if (!m_valid || m_submitted)
 				return;
@@ -55926,6 +56519,19 @@ namespace gaia {
 			ParallelEff,
 			//! Default execution type
 			Default = Serial,
+		};
+
+		//! Options for Query::each(func, QueryExecDesc) execution.
+		struct QueryExecDesc {
+			//! Serial or parallel execution mode.
+			QueryExecType execType = QueryExecType::Default;
+			//! Entity row enablement constraints.
+			Constraints constraints = Constraints::EnabledOnly;
+			//! Preferred batch group size for parallel dispatch (0 => scheduler default).
+			uint32_t groupSize = 0;
+			//! When non-zero and total matched entities is below this threshold, parallel modes
+			//! automatically fall back to serial execution on the calling thread with zero dispatch overhead.
+			uint32_t minEntitiesForParallel = 0;
 		};
 
 		//! Hard cache-kind requirement for a query.
@@ -56415,6 +57021,7 @@ namespace gaia {
 			class QueryImpl {
 				static constexpr uint32_t ChunkBatchSize = 32;
 				friend class SystemBuilder;
+				friend class ::gaia::ecs::QueryWork;
 
 				struct ChunkBatch {
 					const Archetype* pArchetype;
@@ -56589,8 +57196,11 @@ namespace gaia {
 				//! World version seen by this query instance for changed() filters.
 				uint32_t m_changedWorldVersion = 0;
 				//! Batches used for parallel query processing
-				//! TODO: This is just temporary until a smarter system is introduced
 				cnt::darray<ChunkBatch> m_batches;
+				//! Optional group size override for parallel each(func, QueryExecDesc).
+				uint32_t m_execGroupSize = 0;
+				//! Optional minimum matched entity count required before parallel dispatch.
+				uint32_t m_execMinParallelEntities = 0;
 				//! User-requested cache-kind restriction.
 				QueryCacheKind m_cacheKind = QueryCacheKind::Default;
 				//! User-requested cache-scope selection.
@@ -56601,6 +57211,8 @@ namespace gaia {
 				void* m_ctx = nullptr;
 				//! True when this query must run on the main thread/serial path.
 				bool m_mainThread = false;
+				//! True when this query emits structural commands that must commit before conflicting successors prepare.
+				bool m_structural = false;
 				//! User-declared accesses that are not part of the query term shape.
 				QueryAccessSet m_access;
 
@@ -56751,6 +57363,7 @@ namespace gaia {
 					fresh.m_cacheSrcTrav = m_cacheSrcTrav;
 					fresh.m_ctx = m_ctx;
 					fresh.m_mainThread = m_mainThread;
+					fresh.m_structural = m_structural;
 					*this = GAIA_MOV(fresh);
 				}
 
@@ -56766,29 +57379,53 @@ namespace gaia {
 					return QueryAccess::None;
 				}
 
+				//! Context passed to internal conflict-checking helpers.
+				struct QueryConflictCtx {
+					const World* pWorld = nullptr;
+					const QueryCtx::Data* pLeftData = nullptr;
+					const QueryAccessSet* pLeftAccess = nullptr;
+					const QueryCtx::Data* pRightData = nullptr;
+					const QueryAccessSet* pRightAccess = nullptr;
+				};
+
 				//! Returns whether two scheduling ids can refer to the same component or pair column.
-				//! \param left First component id or pair pattern.
-				//! \param right Second component id or pair pattern.
-				//! \return True for equal ids or overlapping pair patterns, treating variables as unbound.
-				GAIA_NODISCARD static bool access_ids_overlap(Entity left, Entity right) {
+				//! \tparam MatchPairs Whether wildcard and variable pairs may overlap other pair ids.
+				//! \tparam MatchBases Whether component-inheritance base/derived ids may alias.
+				//! \param pWorld World owning component-inheritance metadata (used only when \a MatchBases is true).
+				//! \param ids First and second component id or pair pattern.
+				//! \return True for equal ids, component-inheritance aliases, or overlapping pair patterns.
+				template <bool MatchPairs, bool MatchBases = false>
+				GAIA_NODISCARD static bool access_ids_overlap(const World* pWorld, ComponentIdPair ids) {
+					const auto left = ids.first;
+					const auto right = ids.second;
 					if (left == right)
 						return true;
-					if (!left.pair() || !right.pair())
-						return false;
-					const auto endpointOverlaps = [](EntityId a, EntityId b) {
-						return a == b || is_wildcard(a) || is_wildcard(b) || is_variable(a) || is_variable(b);
-					};
-					return endpointOverlaps((EntityId)left.id(), (EntityId)right.id()) &&
-								 endpointOverlaps((EntityId)left.gen(), (EntityId)right.gen());
+					if constexpr (MatchBases) {
+						if (!left.pair() && !right.pair() && pWorld != nullptr && world_component_ids_alias(*pWorld, {left, right}))
+							return true;
+					}
+					if constexpr (MatchPairs) {
+						if (!left.pair() || !right.pair())
+							return false;
+						const auto endpointOverlaps = [](EntityId a, EntityId b) {
+							return a == b || is_wildcard(a) || is_wildcard(b) || is_variable(a) || is_variable(b);
+						};
+						return endpointOverlaps((EntityId)left.id(), (EntityId)right.id()) &&
+									 endpointOverlaps((EntityId)left.gen(), (EntityId)right.gen());
+					}
+					return false;
 				}
 
 				//! Returns access requested by required, OR, or optional terms for an id or pair pattern.
 				//! \tparam MatchPairs Whether wildcard and variable pairs may overlap other pair ids.
+				//! \tparam MatchBases Whether component-inheritance base/derived ids may alias.
+				//! \param pWorld World owning component-inheritance metadata.
 				//! \param data Compiled query data.
 				//! \param entity Component/entity id to inspect.
 				//! \return Access inferred from query terms, or None when no data access is declared by the query shape.
-				template <bool MatchPairs>
-				GAIA_NODISCARD GAIA_FORCEINLINE static QueryAccess term_access(const QueryCtx::Data& data, Entity entity) {
+				template <bool MatchPairs, bool MatchBases = false>
+				GAIA_NODISCARD GAIA_FORCEINLINE static QueryAccess
+				term_access(const World* pWorld, const QueryCtx::Data& data, Entity entity) {
 					if (entity == EntityBad)
 						return QueryAccess::None;
 
@@ -56796,7 +57433,11 @@ namespace gaia {
 					const auto terms = data.terms_view();
 					GAIA_FOR((uint32_t)terms.size()) {
 						const auto& term = terms[i];
-						const bool matches = MatchPairs ? access_ids_overlap(term.id, entity) : term.id == entity;
+						bool matches = false;
+						if constexpr (MatchPairs || MatchBases)
+							matches = access_ids_overlap<MatchPairs, MatchBases>(pWorld, {term.id, entity});
+						else
+							matches = (term.id == entity);
 						if (!matches ||
 								(term.op != QueryOpKind::All && term.op != QueryOpKind::Or && term.op != QueryOpKind::Any) ||
 								term.access == QueryAccess::Match)
@@ -56812,29 +57453,33 @@ namespace gaia {
 
 				//! Returns effective access from query terms plus explicit user declarations.
 				//! \tparam MatchPairs Whether wildcard and variable pairs may overlap other pair ids.
+				//! \tparam MatchBases Whether component-inheritance base/derived ids may alias.
+				//! \param pWorld World owning component-inheritance metadata.
 				//! \param data Compiled query data.
 				//! \param accessSet Explicit user access declarations.
 				//! \param entity Component/entity id to inspect.
 				//! \return Effective access mode.
-				template <bool MatchPairs>
-				GAIA_NODISCARD GAIA_FORCEINLINE static QueryAccess
-				effective_access(const QueryCtx::Data& data, const QueryAccessSet& accessSet, Entity entity) {
-					const auto access = term_access<MatchPairs>(data, entity);
-					if constexpr (!MatchPairs)
+				template <bool MatchPairs, bool MatchBases = false>
+				GAIA_NODISCARD GAIA_FORCEINLINE static QueryAccess effective_access(
+						const World* pWorld, const QueryCtx::Data& data, const QueryAccessSet& accessSet, Entity entity) {
+					const auto access = term_access<MatchPairs, MatchBases>(pWorld, data, entity);
+					if constexpr (!MatchPairs && !MatchBases)
 						return merge_access(access, accessSet.access(entity));
 					else {
-						if (!entity.pair())
-							return merge_access(access, accessSet.access(entity));
+						if constexpr (!MatchBases) {
+							if (!entity.pair())
+								return merge_access(access, accessSet.access(entity));
+						}
 						if (access == QueryAccess::Write)
 							return access;
 						for (const auto id: accessSet.writes_view()) {
-							if (access_ids_overlap(id, entity))
+							if (access_ids_overlap<MatchPairs, MatchBases>(pWorld, {id, entity}))
 								return QueryAccess::Write;
 						}
 						if (access == QueryAccess::Read)
 							return access;
 						for (const auto id: accessSet.reads_view()) {
-							if (access_ids_overlap(id, entity))
+							if (access_ids_overlap<MatchPairs, MatchBases>(pWorld, {id, entity}))
 								return QueryAccess::Read;
 						}
 						return QueryAccess::None;
@@ -56852,15 +57497,16 @@ namespace gaia {
 
 				//! Checks one access set against another query's effective access declarations.
 				//! \tparam MatchPairs Whether wildcard and variable pairs may overlap other pair ids.
-				//! \param leftData Compiled query data for the left query.
-				//! \param leftAccess Explicit access set for the left query.
-				//! \param rightData Compiled query data for the right query.
-				//! \param rightAccess Explicit access set for the right query.
+				//! \tparam MatchBases Whether component-inheritance base/derived ids may alias.
+				//! \param ctx Conflict check context.
 				//! \return True when any access on the left conflicts with the right query.
-				template <bool MatchPairs>
-				GAIA_NODISCARD static bool conflicts_one_way(
-						const QueryCtx::Data& leftData, const QueryAccessSet& leftAccess, const QueryCtx::Data& rightData,
-						const QueryAccessSet& rightAccess) {
+				template <bool MatchPairs, bool MatchBases = false>
+				GAIA_NODISCARD static bool conflicts_one_way(const QueryConflictCtx& ctx) {
+					const auto& leftData = *ctx.pLeftData;
+					const auto& leftAccess = *ctx.pLeftAccess;
+					const auto& rightData = *ctx.pRightData;
+					const auto& rightAccess = *ctx.pRightAccess;
+
 					const auto terms = leftData.terms_view();
 					GAIA_FOR((uint32_t)terms.size()) {
 						const auto& term = terms[i];
@@ -56871,16 +57517,21 @@ namespace gaia {
 							continue;
 						// This term's access is already known. Duplicate ids are still checked individually.
 						const auto access = term.access == QueryAccess::Write ? QueryAccess::Write : QueryAccess::Read;
-						if (access_conflicts(access, effective_access<MatchPairs>(rightData, rightAccess, id)))
+						if (access_conflicts(
+										access, effective_access<MatchPairs, MatchBases>(ctx.pWorld, rightData, rightAccess, id)))
 							return true;
 					}
 
 					for (const auto id: leftAccess.reads_view()) {
-						if (access_conflicts(QueryAccess::Read, effective_access<MatchPairs>(rightData, rightAccess, id)))
+						if (access_conflicts(
+										QueryAccess::Read,
+										effective_access<MatchPairs, MatchBases>(ctx.pWorld, rightData, rightAccess, id)))
 							return true;
 					}
 					for (const auto id: leftAccess.writes_view()) {
-						if (access_conflicts(QueryAccess::Write, effective_access<MatchPairs>(rightData, rightAccess, id)))
+						if (access_conflicts(
+										QueryAccess::Write,
+										effective_access<MatchPairs, MatchBases>(ctx.pWorld, rightData, rightAccess, id)))
 							return true;
 					}
 
@@ -56952,6 +57603,11 @@ namespace gaia {
 					}
 
 					// No queryId is set which means QueryInfo needs to be created
+#if GAIA_ASSERT_ENABLED
+					GAIA_ASSERT(
+							!detail::frozen_on_worker(*m_storage.world()) &&
+							"Compile cached queries on the coordinator before dispatching workers (or use world.uquery())");
+#endif
 					QueryCtx ctx;
 					ctx.init(m_storage.world());
 					commit(ctx);
@@ -56985,7 +57641,8 @@ namespace gaia {
 					queryInfo.ensure_matches(
 							*m_entityToArchetypeMap, all_archetypes_view(), *m_entityToArchetypeMapVersions, last_archetype_id(),
 							m_varBindings, m_varBindingsMask);
-					m_storage.m_pCache->sync_archetype_cache(queryInfo);
+					if (!frozen(*m_storage.world()))
+						m_storage.m_pCache->sync_archetype_cache(queryInfo);
 				}
 
 				//! Matches the query against a single archetype.
@@ -57107,6 +57764,26 @@ namespace gaia {
 				GAIA_NODISCARD bool main_thread_required() const {
 					return m_mainThread;
 				}
+
+				//! Marks whether this query emits structural commands that must commit before conflicting successors prepare.
+				//! \param required True when conflicting successors require a visibility boundary after this query.
+				//! \return Self reference.
+				QueryImpl& structural(bool required = true) {
+					m_structural = required;
+					return *this;
+				}
+
+				//! Returns whether this query is marked as emitting structural commands.
+				//! \return True when structural(true) was set.
+				GAIA_NODISCARD bool is_structural() const {
+					return m_structural;
+				}
+
+				//! Returns whether this query has any changed() filters configured.
+				//! \return True when at least one changed() filter is present.
+				GAIA_NODISCARD bool has_changed_filters() {
+					return !fetch().ctx().data.changed_view().empty();
+				}
 				//! \}
 
 				//! \name Query access declarations
@@ -57179,26 +57856,150 @@ namespace gaia {
 				//! \return Effective access mode for the id.
 				GAIA_NODISCARD QueryAccess access(Entity entity) {
 					const auto& data = fetch().ctx().data;
-					return entity.pair() ? effective_access<true>(data, m_access, entity)
-															 : effective_access<false>(data, m_access, entity);
+					const auto* pWorld = m_storage.world();
+					const bool matchBases = world_has_component_bases(*pWorld);
+					if GAIA_UNLIKELY (matchBases) {
+						return entity.pair() ? effective_access<true, true>(pWorld, data, m_access, entity)
+																 : effective_access<false, true>(pWorld, data, m_access, entity);
+					}
+					return entity.pair() ? effective_access<true, false>(pWorld, data, m_access, entity)
+															 : effective_access<false, false>(pWorld, data, m_access, entity);
 				}
 
 				//! Returns whether this query conflicts with another query's effective access declarations.
 				//!
-				//! Two queries conflict when both access the same id and at least one side writes it. This check uses component
-				//! access declared by positive query terms plus custom reads()/writes() declarations. It does not account for
-				//! world structural mutation or arbitrary side effects.
+				//! Two queries conflict when both access the same id (or component-inheritance-aliased base/derived ids)
+				//! and at least one side writes it. This check uses component access declared by positive query terms plus
+				//! custom reads()/writes() declarations. It does not account for undeclared world structural mutation or
+				//! arbitrary side effects.
 				//! \param other Query to compare against.
 				//! \return True if the two queries should not run concurrently based on declared access.
 				GAIA_NODISCARD bool conflicts_with(QueryImpl& other) {
 					const auto& leftData = fetch().ctx().data;
 					const auto& rightData = other.fetch().ctx().data;
-					// Select pair-pattern matching once, keeping the exact-id loops free of its extra work.
+					const auto* pWorld = m_storage.world();
+					const QueryConflictCtx ctx{pWorld, &leftData, &m_access, &rightData, &other.m_access};
+					// Select pair-pattern and component-inheritance matching once, keeping the exact-id loops free of extra work.
 					const auto patternFlags = QueryCtx::DependencyHasWildcardTerms | QueryCtx::DependencyHasVariableTerms;
-					if (((leftData.deps.flags | rightData.deps.flags) & patternFlags) != 0 || m_access.hasPairPatterns ||
-							other.m_access.hasPairPatterns)
-						return conflicts_one_way<true>(leftData, m_access, rightData, other.m_access);
-					return conflicts_one_way<false>(leftData, m_access, rightData, other.m_access);
+					const bool matchPairs = ((leftData.deps.flags | rightData.deps.flags) & patternFlags) != 0 ||
+																	m_access.hasPairPatterns || other.m_access.hasPairPatterns;
+					const bool matchBases = world_has_component_bases(*pWorld);
+					if GAIA_UNLIKELY (matchBases)
+						return matchPairs ? conflicts_one_way<true, true>(ctx) : conflicts_one_way<false, true>(ctx);
+					return matchPairs ? conflicts_one_way<true, false>(ctx) : conflicts_one_way<false, false>(ctx);
+				}
+
+				//! Returns whether any write declared by this query overlaps any changed() filter on \a other.
+				//! \param other Later query whose changed() filters are inspected.
+				//! \return True when this query's deferred versions must commit before \a other prepares.
+				GAIA_NODISCARD bool conflicts_with_changed(QueryImpl& other) {
+					const auto& rightData = other.fetch().ctx().data;
+					const auto changed = rightData.changed_view();
+					if (changed.empty())
+						return false;
+
+					const auto& leftData = fetch().ctx().data;
+					const auto* pWorld = m_storage.world();
+					const auto patternFlags = QueryCtx::DependencyHasWildcardTerms | QueryCtx::DependencyHasVariableTerms;
+					const bool matchPairs =
+							((leftData.deps.flags | rightData.deps.flags) & patternFlags) != 0 || m_access.hasPairPatterns;
+					const bool matchBases = world_has_component_bases(*pWorld);
+
+					auto overlaps = [&](Entity writtenId, Entity changedId) {
+						if (matchPairs) {
+							return matchBases ? access_ids_overlap<true, true>(pWorld, {writtenId, changedId})
+																: access_ids_overlap<true, false>(pWorld, {writtenId, changedId});
+						}
+						return matchBases ? access_ids_overlap<false, true>(pWorld, {writtenId, changedId})
+															: access_ids_overlap<false, false>(pWorld, {writtenId, changedId});
+					};
+
+					const auto terms = leftData.terms_view();
+					for (const auto changedId: changed) {
+						if (changedId == EntityBad)
+							continue;
+						for (const auto& term: terms) {
+							if (term.id == EntityBad ||
+									(term.op != QueryOpKind::All && term.op != QueryOpKind::Or && term.op != QueryOpKind::Any) ||
+									term.access != QueryAccess::Write)
+								continue;
+							if (overlaps(term.id, changedId))
+								return true;
+						}
+						for (const auto writeId: m_access.writes_view()) {
+							if (overlaps(writeId, changedId))
+								return true;
+						}
+					}
+					return false;
+				}
+
+				//! Returns whether this query has an explicit custom writes() id that is not a positive matched term of this
+				//! query and overlaps any term of \a other.
+				//! \param other Later query whose terms are inspected.
+				//! \return True when custom writes may structurally alter \a other's matched entities.
+				GAIA_NODISCARD bool custom_writes_overlap_terms(QueryImpl& other) {
+					const auto customWrites = m_access.writes_view();
+					if (customWrites.empty())
+						return false;
+
+					const auto& leftData = fetch().ctx().data;
+					const auto& rightData = other.fetch().ctx().data;
+					const auto rightTerms = rightData.terms_view();
+					if (rightTerms.empty())
+						return false;
+
+					const auto leftTerms = leftData.terms_view();
+					const auto* pWorld = m_storage.world();
+					const auto patternFlags = QueryCtx::DependencyHasWildcardTerms | QueryCtx::DependencyHasVariableTerms;
+					const bool matchPairs =
+							((leftData.deps.flags | rightData.deps.flags) & patternFlags) != 0 || m_access.hasPairPatterns;
+					const bool matchBases = world_has_component_bases(*pWorld);
+
+					auto overlaps = [&](Entity a, Entity b) {
+						if (matchPairs) {
+							return matchBases ? access_ids_overlap<true, true>(pWorld, {a, b})
+																: access_ids_overlap<true, false>(pWorld, {a, b});
+						}
+						return matchBases ? access_ids_overlap<false, true>(pWorld, {a, b})
+															: access_ids_overlap<false, false>(pWorld, {a, b});
+					};
+
+					for (const auto writeId: customWrites) {
+						if (writeId == EntityBad)
+							continue;
+
+						bool matchedLocally = false;
+						for (const auto& lterm: leftTerms) {
+							if (lterm.id != EntityBad &&
+									(lterm.op == QueryOpKind::All || lterm.op == QueryOpKind::Or || lterm.op == QueryOpKind::Any) &&
+									overlaps(lterm.id, writeId)) {
+								matchedLocally = true;
+								break;
+							}
+						}
+						if (matchedLocally)
+							continue;
+
+						for (const auto& rterm: rightTerms) {
+							if (rterm.id != EntityBad && overlaps(writeId, rterm.id))
+								return true;
+						}
+					}
+					return false;
+				}
+
+				//! Returns whether this query's deferred effects must be committed before \a other prepares.
+				//! \param other Later query in execution order.
+				//! \return True when \a other requires a visibility boundary after this query completes.
+				GAIA_NODISCARD bool conflicts_for_visibility(QueryImpl& other) {
+					if (conflicts_with_changed(other))
+						return true;
+					if (custom_writes_overlap_terms(other))
+						return true;
+					if (m_structural && conflicts_with(other))
+						return true;
+					return false;
 				}
 
 				//! Returns whether this query can run concurrently with another query based on declared scheduling metadata.
@@ -58044,45 +58845,11 @@ namespace gaia {
 					return true;
 				}
 
-				//! Records `OnSet` notifications and sorted-query invalidations produced by a parallel
-				//! region instead of applying them from worker threads, then applies them on the
-				//! coordinator thread once the region joins. Observers therefore always run on the thread
-				//! that started the query, in work-item order, exactly like the serial path. Sorted-query
-				//! invalidation flips a shared `SortEntities` dirty bit that is not safe to touch from a
-				//! worker thread. The observer channel is active only when GAIA_OBSERVERS_ENABLED; the
-				//! sorted-query channel always defers.
-				class ParallelScope final {
-					World* m_pWorld;
-
-				public:
-					ParallelScope(World& world, uint32_t itemCount): m_pWorld(&world) {
-						world_defer_parallel_begin(*m_pWorld, itemCount);
-					}
-					~ParallelScope() {
-						world_defer_parallel_end(*m_pWorld);
-					}
-
-					ParallelScope(ParallelScope&&) = delete;
-					ParallelScope(const ParallelScope&) = delete;
-					ParallelScope& operator=(ParallelScope&&) = delete;
-					ParallelScope& operator=(const ParallelScope&) = delete;
-				};
-
-				//! Binds a parallel work-item range to its shared deferred-notification slot for the
-				//! lifetime of the scope. Work items are distributed in disjoint ranges, so the first
-				//! item of a range identifies a queue no other thread writes to. Both the observer
-				//! (`OnSet`) and sorted-query-invalidation deferral channels read this same slot, so
-				//! a single binding serves both.
-				class ParallelSlot final {
-					DeferSlotScope m_scope;
-
-				public:
-					explicit ParallelSlot(uint32_t idxStart, DeferredQueryJob* job = nullptr): m_scope(idxStart, job) {}
-
-					ParallelSlot(ParallelSlot&&) = delete;
-					ParallelSlot(const ParallelSlot&) = delete;
-					ParallelSlot& operator=(ParallelSlot&&) = delete;
-					ParallelSlot& operator=(const ParallelSlot&) = delete;
+				//! Per-worker batch key metadata passed when running parallel chunk ranges.
+				struct ParallelBatchExecState {
+					WorkerExecCtx* pCtx = nullptr;
+					uint64_t orderHi = 0;
+					uint32_t baseIdx = 0;
 				};
 
 				//! \cond INTERNAL
@@ -58294,12 +59061,14 @@ namespace gaia {
 				//! \param pWorld World owning the chunk batches.
 				//! \param func Callback invoked once per initialized chunk iterator.
 				//! \param batches Prepared chunk batches to iterate.
+				//! \param pExec Optional parallel batch execution state for deterministic worker batch keys.
 				//! \see run_query_func(World*, Func, ChunkBatch&)
 				template <typename Func, typename TMode>
-				static void run_query_func(World* pWorld, Func func, std::span<ChunkBatch> batches) {
+				static void run_query_func(
+						World* pWorld, Func func, std::span<ChunkBatch> batches, const ParallelBatchExecState* pExec = nullptr) {
 					GAIA_PROF_SCOPE(query::run_query_func);
 
-					const auto chunkCnt = batches.size();
+					const auto chunkCnt = (uint32_t)batches.size();
 					GAIA_ASSERT(chunkCnt > 0);
 
 					Iter it;
@@ -58310,7 +59079,10 @@ namespace gaia {
 					InheritedTermDataView lastInheritedData{};
 					GroupId lastGroupId = GroupIdMax;
 
-					const auto apply_batch = [&](const ChunkBatch& batch) {
+					const auto apply_batch = [&](uint32_t localIdx, const ChunkBatch& batch) {
+						if (pExec != nullptr)
+							detail::exec_worker_set_batch(*pExec->pCtx, pExec->orderHi | uint64_t(pExec->baseIdx + localIdx));
+
 						if (batch.pArchetype != pLastArchetype) {
 							it.set_archetype(batch.pArchetype);
 							pLastArchetype = batch.pArchetype;
@@ -58339,28 +59111,78 @@ namespace gaia {
 
 					// We only have one chunk to process.
 					if GAIA_UNLIKELY (chunkCnt == 1) {
-						apply_batch(batches[0]);
+						apply_batch(0, batches[0]);
 						return;
 					}
 
-					// We have many chunks to process.
-					// Chunks might be located at different memory locations. Not even in the same memory page.
-					// Therefore, to make it easier for the CPU we give it a hint that we want to prefetch data
-					// for the next chunk explicitly so we do not end up stalling later.
-					// Note, this is a micro optimization and on average it brings no performance benefit. It only
-					// helps with edge cases.
-					// Let us be conservative for now and go with T2. That means we will try to keep our data at
-					// least in L3 cache or higher.
+					// Prefetch next chunk to L3/L2 while executing the current chunk.
 					gaia::prefetch(batches[1].pChunk, PrefetchHint::PREFETCH_HINT_T2);
-					apply_batch(batches[0]);
+					apply_batch(0, batches[0]);
 
 					uint32_t chunkIdx = 1;
 					for (; chunkIdx < chunkCnt - 1; ++chunkIdx) {
 						gaia::prefetch(batches[chunkIdx + 1].pChunk, PrefetchHint::PREFETCH_HINT_T2);
-						apply_batch(batches[chunkIdx]);
+						apply_batch(chunkIdx, batches[chunkIdx]);
 					}
 
-					apply_batch(batches[chunkIdx]);
+					apply_batch(chunkIdx, batches[chunkIdx]);
+				}
+
+				template <QueryExecType ExecType, typename TMode, typename Func>
+				void dispatch_parallel_batches(Func& func) {
+					auto* pWorld = m_storage.world();
+					if (m_execMinParallelEntities != 0) {
+						uint32_t totalRows = 0;
+						for (const auto& b: m_batches) {
+							totalRows += (uint32_t)(b.to - b.from);
+							if (totalRows >= m_execMinParallelEntities)
+								break;
+						}
+						if (totalRows < m_execMinParallelEntities) {
+							run_query_func<Func, TMode>(pWorld, func, std::span(m_batches.data(), m_batches.size()));
+							m_batches.clear();
+							unlock(*pWorld);
+							commit_cmd_buffer_st(*pWorld);
+							commit_cmd_buffer_mt(*pWorld);
+							return;
+						}
+					}
+
+					auto ticket = detail::exec_job_begin(*pWorld);
+					const auto& sched = world_sched(*pWorld);
+
+					struct ParallelQueryBatchCtx {
+						QueryImpl* pSelf;
+						Func* pFunc;
+						ExecPool* pPool;
+						const Sched* pSched;
+						uint64_t orderHi;
+					};
+					ParallelQueryBatchCtx ctx{this, &func, ticket.pPool, &sched, uint64_t(ticket.workOrder) << 32};
+					SchedParDesc desc{};
+					desc.pCtx = &ctx;
+					desc.itemCount = (uint32_t)m_batches.size();
+					desc.groupSize = m_execGroupSize;
+					desc.execType = ExecType;
+					desc.invoke = [](void* pCtx, uint32_t idxStart, uint32_t idxEnd) {
+						auto& c = *reinterpret_cast<ParallelQueryBatchCtx*>(pCtx);
+						auto* pWld = c.pSelf->m_storage.world();
+						auto lease = detail::exec_worker_acquire(*pWld, *c.pPool, sched_worker_idx(*c.pSched));
+						const ParallelBatchExecState execState{lease.pCtx, c.orderHi, idxStart};
+						run_query_func<Func, TMode>(
+								pWld, *c.pFunc, std::span(&c.pSelf->m_batches[idxStart], idxEnd - idxStart), &execState);
+						detail::exec_worker_release(lease);
+					};
+
+					const auto token = sched_par(sched, desc);
+					sched_wait(sched, token);
+					sched_del(sched, token);
+					m_batches.clear();
+
+					unlock(*pWorld);
+					detail::exec_job_end(*pWorld, ticket);
+					commit_cmd_buffer_st(*pWorld);
+					commit_cmd_buffer_mt(*pWorld);
 				}
 
 				//------------------------------------------------
@@ -58397,8 +59219,8 @@ namespace gaia {
 					cnt::darray<QueryJobBatchData> batches;
 					Func func;
 
-					//! Stable effects queues owned by this prepared run, not by its local slot index.
-					DeferredQueryJob* deferred = nullptr;
+					//! Unified ExecPool/ExecScope registration for O(workers) deterministic deferral.
+					detail::ExecJobTicket ticket{};
 					//! Empty for cached ranges, whose pinned query already owns field mappings.
 					cnt::darray<QueryJobFieldMapping> fieldMappings;
 					cnt::darray<QueryJobArgData> argData;
@@ -58406,7 +59228,8 @@ namespace gaia {
 					GAIA_USE_SMALLBLOCK(QueryJobCtx)
 				};
 
-				//! Executes only already-matched batches. Field mappings and callback state are immutable.
+				//! Executes only already-matched batches with hoisted Iter, archetype caching, and prefetch.
+				//! Field mappings and callback state are immutable.
 				//! \tparam Func Prepared callback type.
 				//! \tparam TMode Row constraint tag.
 				//! \param ctx Owned prepared execution.
@@ -58414,22 +59237,59 @@ namespace gaia {
 				//! \param to Exclusive last batch index.
 				template <typename Func, typename TMode>
 				static void run_prepared_query_job(QueryJobCtx<Func, TMode>& ctx, uint32_t from, uint32_t to) {
+					if (from >= to)
+						return;
+
+					const auto& sched = world_sched(*ctx.pWorld);
+					auto lease = detail::exec_worker_acquire(*ctx.pWorld, *ctx.ticket.pPool, sched_worker_idx(sched));
+
 					auto func = ctx.func;
+					Iter it;
+					it.init_query_state(ctx.pWorld, iter_mode_constraints<TMode>(), false);
+
+					const Archetype* pLastArchetype = nullptr;
+					const uint8_t* pLastIndices = nullptr;
+					const Entity* pLastTermIds = nullptr;
+					InheritedTermDataView lastInheritedData{};
+					GroupId lastGroupId = GroupIdMax;
+					const uint64_t orderHi = uint64_t(ctx.ticket.workOrder) << 32;
+
 					for (uint32_t i = from; i < to; ++i) {
-						ParallelSlot slot(i, ctx.deferred);
+						if (i + 1 < to)
+							gaia::prefetch(ctx.batches[i + 1].batch.pChunk, PrefetchHint::PREFETCH_HINT_T2);
+
+						detail::exec_worker_set_batch(*lease.pCtx, orderHi | uint64_t(i));
+
 						auto& prepared = ctx.batches[i];
 						auto& batch = prepared.batch;
-						Iter it;
-						it.init_query_state(ctx.pWorld, iter_mode_constraints<TMode>(), false);
-						it.set_archetype(batch.pArchetype);
+						if (batch.pArchetype != pLastArchetype) {
+							it.set_archetype(batch.pArchetype);
+							pLastArchetype = batch.pArchetype;
+						}
 						it.set_chunk(batch.pChunk, batch.from, batch.to);
-						it.set_comp_indices(batch.pCompIndices);
-						it.set_term_ids(prepared.termIds);
-						it.set_inherited_data(batch.inheritedData);
-						it.set_group_id(batch.groupId);
+						if (batch.pCompIndices != pLastIndices) {
+							it.set_comp_indices(batch.pCompIndices);
+							pLastIndices = batch.pCompIndices;
+						}
+						if (prepared.termIds != pLastTermIds) {
+							it.set_term_ids(prepared.termIds);
+							pLastTermIds = prepared.termIds;
+						}
+						if (batch.inheritedData.data() != lastInheritedData.data()) {
+							it.set_inherited_data(batch.inheritedData);
+							lastInheritedData = batch.inheritedData;
+						}
+						if (batch.groupId != lastGroupId) {
+							it.set_group_id(batch.groupId);
+							lastGroupId = batch.groupId;
+						}
+
 						func(it, ctx.argData.empty() ? nullptr : ctx.argData.data() + prepared.argOffset);
 						finish_iter_writes(it);
+						it.clear_touched_writes();
 					}
+
+					detail::exec_worker_release(lease);
 				}
 
 				template <typename Func, typename TMode>
@@ -58442,8 +59302,8 @@ namespace gaia {
 					if (pWorld != nullptr) {
 						unlock(*pWorld);
 
-						// An explicit batch retains effects until its completion boundary.
-						defer_query_job_end(*pWorld, pJobCtx->deferred);
+						// An explicit ExecScope retains effects until its commit boundary.
+						detail::exec_job_end(*pWorld, pJobCtx->ticket);
 						commit_cmd_buffer_st(*pWorld);
 						commit_cmd_buffer_mt(*pWorld);
 						if (pJobCtx->pSelf != nullptr)
@@ -58466,7 +59326,7 @@ namespace gaia {
 					auto* pWorld = m_storage.world();
 					lock(*pWorld);
 
-					auto* pCtx = new QueryJobCtx<Func, TMode>{this, pWorld, {}, GAIA_MOV(func), nullptr, {}, {}};
+					auto* pCtx = new QueryJobCtx<Func, TMode>{this, pWorld, {}, GAIA_MOV(func), {}, {}, {}};
 					pCtx->batches.resize(m_batches.size());
 
 					// Materialize field mappings on the coordinator, never through fetch() on a worker.
@@ -58501,8 +59361,9 @@ namespace gaia {
 					test_job_binding_count = (uint32_t)pCtx->argData.size();
 #endif
 
+					pCtx->ticket = detail::exec_job_begin(*pWorld);
+
 					if constexpr (ExecType == QueryExecType::Default) {
-						pCtx->deferred = defer_query_job_begin(*pWorld, (uint32_t)pCtx->batches.size());
 						SchedTaskDesc task{};
 						task.pCtx = pCtx;
 						task.execType = ExecType;
@@ -58525,9 +59386,6 @@ namespace gaia {
 
 						run_prepared_query_job(ctx, idxStart, idxEnd);
 					};
-
-					// Retain per-run queues through the final sibling cleanup, including cancelled jobs.
-					pCtx->deferred = defer_query_job_begin(*pWorld, desc.itemCount);
 
 					return sched_add_par(world_sched(*pWorld), desc, pCtx, &cleanup_query_job<Func, TMode>);
 				}
@@ -58808,43 +59666,7 @@ namespace gaia {
 
 					lock(*m_storage.world());
 
-					struct ParallelQueryBatchCtx {
-						QueryImpl* pSelf;
-						Func* pFunc;
-					};
-					ParallelQueryBatchCtx ctx{this, &func};
-					SchedParDesc desc{};
-					desc.pCtx = &ctx;
-					desc.itemCount = (uint32_t)m_batches.size();
-					desc.groupSize = 0;
-					desc.execType = ExecType;
-					desc.invoke = [](void* pCtx, uint32_t idxStart, uint32_t idxEnd) {
-						auto& ctx = *reinterpret_cast<ParallelQueryBatchCtx*>(pCtx);
-						ParallelSlot slot(idxStart);
-						run_query_func<Func, TMode>(
-								ctx.pSelf->m_storage.world(), *ctx.pFunc,
-								std::span(&ctx.pSelf->m_batches[idxStart], idxEnd - idxStart));
-					};
-
-					{
-						// Observers recorded by workers are dispatched when this scope ends, after the
-						// world is unlocked again, so callbacks see the same world state as on the
-						// serial path.
-						ParallelScope scope(*m_storage.world(), desc.itemCount);
-
-						const auto& sched = world_sched(*m_storage.world());
-						const auto token = sched_par(sched, desc);
-						sched_wait(sched, token);
-						sched_del(sched, token);
-						m_batches.clear();
-
-						unlock(*m_storage.world());
-					}
-
-					// Commit the command buffer.
-					// TODO: Smart handling necessary
-					commit_cmd_buffer_st(*m_storage.world());
-					commit_cmd_buffer_mt(*m_storage.world());
+					dispatch_parallel_batches<ExecType, TMode>(func);
 				}
 
 				template <bool HasFilters, typename TMode, typename Func>
@@ -58993,40 +59815,7 @@ namespace gaia {
 
 					lock(*m_storage.world());
 
-					struct ParallelQueryBatchCtx {
-						QueryImpl* pSelf;
-						Func* pFunc;
-					};
-					ParallelQueryBatchCtx ctx{this, &func};
-					SchedParDesc desc{};
-					desc.pCtx = &ctx;
-					desc.itemCount = (uint32_t)m_batches.size();
-					desc.groupSize = 0;
-					desc.execType = ExecType;
-					desc.invoke = [](void* pCtx, uint32_t idxStart, uint32_t idxEnd) {
-						auto& ctx = *reinterpret_cast<ParallelQueryBatchCtx*>(pCtx);
-						ParallelSlot slot(idxStart);
-						run_query_func<Func, TMode>(
-								ctx.pSelf->m_storage.world(), *ctx.pFunc,
-								std::span(&ctx.pSelf->m_batches[idxStart], idxEnd - idxStart));
-					};
-
-					{
-						ParallelScope scope(*m_storage.world(), desc.itemCount);
-
-						const auto& sched = world_sched(*m_storage.world());
-						const auto token = sched_par(sched, desc);
-						sched_wait(sched, token);
-						sched_del(sched, token);
-						m_batches.clear();
-
-						unlock(*m_storage.world());
-					}
-
-					// Commit the command buffer.
-					// TODO: Smart handling necessary
-					commit_cmd_buffer_st(*m_storage.world());
-					commit_cmd_buffer_mt(*m_storage.world());
+					dispatch_parallel_batches<ExecType, TMode>(func);
 				}
 
 				//------------------------------------------------
@@ -59113,7 +59902,8 @@ namespace gaia {
 				template <QueryExecType ExecType, typename TMode, typename Func>
 				void run_query_on_chunks(QueryInfo& queryInfo, Func func) {
 					// Update the world version
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 					const bool hasFilters = queryInfo.has_filters();
 					if (hasFilters)
@@ -59126,11 +59916,12 @@ namespace gaia {
 				}
 
 				template <typename Func>
-				static void
-				run_query_func_runtime(World* pWorld, Func func, std::span<ChunkBatch> batches, Constraints constraints) {
+				static void run_query_func_runtime(
+						World* pWorld, Func func, std::span<ChunkBatch> batches, Constraints constraints,
+						const ParallelBatchExecState* pExec = nullptr) {
 					GAIA_PROF_SCOPE(query::run_query_func);
 
-					const auto chunkCnt = batches.size();
+					const auto chunkCnt = (uint32_t)batches.size();
 					GAIA_ASSERT(chunkCnt > 0);
 
 					Iter it;
@@ -59141,7 +59932,10 @@ namespace gaia {
 					InheritedTermDataView lastInheritedData{};
 					GroupId lastGroupId = GroupIdMax;
 
-					const auto apply_batch = [&](const ChunkBatch& batch) {
+					const auto apply_batch = [&](uint32_t localIdx, const ChunkBatch& batch) {
+						if (pExec != nullptr)
+							detail::exec_worker_set_batch(*pExec->pCtx, pExec->orderHi | uint64_t(pExec->baseIdx + localIdx));
+
 						if (batch.pArchetype != pLastArchetype) {
 							it.set_archetype(batch.pArchetype);
 							pLastArchetype = batch.pArchetype;
@@ -59169,20 +59963,78 @@ namespace gaia {
 					};
 
 					if GAIA_UNLIKELY (chunkCnt == 1) {
-						apply_batch(batches[0]);
+						apply_batch(0, batches[0]);
 						return;
 					}
 
 					gaia::prefetch(batches[1].pChunk, PrefetchHint::PREFETCH_HINT_T2);
-					apply_batch(batches[0]);
+					apply_batch(0, batches[0]);
 
 					uint32_t chunkIdx = 1;
 					for (; chunkIdx < chunkCnt - 1; ++chunkIdx) {
 						gaia::prefetch(batches[chunkIdx + 1].pChunk, PrefetchHint::PREFETCH_HINT_T2);
-						apply_batch(batches[chunkIdx]);
+						apply_batch(chunkIdx, batches[chunkIdx]);
 					}
 
-					apply_batch(batches[chunkIdx]);
+					apply_batch(chunkIdx, batches[chunkIdx]);
+				}
+
+				template <QueryExecType ExecType, typename Func>
+				void dispatch_parallel_batches_runtime(Func& func, Constraints constraints) {
+					auto* pWorld = m_storage.world();
+					if (m_execMinParallelEntities != 0) {
+						uint32_t totalRows = 0;
+						for (const auto& b: m_batches) {
+							totalRows += (uint32_t)(b.to - b.from);
+							if (totalRows >= m_execMinParallelEntities)
+								break;
+						}
+						if (totalRows < m_execMinParallelEntities) {
+							run_query_func_runtime(pWorld, func, std::span(m_batches.data(), m_batches.size()), constraints);
+							m_batches.clear();
+							unlock(*pWorld);
+							commit_cmd_buffer_st(*pWorld);
+							commit_cmd_buffer_mt(*pWorld);
+							return;
+						}
+					}
+
+					auto ticket = detail::exec_job_begin(*pWorld);
+					const auto& sched = world_sched(*pWorld);
+
+					struct ParallelQueryBatchCtx {
+						QueryImpl* pSelf;
+						Func* pFunc;
+						ExecPool* pPool;
+						const Sched* pSched;
+						uint64_t orderHi;
+						Constraints constraints;
+					};
+					ParallelQueryBatchCtx ctx{this, &func, ticket.pPool, &sched, uint64_t(ticket.workOrder) << 32, constraints};
+					SchedParDesc desc{};
+					desc.pCtx = &ctx;
+					desc.itemCount = (uint32_t)m_batches.size();
+					desc.groupSize = m_execGroupSize;
+					desc.execType = ExecType;
+					desc.invoke = [](void* pCtx, uint32_t idxStart, uint32_t idxEnd) {
+						auto& c = *reinterpret_cast<ParallelQueryBatchCtx*>(pCtx);
+						auto* pWld = c.pSelf->m_storage.world();
+						auto lease = detail::exec_worker_acquire(*pWld, *c.pPool, sched_worker_idx(*c.pSched));
+						const ParallelBatchExecState execState{lease.pCtx, c.orderHi, idxStart};
+						run_query_func_runtime(
+								pWld, *c.pFunc, std::span(&c.pSelf->m_batches[idxStart], idxEnd - idxStart), c.constraints, &execState);
+						detail::exec_worker_release(lease);
+					};
+
+					const auto token = sched_par(sched, desc);
+					sched_wait(sched, token);
+					sched_del(sched, token);
+					m_batches.clear();
+
+					unlock(*pWorld);
+					detail::exec_job_end(*pWorld, ticket);
+					commit_cmd_buffer_st(*pWorld);
+					commit_cmd_buffer_mt(*pWorld);
 				}
 
 				template <bool HasFilters, typename Func>
@@ -59382,39 +60234,7 @@ namespace gaia {
 
 					lock(*m_storage.world());
 
-					struct ParallelQueryBatchCtx {
-						QueryImpl* pSelf;
-						Func* pFunc;
-						Constraints constraints;
-					};
-					ParallelQueryBatchCtx ctx{this, &func, constraints};
-					SchedParDesc desc{};
-					desc.pCtx = &ctx;
-					desc.itemCount = (uint32_t)m_batches.size();
-					desc.groupSize = 0;
-					desc.execType = ExecType;
-					desc.invoke = [](void* pCtx, uint32_t idxStart, uint32_t idxEnd) {
-						auto& ctx = *reinterpret_cast<ParallelQueryBatchCtx*>(pCtx);
-						ParallelSlot slot(idxStart);
-						run_query_func_runtime(
-								ctx.pSelf->m_storage.world(), *ctx.pFunc, std::span(&ctx.pSelf->m_batches[idxStart], idxEnd - idxStart),
-								ctx.constraints);
-					};
-
-					{
-						ParallelScope scope(*m_storage.world(), desc.itemCount);
-
-						const auto& sched = world_sched(*m_storage.world());
-						const auto token = sched_par(sched, desc);
-						sched_wait(sched, token);
-						sched_del(sched, token);
-						m_batches.clear();
-
-						unlock(*m_storage.world());
-					}
-
-					commit_cmd_buffer_st(*m_storage.world());
-					commit_cmd_buffer_mt(*m_storage.world());
+					dispatch_parallel_batches_runtime<ExecType>(func, constraints);
 				}
 
 				template <bool HasFilters, typename Func>
@@ -59538,39 +60358,7 @@ namespace gaia {
 
 					lock(*m_storage.world());
 
-					struct ParallelQueryBatchCtx {
-						QueryImpl* pSelf;
-						Func* pFunc;
-						Constraints constraints;
-					};
-					ParallelQueryBatchCtx ctx{this, &func, constraints};
-					SchedParDesc desc{};
-					desc.pCtx = &ctx;
-					desc.itemCount = (uint32_t)m_batches.size();
-					desc.groupSize = 0;
-					desc.execType = ExecType;
-					desc.invoke = [](void* pCtx, uint32_t idxStart, uint32_t idxEnd) {
-						auto& ctx = *reinterpret_cast<ParallelQueryBatchCtx*>(pCtx);
-						ParallelSlot slot(idxStart);
-						run_query_func_runtime(
-								ctx.pSelf->m_storage.world(), *ctx.pFunc, std::span(&ctx.pSelf->m_batches[idxStart], idxEnd - idxStart),
-								ctx.constraints);
-					};
-
-					{
-						ParallelScope scope(*m_storage.world(), desc.itemCount);
-
-						const auto& sched = world_sched(*m_storage.world());
-						const auto token = sched_par(sched, desc);
-						sched_wait(sched, token);
-						sched_del(sched, token);
-						m_batches.clear();
-
-						unlock(*m_storage.world());
-					}
-
-					commit_cmd_buffer_st(*m_storage.world());
-					commit_cmd_buffer_mt(*m_storage.world());
+					dispatch_parallel_batches_runtime<ExecType>(func, constraints);
 				}
 
 				template <bool HasFilters, QueryExecType ExecType, typename Func>
@@ -59607,7 +60395,8 @@ namespace gaia {
 					if (plan.mode == QueryPlanMode::Empty)
 						return;
 
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 					if ((plan.flags & QueryPlanFlag_Filtered) != 0)
 						run_query_runtime_planned<true, ExecType>(queryInfo, plan, constraints, func);
 					else
@@ -59809,7 +60598,8 @@ namespace gaia {
 				template <bool HasFilters, bool HasGroups, typename Func>
 				void run_query_on_chunks_runtime_direct_plain_impl(
 						QueryInfo& queryInfo, const QueryPlan& plan, Constraints constraints, Func& func) {
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 					auto cacheView = queryInfo.cache_archetype_view();
 					lock(*m_storage.world());
@@ -62492,6 +63282,38 @@ namespace gaia {
 				template <typename Func, std::enable_if_t<!detail::is_query_iter_callback_v<Func>, int> = 0>
 				void each(Func func, QueryExecType execType);
 
+				//! Iterates query matches with an iterator or typed callback using explicit execution options
+				//! (execution mode, row constraints, parallel group size, and serial fallback threshold).
+				//! \tparam Func Iterator (`Iter&`) or typed component callback.
+				//! \param func Callable invoked for each match.
+				//! \param desc Execution options.
+				template <typename Func>
+				void each(Func func, QueryExecDesc desc) {
+					struct ExecOptsGuard {
+						QueryImpl& self;
+						uint32_t prevGroup;
+						uint32_t prevMin;
+						ExecOptsGuard(QueryImpl& s, uint32_t g, uint32_t m):
+								self(s), prevGroup(s.m_execGroupSize), prevMin(s.m_execMinParallelEntities) {
+							self.m_execGroupSize = g;
+							self.m_execMinParallelEntities = m;
+						}
+						~ExecOptsGuard() {
+							self.m_execGroupSize = prevGroup;
+							self.m_execMinParallelEntities = prevMin;
+						}
+					} guard(*this, desc.groupSize, desc.minEntitiesForParallel);
+
+					if constexpr (detail::is_query_iter_callback_v<Func>) {
+						each(GAIA_MOV(func), desc.execType, desc.constraints);
+					} else {
+						GAIA_ASSERT(
+								desc.constraints == Constraints::EnabledOnly &&
+								"Typed Query::each(func, QueryExecDesc) currently supports Constraints::EnabledOnly");
+						each(GAIA_MOV(func), desc.execType);
+					}
+				}
+
 				//! Runs a typed callback against an already prepared iterator.
 				//! This is used by higher-level adapters that normalize execution to `Iter&` first and
 				//! then materialize typed arguments on top of the iterator.
@@ -62590,7 +63412,8 @@ namespace gaia {
 				void each_entity_enabled(void* pCtx, void (*func)(void*, Entity)) {
 					auto& queryInfo = fetch();
 					match_all(queryInfo);
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 					if (!queryInfo.has_filters() && m_groupIdSet == 0 && can_use_direct_entity_seed_eval(queryInfo)) {
 						auto& world = *queryInfo.world();
@@ -62678,7 +63501,8 @@ namespace gaia {
 				void collect_entities_enabled(cnt::darray<Entity>& out) {
 					auto& queryInfo = fetch();
 					match_all(queryInfo);
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 					if (!queryInfo.has_filters() && m_groupIdSet == 0 && can_use_direct_entity_seed_eval(queryInfo)) {
 						auto& world = *queryInfo.world();
@@ -64532,7 +65356,8 @@ namespace gaia {
 					return;
 
 				if (boundState.hasWriteArgs)
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 				const bool canSkipProcessCheck =
 						!queryInfo.result_cache_may_need_prefab_filter() && (plan.flags & QueryPlanFlag_BarrierCache) == 0;
@@ -64579,7 +65404,8 @@ namespace gaia {
 				auto boundState = state;
 				bind_typed_sparse_stores(boundState, world, types);
 				if (boundState.hasWriteArgs)
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 				auto execEntity = [&](Entity entity) {
 					invoke_typed_sparse_entity(world, entity, boundState, func, types, std::index_sequence_for<T...>{});
@@ -64642,7 +65468,8 @@ namespace gaia {
 					return;
 
 				if (state.hasWriteArgs)
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 				const bool canSkipProcessCheck =
 						!queryInfo.result_cache_may_need_prefab_filter() && (plan.flags & QueryPlanFlag_BarrierCache) == 0;
@@ -64763,7 +65590,8 @@ namespace gaia {
 					return;
 
 				if (state.hasWriteArgs)
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 				lock(*m_storage.world());
 				Iter it;
@@ -64812,7 +65640,8 @@ namespace gaia {
 					return;
 
 				if (state.hasWriteArgs)
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 
 				GAIA_ASSERT(plan.mode == QueryPlanMode::DirectDense);
 				const bool hasFilters = (plan.flags & QueryPlanFlag_Filtered) != 0;
@@ -65064,8 +65893,18 @@ namespace gaia {
 					}
 				}
 
+				if (state.canUseDirectChunkEval) {
+					TypedDirectChunkRun chunkRun{};
+					chunkRun.pChunk = const_cast<Chunk*>(it.chunk());
+					chunkRun.from = it.row_begin();
+					chunkRun.to = it.row_end();
+					run_typed_direct_chunk_rows(chunkRun, func, state, types);
+					finish_typed_chunk_state(*it.world(), chunkRun.pChunk, chunkRun.from, chunkRun.to, state);
+					return;
+				}
+
 				run_typed_chunk_views(
-						nullptr, it, &func, state.canUseDirectChunkEval, noop_row_done,
+						nullptr, it, &func, false, noop_row_done,
 						&invoke_typed_query_row_erased<
 								Func, std::tuple<decltype(std::declval<Iter&>().template sview_auto<T>())...>, T...>,
 						&invoke_typed_query_row_erased<
@@ -65091,12 +65930,9 @@ namespace gaia {
 				if constexpr (!std::is_same_v<U, Entity>) {
 					auto owner = entity;
 					if (!world.has_direct(owner, state.argIds[index])) {
-						for (auto target: world.as_targets_trav_cache(entity)) {
-							if (world.has_direct(target, state.argIds[index])) {
-								owner = target;
-								break;
-							}
-						}
+						const auto inherited = detail::world_inherited_id_owner(world, entity, state.argIds[index]);
+						if (inherited != EntityBad)
+							owner = inherited;
 					}
 
 					const auto& ec = world.fetch(owner);
@@ -65144,6 +65980,37 @@ namespace gaia {
 					 }
 				 }()),
 				 ...);
+			}
+
+			//! Returns true when every non-Entity typed argument in \a state is stored directly as a dense,
+			//! fragmenting column in every matched batch's chunk (no prefab inheritance, sparse, or non-fragmenting lookup).
+			//! Runs in O(archetypes * argCount) instead of O(entities * argCount).
+			template <typename Batch>
+			GAIA_NODISCARD inline bool batches_have_all_typed_args_direct(
+					const World& world, const TypedQueryExecState& state, std::span<const Batch> batches) {
+				for (uint32_t i = 0; i < state.argCount; ++i) {
+					const auto argId = state.argIds[i];
+					if (argId == EntityBad)
+						continue;
+					if (argId.pair() || world_component_uses_sparse_storage(world, argId) ||
+							world_component_is_non_fragmenting(world, argId))
+						return false;
+				}
+
+				const Archetype* pLastArch = nullptr;
+				for (const auto& batch: batches) {
+					if (batch.pArchetype == pLastArch)
+						continue;
+					pLastArch = batch.pArchetype;
+					for (uint32_t i = 0; i < state.argCount; ++i) {
+						const auto argId = state.argIds[i];
+						if (argId == EntityBad)
+							continue;
+						if (batch.pChunk->find_comp_idx(argId) == BadIndex)
+							return false;
+					}
+				}
+				return true;
 			}
 
 			//! Reads an already-resolved payload without world/cache access or structural writes.
@@ -65238,7 +66105,8 @@ namespace gaia {
 						return {};
 					}
 
-					::gaia::ecs::update_version(*m_worldVersion);
+					if (!frozen(*m_storage.world()))
+						::gaia::ecs::update_version(*m_worldVersion);
 					m_batches.clear();
 
 					if (plan.mode == QueryPlanMode::EntitySeed) {
@@ -65269,10 +66137,18 @@ namespace gaia {
 					else
 						collect_runtime_parallel_batches<false>(queryInfo, plan, Constraints::EnabledOnly);
 
+					// Fast path: when all typed arguments live directly as dense chunk columns on every matched archetype,
+					// skip the O(entities) override scan and per-batch inherited arg bindings completely.
+					const bool allTypedDirect =
+							typedState != nullptr && !m_batches.empty() &&
+							batches_have_all_typed_args_direct(
+									*m_storage.world(), *typedState, std::span<const ChunkBatch>{m_batches.data(), m_batches.size()});
+					auto* effectivePrepareArgs = allTypedDirect ? nullptr : prepareArgs;
+
 					// Missing inherited overrides are rejected for both table and sparse storage.
 					// Preparation may run while sibling jobs already pin chunks, so materializing
 					// overrides here would invalidate their bindings (or reallocate sparse stores).
-					if (typedState != nullptr && typedState->hasInheritedTerms && typedState->hasWriteArgs) {
+					if (!allTypedDirect && typedState != nullptr && typedState->hasInheritedTerms && typedState->hasWriteArgs) {
 						for (const auto& batch: m_batches) {
 							for (uint32_t row = batch.from; row < batch.to; ++row) {
 								const auto entity = batch.pChunk->entity_view()[row];
@@ -65297,22 +66173,22 @@ namespace gaia {
 						case QueryExecType::Default:
 							out = add_parallel_query_job<Callback, IterModeEnabled, QueryExecType::Default>(
 									GAIA_MOV(callback), queryInfo, typedState != nullptr ? typedState->argCount : 0, typedState,
-									prepareArgs);
+									effectivePrepareArgs);
 							break;
 						case QueryExecType::Parallel:
 							out = add_parallel_query_job<Callback, IterModeEnabled, QueryExecType::Parallel>(
 									GAIA_MOV(callback), queryInfo, typedState != nullptr ? typedState->argCount : 0, typedState,
-									prepareArgs);
+									effectivePrepareArgs);
 							break;
 						case QueryExecType::ParallelPerf:
 							out = add_parallel_query_job<Callback, IterModeEnabled, QueryExecType::ParallelPerf>(
 									GAIA_MOV(callback), queryInfo, typedState != nullptr ? typedState->argCount : 0, typedState,
-									prepareArgs);
+									effectivePrepareArgs);
 							break;
 						case QueryExecType::ParallelEff:
 							out = add_parallel_query_job<Callback, IterModeEnabled, QueryExecType::ParallelEff>(
 									GAIA_MOV(callback), queryInfo, typedState != nullptr ? typedState->argCount : 0, typedState,
-									prepareArgs);
+									effectivePrepareArgs);
 							break;
 					}
 					if (status != nullptr)
@@ -67558,6 +68434,18 @@ namespace gaia {
 #if GAIA_SYSTEMS_ENABLED
 namespace gaia {
 	namespace ecs {
+		//! Type-erased pull-mode work binding populated by System_::prepare_work().
+		struct SystemWorkBinding {
+			//! Reusable QueryWork snapshot filled during preparation.
+			QueryWork* pWork = nullptr;
+			//! Non-owning pointer to the system's stored callback object.
+			void* pInvokeCtx = nullptr;
+			//! Worker-safe range invocation callback.
+			void (*runRange)(void* pInvokeCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) = nullptr;
+			//! Query preparation constraints.
+			QueryPrepareDesc prepareDesc{};
+		};
+
 		//! Runtime payload for systems kept outside ECS component storage.
 		//!
 		//! System entities store their stable configuration in the ECS world, while the callable payload lives here so
@@ -67570,21 +68458,32 @@ namespace gaia {
 				//! Run the system immediately and return an empty scheduler job.
 				Immediate,
 				//! Prepare scheduler work and return it without submitting it.
-				DeferredJob
+				DeferredJob,
+				//! Prepare a reusable QueryWork snapshot and worker-safe range invoker for pull execution.
+				PrepareWork
 			};
 
-			//! Type-erased callback used for immediate and deferred system execution.
-			//!
-			//! The callback receives the system's underlying query, execution mode, and requested run mode. Immediate runs
-			//! execute the stored query callback directly and return an empty SchedJob. Deferred runs add a
-			//! scheduler-agnostic job wrapper from the same stored callback object. Per-system user context is stored on the
-			//! query itself and is visible to iterator callbacks through Iter::ctx().
-			//! \see QueryImpl::ctx(void*)
-			//! \see QueryImpl::job(Func, QueryExecType)
-			//! \see Iter::ctx() const
-			using TSystemRunFunc = util::MoveFunc<SchedJob(Query&, QueryExecType, RunMode)>;
+			//! Arguments passed to a system's erased runtime callback.
+			struct RunArgs {
+				//! System's underlying Query instance.
+				Query* pQuery = nullptr;
+				//! Execution mode configured on the system.
+				QueryExecType execType = QueryExecType::Default;
+				//! Requested dispatch path (immediate, deferred job, or pull work).
+				RunMode mode = RunMode::Immediate;
+				//! Optional output receiving preparation status for DeferredJob or PrepareWork.
+				QueryJobStatus* pStatus = nullptr;
+				//! Pull-mode output binding used when mode is RunMode::PrepareWork.
+				SystemWorkBinding* pWorkBinding = nullptr;
+			};
 
-			//! Called when the system runs immediately or is added as deferred scheduler work.
+			//! Type-erased callback used for immediate, deferred, and pull-work system execution.
+			//! \see QueryImpl::ctx(void*)
+			//! \see QueryImpl::job(Func, QueryExecType, QueryJobStatus*)
+			//! \see Iter::ctx() const
+			using TSystemRunFunc = util::MoveFunc<SchedJob(const RunArgs&)>;
+
+			//! Called when the system runs immediately, is added as deferred scheduler work, or prepares pull work.
 			TSystemRunFunc on_each_func;
 		};
 
@@ -67789,6 +68688,8 @@ namespace gaia {
 				World* pWorld = nullptr;
 				//! Pending scheduler jobs in the current phase/system-dependency batch.
 				cnt::darray<PendingSystemJob>* pPending = nullptr;
+				//! Scratch indices of pending jobs that the current system depends on via sched.dep.
+				cnt::darray<uint32_t> depIndices;
 				//! Current scheduling batch key.
 				SystemScheduleItem current{};
 				//! True once \a current has been initialized.
@@ -67819,40 +68720,6 @@ namespace gaia {
 		template <typename T>
 		decltype(auto) world_query_entity_arg_by_id_raw(World& world, Entity entity, Entity id);
 
-		namespace detail {
-			//! Deferred writes from one prepared query run. Queue shape is immutable on workers.
-			struct DeferredQueryJob {
-				//! World against which the thread-local binding is validated.
-				World* world = nullptr;
-				//! Explicit completion owner, or null for an independently finalized job.
-				QueryJobScope* batch = nullptr;
-				//! Coordinator-only preparation-order list, never traversed by workers.
-				DeferredQueryJob* next = nullptr;
-#if GAIA_OBSERVERS_ENABLED
-				//! Component/entity pair recorded for coordinator-side observer delivery.
-				struct OnSet {
-					Entity term;
-					Entity entity;
-				};
-				cnt::darray<cnt::darray<OnSet>> onSet;
-#endif
-				//! Component ids whose sorted-query caches must be invalidated after joining.
-				cnt::darray<cnt::darray<Entity>> sortInv;
-				//! Coalesced component-version writes for one pinned chunk.
-				struct VersionWrite {
-					uint32_t* versions;
-					uint32_t mask;
-					uint32_t version;
-				};
-				//! Each work item normally writes one chunk, stored inline without worker allocation.
-				cnt::darray<cnt::darray_ext<VersionWrite, 1>> versions;
-				//! Private command buffers retained at their high-water slot count for reuse.
-				cnt::darray<CommandBufferST*> commands;
-			};
-			//! Drains nonempty prepared-job effects outside the synchronous fast path.
-			void defer_query_jobs_drain_pending(World& world, DeferredQueryJob* pending);
-		} // namespace detail
-
 		//! Owns entities, components, archetypes, queries, observers, and systems.
 		class GAIA_API World final {
 		public:
@@ -67875,13 +68742,21 @@ namespace gaia {
 			friend struct ComponentSetter;
 			friend void lock(World&);
 			friend void unlock(World&);
-			friend detail::DeferredQueryJob* detail::defer_query_job_begin(World&, uint32_t);
-			friend void detail::defer_query_job_end(World&, detail::DeferredQueryJob*);
-			friend void detail::defer_query_jobs_drain(World&, detail::DeferredQueryJob*);
-			friend void detail::defer_query_jobs_drain_pending(World&, detail::DeferredQueryJob*);
-			friend bool detail::defer_chunk_version(World&, uint32_t*, uint32_t, uint32_t);
+			friend class ExecPool;
+			friend class ExecScope;
 			friend class QueryJobScope;
+			friend class QueryWork;
 			friend class QueryJobBatch;
+			friend class ExecGraph;
+			friend ExecPool& detail::world_default_exec_pool(World&);
+			friend CommandBufferST* detail::defer_query_cmd_buffer(World&);
+			friend bool detail::defer_chunk_version(World&, uint32_t*, uint32_t, uint32_t);
+			friend detail::ExecJobTicket detail::exec_job_begin(World&);
+			friend void detail::exec_job_end(World&, const detail::ExecJobTicket&);
+			friend void detail::exec_drain_world_pending(World&);
+			friend Entity detail::world_inherited_id_owner(const World&, Entity, Entity);
+			friend bool detail::world_has_component_bases(const World&);
+			friend bool detail::world_component_ids_alias(const World&, detail::ComponentIdPair);
 			friend EntityContainer* try_fetch_mut(World&, Entity);
 #if GAIA_USE_SAFE_ENTITY
 			friend void safe_entity_acquire(World&, Entity);
@@ -68495,11 +69370,6 @@ namespace gaia {
 			ComponentCache m_compCache;
 			//! Cache of queries
 			QueryCache m_queryCache;
-			//! Reentrant per-world scratch frames reused by QueryInfo while matching archetypes.
-			//! Each active match() acquires one frame so nested queries don't clobber outer scratch.
-			cnt::darray<QueryMatchScratch*> m_queryMatchScratchStack;
-			//! Number of currently acquired scratch frames.
-			uint32_t m_queryMatchScratchDepth = 0;
 			//! A map of [Query*, Buffer].
 			//! Contains serialization buffers used by queries during their initialization.
 			//! Kept here because it's only necessary for query initialization and would just
@@ -68632,50 +69502,38 @@ namespace gaia {
 			//! Observers
 			ObserverRegistry m_observers;
 
-			//! One deferred `OnSet` notification recorded by a worker thread.
-			struct DeferredOnSet {
-				//! Component or pair id that was written.
-				Entity term;
-				//! Entity the write applied to.
-				Entity entity;
-			};
-
-			//! Notifications recorded while writes run outside the coordinator thread. One queue per
-			//! recording slot so workers never share a container. Drained once the region joins.
-			cnt::darray<cnt::darray<DeferredOnSet>> m_deferredOnSet;
-			//! Greater than zero while writes must record notifications instead of dispatching them.
-			uint32_t m_deferOnSetDepth = 0;
 #endif
-
-			//! One deferred sorted-query invalidation recorded by a worker thread.
-			//!
-			//! Sorted-query invalidation flips the shared `SortEntities` dirty bit on every sorted
-			//! query keyed by the written component. That shared flag is not safe to touch from a
-			//! worker thread, so parallel write regions record which component entities were written
-			//! and the coordinator applies the invalidation once the region joins. Invalidation is
-			//! idempotent, so recording the same entity from several workers is harmless.
-			struct DeferredSortInv {
-				//! Component entity whose version was bumped by a parallel write.
-				Entity entity;
+			//! Command slice stashed across a nested observer lock during commit.
+			struct PendingCmdSlice {
+				uint64_t sortKey;
+				uint32_t seq;
+				CommandBufferST* pCmdBuf;
+				CommandBufferSlice slice;
 			};
 
-			//! Sorted-query invalidations recorded while a parallel region is open. One queue per
-			//! recording slot so workers never share a container. Drained once the region joins.
-			cnt::darray<cnt::darray<DeferredSortInv>> m_deferredSortInv;
-			//! Greater than zero while writes must record sorted invalidations instead of applying them.
-			uint32_t m_deferSortInvDepth = 0;
-
-			//! Scope receiving newly prepared jobs on the coordinator.
-			QueryJobScope* m_queryJobBatch = nullptr;
-			//! Coordinator-owned lifetime count, not an implicit completion boundary.
-			uint32_t m_deferredQueryCount = 0;
-			//! Changes only before the first worker or after the last join, unlike the coordinator count.
-			bool m_deferredQueryActive = false;
-			//! Completed job queues reused on the coordinator and released at World destruction.
-			detail::DeferredQueryJob* m_deferredQueryFree = nullptr;
-			//! Completed jobs retaining all effects until enclosing structural locks are released.
-			detail::DeferredQueryJob* m_deferredQueryPendingHead = nullptr;
-			detail::DeferredQueryJob* m_deferredQueryPendingTail = nullptr;
+			//! Active ExecScope on the coordinator, or null when not inside an explicit scope.
+			ExecScope* m_execScope = nullptr;
+			//! Reusable World-owned ExecPool sized to worker count (lazily allocated).
+			ExecPool* m_pDefaultExecPool = nullptr;
+			//! Active deferred-execution ref count (scopes + unscoped prepared jobs).
+			uint32_t m_deferredExecCount = 0;
+			//! Monotonic preparation order counter for unscoped parallel/prepared jobs.
+			uint32_t m_unscopedWorkOrder = 0;
+			//! Fast-path flag checked on hot write paths; zero TLS access when false.
+			bool m_deferredExecActive = false;
+			//! True while an ExecScope holds a structural freeze on this World.
+			bool m_frozen = false;
+			//! True when completed deferred effects are waiting for an enclosing lock to release.
+			bool m_pendingExecDrain = false;
+			//! Command slices & detached buffers deferred across a nested observer lock.
+			cnt::darray<PendingCmdSlice> m_pendingCmdSlices;
+			cnt::darray<CommandBufferST*> m_pendingCmdBufs;
+			//! Recycled command buffers detached during re-entrant drain.
+			cnt::darray<CommandBufferST*> m_execFreeCmdBufs;
+#if GAIA_ASSERT_ENABLED
+			//! Monotonic structural epoch incremented on cleanup and structural mutations to catch stale QueryWork.
+			uint64_t m_structuralEpoch = 1;
+#endif
 
 #if GAIA_SYSTEMS_ENABLED
 			//! System runtime payload kept outside ECS component storage.
@@ -68694,10 +69552,6 @@ namespace gaia {
 			detail::SystemScheduleScratch m_systemScheduleScratch;
 			//! Scheduler used by ECS parallel query/system runtime paths.
 			Sched m_sched{};
-			//! Scratch entity-visit stamps reused by wildcard relationship traversal helpers.
-			mutable cnt::darray<uint64_t> m_entityVisitStamps;
-			//! Monotonic stamp used with m_entityVisitStamps for O(1) per-call dedup.
-			mutable uint64_t m_entityVisitStamp = 0;
 
 #if GAIA_USE_SAFE_ENTITY
 			//! Depth of chunk operations that can run component destructors, see CompDtorScope.
@@ -76884,6 +77738,51 @@ namespace gaia {
 				}
 			}
 
+			//! Thread-local scratch ring used for relation traversal cache misses while the World is frozen.
+			//! Avoids mutating shared World traversal maps from concurrent reader threads.
+			static cnt::darray<Entity>& frozen_rel_scratch(uint32_t kind) {
+				constexpr uint32_t KindCount = 6;
+				constexpr uint32_t RingSize = 4;
+				GAIA_ASSERT(kind < KindCount);
+				struct Scratch {
+					cnt::darray<Entity> bufs[KindCount][RingSize];
+					uint32_t cursor[KindCount]{};
+				};
+				static thread_local Scratch s;
+				auto& out = s.bufs[kind][(s.cursor[kind]++) & (RingSize - 1U)];
+				out.clear();
+				return out;
+			}
+
+			//! Recursive depth-order computation used on cache miss while the World is frozen.
+			GAIA_NODISCARD uint32_t
+			depth_order_frozen_inter(Entity relation, Entity sourceTarget, cnt::darray_ext<Entity, 32>& visiting) const {
+				const auto key = EntityLookupKey(Pair(relation, sourceTarget));
+				const auto itCache = m_depthOrderCache.find(key);
+				if (itCache != m_depthOrderCache.end()) {
+					GAIA_ASSERT(itCache->second != GroupIdMax && "depth_order requires an acyclic relation graph");
+					return itCache->second;
+				}
+				if (!valid(relation) || !valid(sourceTarget))
+					return 0;
+
+				GAIA_ASSERT(!core::has(visiting, sourceTarget) && "depth_order requires an acyclic relation graph");
+				visiting.push_back(sourceTarget);
+
+				uint32_t depth = 1;
+				targets(sourceTarget, relation, [&](Entity next) {
+					const auto nextDepth = depth_order_frozen_inter(relation, next, visiting);
+					if (nextDepth == 0)
+						return;
+					const auto candidate = nextDepth + 1;
+					if (candidate > depth)
+						depth = candidate;
+				});
+
+				visiting.pop_back();
+				return depth;
+			}
+
 			//! Returns the cached transitive `Is` descendants for a target entity.
 			//! The cache is rebuilt lazily and cleared whenever an `Is` edge changes.
 			//! \param target Base entity whose derived entities are requested.
@@ -76894,7 +77793,7 @@ namespace gaia {
 				if (itCache != m_entityToAsRelationsTravCache.end())
 					return itCache->second;
 
-				auto& cache = m_entityToAsRelationsTravCache[key];
+				auto& cache = m_frozen ? frozen_rel_scratch(0) : m_entityToAsRelationsTravCache[key];
 				const auto it = m_entityToAsRelations.find(key);
 				if (it == m_entityToAsRelations.end())
 					return cache;
@@ -76933,7 +77832,7 @@ namespace gaia {
 				if (itCache != m_entityToAsTargetsTravCache.end())
 					return itCache->second;
 
-				auto& cache = m_entityToAsTargetsTravCache[key];
+				auto& cache = m_frozen ? frozen_rel_scratch(1) : m_entityToAsTargetsTravCache[key];
 				const auto it = m_entityToAsTargets.find(key);
 				if (it == m_entityToAsTargets.end())
 					return cache;
@@ -76973,8 +77872,9 @@ namespace gaia {
 				if (itCache != m_targetsTravCache.end())
 					return itCache->second;
 
-				auto& cache = m_targetsTravCache[key];
-				m_relationCachesPopulated = true;
+				auto& cache = m_frozen ? frozen_rel_scratch(2) : m_targetsTravCache[key];
+				if (!m_frozen)
+					m_relationCachesPopulated = true;
 				if (try_live_record(relation) == nullptr || try_live_record(source) == nullptr)
 					return cache;
 
@@ -77001,8 +77901,9 @@ namespace gaia {
 				if (itCache != m_targetsAllCache.end())
 					return itCache->second;
 
-				auto& cache = m_targetsAllCache[key];
-				m_relationCachesPopulated = true;
+				auto& cache = m_frozen ? frozen_rel_scratch(3) : m_targetsAllCache[key];
+				if (!m_frozen)
+					m_relationCachesPopulated = true;
 				const auto* pEc = try_live_record(source);
 				if (pEc == nullptr)
 					return cache;
@@ -77042,8 +77943,9 @@ namespace gaia {
 				if (itCache != m_sourcesAllCache.end())
 					return itCache->second;
 
-				auto& cache = m_sourcesAllCache[key];
-				m_relationCachesPopulated = true;
+				auto& cache = m_frozen ? frozen_rel_scratch(4) : m_sourcesAllCache[key];
+				if (!m_frozen)
+					m_relationCachesPopulated = true;
 				if (try_live_record(target) == nullptr)
 					return cache;
 
@@ -77149,8 +78051,9 @@ namespace gaia {
 				if (itCache != m_srcBfsTravCache.end())
 					return itCache->second;
 
-				auto& cache = m_srcBfsTravCache[key];
-				m_relationCachesPopulated = true;
+				auto& cache = m_frozen ? frozen_rel_scratch(5) : m_srcBfsTravCache[key];
+				if (!m_frozen)
+					m_relationCachesPopulated = true;
 				if (!valid(relation) || !valid(rootTarget))
 					return cache;
 
@@ -77201,6 +78104,11 @@ namespace gaia {
 
 				if (!valid(relation) || !valid(sourceTarget))
 					return 0;
+
+				if GAIA_UNLIKELY (m_frozen) {
+					cnt::darray_ext<Entity, 32> visiting;
+					return depth_order_frozen_inter(relation, sourceTarget, visiting);
+				}
 
 				// Mark this node as in-flight so cycles trip a debug assert instead of recursing forever.
 				m_relationCachesPopulated = true;
@@ -77550,20 +78458,32 @@ namespace gaia {
 			}
 
 		private:
+			//! Per-thread entity-visit stamp scratch so concurrent wildcard traversals never race on World.
+			struct EntityVisitScratch {
+				cnt::darray<uint64_t> stamps;
+				uint64_t stamp = 0;
+			};
+
+			static EntityVisitScratch& entity_visit_scratch() {
+				static thread_local EntityVisitScratch s;
+				return s;
+			}
+
 			//! Allocates a nonzero stamp for deduplicating one traversal.
 			//! \return Fresh traversal stamp.
 			GAIA_NODISCARD uint64_t next_entity_visit_stamp() const {
-				++m_entityVisitStamp;
-				if (m_entityVisitStamp != 0)
-					return m_entityVisitStamp;
+				auto& scratch = entity_visit_scratch();
+				++scratch.stamp;
+				if (scratch.stamp != 0)
+					return scratch.stamp;
 
-				const auto cnt = (uint32_t)m_entityVisitStamps.size();
+				const auto cnt = (uint32_t)scratch.stamps.size();
 				GAIA_FOR(cnt) {
-					m_entityVisitStamps[i] = 0;
+					scratch.stamps[i] = 0;
 				}
 
-				m_entityVisitStamp = 1;
-				return m_entityVisitStamp;
+				scratch.stamp = 1;
+				return scratch.stamp;
 			}
 
 			//! Marks an entity for the current traversal unless it was already visited.
@@ -77572,10 +78492,11 @@ namespace gaia {
 			//! \return True when this call marked the entity for the first time.
 			GAIA_NODISCARD bool try_mark_entity_visited(Entity entity, uint64_t stamp) const {
 				GAIA_ASSERT(!entity.pair());
-				if (entity.id() >= m_entityVisitStamps.size())
-					m_entityVisitStamps.resize(m_recs.entities.size(), 0, cnt::ResizePolicy::Scale);
+				auto& scratch = entity_visit_scratch();
+				if (entity.id() >= scratch.stamps.size())
+					scratch.stamps.resize(m_recs.entities.size(), 0, cnt::ResizePolicy::Scale);
 
-				auto& slot = m_entityVisitStamps[entity.id()];
+				auto& slot = scratch.stamps[entity.id()];
 				if (slot == stamp)
 					return false;
 
@@ -78141,120 +79062,68 @@ namespace gaia {
 			const ObserverRegistry& observers() const {
 				return m_observers;
 			}
-
-			//! Starts recording `OnSet` notifications instead of dispatching them right away.
-			//! Called by the coordinator before a region whose writes may run on worker threads.
-			//! \param slotCount Number of work items that can record concurrently.
-			void defer_on_set_begin(uint32_t slotCount) {
-				GAIA_ASSERT(m_deferOnSetDepth != (uint32_t)-1);
-				if (m_deferOnSetDepth++ != 0)
-					return;
-
-				// One queue per work item. Items are distributed to threads in disjoint ranges, so a
-				// queue is only ever touched by the single thread processing that item and no
-				// synchronization is needed while the region is open.
-				m_deferredOnSet.resize(slotCount);
-				for (auto& queue: m_deferredOnSet)
-					queue.clear();
-			}
-
-			//! Stops recording `OnSet` notifications and dispatches everything recorded since the
-			//! matching defer_on_set_begin(). Notifications run on the calling thread in work-item
-			//! order, so observers see the same sequence no matter how work was distributed.
-			void defer_on_set_end() {
-				GAIA_ASSERT(m_deferOnSetDepth > 0);
-				if (--m_deferOnSetDepth != 0)
-					return;
-
-				// Observer callbacks may trigger writes of their own. Those are dispatched directly
-				// because the recording region already ended, so move the queues aside before
-				// walking them.
-				auto pending = GAIA_MOV(m_deferredOnSet);
-				m_deferredOnSet = {};
-				for (const auto& queue: pending) {
-					for (const auto& item: queue)
-						world_notify_on_set_entity(*this, item.term, item.entity);
-				}
-			}
-
-			//! Returns whether `OnSet` notifications are currently being recorded.
-			GAIA_NODISCARD bool defer_on_set_active() const {
-				const auto* job = detail::defer_query_job_ref();
-				return (job != nullptr && job->world == this) || m_deferOnSetDepth != 0;
-			}
-
-			//! Records an `OnSet` notification for later dispatch.
-			//! \param slot Work-item slot owned exclusively by the calling thread.
-			//! \param term Component or pair id that was written.
-			//! \param entity Entity the write applied to.
-			void defer_on_set_record(uint32_t slot, Entity term, Entity entity) {
-				auto* job = detail::defer_query_job_ref();
-				if (job != nullptr && job->world == this) {
-					GAIA_ASSERT(slot < job->onSet.size());
-					job->onSet[slot].push_back({term, entity});
-					return;
-				}
-
-				GAIA_ASSERT(slot < m_deferredOnSet.size());
-				m_deferredOnSet[slot].push_back({term, entity});
-			}
-
 #endif
 
-			//! Starts recording sorted-query invalidations instead of applying them right away.
-			//! Called by the coordinator before a region whose writes may run on worker threads.
-			//! \param slotCount Number of work items that can record concurrently.
-			void defer_sort_inv_begin(uint32_t slotCount) {
-				GAIA_ASSERT(m_deferSortInvDepth != (uint32_t)-1);
-				if (m_deferSortInvDepth++ != 0)
-					return;
-
-				// One queue per work item. Items are distributed to threads in disjoint ranges, so a
-				// queue is only ever touched by the single thread processing that item and no
-				// synchronization is needed while the region is open.
-				m_deferredSortInv.resize(slotCount);
-				for (auto& queue: m_deferredSortInv)
-					queue.clear();
+			//! Returns true while deferred parallel or prepared-job recording is active on this world.
+			//! \return True when deferred writes/commands are routed into an ExecPool.
+			GAIA_NODISCARD bool deferred_exec_active() const {
+				return m_deferredExecActive;
 			}
 
-			//! Stops recording sorted-query invalidations and applies everything recorded since the
-			//! matching defer_sort_inv_begin(). Invalidation runs on the calling thread, which is the
-			//! coordinator once the parallel region joins.
-			void defer_sort_inv_end() {
-				GAIA_ASSERT(m_deferSortInvDepth > 0);
-				if (--m_deferSortInvDepth != 0)
-					return;
+			//! Returns true while an ExecScope holds a multi-threaded read-only freeze on this world.
+			//!
+			//! Unlike locked() — which is a single-threaded structural-mutation guard that still updates
+			//! World/QueryInfo bookkeeping caches — frozen() additionally freezes shared internal caches
+			//! and counters so multiple worker threads can safely read, run disjoint retained queries,
+			//! invoke uquery(), and traverse relations concurrently without data races.
+			//! A frozen world is always locked(), but a locked world is not necessarily frozen().
+			//! \return True while an ExecScope freeze is active on this world.
+			//! \see locked()
+			//! \see ExecScope
+			//! \see sync_queries()
+			GAIA_NODISCARD bool frozen() const {
+				return m_frozen;
+			}
 
-				// The coordinator may itself write during apply (e.g. through nested queries), so move
-				// the queue aside before walking it, matching the observer path.
-				auto pending = GAIA_MOV(m_deferredSortInv);
-				m_deferredSortInv = {};
-				for (const auto& queue: pending) {
-					for (const auto& item: queue)
-						invalidate_sorted_queries_for_entity(item.entity);
+#if GAIA_ASSERT_ENABLED
+			//! \cond INTERNAL
+			//! Returns true in debug builds when this world is frozen and the calling thread is not the coordinator.
+			//! \return True when called from a worker thread while frozen.
+			GAIA_NODISCARD bool frozen_on_worker() const {
+				return m_frozen && std::this_thread::get_id() != m_lockOwner.load(std::memory_order_acquire);
+			}
+			//! \endcond
+#endif
+
+#if GAIA_ASSERT_ENABLED
+			//! \cond INTERNAL
+			//! Returns the monotonic structural epoch used by debug builds to validate QueryWork snapshots.
+			//! \return Current structural mutation epoch.
+			GAIA_NODISCARD uint64_t structural_epoch() const {
+				return m_structuralEpoch;
+			}
+			//! \endcond
+#endif
+
+			//! Refreshes all dirty non-variable cached queries (including grouping and archetype cache links)
+			//! on the coordinator so those queries are completely read-only inside an ExecScope.
+			//! \warning Must be called on the coordinator thread while the world is not frozen.
+			//! \see ExecScope
+			//! \see ExecScopeDesc::syncQueries
+			void sync_queries() {
+				GAIA_ASSERT(!m_frozen);
+				const std::span<const Archetype*> allArchetypes{(const Archetype**)m_archetypes.data(), m_archetypes.size()};
+				const ArchetypeId lastArchetypeId = m_nextArchetypeId - 1;
+				const cnt::sarray<Entity, MaxVarCnt> emptyVars{};
+				for (auto& queryInfo: m_queryCache) {
+					if (!queryInfo.ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasVariableTerms)) {
+						queryInfo.ensure_matches(
+								m_entityToArchetypeMap, allArchetypes, m_entityToArchetypeMapVersions, lastArchetypeId, emptyVars, 0);
+						if (queryInfo.ctx().data.groupBy != EntityBad)
+							queryInfo.ensure_group_data(true);
+						m_queryCache.sync_archetype_cache(queryInfo);
+					}
 				}
-			}
-
-			//! Returns whether sorted-query invalidations are currently being recorded.
-			//! \return True while deferred sorted-query invalidation is active.
-			GAIA_NODISCARD bool defer_sort_inv_active() const {
-				const auto* job = detail::defer_query_job_ref();
-				return (job != nullptr && job->world == this) || m_deferSortInvDepth != 0;
-			}
-
-			//! Records a sorted-query invalidation for later application.
-			//! \param slot Work-item slot owned exclusively by the calling thread.
-			//! \param entity Component entity whose version was bumped by a write.
-			void defer_sort_inv_record(uint32_t slot, Entity entity) {
-				auto* job = detail::defer_query_job_ref();
-				if (job != nullptr && job->world == this) {
-					GAIA_ASSERT(slot < job->sortInv.size());
-					job->sortInv[slot].push_back(entity);
-					return;
-				}
-
-				GAIA_ASSERT(slot < m_deferredSortInv.size());
-				m_deferredSortInv[slot].push_back({entity});
 			}
 
 			//----------------------------------------------------------------------
@@ -78801,13 +79670,12 @@ namespace gaia {
 
 				// Clear caches
 				{
+#if GAIA_ASSERT_ENABLED
+					++m_structuralEpoch;
+#endif
 					m_entityToArchetypeMap = {};
 					m_entityToArchetypeMapVersions = {};
 					m_queryCache.clear();
-					for (auto* pScratch: m_queryMatchScratchStack)
-						delete pScratch;
-					m_queryMatchScratchStack = {};
-					m_queryMatchScratchDepth = 0;
 					m_querySerMap = {};
 					m_nextQuerySerId = 0;
 				}
@@ -78938,6 +79806,11 @@ namespace gaia {
 			//!          That includes two threads calling Query::each() even on disjoint queries.
 			//!          Assert builds abort when a second thread enters while the lock is held.
 			void lock() {
+				// While an ExecScope holds the structural freeze, nested lock/unlock from concurrent
+				// read-only / disjoint queries are no-ops (m_structuralChangesLocked is already >= 1).
+				if GAIA_UNLIKELY (m_frozen)
+					return;
+
 #if GAIA_ASSERT_ENABLED
 				const auto me = std::this_thread::get_id();
 				auto owner = m_lockOwner.load(std::memory_order_acquire);
@@ -78970,6 +79843,9 @@ namespace gaia {
 			//! While locked, no new entities or components can be added or removed.
 			//! While locked, no entities can be enabled or disabled.
 			void unlock() {
+				if GAIA_UNLIKELY (m_frozen)
+					return;
+
 #if GAIA_ASSERT_ENABLED
 				const auto me = std::this_thread::get_id();
 				const auto owner = m_lockOwner.load(std::memory_order_acquire);
@@ -83618,21 +84494,19 @@ namespace gaia {
 			void done() {
 				cleanup_inter();
 
-				GAIA_ASSERT(m_deferredQueryCount == 0);
-				if (m_deferredQueryPendingHead != nullptr) {
-					m_deferredQueryPendingTail->next = m_deferredQueryFree;
-					m_deferredQueryFree = m_deferredQueryPendingHead;
-					m_deferredQueryPendingHead = m_deferredQueryPendingTail = nullptr;
+				GAIA_ASSERT(m_deferredExecCount == 0);
+				m_pendingCmdSlices.clear();
+				for (auto* pBuf: m_pendingCmdBufs) {
+					if (pBuf != nullptr)
+						cmd_buffer_destroy(*pBuf);
 				}
-
-				while (m_deferredQueryFree != nullptr) {
-					auto* job = m_deferredQueryFree;
-					m_deferredQueryFree = job->next;
-					for (auto* buffer: job->commands)
-						if (buffer != nullptr)
-							cmd_buffer_destroy(*buffer);
-					delete job;
+				m_pendingCmdBufs.clear();
+				for (auto* pBuf: m_execFreeCmdBufs) {
+					if (pBuf != nullptr)
+						cmd_buffer_destroy(*pBuf);
 				}
+				m_execFreeCmdBufs.clear();
+				detail::exec_pool_destroy(m_pDefaultExecPool);
 
 #if GAIA_ECS_CHUNK_ALLOCATOR
 				ChunkAllocator::get().flush();
@@ -83644,6 +84518,9 @@ namespace gaia {
 			//! \param entity Entity
 			void assign_entity(Entity entity, Archetype& archetype) {
 				GAIA_ASSERT(!entity.pair());
+#if GAIA_ASSERT_ENABLED
+				++m_structuralEpoch;
+#endif
 
 				auto* pChunk = archetype.foc_free_chunk();
 				store_entity(m_recs.entities[entity.id()], entity, &archetype, pChunk);
@@ -83822,12 +84699,52 @@ namespace gaia {
 				del_empty_archetypes();
 			}
 
+		private:
+			static constexpr QueryId FrozenQuerySerBit = 0x80000000U;
+
+			struct FrozenQuerySerEntry {
+				QueryId id = QueryIdBad;
+				QuerySerBuffer buffer;
+			};
+
+			struct FrozenQuerySerStore {
+				cnt::darray<FrozenQuerySerEntry> entries;
+				uint32_t nextId = 0;
+			};
+
+			static FrozenQuerySerStore& frozen_query_ser_store() {
+				static thread_local FrozenQuerySerStore s;
+				return s;
+			}
+
 		public:
 			//! Returns the temporary serialization buffer used while building a query.
 			//! A fresh query id is allocated lazily when \a serId is QueryIdBad.
+			//! While frozen (inside an ExecScope), uses thread-local storage so concurrent uquery()
+			//! builders never contend or race on World::m_querySerMap.
 			//! \param serId Query serialization id
 			//! \return Serialization buffer associated with \a serId.
 			QuerySerBuffer& query_buffer(QueryId& serId) {
+				const bool useFrozenStore = (serId == QueryIdBad) ? m_frozen : ((serId & FrozenQuerySerBit) != 0);
+				if GAIA_UNLIKELY (useFrozenStore) {
+					auto& store = frozen_query_ser_store();
+					if GAIA_UNLIKELY (serId == QueryIdBad) {
+						uint32_t next = (++store.nextId) & ~FrozenQuerySerBit;
+						if (next == 0)
+							next = 1;
+						const QueryId cand = next | FrozenQuerySerBit;
+						serId = cand;
+						store.entries.push_back({cand, {}});
+						return store.entries.back().buffer;
+					}
+					for (auto& entry: store.entries) {
+						if (entry.id == serId)
+							return entry.buffer;
+					}
+					store.entries.push_back({serId, {}});
+					return store.entries.back().buffer;
+				}
+
 				// No serialization id set on the query, try creating a new record
 				if GAIA_UNLIKELY (serId == QueryIdBad) {
 #if GAIA_ASSERT_ENABLED
@@ -83842,8 +84759,9 @@ namespace gaia {
 #endif
 
 						serId = ++m_nextQuerySerId;
-						// Make sure we do not overflow
-						GAIA_ASSERT(serId != 0);
+						// Make sure we do not overflow into the frozen-thread-local bit
+						if GAIA_UNLIKELY ((serId & FrozenQuerySerBit) != 0 || serId == 0)
+							serId = m_nextQuerySerId = 1;
 
 						// If the id is already found, try again.
 						// Note, this is essentially never going to repeat. We would have to prepare millions if
@@ -83862,6 +84780,20 @@ namespace gaia {
 			//! Releases the temporary serialization buffer associated with \a serId.
 			//! \param serId Query serialization id reset to QueryIdBad on return.
 			void query_buffer_reset(QueryId& serId) {
+				if GAIA_UNLIKELY (serId != QueryIdBad && (serId & FrozenQuerySerBit) != 0) {
+					auto& store = frozen_query_ser_store();
+					for (uint32_t i = 0; i < store.entries.size(); ++i) {
+						if (store.entries[i].id == serId) {
+							if (i + 1 < store.entries.size())
+								store.entries[i] = GAIA_MOV(store.entries.back());
+							store.entries.pop_back();
+							break;
+						}
+					}
+					serId = QueryIdBad;
+					return;
+				}
+
 				auto it = m_querySerMap.find(serId);
 				if (it == m_querySerMap.end())
 					return;
@@ -84290,6 +85222,16 @@ namespace gaia {
 		GAIA_NODISCARD inline bool locked(const World& world) {
 			return world.locked();
 		}
+		GAIA_NODISCARD inline bool frozen(const World& world) {
+			return world.frozen();
+		}
+#if GAIA_ASSERT_ENABLED
+		namespace detail {
+			GAIA_NODISCARD inline bool frozen_on_worker(const World& world) {
+				return world.frozen_on_worker();
+			}
+		} // namespace detail
+#endif
 
 		// CommandBuffer API
 
@@ -84306,7 +85248,7 @@ namespace gaia {
 		inline void commit_cmd_buffer_st(World& world) {
 			if (world.locked())
 				return;
-			detail::defer_query_jobs_drain(world, nullptr);
+			detail::exec_drain_world_pending(world);
 			cmd_buffer_commit(world.cmd_buffer_st());
 		}
 
@@ -86606,7 +87548,11 @@ namespace gaia {
 				if (pRuntime == nullptr || !pRuntime->on_each_func)
 					return;
 
-				static_cast<void>(pRuntime->on_each_func(query, execType, SystemRuntimeData::RunMode::Immediate));
+				SystemRuntimeData::RunArgs args{};
+				args.pQuery = &query;
+				args.execType = execType;
+				args.mode = SystemRuntimeData::RunMode::Immediate;
+				static_cast<void>(pRuntime->on_each_func(args));
 			}
 
 			//! Returns the job handle associated with the system.
@@ -86637,17 +87583,51 @@ namespace gaia {
 			//! The returned wrapper is backed by the system's underlying query and the world's scheduler descriptor. Unlike
 			//! job_handle(World&), this path can expose the query's own parallel-for child work to external schedulers.
 			//! \param world World that owns the system runtime data.
+			//! \param pStatus Optional output receiving the underlying query-job preparation status.
 			//! \return Deferred scheduler job for this system execution, or an empty job when no callback is registered.
 			//! \warning The world, system, query cache, and callback payload must outlive the returned job.
-			//! \see QueryImpl::job(Func, QueryExecType)
+			//! \see QueryImpl::job(Func, QueryExecType, QueryJobStatus*)
 			//! \see SchedJob
-			GAIA_NODISCARD SchedJob job(World& world) {
+			GAIA_NODISCARD SchedJob job(World& world, QueryJobStatus* pStatus = nullptr) {
+				auto* pRuntime = world.systems().data_try(entity);
+				GAIA_ASSERT(pRuntime != nullptr);
+				if (pRuntime == nullptr || !pRuntime->on_each_func) {
+					if (pStatus != nullptr)
+						*pStatus = QueryJobStatus::Empty;
+					return {};
+				}
+
+				SystemRuntimeData::RunArgs args{};
+				args.pQuery = &query;
+				args.execType = execType;
+				args.mode = SystemRuntimeData::RunMode::DeferredJob;
+				args.pStatus = pStatus;
+				return pRuntime->on_each_func(args);
+			}
+
+			//! Prepares this system's underlying query into a reusable QueryWork snapshot for external pull schedulers.
+			//! \param world World that owns the system runtime data.
+			//! \param binding Output work binding containing the target QueryWork and preparation constraints.
+			//! \return Preparation status (Ready, Empty, or error status).
+			GAIA_NODISCARD QueryJobStatus prepare_work(World& world, SystemWorkBinding& binding) {
+				GAIA_ASSERT(binding.pWork != nullptr);
+				binding.pInvokeCtx = nullptr;
+				binding.runRange = nullptr;
+
 				auto* pRuntime = world.systems().data_try(entity);
 				GAIA_ASSERT(pRuntime != nullptr);
 				if (pRuntime == nullptr || !pRuntime->on_each_func)
-					return {};
+					return QueryJobStatus::Empty;
 
-				return pRuntime->on_each_func(query, execType, SystemRuntimeData::RunMode::DeferredJob);
+				QueryJobStatus status = QueryJobStatus::Empty;
+				SystemRuntimeData::RunArgs args{};
+				args.pQuery = &query;
+				args.execType = execType;
+				args.mode = SystemRuntimeData::RunMode::PrepareWork;
+				args.pStatus = &status;
+				args.pWorkBinding = &binding;
+				static_cast<void>(pRuntime->on_each_func(args));
+				return status;
 			}
 
 			//! Disables automatic System_ serialization.
@@ -87107,6 +88087,16 @@ namespace gaia {
 				data().query.main_thread(required);
 				return *this;
 			}
+
+			//! Marks whether this system emits structural commands that must commit before conflicting successors prepare.
+			//! \param required True when conflicting successors require a visibility boundary after this system.
+			//! \return Self reference.
+			//! \see QueryImpl::structural(bool)
+			SystemBuilder& structural(bool required = true) {
+				validate();
+				data().query.structural(required);
+				return *this;
+			}
 			//! \}
 
 			//! \name System access declarations
@@ -87175,12 +88165,25 @@ namespace gaia {
 				validate();
 
 				auto& runtime = runtime_data();
-				runtime.on_each_func = [func](Query& query, QueryExecType execType, SystemRuntimeData::RunMode mode) mutable {
-					if (mode == SystemRuntimeData::RunMode::DeferredJob)
-						return query.job(func, execType);
+				runtime.on_each_func = [func](const SystemRuntimeData::RunArgs& args) mutable {
+					auto& query = *args.pQuery;
+					if (args.mode == SystemRuntimeData::RunMode::DeferredJob)
+						return query.job(func, args.execType, args.pStatus);
+
+					if (args.mode == SystemRuntimeData::RunMode::PrepareWork) {
+						auto& binding = *args.pWorkBinding;
+						const auto status = detail::system_prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
+						if (args.pStatus != nullptr)
+							*args.pStatus = status;
+						binding.pInvokeCtx = static_cast<void*>(&func);
+						binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
+							detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
+						};
+						return SchedJob{};
+					}
 
 					query.each_runtime_erased(
-							execType, static_cast<void*>(&func), &detail::QueryImpl::template invoke_runtime_iter<Func, Iter>,
+							args.execType, static_cast<void*>(&func), &detail::QueryImpl::template invoke_runtime_iter<Func, Iter>,
 							Constraints::EnabledOnly);
 					return SchedJob{};
 				};
@@ -87215,13 +88218,14 @@ namespace gaia {
 			//!
 			//! The returned wrapper uses the system's underlying query. Parallel systems therefore add query child work
 			//! directly instead of wrapping a blocking exec() call.
+			//! \param pStatus Optional output receiving the underlying query-job preparation status.
 			//! \return Deferred scheduler job for this system execution.
 			//! \warning The world, system, and callback payload must outlive the returned job.
-			//! \see QueryImpl::job(Func, QueryExecType)
+			//! \see QueryImpl::job(Func, QueryExecType, QueryJobStatus*)
 			//! \see SchedJob
-			GAIA_NODISCARD SchedJob job() {
+			GAIA_NODISCARD SchedJob job(QueryJobStatus* pStatus = nullptr) {
 				auto& ctx = data();
-				return ctx.job(m_world);
+				return ctx.job(m_world, pStatus);
 			}
 
 			//! Returns the active job handle for systems scheduled through Gaia-ECS jobs.
@@ -87415,21 +88419,46 @@ namespace gaia {
 			const bool needsTypedEntityAccess =
 					execState.hasInheritedTerms || typed_query_arg_list_uses_sparse_storage_v<InputArgs>;
 			if (needsTypedEntityAccess) {
-				runtime.on_each_func = [func, execState,
-																ops](Query& query, QueryExecType execType, SystemRuntimeData::RunMode mode) mutable {
-					if (mode == SystemRuntimeData::RunMode::DeferredJob)
-						return query.job(func, execType);
+				runtime.on_each_func = [func, execState, ops](const SystemRuntimeData::RunArgs& args) mutable {
+					auto& query = *args.pQuery;
+					if (args.mode == SystemRuntimeData::RunMode::DeferredJob)
+						return query.job(func, args.execType, args.pStatus);
 
-					query.each_typed_erased(execType, &func, execState, ops);
+					if (args.mode == SystemRuntimeData::RunMode::PrepareWork) {
+						auto& binding = *args.pWorkBinding;
+						const auto status = detail::system_prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
+						if (args.pStatus != nullptr)
+							*args.pStatus = status;
+						binding.pInvokeCtx = static_cast<void*>(&func);
+						binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
+							detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
+						};
+						return SchedJob{};
+					}
+
+					query.each_typed_erased(args.execType, &func, execState, ops);
 					return SchedJob{};
 				};
 			} else {
-				runtime.on_each_func = [func, execState, runDirectFastChunk, runMappedChunk](
-																	 Query& query, QueryExecType execType, SystemRuntimeData::RunMode mode) mutable {
-					if (mode == SystemRuntimeData::RunMode::DeferredJob)
-						return query.job(func, execType);
+				runtime.on_each_func = [func, execState, runDirectFastChunk,
+																runMappedChunk](const SystemRuntimeData::RunArgs& args) mutable {
+					auto& query = *args.pQuery;
+					if (args.mode == SystemRuntimeData::RunMode::DeferredJob)
+						return query.job(func, args.execType, args.pStatus);
 
-					query.each_iter_erased(execType, &func, execState, runDirectFastChunk, runMappedChunk);
+					if (args.mode == SystemRuntimeData::RunMode::PrepareWork) {
+						auto& binding = *args.pWorkBinding;
+						const auto status = detail::system_prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
+						if (args.pStatus != nullptr)
+							*args.pStatus = status;
+						binding.pInvokeCtx = static_cast<void*>(&func);
+						binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
+							detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
+						};
+						return SchedJob{};
+					}
+
+					query.each_iter_erased(args.execType, &func, execState, runDirectFastChunk, runMappedChunk);
 					return SchedJob{};
 				};
 			}
@@ -91548,19 +92577,30 @@ namespace gaia {
 				if (!system_exec_uses_scheduler(sys.execType) || sys.query.main_thread_required())
 					return false;
 
-				// Dependencies on conflicting jobs must complete before matching, not only before execution.
-				for (const auto& pendingJob: pending) {
-					auto prevSs = world.acc_mut(pendingJob.entity);
+				// Visibility conflicts (structural mutations, changed() filters, unmatched custom writes) require the
+				// earlier batch to commit before this system prepares. Payload-only conflicts stay in the same ExecScope
+				// and are ordered through sched.dep so independent systems continue to overlap.
+				ctx.depIndices.clear();
+				for (uint32_t i = 0; i < pending.size(); ++i) {
+					auto prevSs = world.acc_mut(pending[i].entity);
 					auto& prevSys = prevSs.smut<ecs::System_>();
-					if (!prevSys.query.can_run_parallel(sys.query))
+					if (prevSys.query.conflicts_for_visibility(sys.query))
 						return false;
+					if (prevSys.query.conflicts_with(sys.query))
+						ctx.depIndices.push_back(i);
 				}
 
 				ctx.current = item;
 				ctx.hasCurrent = true;
-				auto job = sys.job(world);
-				if (job.valid())
+				QueryJobStatus status = QueryJobStatus::Ready;
+				auto job = sys.job(world, &status);
+				if (job.valid()) {
+					for (const uint32_t depIdx: ctx.depIndices)
+						job.dep(pending[depIdx].job);
 					pending.emplace_back(systemEntity, GAIA_MOV(job));
+				} else {
+					GAIA_ASSERT(status == QueryJobStatus::Empty || status == QueryJobStatus::Ready);
+				}
 
 				return true;
 			}
@@ -91776,223 +92816,58 @@ namespace gaia {
 			});
 		}
 
-		//! Acquires temporary scratch storage used during query matching.
-		//! \param world World providing the scratch stack.
-		//! \return Scratch storage reference.
-		inline QueryMatchScratch& query_match_scratch_acquire(World& world) {
-			if (world.m_queryMatchScratchDepth == world.m_queryMatchScratchStack.size())
-				world.m_queryMatchScratchStack.push_back(new QueryMatchScratch());
+		namespace detail {
+			struct ThreadQueryMatchScratch {
+				cnt::darray<QueryMatchScratch*> stack;
+				uint32_t depth = 0;
 
-			auto& scratch = *world.m_queryMatchScratchStack[world.m_queryMatchScratchDepth++];
+				~ThreadQueryMatchScratch() {
+					for (auto* pScratch: stack) {
+						if (pScratch != nullptr) {
+							pScratch->~QueryMatchScratch();
+							mem::AllocHelper::free(pScratch);
+						}
+					}
+				}
+			};
+
+			inline ThreadQueryMatchScratch& thread_query_match_scratch() {
+				static thread_local ThreadQueryMatchScratch s;
+				return s;
+			}
+		} // namespace detail
+
+		//! Acquires temporary scratch storage used during query matching.
+		//! Stored thread-locally so concurrent uquery() and disjoint query matching never race on World.
+		//! Allocates via AllocHelper rather than SmallBlockAllocator so thread-local scratch neither holds
+		//! SmallBlockAllocator pages across World lifetimes nor depends on SmallBlockAllocator at thread exit.
+		//! \param world Owning world (unused; kept for signature compatibility).
+		//! \return Scratch storage reference.
+		inline QueryMatchScratch& query_match_scratch_acquire([[maybe_unused]] World& world) {
+			auto& tls = detail::thread_query_match_scratch();
+			if (tls.depth == tls.stack.size()) {
+				auto* pScratch = mem::AllocHelper::alloc<QueryMatchScratch>(1);
+				::new (pScratch) QueryMatchScratch();
+				tls.stack.push_back(pScratch);
+			}
+
+			auto& scratch = *tls.stack[tls.depth++];
 			scratch.clear_temporary_matches();
 			return scratch;
 		}
 
 		//! Releases previously acquired query-match scratch storage.
-		//! \param world World providing the scratch stack.
+		//! \param world Owning world (unused; kept for signature compatibility).
 		//! \param keepStamps Whether stamp buffers should be preserved.
-		inline void query_match_scratch_release(World& world, bool keepStamps) {
-			GAIA_ASSERT(world.m_queryMatchScratchDepth > 0);
-			auto& scratch = *world.m_queryMatchScratchStack[--world.m_queryMatchScratchDepth];
+		inline void query_match_scratch_release([[maybe_unused]] World& world, bool keepStamps) {
+			auto& tls = detail::thread_query_match_scratch();
+			GAIA_ASSERT(tls.depth > 0);
+			auto& scratch = *tls.stack[--tls.depth];
 			if (keepStamps)
 				scratch.clear_temporary_matches_keep_stamps();
 			else
 				scratch.clear_temporary_matches();
 		}
-
-		inline QueryJobScope::QueryJobScope(World& world): m_world(&world) {
-			GAIA_ASSERT(world.m_queryJobBatch == nullptr);
-			world.lock();
-			world.m_queryJobBatch = this;
-		}
-
-		inline QueryJobScope::~QueryJobScope() {
-			const bool completed = finish();
-			GAIA_ASSERT(completed);
-			(void)completed;
-		}
-
-		inline bool QueryJobScope::finish() {
-			if (m_world == nullptr)
-				return true;
-			if (m_pending != 0)
-				return false;
-
-			auto& world = *m_world;
-			GAIA_ASSERT(world.m_queryJobBatch == this);
-			world.m_queryJobBatch = nullptr;
-			m_world = nullptr;
-			world.unlock();
-
-			// Unbind before callbacks so observers can open their own execution batch.
-			detail::defer_query_jobs_drain(world, m_head);
-			m_head = m_tail = nullptr;
-			commit_cmd_buffer_st(world);
-			commit_cmd_buffer_mt(world);
-			return true;
-		}
-
-		namespace detail {
-			inline DeferredQueryJob* defer_query_job_begin(World& world, uint32_t itemCount) {
-				auto* job = world.m_deferredQueryFree;
-				if (job != nullptr)
-					world.m_deferredQueryFree = job->next;
-				else
-					job = new DeferredQueryJob();
-
-				job->next = nullptr;
-				job->versions.resize(itemCount);
-				if (job->commands.size() < itemCount)
-					job->commands.resize(itemCount, nullptr);
-				job->world = &world;
-				job->sortInv.resize(itemCount);
-#if GAIA_OBSERVERS_ENABLED
-				job->onSet.resize(itemCount);
-#endif
-
-				job->batch = world.m_queryJobBatch;
-				if (auto* batch = job->batch) {
-					if (batch->m_tail != nullptr)
-						batch->m_tail->next = job;
-					else
-						batch->m_head = job;
-					batch->m_tail = job;
-					++batch->m_pending;
-				}
-
-				if (world.m_deferredQueryCount++ == 0)
-					world.m_deferredQueryActive = true;
-
-				return job;
-			}
-
-			inline bool defer_chunk_version(World& world, uint32_t* versions, uint32_t component, uint32_t version) {
-				// Ordinary serial writes avoid thread-local access entirely.
-				if (!world.m_deferredQueryActive)
-					return false;
-
-				const auto& context = defer_context_ref();
-				auto* job = context.job;
-				if (job == nullptr || job->world != &world)
-					return false;
-
-				GAIA_ASSERT(component < ChunkHeader::MAX_COMPONENTS);
-				const auto slot = context.slot;
-				GAIA_ASSERT(slot < job->versions.size());
-
-				auto& queue = job->versions[slot];
-				if (!queue.empty() && queue.back().versions == versions)
-					queue.back().mask |= uint32_t(1) << component;
-				else
-					queue.push_back({versions, uint32_t(1) << component, version});
-
-				return true;
-			}
-
-			inline void defer_query_job_end(World& world, DeferredQueryJob* job) {
-				GAIA_ASSERT(world.m_deferredQueryCount != 0);
-				if (--world.m_deferredQueryCount == 0)
-					world.m_deferredQueryActive = false;
-
-				if (job->batch != nullptr) {
-					GAIA_ASSERT(job->batch->m_pending != 0);
-					--job->batch->m_pending;
-					return;
-				}
-
-				defer_query_jobs_drain(world, job);
-			}
-
-			inline CommandBufferST* defer_query_cmd_buffer(World& world) {
-				const auto& context = defer_context_ref();
-				auto* job = context.job;
-				if (job == nullptr || job->world != &world)
-					return nullptr;
-				GAIA_ASSERT(context.slot < job->commands.size());
-				auto*& buffer = job->commands[context.slot];
-				if (buffer == nullptr)
-					buffer = cmd_buffer_st_create(world);
-				return buffer;
-			}
-
-			//! Keeps ordinary synchronous commits out of the deferred-effect drain machinery.
-			inline void defer_query_jobs_drain(World& world, DeferredQueryJob* pending) {
-				if (pending == nullptr && world.m_deferredQueryPendingHead == nullptr)
-					return;
-				defer_query_jobs_drain_pending(world, pending);
-			}
-
-			inline void defer_query_jobs_drain_pending(World& world, DeferredQueryJob* pending) {
-				// Observers can read sibling payloads, so every effect waits for stable storage.
-				if (world.locked()) {
-					if (pending != nullptr) {
-						if (world.m_deferredQueryPendingTail != nullptr)
-							world.m_deferredQueryPendingTail->next = pending;
-						else
-							world.m_deferredQueryPendingHead = pending;
-						for (auto* job = pending; job != nullptr; job = job->next)
-							world.m_deferredQueryPendingTail = job;
-					}
-					return;
-				}
-				if (world.m_deferredQueryPendingHead != nullptr) {
-					world.m_deferredQueryPendingTail->next = pending;
-					pending = world.m_deferredQueryPendingHead;
-					world.m_deferredQueryPendingHead = world.m_deferredQueryPendingTail = nullptr;
-				}
-				// Publish every version before observers evaluate changed filters.
-				for (auto* job = pending; job != nullptr; job = job->next) {
-					for (auto& queue: job->versions) {
-						for (const auto& item: queue) {
-							for (auto mask = item.mask; mask != 0; mask &= mask - 1)
-								item.versions[GAIA_CLZ(mask) + 1] = item.version;
-						}
-						queue.clear();
-					}
-				}
-
-				// Invalidate every sibling before any observer can execute a sorted query.
-				for (auto* job = pending; job != nullptr; job = job->next) {
-					for (const auto& queue: job->sortInv) {
-						for (auto entity: queue)
-							world_invalidate_sorted_queries_for_entity(world, entity);
-					}
-				}
-
-				for (auto* job = pending; job != nullptr; job = job->next) {
-#if GAIA_OBSERVERS_ENABLED
-					for (const auto& queue: job->onSet) {
-						for (const auto& item: queue)
-							world_notify_on_set_entity(world, item.term, item.entity);
-					}
-#endif
-
-					for (auto& queue: job->sortInv)
-						queue.clear();
-
-#if GAIA_OBSERVERS_ENABLED
-					for (auto& queue: job->onSet)
-						queue.clear();
-#endif
-				}
-
-				// Observer callbacks may prepare new work and pin storage again.
-				if (world.locked()) {
-					defer_query_jobs_drain(world, pending);
-					return;
-				}
-
-				while (pending != nullptr) {
-					auto* job = pending;
-					pending = job->next;
-					for (auto* buffer: job->commands)
-						if (buffer != nullptr)
-							cmd_buffer_commit(*buffer);
-					job->next = world.m_deferredQueryFree;
-					world.m_deferredQueryFree = job;
-				}
-			}
-		} // namespace detail
 
 		//! Invalidates sorted queries affected by \a entity.
 		//! \param world World owning the queries.
@@ -92003,15 +92878,13 @@ namespace gaia {
 			if GAIA_LIKELY (!world.has_sorted_queries())
 				return;
 
-			if (world.defer_sort_inv_active()) {
+			if (world.deferred_exec_active()) {
 				// Only record entities a sorted query actually depends on, so the defer queue stays
 				// empty for the common case where no component carried a sorted query.
 				if (!world.has_sorted_queries_for_entity(entity))
 					return;
-				const auto slot = defer_slot();
-				GAIA_ASSERT(slot != BadDeferSlot);
-				world.defer_sort_inv_record(slot, entity);
-				return;
+				if (detail::worker_exec_try_record_sort_inv(world, entity))
+					return;
 			}
 			world.invalidate_sorted_queries_for_entity(entity);
 		}
@@ -92021,58 +92894,6 @@ namespace gaia {
 		inline void world_invalidate_sorted_queries(World& world) {
 			world.invalidate_sorted_queries();
 		}
-
-		//! Starts recording sorted-query invalidations in \a world instead of applying them.
-		//! \param world World owning the query cache.
-		//! \param slotCount Number of work items that can record concurrently.
-		inline void world_defer_sort_inv_begin(World& world, uint32_t slotCount) {
-			world.defer_sort_inv_begin(slotCount);
-		}
-
-		//! Applies the sorted-query invalidations recorded in \a world since the matching
-		//! world_defer_sort_inv_begin().
-		//! \param world World owning the query cache.
-		inline void world_defer_sort_inv_end(World& world) {
-			world.defer_sort_inv_end();
-		}
-
-		//! Starts recording both `OnSet` notifications and sorted-query invalidations produced
-		//! by a parallel region instead of applying them right away. The observer channel is
-		//! active only when GAIA_OBSERVERS_ENABLED; sorted-query invalidation always defers.
-		//! \param world World owning the query cache and observers.
-		//! \param itemCount Number of work items that can record concurrently.
-		inline void world_defer_parallel_begin(World& world, uint32_t itemCount) {
-#if GAIA_OBSERVERS_ENABLED
-			world_defer_on_set_begin(world, itemCount);
-#endif
-			world_defer_sort_inv_begin(world, itemCount);
-		}
-
-		//! Applies the `OnSet` notifications and sorted-query invalidations recorded since the
-		//! matching world_defer_parallel_begin().
-		//! \param world World owning the query cache and observers.
-		inline void world_defer_parallel_end(World& world) {
-			world_defer_sort_inv_end(world);
-#if GAIA_OBSERVERS_ENABLED
-			world_defer_on_set_end(world);
-#endif
-		}
-
-#if GAIA_OBSERVERS_ENABLED
-		//! Starts recording `OnSet` notifications in \a world instead of dispatching them.
-		//! \param world World owning the observers.
-		//! \param slotCount Number of work items that can record concurrently.
-		inline void world_defer_on_set_begin(World& world, uint32_t slotCount) {
-			world.defer_on_set_begin(slotCount);
-		}
-
-		//! Dispatches the `OnSet` notifications recorded in \a world since the matching
-		//! world_defer_on_set_begin().
-		//! \param world World owning the observers.
-		inline void world_defer_on_set_end(World& world) {
-			world.defer_on_set_end();
-		}
-#endif
 
 		//! Checks whether \a entity satisfies \a term using normal semantic matching.
 		//! \param world World to query.
@@ -92343,6 +93164,38 @@ namespace gaia {
 		//! \param archetype Archetype to inspect.
 		//! \param term Term to resolve.
 		//! \return First inherited owner providing \a term, or EntityBad.
+		namespace detail {
+			//! Returns the inherited owner of \a id for \a entity using World's full inheritance rules.
+			inline Entity world_inherited_id_owner(const World& world, Entity entity, Entity id) {
+				return world.inherited_id_owner(entity, id);
+			}
+
+			//! Returns whether \a world has any component-inheritance base mappings.
+			inline bool world_has_component_bases(const World& world) {
+				return !world.m_componentBases.empty();
+			}
+
+			//! Returns whether two non-pair component ids alias through component inheritance in \a world.
+			inline bool world_component_ids_alias(const World& world, ComponentIdPair ids) {
+				const auto left = ids.first;
+				const auto right = ids.second;
+				if (left == right)
+					return true;
+				if (left == EntityBad || right == EntityBad || left.pair() || right.pair())
+					return false;
+				if (world.m_componentBases.empty())
+					return false;
+
+				const auto itL = world.m_componentBases.find(EntityLookupKey(left));
+				if (itL != world.m_componentBases.end() && core::has(itL->second, right))
+					return true;
+				const auto itR = world.m_componentBases.find(EntityLookupKey(right));
+				if (itR != world.m_componentBases.end() && core::has(itR->second, left))
+					return true;
+				return false;
+			}
+		} // namespace detail
+
 		inline Entity world_query_first_inherited_owner(const World& world, const Archetype& archetype, Entity term) {
 			const auto& chunks = archetype.chunks();
 			const Chunk* pFirstChunk = nullptr;
@@ -92760,13 +93613,9 @@ namespace gaia {
 			// Observer dispatch mutates world-owned state and runs user code. Neither is safe from a
 			// worker thread, so inside a deferring region the notification is only recorded here and
 			// the coordinator dispatches it after the region joins.
-			if (world.defer_on_set_active()) {
-				const auto slot = defer_slot();
-				GAIA_ASSERT(slot != BadDeferSlot);
-				for (uint32_t row = from; row < to; ++row)
-					world.defer_on_set_record(slot, term, entities[row]);
+			if (world.deferred_exec_active() && detail::worker_exec_try_record_on_set_range(
+																							world, term, EntitySpan{entities.data() + from, uint32_t(to - from)}))
 				return;
-			}
 
 			world.observers().on_set(world, term, EntitySpan{entities.data() + from, uint32_t(to - from)});
 #else
@@ -92917,12 +93766,8 @@ namespace gaia {
 
 			// See world_notify_on_set(): inside a deferring region the notification is recorded and
 			// dispatched by the coordinator once the region joins.
-			if (world.defer_on_set_active()) {
-				const auto slot = defer_slot();
-				GAIA_ASSERT(slot != BadDeferSlot);
-				world.defer_on_set_record(slot, term, entity);
+			if (world.deferred_exec_active() && detail::worker_exec_try_record_on_set(world, term, entity))
 				return;
-			}
 
 			world.observers().on_set(world, term, EntitySpan{&entity, 1});
 #else
@@ -92991,6 +93836,1193 @@ namespace gaia {
 } // namespace gaia
 #endif
 
+#include <atomic>
+#include <cstdint>
+#include <type_traits>
+
+namespace gaia {
+	namespace ecs {
+		//! Per-worker lock-free deferral and command recording arena.
+		//!
+		//! Owned by an ExecPool (at most one per worker thread, not per chunk). Steady-state
+		//! execution performs zero heap allocations while preserving deterministic commit order
+		//! keyed by (workOrder, batchIdx, seq).
+		class alignas(128) WorkerExecCtx final {
+			friend class ExecPool;
+			friend class WorkerBind;
+			friend detail::ExecWorkerLease detail::exec_worker_acquire(World&, ExecPool&, uint32_t);
+			friend void detail::exec_worker_set_batch(WorkerExecCtx&, uint64_t);
+			friend void detail::exec_worker_release(detail::ExecWorkerLease&);
+
+		public:
+			//! Coalesced component-version write for one pinned chunk.
+			struct VersionWrite {
+				//! Pointer to the pinned chunk's version array (entity version at index 0, components at index + 1).
+				uint32_t* pVersions;
+				//! Bitmask of component column indices modified within the chunk.
+				uint32_t mask;
+				//! World version value to publish into each modified column slot.
+				uint32_t version;
+			};
+
+#if GAIA_OBSERVERS_ENABLED
+			//! Deferred OnSet observer notification tagged with deterministic batch order.
+			struct OnSetRecord {
+				//! Deterministic batch sort key `(uint64_t(workOrder) << 32) | batchIdx`.
+				uint64_t sortKey;
+				//! Per-worker monotonic sequence number preserving insertion order within a batch.
+				uint32_t seq;
+				//! Component or pair id that was written.
+				Entity term;
+				//! Entity whose component value changed.
+				Entity entity;
+			};
+#endif
+
+			//! Deterministic command-buffer slice recorded during one batch.
+			struct CmdSliceRecord {
+				//! Deterministic batch sort key `(uint64_t(workOrder) << 32) | batchIdx`.
+				uint64_t sortKey;
+				//! Per-worker monotonic sequence number preserving insertion order within a batch.
+				uint32_t seq;
+				//! Operation and temporary-entity slice inside this worker's private CommandBufferST.
+				CommandBufferSlice slice;
+			};
+
+		private:
+			World* m_pWorld = nullptr;
+			uint32_t m_workerIdx = 0;
+			uint64_t m_activeSortKey = 0;
+			uint32_t m_seqCounter = 0;
+
+			cnt::darray<VersionWrite> m_versions;
+			cnt::darray<Entity> m_sortInv;
+#if GAIA_OBSERVERS_ENABLED
+			cnt::darray<OnSetRecord> m_onSet;
+#endif
+			CommandBufferST* m_pCmdBuf = nullptr;
+			cnt::darray<CmdSliceRecord> m_cmdSlices;
+			uint32_t m_sliceOpIdxStart = 0;
+			uint32_t m_sliceTempIdxStart = 0;
+			bool m_sliceOpen = false;
+			bool m_hasEffects = false;
+
+			//! Slot claim flag used by ExecPool::acquire_worker() so dense-indexed and
+			//! ad-hoc external threads can safely share one ExecPool.
+			std::atomic_uint8_t m_claimed{0};
+
+			void init(World& world, uint32_t workerIdx) {
+				m_pWorld = &world;
+				m_workerIdx = workerIdx;
+			}
+
+			void close_cmd_slice() {
+				if (!m_sliceOpen)
+					return;
+				m_sliceOpen = false;
+				GAIA_ASSERT(m_pCmdBuf != nullptr);
+				const uint32_t opIdxEnd = cmd_buffer_op_cnt(*m_pCmdBuf);
+				const uint32_t tempIdxEnd = cmd_buffer_temp_cnt(*m_pCmdBuf);
+				if (opIdxEnd > m_sliceOpIdxStart) {
+					m_cmdSlices.push_back(
+							{m_activeSortKey, m_seqCounter++,
+							 CommandBufferSlice{m_sliceOpIdxStart, opIdxEnd, m_sliceTempIdxStart, tempIdxEnd}});
+				}
+			}
+
+		public:
+			//! Constructs an unbound worker execution context.
+			WorkerExecCtx() = default;
+
+			//! Destroys this context and releases its lazily allocated private CommandBufferST, if any.
+			~WorkerExecCtx() {
+				if (m_pCmdBuf != nullptr) {
+					cmd_buffer_destroy(*m_pCmdBuf);
+					m_pCmdBuf = nullptr;
+				}
+			}
+
+			WorkerExecCtx(const WorkerExecCtx&) = delete;
+			WorkerExecCtx& operator=(const WorkerExecCtx&) = delete;
+			WorkerExecCtx(WorkerExecCtx&&) = delete;
+			WorkerExecCtx& operator=(WorkerExecCtx&&) = delete;
+
+			//! Returns the dense worker index assigned to this context.
+			//! \return Dense worker index in `[0, ExecPool::worker_cnt())`, or overflow slot index.
+			GAIA_NODISCARD uint32_t worker_idx() const {
+				return m_workerIdx;
+			}
+
+			//! Returns the World this context is bound to.
+			//! \return Owning World pointer, or nullptr before initialization.
+			GAIA_NODISCARD World* world() const {
+				return m_pWorld;
+			}
+
+			//! Returns the active deterministic `(workOrder << 32) | batchIdx` sort key.
+			//! \return Active 64-bit deterministic batch sort key.
+			GAIA_NODISCARD uint64_t active_sort_key() const {
+				return m_activeSortKey;
+			}
+
+			//! Switches this worker context to a new deterministic batch key, closing any open command slice.
+			//! \param sortKey Deterministic sort key, typically (uint64_t(workOrder) << 32) | batchIdx.
+			void begin_batch(uint64_t sortKey) {
+				if GAIA_UNLIKELY (m_sliceOpen)
+					close_cmd_slice();
+				m_activeSortKey = sortKey;
+			}
+
+			//! Closes any open command slice recorded for the active batch.
+			void end_batch() {
+				if GAIA_UNLIKELY (m_sliceOpen)
+					close_cmd_slice();
+			}
+
+			//! Returns this worker's private command buffer, lazily allocating at most one per worker
+			//! and opening a deterministic slice for the active batch.
+			//! \return Single-threaded command buffer private to this worker context.
+			CommandBufferST& cmd_buffer();
+
+			//! Records a deferred component-version write for coordinator publication.
+			//! \param pVersions Pointer to the chunk's version array.
+			//! \param compIdx Component column index within the chunk.
+			//! \param version Version value to publish into pVersions[compIdx + 1].
+			void record_version(uint32_t* pVersions, uint32_t compIdx, uint32_t version) {
+				GAIA_ASSERT(compIdx < ChunkHeader::MAX_COMPONENTS);
+				m_hasEffects = true;
+				if (!m_versions.empty() && m_versions.back().pVersions == pVersions)
+					m_versions.back().mask |= uint32_t(1) << compIdx;
+				else
+					m_versions.push_back({pVersions, uint32_t(1) << compIdx, version});
+			}
+
+			//! Records a deferred sorted-query invalidation for coordinator application.
+			//! \param entity Component entity whose version was modified.
+			void record_sort_inv(Entity entity) {
+				m_hasEffects = true;
+				m_sortInv.push_back(entity);
+			}
+
+#if GAIA_OBSERVERS_ENABLED
+			//! Records a deferred OnSet notification tagged with the active deterministic batch key.
+			//! \param term Component or pair id that was written.
+			//! \param entity Entity whose payload changed.
+			void record_on_set(Entity term, Entity entity) {
+				m_hasEffects = true;
+				m_onSet.push_back({m_activeSortKey, m_seqCounter++, term, entity});
+			}
+#endif
+		};
+
+		//! Reusable pool of cache-line-aligned WorkerExecCtx slots sized to worker count (not chunk count).
+		//!
+		//! May be owned by World (default) or retained externally by a custom engine / threading system.
+		//! External schedulers with dense worker indices pass worker(workerIdx) directly; schedulers
+		//! without dense indices automatically fall back to lock-free slot claiming with overflow support.
+		class ExecPool final {
+			friend class ExecScope;
+			friend detail::ExecWorkerLease detail::exec_worker_acquire(World&, ExecPool&, uint32_t);
+			friend void detail::exec_worker_release(detail::ExecWorkerLease&);
+
+			World* m_pWorld = nullptr;
+			WorkerExecCtx* m_pWorkers = nullptr;
+			uint32_t m_workerCnt = 0;
+
+			mt::SpinLock m_overflowLock;
+			cnt::darray<WorkerExecCtx*> m_overflowWorkers;
+
+			void free_workers() {
+				if (m_pWorkers != nullptr) {
+					GAIA_FOR(m_workerCnt) m_pWorkers[i].~WorkerExecCtx();
+					mem::AllocHelper::free_alig(m_pWorkers);
+					m_pWorkers = nullptr;
+					m_workerCnt = 0;
+				}
+				for (auto* pOverflow: m_overflowWorkers) {
+					if (pOverflow != nullptr) {
+						pOverflow->~WorkerExecCtx();
+						mem::AllocHelper::free_alig(pOverflow);
+					}
+				}
+				m_overflowWorkers.clear();
+			}
+
+			void alloc_workers(uint32_t count) {
+				GAIA_ASSERT(m_pWorld != nullptr);
+				const uint32_t target = core::get_max(1U, count);
+				m_pWorkers = mem::AllocHelper::alloc_alig<WorkerExecCtx>(alignof(WorkerExecCtx), target);
+				GAIA_FOR(target) {
+					new (&m_pWorkers[i]) WorkerExecCtx();
+					m_pWorkers[i].init(*m_pWorld, i);
+				}
+				m_workerCnt = target;
+			}
+
+		public:
+			//! Creates an ExecPool bound to \a world.
+			//! \param world Owning world.
+			//! \param workerCnt Number of worker slots. When 0, resolved from world's scheduler / ThreadPool.
+			explicit ExecPool(World& world, uint32_t workerCnt = 0);
+
+			//! Destroys the pool and all allocated worker arenas (including overflow slots).
+			~ExecPool() {
+				free_workers();
+			}
+
+			ExecPool(const ExecPool&) = delete;
+			ExecPool& operator=(const ExecPool&) = delete;
+			ExecPool(ExecPool&&) = delete;
+			ExecPool& operator=(ExecPool&&) = delete;
+
+			//! Resizes the worker slot table.
+			//! \param workerCnt New worker slot count (clamped to >= 1).
+			//! \warning Coordinator-only. Must not be called while an ExecScope is active on world().
+			void resize(uint32_t workerCnt);
+
+			//! Ensures at least \a minWorkerCnt fixed slots exist without shrinking existing arenas.
+			//! \param minWorkerCnt Minimum required dense worker slot count.
+			//! \warning Coordinator-only. Must not be called while an ExecScope is active on world().
+			void ensure_workers(uint32_t minWorkerCnt) {
+				if (minWorkerCnt > m_workerCnt)
+					resize(minWorkerCnt);
+			}
+
+			//! Returns the number of fixed dense worker slots.
+			//! \return Fixed worker slot count.
+			GAIA_NODISCARD uint32_t worker_cnt() const {
+				return m_workerCnt;
+			}
+
+			//! Returns the WorkerExecCtx for dense index \a workerIdx.
+			//! \param workerIdx Dense worker index in `[0, worker_cnt())`.
+			//! \return Reference to the cache-line-aligned WorkerExecCtx for \a workerIdx.
+			GAIA_NODISCARD WorkerExecCtx& worker(uint32_t workerIdx) {
+				GAIA_ASSERT(workerIdx < m_workerCnt);
+				return m_pWorkers[workerIdx];
+			}
+
+			//! Returns the World this pool is bound to.
+			//! \return Reference to the owning World.
+			GAIA_NODISCARD World& world() const {
+				return *m_pWorld;
+			}
+
+			//! Deterministically drains all recorded deferred effects from all worker slots into \a world.
+			//!
+			//! Applies deferred chunk component versions, sorted-query invalidations, `OnSet` observers,
+			//! and `CommandBufferST` slices in `(workOrder, batchIdx, seq)` order.
+			//! \param world World receiving the committed effects.
+			//! \warning Coordinator-only. Call only after all worker threads using this pool have joined
+			//!          and \a world is unlocked.
+			void drain_to_world(World& world);
+		};
+
+		//! RAII binding of a WorkerExecCtx to the calling thread.
+		//!
+		//! External schedulers can bind their worker's WorkerExecCtx once around custom ECS work
+		//! (including direct QueryWork::run_range() or retained Query::each() calls on a frozen World)
+		//! so deferred chunk versions, sorted invalidations, OnSet observers, and it.cmd_buffer_st()
+		//! route into that worker's lock-free arena. Re-entrant and nesting-safe.
+		class WorkerBind final {
+			WorkerExecCtx* m_pCtx = nullptr;
+			WorkerExecCtx* m_pPrevCtx = nullptr;
+			uint64_t m_prevSortKey = 0;
+
+		public:
+			//! Binds \a ctx to the calling thread and selects \a sortKey as the active batch key.
+			//! \param ctx Worker context owned exclusively by this thread during the scope.
+			//! \param sortKey Deterministic order key for commands/observers recorded in this scope.
+			explicit WorkerBind(WorkerExecCtx& ctx, uint64_t sortKey = 0):
+					m_pCtx(&ctx), m_pPrevCtx(detail::defer_context_ref().pWorkerCtx), m_prevSortKey(ctx.active_sort_key()) {
+				detail::defer_context_ref().pWorkerCtx = &ctx;
+				ctx.begin_batch(sortKey);
+			}
+
+			//! Restores the previous thread-local binding and closes any open command slice.
+			~WorkerBind() {
+				m_pCtx->end_batch();
+				m_pCtx->m_activeSortKey = m_prevSortKey;
+				detail::defer_context_ref().pWorkerCtx = m_pPrevCtx;
+			}
+
+			WorkerBind(const WorkerBind&) = delete;
+			WorkerBind& operator=(const WorkerBind&) = delete;
+			WorkerBind(WorkerBind&&) = delete;
+			WorkerBind& operator=(WorkerBind&&) = delete;
+		};
+
+		//----------------------------------------------------------------------
+		// ExecPool / WorkerExecCtx / ExecScope inline definitions
+		//----------------------------------------------------------------------
+
+		inline CommandBufferST& WorkerExecCtx::cmd_buffer() {
+			if GAIA_UNLIKELY (m_pCmdBuf == nullptr) {
+				GAIA_ASSERT(m_pWorld != nullptr);
+				m_pCmdBuf = cmd_buffer_st_create(*m_pWorld);
+			}
+			if (!m_sliceOpen) {
+				m_sliceOpIdxStart = cmd_buffer_op_cnt(*m_pCmdBuf);
+				m_sliceTempIdxStart = cmd_buffer_temp_cnt(*m_pCmdBuf);
+				m_sliceOpen = true;
+				m_hasEffects = true;
+			}
+			return *m_pCmdBuf;
+		}
+
+		inline ExecPool::ExecPool(World& world, uint32_t workerCnt): m_pWorld(&world) {
+			if (workerCnt == 0) {
+				const uint32_t schedWorkers = sched_worker_cnt(world.sched());
+				workerCnt = schedWorkers != 0 ? schedWorkers : mt::ThreadPool::get().total_workers();
+			}
+			alloc_workers(workerCnt);
+		}
+
+		inline void ExecPool::resize(uint32_t workerCnt) {
+			GAIA_ASSERT(m_pWorld != nullptr);
+			GAIA_ASSERT(!m_pWorld->frozen());
+			const uint32_t target = core::get_max(1U, workerCnt);
+			if (target == m_workerCnt)
+				return;
+			free_workers();
+			alloc_workers(target);
+		}
+
+		inline void ExecPool::drain_to_world(World& world) {
+			GAIA_ASSERT(!world.locked());
+
+			// Quick scan: check whether any worker recorded any deferred effect.
+			bool anyEffects = false;
+			GAIA_FOR(m_workerCnt) {
+				if (m_pWorkers[i].m_hasEffects) {
+					anyEffects = true;
+					break;
+				}
+			}
+			if (!anyEffects) {
+				for (auto* pOverflow: m_overflowWorkers) {
+					if (pOverflow != nullptr && pOverflow->m_hasEffects) {
+						anyEffects = true;
+						break;
+					}
+				}
+			}
+			if (!anyEffects && world.m_pendingCmdSlices.empty())
+				return;
+
+			auto forEachWorker = [&](auto&& fn) {
+				GAIA_FOR(m_workerCnt) {
+					if (m_pWorkers[i].m_hasEffects)
+						fn(m_pWorkers[i]);
+				}
+				for (auto* pOverflow: m_overflowWorkers) {
+					if (pOverflow != nullptr && pOverflow->m_hasEffects)
+						fn(*pOverflow);
+				}
+			};
+
+			// 1. Close open command slices and publish component versions (never touching versions[0]).
+			forEachWorker([](WorkerExecCtx& w) {
+				w.close_cmd_slice();
+				for (const auto& item: w.m_versions) {
+					for (auto mask = item.mask; mask != 0; mask &= mask - 1)
+						item.pVersions[GAIA_CLZ(mask) + 1] = item.version;
+				}
+				w.m_versions.clear();
+			});
+
+			// 2. Invalidate sorted queries before any observer can run a sorted query.
+			forEachWorker([&](WorkerExecCtx& w) {
+				for (auto entity: w.m_sortInv)
+					world_invalidate_sorted_queries_for_entity(world, entity);
+				w.m_sortInv.clear();
+			});
+
+			// 3. Detach pending command slices/buffers BEFORE invoking OnSet observers so observers
+			//    that re-enter ExecScope or Query::each(..., Parallel) see completely clean worker arenas.
+			cnt::darray<World::PendingCmdSlice> localCmdSlices;
+			cnt::darray<CommandBufferST*> localCmdBufs;
+			if (!world.m_pendingCmdSlices.empty()) {
+				localCmdSlices = GAIA_MOV(world.m_pendingCmdSlices);
+				localCmdBufs = GAIA_MOV(world.m_pendingCmdBufs);
+				world.m_pendingCmdSlices.clear();
+				world.m_pendingCmdBufs.clear();
+			}
+			forEachWorker([&](WorkerExecCtx& w) {
+				if (w.m_cmdSlices.empty())
+					return;
+				GAIA_ASSERT(w.m_pCmdBuf != nullptr);
+				auto* pBuf = w.m_pCmdBuf;
+				w.m_pCmdBuf = nullptr;
+				localCmdBufs.push_back(pBuf);
+				for (const auto& rec: w.m_cmdSlices)
+					localCmdSlices.push_back({rec.sortKey, rec.seq, pBuf, rec.slice});
+				w.m_cmdSlices.clear();
+			});
+
+			// 4. Collect and sort OnSet notifications, clearing worker queues before callbacks run.
+#if GAIA_OBSERVERS_ENABLED
+			cnt::darray<WorkerExecCtx::OnSetRecord> localOnSet;
+			forEachWorker([&](WorkerExecCtx& w) {
+				if (!w.m_onSet.empty()) {
+					const auto oldSize = localOnSet.size();
+					localOnSet.resize(oldSize + w.m_onSet.size(), cnt::ResizePolicy::Scale);
+					GAIA_EACH(w.m_onSet) localOnSet[oldSize + i] = w.m_onSet[i];
+					w.m_onSet.clear();
+				}
+				w.m_hasEffects = false;
+			});
+
+			if (!localOnSet.empty()) {
+				if (localOnSet.size() > 1) {
+					core::sort(
+							localOnSet.begin(), localOnSet.end(),
+							[](const WorkerExecCtx::OnSetRecord& a, const WorkerExecCtx::OnSetRecord& b) {
+								if (a.sortKey != b.sortKey)
+									return a.sortKey < b.sortKey;
+								return a.seq < b.seq;
+							});
+				}
+				for (const auto& rec: localOnSet)
+					world_notify_on_set_entity(world, rec.term, rec.entity);
+			}
+#else
+			forEachWorker([](WorkerExecCtx& w) {
+				w.m_hasEffects = false;
+			});
+#endif
+
+			if (localCmdSlices.empty())
+				return;
+
+			// Observer callbacks may have locked the world or prepared new work; defer command replay until unlocked.
+			if (world.locked()) {
+				for (const auto& s: localCmdSlices)
+					world.m_pendingCmdSlices.push_back(s);
+				for (auto* pBuf: localCmdBufs)
+					world.m_pendingCmdBufs.push_back(pBuf);
+				world.m_pendingExecDrain = true;
+				return;
+			}
+
+			// 5. Deterministically replay command slices in exact (workOrder, batchIdx, seq) order.
+			if (localCmdSlices.size() > 1) {
+				core::sort(
+						localCmdSlices.begin(), localCmdSlices.end(),
+						[](const World::PendingCmdSlice& a, const World::PendingCmdSlice& b) {
+							if (a.sortKey != b.sortKey)
+								return a.sortKey < b.sortKey;
+							return a.seq < b.seq;
+						});
+			}
+			for (const auto& item: localCmdSlices)
+				cmd_buffer_commit_slice(*item.pCmdBuf, item.slice);
+
+			// Clear and recycle detached command buffers back into empty worker slots (or World free list).
+			uint32_t workerSlot = 0;
+			for (auto* pBuf: localCmdBufs) {
+				cmd_buffer_clear(*pBuf);
+				while (workerSlot < m_workerCnt && m_pWorkers[workerSlot].m_pCmdBuf != nullptr)
+					++workerSlot;
+				if (workerSlot < m_workerCnt) {
+					m_pWorkers[workerSlot].m_pCmdBuf = pBuf;
+					++workerSlot;
+				} else {
+					world.m_execFreeCmdBufs.push_back(pBuf);
+				}
+			}
+		}
+
+		//! \cond INTERNAL
+		namespace detail {
+			inline void exec_pool_destroy(ExecPool*& pPool) {
+				delete pPool;
+				pPool = nullptr;
+			}
+
+			inline ExecPool& world_default_exec_pool(World& world) {
+				const uint32_t schedWorkers = sched_worker_cnt(world.sched());
+				const uint32_t desired =
+						core::get_max(1U, schedWorkers != 0 ? schedWorkers : mt::ThreadPool::get().total_workers());
+				if (world.m_pDefaultExecPool == nullptr) {
+					world.m_pDefaultExecPool = new ExecPool(world, desired);
+				} else if (!world.frozen() && world.m_pDefaultExecPool->worker_cnt() < desired) {
+					world.m_pDefaultExecPool->resize(desired);
+				}
+				return *world.m_pDefaultExecPool;
+			}
+
+			inline CommandBufferST* defer_query_cmd_buffer(World& world) {
+				if (!world.m_deferredExecActive)
+					return nullptr;
+				auto* pCtx = defer_context_ref().pWorkerCtx;
+				if (pCtx == nullptr || pCtx->world() != &world)
+					return nullptr;
+				return &pCtx->cmd_buffer();
+			}
+
+			inline bool defer_chunk_version(World& world, uint32_t* pVersions, uint32_t component, uint32_t version) {
+				// Ordinary serial writes pay one predictable bool branch and zero TLS access.
+				if (!world.m_deferredExecActive)
+					return false;
+				auto* pCtx = defer_context_ref().pWorkerCtx;
+				if (pCtx == nullptr || pCtx->world() != &world)
+					return false;
+				pCtx->record_version(pVersions, component, version);
+				return true;
+			}
+
+			inline bool worker_exec_try_record_on_set(World& world, Entity term, Entity entity) {
+#if GAIA_OBSERVERS_ENABLED
+				auto* pCtx = defer_context_ref().pWorkerCtx;
+				if (pCtx != nullptr && pCtx->world() == &world) {
+					pCtx->record_on_set(term, entity);
+					return true;
+				}
+				return false;
+#else
+				(void)world;
+				(void)term;
+				(void)entity;
+				return false;
+#endif
+			}
+
+			inline bool worker_exec_try_record_on_set_range(World& world, Entity term, std::span<const Entity> entities) {
+#if GAIA_OBSERVERS_ENABLED
+				auto* pCtx = defer_context_ref().pWorkerCtx;
+				if (pCtx != nullptr && pCtx->world() == &world) {
+					for (auto entity: entities)
+						pCtx->record_on_set(term, entity);
+					return true;
+				}
+				return false;
+#else
+				(void)world;
+				(void)term;
+				(void)entities;
+				return false;
+#endif
+			}
+
+			inline bool worker_exec_try_record_sort_inv(World& world, Entity entity) {
+				auto* pCtx = defer_context_ref().pWorkerCtx;
+				if (pCtx != nullptr && pCtx->world() == &world) {
+					pCtx->record_sort_inv(entity);
+					return true;
+				}
+				return false;
+			}
+
+			inline ExecJobTicket exec_job_begin(World& world) {
+				ExecJobTicket ticket{};
+				if (auto* pScope = world.m_execScope) {
+					ticket.pPool = pScope->m_pPool;
+					ticket.pScope = pScope;
+					ticket.workOrder = pScope->next_work_order();
+					ticket.enrolledInScope = true;
+					++pScope->m_pendingJobs;
+				} else {
+					ticket.pPool = &world_default_exec_pool(world);
+					ticket.workOrder = ++world.m_unscopedWorkOrder;
+					ticket.enrolledInScope = false;
+				}
+				if (world.m_deferredExecCount++ == 0)
+					world.m_deferredExecActive = true;
+				return ticket;
+			}
+
+			inline void exec_drain_world_pending(World& world) {
+				if (world.locked())
+					return;
+				if (!world.m_pendingExecDrain && world.m_pendingCmdSlices.empty())
+					return;
+				world.m_pendingExecDrain = false;
+				if (world.m_pDefaultExecPool != nullptr)
+					world.m_pDefaultExecPool->drain_to_world(world);
+			}
+
+			inline void exec_job_end(World& world, const ExecJobTicket& ticket) {
+				GAIA_ASSERT(world.m_deferredExecCount != 0);
+				if (--world.m_deferredExecCount == 0)
+					world.m_deferredExecActive = false;
+
+				if (ticket.enrolledInScope) {
+					GAIA_ASSERT(ticket.pScope != nullptr);
+					GAIA_ASSERT(ticket.pScope->m_pendingJobs != 0);
+					--ticket.pScope->m_pendingJobs;
+					return;
+				}
+
+				if (world.locked()) {
+					world.m_pendingExecDrain = true;
+					return;
+				}
+
+				if (ticket.pPool != nullptr) {
+					world.m_pendingExecDrain = false;
+					ticket.pPool->drain_to_world(world);
+				}
+			}
+
+			inline ExecWorkerLease exec_worker_acquire(World& world, ExecPool& pool, uint32_t hintWorkerIdx) {
+				ExecWorkerLease lease{};
+				lease.pPool = &pool;
+				lease.pPrevCtx = defer_context_ref().pWorkerCtx;
+
+				// Re-entrant nested execution on the same thread reuses its already-bound WorkerExecCtx.
+				if (lease.pPrevCtx != nullptr && lease.pPrevCtx->world() == &world) {
+					lease.pCtx = lease.pPrevCtx;
+					lease.prevSortKey = lease.pCtx->active_sort_key();
+					lease.claimed = false;
+					return lease;
+				}
+
+				WorkerExecCtx* pSelected = nullptr;
+				const uint32_t count = pool.m_workerCnt;
+
+				// Fast path: dense worker index supplied by the scheduler.
+				if (hintWorkerIdx < count) {
+					auto& candidate = pool.m_pWorkers[hintWorkerIdx];
+					uint8_t expected = 0;
+					if GAIA_LIKELY (
+							candidate.m_claimed.compare_exchange_strong(
+									expected, 1, std::memory_order_acquire, std::memory_order_relaxed)) {
+						pSelected = &candidate;
+					}
+				}
+
+				// Fallback: lock-free probe across pool slots for external schedulers without worker_idx().
+				if (pSelected == nullptr && count != 0) {
+					static std::atomic_uint32_t s_probeSeed{0};
+					static thread_local uint32_t tl_probeStart = s_probeSeed.fetch_add(1, std::memory_order_relaxed);
+					const uint32_t start = tl_probeStart % count;
+					for (uint32_t i = 0; i < count; ++i) {
+						auto& candidate = pool.m_pWorkers[(start + i) % count];
+						uint8_t expected = 0;
+						if (candidate.m_claimed.compare_exchange_strong(
+										expected, 1, std::memory_order_acquire, std::memory_order_relaxed)) {
+							pSelected = &candidate;
+							break;
+						}
+					}
+				}
+
+				// Overflow fallback when more external threads enter concurrently than pool.worker_cnt().
+				if (pSelected == nullptr) {
+					core::lock_scope lock(pool.m_overflowLock);
+					for (auto* pOverflow: pool.m_overflowWorkers) {
+						uint8_t expected = 0;
+						if (pOverflow->m_claimed.compare_exchange_strong(
+										expected, 1, std::memory_order_acquire, std::memory_order_relaxed)) {
+							pSelected = pOverflow;
+							break;
+						}
+					}
+					if (pSelected == nullptr) {
+						auto* pFresh = mem::AllocHelper::alloc_alig<WorkerExecCtx>(alignof(WorkerExecCtx), 1);
+						new (pFresh) WorkerExecCtx();
+						pFresh->init(world, count + (uint32_t)pool.m_overflowWorkers.size());
+						pFresh->m_claimed.store(1, std::memory_order_relaxed);
+						pool.m_overflowWorkers.push_back(pFresh);
+						pSelected = pFresh;
+					}
+				}
+
+				lease.pCtx = pSelected;
+				lease.prevSortKey = pSelected->active_sort_key();
+				lease.claimed = true;
+				defer_context_ref().pWorkerCtx = pSelected;
+				return lease;
+			}
+
+			inline void exec_worker_set_batch(WorkerExecCtx& ctx, uint64_t sortKey) {
+				ctx.begin_batch(sortKey);
+			}
+
+			inline void exec_worker_release(ExecWorkerLease& lease) {
+				if (lease.pCtx == nullptr)
+					return;
+				lease.pCtx->end_batch();
+				lease.pCtx->m_activeSortKey = lease.prevSortKey;
+				defer_context_ref().pWorkerCtx = lease.pPrevCtx;
+				if (lease.claimed)
+					lease.pCtx->m_claimed.store(0, std::memory_order_release);
+				lease.pCtx = nullptr;
+				lease.claimed = false;
+			}
+		} // namespace detail
+		//! \endcond
+
+		inline ExecScope::ExecScope(World& world, ExecScopeDesc desc): m_pWorld(&world) {
+			GAIA_ASSERT(world.m_execScope == nullptr && "Nested ExecScope on one World is not supported");
+			m_pPool = desc.pPool != nullptr ? desc.pPool : &detail::world_default_exec_pool(world);
+			if (desc.syncQueries)
+				world.sync_queries();
+			update_version(world.m_worldVersion);
+			world.lock();
+			world.m_execScope = this;
+			world.m_frozen = true;
+			if (world.m_deferredExecCount++ == 0)
+				world.m_deferredExecActive = true;
+		}
+
+		inline ExecScope::~ExecScope() {
+			const bool completed = commit();
+			GAIA_ASSERT(completed);
+			(void)completed;
+		}
+
+		inline bool ExecScope::commit() {
+			if (m_pWorld == nullptr)
+				return true;
+			if (m_pendingJobs != 0)
+				return false;
+
+			auto& world = *m_pWorld;
+			GAIA_ASSERT(world.m_execScope == this);
+			world.m_execScope = nullptr;
+			world.m_frozen = false;
+			m_pWorld = nullptr;
+
+			GAIA_ASSERT(world.m_deferredExecCount != 0);
+			if (--world.m_deferredExecCount == 0)
+				world.m_deferredExecActive = false;
+
+			world.unlock();
+
+			if (world.locked()) {
+				// An outer structural lock or unscoped job is still active; defer drain until unlocked.
+				if (m_pPool == world.m_pDefaultExecPool)
+					world.m_pendingExecDrain = true;
+				return true;
+			}
+
+			world.m_pendingExecDrain = false;
+			if (m_pPool != nullptr)
+				m_pPool->drain_to_world(world);
+			if (world.m_pDefaultExecPool != nullptr && m_pPool != world.m_pDefaultExecPool)
+				world.m_pDefaultExecPool->drain_to_world(world);
+			commit_cmd_buffer_st(world);
+			commit_cmd_buffer_mt(world);
+			return true;
+		}
+
+		//----------------------------------------------------------------------
+		// QueryWork — reusable, scheduler-agnostic prepared query snapshot
+		//----------------------------------------------------------------------
+
+		//! Reusable, scheduler-agnostic snapshot of matched chunk/row ranges and pre-bound
+		//! inherited/sparse metadata for one Query.
+		//!
+		//! Capacity is retained across frames (reset() clears references without freeing buffers),
+		//! allowing external threading systems (Taskflow, EnkiTS, TBB, OpenMP, custom fiber pools)
+		//! to partition batches by row count and invoke run_range() on any thread inside an ExecScope.
+		class QueryWork final {
+			using QueryImpl = detail::QueryImpl;
+
+			QueryImpl* m_pQuery = nullptr;
+			World* m_pWorld = nullptr;
+			const QueryCtx::Data* m_pQueryData = nullptr;
+			void* m_pUserCtx = nullptr;
+			Constraints m_constraints = Constraints::EnabledOnly;
+			uint32_t m_workOrder = 0;
+			uint32_t m_entityCnt = 0;
+#if GAIA_ASSERT_ENABLED
+			uint64_t m_structuralEpoch = 0;
+#endif
+			cnt::darray<QueryImpl::QueryJobBatchData> m_batches;
+			cnt::darray<QueryImpl::QueryJobFieldMapping> m_fieldMappings;
+			cnt::darray<QueryImpl::QueryJobArgData> m_argData;
+			TypedQueryExecState m_typedState{};
+			bool m_hasTypedState = false;
+			bool m_hasInheritedBindings = false;
+
+			QueryJobStatus prepare_inter(
+					Query& query, QueryPrepareDesc desc, const TypedQueryExecState* typedState, uint32_t typedArgCount,
+					void (*prepareArgs)(
+							World&, const QueryImpl::ChunkBatch&, const TypedQueryExecState&,
+							cnt::darray<QueryImpl::QueryJobArgData>&)) {
+				reset();
+
+				m_pQuery = &query;
+				m_pWorld = query.m_storage.world();
+				m_pUserCtx = query.m_ctx;
+				m_constraints = desc.constraints;
+
+				auto& queryInfo = query.fetch();
+				m_pQueryData = &queryInfo.ctx().data;
+				query.match_all(queryInfo);
+				const auto plan = query.prepare_query_plan(queryInfo, desc.constraints);
+				if (plan.mode == QueryImpl::QueryPlanMode::Empty) {
+					query.m_changedWorldVersion = *query.m_worldVersion;
+					return QueryJobStatus::Empty;
+				}
+
+				if (!m_pWorld->frozen())
+					::gaia::ecs::update_version(*query.m_worldVersion);
+
+				query.m_batches.clear();
+				if (plan.mode == QueryImpl::QueryPlanMode::EntitySeed) {
+					QueryImpl::DirectQueryScratchScope scratchScope;
+					const auto seedInfo = query.build_direct_entity_seed(*m_pWorld, queryInfo, scratchScope.scratch);
+					for (auto entity: scratchScope.scratch.entities) {
+						if (!query.match_direct_entity_constraints(*m_pWorld, queryInfo, entity, desc.constraints))
+							continue;
+						if (!query.match_direct_entity_terms(*m_pWorld, entity, queryInfo, seedInfo))
+							continue;
+
+						const auto& ec = ::gaia::ecs::fetch(*m_pWorld, entity);
+						if (typedState != nullptr && !query.m_batches.empty()) {
+							auto& previous = query.m_batches.back();
+							if (previous.pChunk == ec.pChunk && previous.to == ec.row) {
+								previous.to = (uint16_t)(ec.row + 1);
+								continue;
+							}
+						}
+						query.m_batches.push_back(
+								{ec.pArchetype, ec.pChunk, nullptr, queryInfo.inherited_data_view(ec.pArchetype), 0, ec.row,
+								 (uint16_t)(ec.row + 1)});
+					}
+				} else if ((plan.flags & QueryImpl::QueryPlanFlag_Filtered) != 0)
+					query.template collect_runtime_parallel_batches<true>(queryInfo, plan, desc.constraints);
+				else
+					query.template collect_runtime_parallel_batches<false>(queryInfo, plan, desc.constraints);
+
+				// Fast path: when every typed argument lives directly as a dense chunk column on every matched archetype,
+				// skip the O(entities) override scan and per-batch inherited arg bindings completely.
+				const bool allTypedDirect =
+						typedState != nullptr && !query.m_batches.empty() &&
+						detail::batches_have_all_typed_args_direct(
+								*m_pWorld, *typedState,
+								std::span<const QueryImpl::ChunkBatch>{query.m_batches.data(), query.m_batches.size()});
+				auto* effectivePrepareArgs = allTypedDirect ? nullptr : prepareArgs;
+
+				// Missing writable inherited overrides are rejected before workers start.
+				if (!allTypedDirect && typedState != nullptr && typedState->hasInheritedTerms && typedState->hasWriteArgs) {
+					for (const auto& batch: query.m_batches) {
+						const auto entities = batch.pChunk->entity_view();
+						for (uint32_t row = batch.from; row < batch.to; ++row) {
+							const auto entity = entities[row];
+							for (uint32_t i = 0; i < typedState->argCount; ++i) {
+								if (typedState->writeFlags[i] &&
+										!world_has_entity_term_direct(*m_pWorld, entity, typedState->argIds[i])) {
+									query.m_batches.clear();
+									return QueryJobStatus::MissingOverride;
+								}
+							}
+						}
+					}
+				}
+
+				if (query.m_batches.empty()) {
+					query.m_changedWorldVersion = *query.m_worldVersion;
+					return QueryJobStatus::Empty;
+				}
+
+				const auto batchCount = (uint32_t)query.m_batches.size();
+				m_batches.resize(batchCount, cnt::ResizePolicy::Scale);
+
+				uint32_t mappingCount = 0;
+				uint32_t totalEntities = 0;
+				for (const auto& b: query.m_batches) {
+					mappingCount += (b.pCompIndices == nullptr) ? 1U : 0U;
+					totalEntities += (uint32_t)(b.to - b.from);
+				}
+				m_entityCnt = totalEntities;
+				m_fieldMappings.resize(mappingCount, cnt::ResizePolicy::Scale);
+				if (effectivePrepareArgs != nullptr)
+					m_argData.reserve(batchCount * typedArgCount);
+
+				uint32_t mappingIdx = 0;
+				GAIA_FOR(batchCount) {
+					auto& dst = m_batches[i];
+					dst.batch = query.m_batches[i];
+					dst.termIds = nullptr;
+					dst.argOffset = (uint32_t)m_argData.size();
+					if (effectivePrepareArgs != nullptr)
+						effectivePrepareArgs(*m_pWorld, dst.batch, *typedState, m_argData);
+
+					if (dst.batch.pCompIndices == nullptr) {
+						auto& mapping = m_fieldMappings[mappingIdx++];
+						Iter it;
+						query.init_direct_entity_iter(
+								queryInfo, *m_pWorld, dst.batch.pChunk->entity_view()[dst.batch.from], it, mapping.indices,
+								mapping.termIds);
+						dst.batch.pCompIndices = mapping.indices;
+						dst.termIds = mapping.termIds;
+					}
+				}
+				query.m_batches.clear();
+
+				if (desc.workOrder != 0)
+					m_workOrder = desc.workOrder;
+				else if (m_pWorld->m_execScope != nullptr)
+					m_workOrder = m_pWorld->m_execScope->next_work_order();
+				else
+					m_workOrder = ++m_pWorld->m_unscopedWorkOrder;
+
+				if (typedState != nullptr) {
+					m_typedState = *typedState;
+					m_hasTypedState = true;
+					m_hasInheritedBindings = effectivePrepareArgs != nullptr;
+				}
+
+				query.m_changedWorldVersion = *query.m_worldVersion;
+
+#if GAIA_ASSERT_ENABLED
+				m_structuralEpoch = m_pWorld->structural_epoch();
+#endif
+				return QueryJobStatus::Ready;
+			}
+
+		public:
+			//! Constructs an empty reusable QueryWork snapshot.
+			QueryWork() = default;
+			//! Move-constructs a QueryWork snapshot, transferring its prepared buffers.
+			QueryWork(QueryWork&&) noexcept = default;
+			//! Move-assigns a QueryWork snapshot, transferring its prepared buffers.
+			//! \return Reference to this QueryWork.
+			QueryWork& operator=(QueryWork&&) noexcept = default;
+			QueryWork(const QueryWork&) = delete;
+			QueryWork& operator=(const QueryWork&) = delete;
+
+			//! Prepares matching chunk/row batches for `Iter&` execution or chunk inspection.
+			//! \param query Query to snapshot.
+			//! \param desc Optional row-enablement constraints and explicit work order.
+			//! \return QueryJobStatus::Ready when batches matched, or QueryJobStatus::Empty when none matched.
+			//! \warning Coordinator-only. Keep \a query and its World structurally unchanged until workers finish.
+			QueryJobStatus prepare(Query& query, QueryPrepareDesc desc = {}) {
+				return prepare_inter(query, desc, nullptr, 0, nullptr);
+			}
+
+			//! Prepares matching chunk/row batches and pre-binds typed sparse/inherited payloads.
+			//! Rejects missing writable inherited overrides with QueryJobStatus::MissingOverride.
+			//! \tparam Func Typed callback type (e.g. `void(Position&, const Velocity&)`).
+			//! \param query Query to snapshot.
+			//! \param desc Optional row-enablement constraints and explicit work order.
+			//! \return QueryJobStatus::Ready, QueryJobStatus::Empty, or QueryJobStatus::MissingOverride.
+			//! \warning Coordinator-only. Keep \a query and its World structurally unchanged until workers finish.
+			template <typename Func>
+			QueryJobStatus prepare_typed(Query& query, QueryPrepareDesc desc = {}) {
+				using Fn = std::decay_t<Func>;
+				if constexpr (detail::is_query_iter_callback_v<Fn>) {
+					return prepare(query, desc);
+				} else {
+					using InputArgs = decltype(core::func_args(&Fn::operator()));
+					auto& queryInfo = query.fetch();
+#if GAIA_ASSERT_ENABLED
+					GAIA_ASSERT(typed_query_args_match_query(queryInfo, InputArgs{}));
+#endif
+					TypedQueryArgMeta metas[MAX_ITEMS_IN_QUERY]{};
+					const auto argCount = init_typed_query_arg_metas(metas, *query.m_storage.world(), InputArgs{});
+					auto state = detail::build_typed_query_exec_state(*query.m_storage.world(), queryInfo, metas, argCount);
+					if constexpr (typed_query_arg_list_uses_sparse_storage_v<InputArgs>)
+						bind_typed_sparse_stores(state, *query.m_storage.world(), InputArgs{});
+
+					auto prepareArgsFn =
+							state.hasInheritedTerms
+									? +[](World& world, const QueryImpl::ChunkBatch& batch, const TypedQueryExecState& bound,
+												cnt::darray<QueryImpl::QueryJobArgData>& out) {
+											detail::prepare_job_typed_args(world, batch, bound, out, InputArgs{});
+										}
+									: nullptr;
+					return prepare_inter(query, desc, &state, state.argCount, prepareArgsFn);
+				}
+			}
+
+			//! Returns whether no batches are currently prepared.
+			//! \return True when batch_cnt() is zero; false otherwise.
+			GAIA_NODISCARD bool empty() const {
+				return m_batches.empty();
+			}
+
+			//! Returns the number of prepared chunk/row batches.
+			//! \return Total prepared batch count.
+			GAIA_NODISCARD uint32_t batch_cnt() const {
+				return (uint32_t)m_batches.size();
+			}
+
+			//! Returns the total number of matched entities across all prepared batches.
+			//! \return Total matched entity count.
+			GAIA_NODISCARD uint32_t entity_cnt() const {
+				return m_entityCnt;
+			}
+
+			//! Returns the number of entity rows in batch \a batchIdx.
+			//! \param batchIdx Batch index in `[0, batch_cnt())`.
+			//! \return Row count in that batch.
+			GAIA_NODISCARD uint32_t batch_rows(uint32_t batchIdx) const {
+				GAIA_ASSERT(batchIdx < m_batches.size());
+				const auto& b = m_batches[batchIdx].batch;
+				return (uint32_t)(b.to - b.from);
+			}
+
+			//! Returns the deterministic work order key assigned during prepare().
+			//! \return Monotonic 1-based work order key, or 0 when empty.
+			GAIA_NODISCARD uint32_t work_order() const {
+				return m_workOrder;
+			}
+
+			//! Returns the pinned Chunk pointer for batch \a batchIdx.
+			//! \param batchIdx Batch index in `[0, batch_cnt())`.
+			//! \return Pointer to the pinned chunk backing that batch.
+			GAIA_NODISCARD Chunk* batch_chunk(uint32_t batchIdx) const {
+				GAIA_ASSERT(batchIdx < m_batches.size());
+				return m_batches[batchIdx].batch.pChunk;
+			}
+
+			//! Returns the half-open row range `[idxStart, idxEnd)` within `batch_chunk(batchIdx)`.
+			//! \param batchIdx Batch index in `[0, batch_cnt())`.
+			//! \return Half-open row index range within the batch's chunk.
+			GAIA_NODISCARD ExecRange batch_row_range(uint32_t batchIdx) const {
+				GAIA_ASSERT(batchIdx < m_batches.size());
+				const auto& b = m_batches[batchIdx].batch;
+				return ExecRange{b.from, b.to};
+			}
+
+			//! Returns the World this work snapshot was prepared against.
+			//! \return Pointer to the owning World, or nullptr when reset/unprepared.
+			GAIA_NODISCARD World* world() const {
+				return m_pWorld;
+			}
+
+			//! Worker-safe execution of batch range [range.idxStart, range.idxEnd) on any thread/scheduler.
+			//! Hoists Iter initialization, archetype/index caching, and next-chunk prefetching outside the loop.
+			//! \tparam Func Iter& callback or typed component callback matching prepare_typed<Func>().
+			//! \param range Half-open batch index range [idxStart, idxEnd).
+			//! \param workerCtx Private WorkerExecCtx owned by the calling worker thread.
+			//! \param func Callback invoked for each batch / entity.
+			template <typename Func>
+			void run_range(ExecRange range, WorkerExecCtx& workerCtx, Func&& func) const {
+				if (range.idxStart >= range.idxEnd || m_batches.empty())
+					return;
+
+				const uint32_t idxEnd = core::get_min(range.idxEnd, (uint32_t)m_batches.size());
+				if (range.idxStart >= idxEnd)
+					return;
+
+				GAIA_ASSERT(m_pWorld != nullptr);
+				GAIA_ASSERT(workerCtx.world() == m_pWorld);
+				GAIA_ASSERT(
+						m_structuralEpoch == m_pWorld->structural_epoch() &&
+						"QueryWork snapshot is stale after structural world mutation or cleanup");
+
+				using Fn = std::decay_t<Func>;
+				WorkerBind bind(workerCtx, (uint64_t(m_workOrder) << 32) | uint64_t(range.idxStart));
+
+				Iter it;
+				it.init_query_state(m_pWorld, m_constraints, false);
+				it.ctx(m_pUserCtx);
+#if GAIA_ASSERT_ENABLED
+				it.set_query_access(m_pQueryData);
+#endif
+				const Archetype* pLastArchetype = nullptr;
+				const uint8_t* pLastIndices = nullptr;
+				const Entity* pLastTermIds = nullptr;
+				InheritedTermDataView lastInheritedData{};
+				GroupId lastGroupId = GroupIdMax;
+
+				const uint64_t orderHi = uint64_t(m_workOrder) << 32;
+				for (uint32_t i = range.idxStart; i < idxEnd; ++i) {
+					if (i + 1 < idxEnd)
+						gaia::prefetch(m_batches[i + 1].batch.pChunk, PrefetchHint::PREFETCH_HINT_T2);
+
+					workerCtx.begin_batch(orderHi | uint64_t(i));
+
+					const auto& prepared = m_batches[i];
+					const auto& batch = prepared.batch;
+
+					if (batch.pArchetype != pLastArchetype) {
+						it.set_archetype(batch.pArchetype);
+						pLastArchetype = batch.pArchetype;
+					}
+					it.set_chunk(batch.pChunk, batch.from, batch.to);
+					if (batch.pCompIndices != pLastIndices) {
+						it.set_comp_indices(batch.pCompIndices);
+						pLastIndices = batch.pCompIndices;
+					}
+					if (prepared.termIds != pLastTermIds) {
+						it.set_term_ids(prepared.termIds);
+						pLastTermIds = prepared.termIds;
+					}
+					if (batch.inheritedData.data() != lastInheritedData.data()) {
+						it.set_inherited_data(batch.inheritedData);
+						lastInheritedData = batch.inheritedData;
+					}
+					if (batch.groupId != lastGroupId) {
+						it.set_group_id(batch.groupId);
+						lastGroupId = batch.groupId;
+					}
+
+					if constexpr (detail::is_query_iter_callback_v<Fn>) {
+						func(it);
+						QueryImpl::finish_iter_writes(it);
+						it.clear_touched_writes();
+					} else {
+						using InputArgs = decltype(core::func_args(&Fn::operator()));
+						GAIA_ASSERT(m_hasTypedState && "Call prepare_typed<Func>() before run_range() with typed callbacks");
+						if (m_hasInheritedBindings) {
+							detail::run_job_typed_args(it, func, m_argData.data() + prepared.argOffset, InputArgs{});
+							detail::finish_typed_chunk_state(
+									*m_pWorld, const_cast<Chunk*>(it.chunk()), it.row_begin(), it.row_end(), m_typedState);
+						} else {
+							detail::run_prepared_typed_chunk(it, func, m_typedState, InputArgs{});
+						}
+					}
+				}
+			}
+
+			//! Executes a single prepared batch on any worker thread.
+			//! \tparam Func `Iter&` callback or typed component callback matching prepare_typed<Func>().
+			//! \param batchIdx Batch index in `[0, batch_cnt())`.
+			//! \param workerCtx Private WorkerExecCtx owned by the calling worker thread.
+			//! \param func Callback invoked for that batch.
+			//! \see run_range()
+			template <typename Func>
+			void run_batch(uint32_t batchIdx, WorkerExecCtx& workerCtx, Func&& func) const {
+				run_range(ExecRange{batchIdx, batchIdx + 1U}, workerCtx, GAIA_FWD(func));
+			}
+
+			//! Releases snapshot references while retaining allocated buffer capacity for reuse.
+			void reset() {
+				m_pQuery = nullptr;
+				m_pWorld = nullptr;
+				m_pQueryData = nullptr;
+				m_pUserCtx = nullptr;
+				m_workOrder = 0;
+				m_entityCnt = 0;
+				m_batches.clear();
+				m_fieldMappings.clear();
+				m_argData.clear();
+				m_hasTypedState = false;
+				m_hasInheritedBindings = false;
+#if GAIA_ASSERT_ENABLED
+				m_structuralEpoch = 0;
+#endif
+			}
+		};
+
+		//! \cond INTERNAL
+		namespace detail {
+			template <typename Func>
+			inline QueryJobStatus system_prepare_query_work(QueryWork& work, QueryImpl& query, QueryPrepareDesc desc) {
+				if constexpr (is_query_iter_callback_v<Func>)
+					return work.prepare(query, desc);
+				else
+					return work.template prepare_typed<Func>(query, desc);
+			}
+
+			template <typename Func>
+			inline void
+			system_run_query_work_range(const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx, Func& func) {
+				work.run_range(range, workerCtx, func);
+			}
+		} // namespace detail
+		//! \endcond
+	} // namespace ecs
+} // namespace gaia
+
 namespace gaia {
 	namespace ecs {
 		//! Reusable coordinator-owned execution graph. Registration copies callbacks, but retains non-owning query
@@ -93003,26 +95035,36 @@ namespace gaia {
 		public:
 			//! Outcome of a synchronous graph run. Empty means no registered nodes, not rejected query work.
 			enum class Result : uint8_t {
+				//! All registered phases completed successfully.
 				Completed,
+				//! No query nodes were registered in the batch.
 				Empty,
+				//! The batch is already running or the World is currently locked/frozen.
 				Busy,
+				//! Explicit dependencies or backward barrier crossings form a cycle.
 				Cycle,
+				//! A registered query belongs to a different World than this batch.
 				WrongWorld,
+				//! The installed ecs::Sched lacks required callbacks (add/add_par/submit/wait/del/dep).
 				UnsupportedScheduler,
-
+				//! A query node rejected preparation (see failure() for the handle and QueryJobStatus).
 				PreparationFailed
 			};
 
 			//! Non-owning registration identifier, valid only for its originating batch lifetime.
 			struct Handle {
+				//! Owning QueryJobBatch pointer, or nullptr for an invalid handle.
 				const QueryJobBatch* owner = nullptr;
+				//! Zero-based registration index within \a owner, or `(uint32_t)-1` when invalid.
 				uint32_t index = (uint32_t)-1;
 			};
 
 			//! Query preparation rejection from the latest non-busy run.
 			//! Status is meaningful only when handle.owner is non-null. Graph and scheduler errors have no query status.
 			struct Failure {
+				//! Handle of the registration that rejected preparation.
 				Handle handle{};
+				//! Preparation status reported by the rejected query.
 				QueryJobStatus status = QueryJobStatus::Ready;
 			};
 
@@ -93226,7 +95268,7 @@ namespace gaia {
 			//! \note Empty matching queries are successful registrations. Callback-local mutable copies reset each run.
 			//! \warning Do not call from a scheduler worker or overlap unrelated prepared jobs on this World.
 			Result run() {
-				if (m_running || m_world.locked() || m_world.m_queryJobBatch != nullptr || m_world.m_deferredQueryCount != 0)
+				if (m_running || m_world.locked() || m_world.m_execScope != nullptr || m_world.m_deferredExecCount != 0)
 					return Result::Busy;
 
 				m_failure = {};
@@ -93402,6 +95444,1266 @@ namespace gaia {
 					scope.finish();
 					if (failed)
 						return Result::PreparationFailed;
+				}
+
+				return Result::Completed;
+			}
+		};
+	} // namespace ecs
+} // namespace gaia
+
+#include <algorithm>
+#include <cstdint>
+
+namespace gaia {
+	namespace ecs {
+		//! Kind of node registered in an ExecGraph.
+		enum class ExecNodeKind : uint8_t {
+			//! Query + retained callback node.
+			Query,
+			//! Existing ECS System entity node (requires GAIA_SYSTEMS_ENABLED).
+			System,
+			//! Custom serial, parallel-for, or main-thread task node with explicit resource dependencies.
+			Task
+		};
+
+		//! Execution mode for a custom Task node in an ExecGraph.
+		enum class ExecTaskMode : uint8_t {
+			//! Single task run on a worker (or coordinator fallback).
+			Serial,
+			//! Parallel-for range task over [0, itemCnt).
+			ParallelFor,
+			//! Exclusive main-thread task with completion boundaries before and after.
+			MainThread
+		};
+
+		//! Descriptor for registering a custom non-query task inside an ExecGraph.
+		struct ExecTaskDesc {
+			//! User-owned context pointer passed to callbacks. Must outlive graph execution.
+			void* pCtx = nullptr;
+			//! Callback used when mode is Serial or MainThread. \a pWorkerCtx is null for MainThread.
+			void (*invokeFn)(void* pCtx, WorkerExecCtx* pWorkerCtx) = nullptr;
+			//! Callback used when mode is ParallelFor for half-open range [range.idxStart, range.idxEnd).
+			void (*invokeParFn)(void* pCtx, ExecRange range, WorkerExecCtx& workerCtx) = nullptr;
+			//! Optional dynamic item count callback for ParallelFor (overrides \a itemCnt when non-null).
+			uint32_t (*itemCntFn)(void* pCtx) = nullptr;
+			//! Static item count for ParallelFor when \a itemCntFn is null.
+			uint32_t itemCnt = 0;
+			//! Optional group-size hint for ParallelFor (0 = auto).
+			uint32_t groupSize = 0;
+			//! Execution mode (Serial, ParallelFor, or MainThread).
+			ExecTaskMode mode = ExecTaskMode::Serial;
+			//! Scheduler priority hint used when driven by World::sched().
+			QueryExecType execType = QueryExecType::Parallel;
+			//! Resource or component entity ids read by this task (copied on registration).
+			std::span<const Entity> reads{};
+			//! Resource or component entity ids written by this task (copied on registration).
+			std::span<const Entity> writes{};
+			//! When true, conflicting successors require a visibility boundary (phase commit) before preparing.
+			bool structural = false;
+		};
+
+		//! Reusable compiled execution graph supporting Queries, Systems, and Custom Tasks in both push and pull modes.
+		//!
+		//! Unlike QueryJobBatch (which recomputes conflict edges and phase assignments on every run and only accepts
+		//! Query callbacks), ExecGraph compiles its DAG once (dirty-tracked via compile() / invalidate()), reuses
+		//! per-node QueryWork snapshots across frames with zero steady-state allocations, and supports:
+		//! - **Push mode** (`run()`): drives `World::sched()` synchronously across phases using `ExecScope` and
+		//!   batched submit/wait.
+		//! - **Pull mode** (`phase_cnt()`, `phase_is_main_thread()`, `run_main_thread_phase()`, `prepare_phase()`):
+		//!   exposes compiled phases, per-node `QueryWork` batch counts, and intra-phase dependency edges so external
+		//!   threading systems (Taskflow, EnkiTS, TBB, custom frame graphs) can drive phases directly without `ecs::Sched`.
+		//!
+		//! All graph mutations and preparation are coordinator-only. Referenced Queries, System entities, task contexts,
+		//! and the World must outlive the graph.
+		class ExecGraph final {
+		public:
+			//! Outcome of compiling or running an ExecGraph.
+			enum class Result : uint8_t {
+				//! Compilation or synchronous run completed successfully.
+				Completed,
+				//! No nodes are registered in the graph.
+				Empty,
+				//! The graph is already running or the World is currently locked/frozen.
+				Busy,
+				//! Explicit dependencies or backward barrier crossings form a cycle.
+				Cycle,
+				//! A registered Query belongs to a different World than this graph.
+				WrongWorld,
+				//! A registered System entity is invalid/missing System_ or a Task lacks a required callback.
+				InvalidNode,
+				//! The installed ecs::Sched lacks required callbacks (add/add_par/submit/wait/del/dep).
+				UnsupportedScheduler,
+				//! A Query or System node rejected preparation (see failure() for details).
+				PreparationFailed
+			};
+
+			//! Non-owning registration identifier, valid only for its originating ExecGraph lifetime.
+			struct Handle {
+				//! Owning ExecGraph pointer, or nullptr for an invalid handle.
+				const ExecGraph* pOwner = nullptr;
+				//! Zero-based node index within \a pOwner, or `(uint32_t)-1` when invalid.
+				uint32_t idx = (uint32_t)-1;
+
+				//! Returns whether this handle references a registered node.
+				//! \return True when \a pOwner is non-null and \a idx is valid.
+				GAIA_NODISCARD bool valid() const {
+					return pOwner != nullptr && idx != (uint32_t)-1;
+				}
+			};
+
+			//! Directed dependency edge descriptor.
+			struct EdgeDesc {
+				//! Prerequisite node handle.
+				Handle first{};
+				//! Dependent node handle.
+				Handle second{};
+				//! When true, prerequisite effects commit before dependent prepares; when false, orders payload only.
+				bool visibility = true;
+			};
+
+			//! Query or system preparation rejection recorded by the latest compile(), run(), or prepare_phase().
+			struct Failure {
+				//! Handle of the node that rejected preparation (invalid if no preparation failure occurred).
+				Handle handle{};
+				//! Preparation status reported by the failing node.
+				QueryJobStatus status = QueryJobStatus::Ready;
+			};
+
+			//! Metadata for one prepared node inside a parallel phase.
+			struct PreparedPhaseNode {
+				//! Global node index inside ExecGraph.
+				uint32_t nodeIdx = (uint32_t)-1;
+				//! Node kind (Query, System, or Task).
+				ExecNodeKind kind = ExecNodeKind::Query;
+				//! Schedulable item count (QueryWork::batch_cnt() for Query/System, 1 for Serial Task, itemCnt for
+				//! ParallelFor). Zero means the node has no work to run this frame.
+				uint32_t itemCnt = 0;
+				//! Total matched entities for Query/System nodes; equals \a itemCnt for Task nodes.
+				uint32_t entityCnt = 0;
+				//! Optional group-size hint (0 = auto).
+				uint32_t groupSize = 0;
+				//! Execution mode / priority hint.
+				QueryExecType execType = QueryExecType::Default;
+				//! Non-null for Query and System nodes, allowing external schedulers to inspect batch_rows() / batch_chunk().
+				const QueryWork* pWork = nullptr;
+			};
+
+			//! Directed intra-phase dependency between two phase-local node indices.
+			struct PhaseDepEdge {
+				//! Prerequisite index into PreparedPhase::nodes().
+				uint32_t firstLocalIdx = 0;
+				//! Dependent index into PreparedPhase::nodes().
+				uint32_t secondLocalIdx = 0;
+			};
+
+			//! Non-owning view of one prepared parallel phase for external pull schedulers.
+			//! Valid until the enclosing ExecScope commits or the next prepare_phase() / run() call.
+			class PreparedPhase final {
+				friend class ExecGraph;
+
+				const ExecGraph* m_pGraph = nullptr;
+				uint32_t m_phaseIdx = (uint32_t)-1;
+				std::span<const PreparedPhaseNode> m_nodes{};
+				std::span<const PhaseDepEdge> m_deps{};
+
+			public:
+				//! Constructs an empty prepared-phase view.
+				PreparedPhase() = default;
+
+				//! Returns the phase index within the owning ExecGraph.
+				//! \return Compiled phase index, or `(uint32_t)-1` when empty.
+				GAIA_NODISCARD uint32_t phase_idx() const {
+					return m_phaseIdx;
+				}
+
+				//! Returns all prepared nodes in this phase, in deterministic topological order.
+				//! \return Read-only span of prepared node descriptors.
+				GAIA_NODISCARD std::span<const PreparedPhaseNode> nodes() const {
+					return m_nodes;
+				}
+
+				//! Returns deduplicated intra-phase DAG dependency edges between local node indices.
+				//! \return Read-only span of intra-phase dependency edges.
+				GAIA_NODISCARD std::span<const PhaseDepEdge> deps() const {
+					return m_deps;
+				}
+
+				//! Worker-safe execution of [range.idxStart, range.idxEnd) for local node \a localNodeIdx on any thread.
+				//! \param localNodeIdx Index into nodes().
+				//! \param range Half-open item range [idxStart, idxEnd) within [0, nodes()[localNodeIdx].itemCnt).
+				//! \param workerCtx Private WorkerExecCtx owned by the calling worker thread.
+				void run_range(uint32_t localNodeIdx, ExecRange range, WorkerExecCtx& workerCtx) const {
+					GAIA_ASSERT(m_pGraph != nullptr);
+					m_pGraph->run_prepared_node(localNodeIdx, range, workerCtx);
+				}
+
+				//! Worker-safe execution of all items [0, itemCnt) for local node \a localNodeIdx on one worker.
+				//! \param localNodeIdx Index into nodes().
+				//! \param workerCtx Private WorkerExecCtx owned by the calling worker thread.
+				void run_node(uint32_t localNodeIdx, WorkerExecCtx& workerCtx) const {
+					GAIA_ASSERT(localNodeIdx < m_nodes.size());
+					const auto count = m_nodes[localNodeIdx].itemCnt;
+					if (count != 0)
+						run_range(localNodeIdx, ExecRange{0, count}, workerCtx);
+				}
+			};
+
+		private:
+			struct Node {
+				ExecNodeKind kind = ExecNodeKind::Query;
+				QueryExecType execType = QueryExecType::Default;
+				uint32_t group = 0;
+
+				// Query / System fields:
+				Query* pQuery = nullptr;
+				Entity systemEntity = EntityBad;
+				QueryWork* pWork = nullptr;
+				void* pCallbackCtx = nullptr;
+				QueryJobStatus (*prepareQuery)(void* pCtx, Query& query, QueryWork& work, QueryPrepareDesc desc) = nullptr;
+				void (*runQueryRange)(void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) = nullptr;
+				void (*execMainThread)(void* pCtx, Query& query) = nullptr;
+				void (*destroyCallback)(void* pCtx) = nullptr;
+
+				// Custom Task fields:
+				ExecTaskMode taskMode = ExecTaskMode::Serial;
+				void* pTaskCtx = nullptr;
+				void (*taskInvokeFn)(void* pCtx, WorkerExecCtx* pWorkerCtx) = nullptr;
+				void (*taskInvokeParFn)(void* pCtx, ExecRange range, WorkerExecCtx& workerCtx) = nullptr;
+				uint32_t (*taskItemCntFn)(void* pCtx) = nullptr;
+				uint32_t taskItemCnt = 0;
+				uint32_t taskGroupSize = 0;
+				cnt::darray<Entity> taskReads;
+				cnt::darray<Entity> taskWrites;
+				bool taskStructural = false;
+			};
+
+			struct Edge {
+				uint32_t first = 0;
+				uint32_t second = 0;
+				bool visibility = true;
+			};
+
+			struct PreparedRunner {
+				uint32_t nodeIdx = (uint32_t)-1;
+				uint32_t workOrder = 0;
+#if GAIA_SYSTEMS_ENABLED
+				SystemWorkBinding sysBinding{};
+#endif
+			};
+
+			struct PushRunCtx {
+				const ExecGraph* pGraph = nullptr;
+				World* pWorld = nullptr;
+				ExecPool* pPool = nullptr;
+				const Sched* pSched = nullptr;
+				uint32_t localNodeIdx = 0;
+				uint32_t itemCnt = 0;
+			};
+
+			World& m_world;
+			cnt::darray<Node> m_nodes;
+			cnt::darray<Edge> m_edges;
+			cnt::darray<Edge> m_compiledEdges;
+
+			// Compilation scratch & cached schedule tables:
+			cnt::darray<uint32_t> m_order;
+			cnt::darray<uint32_t> m_indegree;
+			cnt::darray<uint32_t> m_phase;
+			cnt::darray<uint32_t> m_head;
+			cnt::darray<uint32_t> m_next;
+			cnt::darray<uint32_t> m_ready;
+			cnt::darray<uint32_t> m_phaseNodeOffsets;
+			cnt::darray<uint32_t> m_phaseNodes;
+			cnt::darray<uint8_t> m_phaseIsMainThread;
+			cnt::darray<uint32_t> m_nodeLocalIdx;
+			cnt::darray<uint8_t> m_nodeHasIntraPhaseSucc;
+			cnt::darray<uint32_t> m_phaseEdgeOffsets;
+			cnt::darray<PhaseDepEdge> m_phaseEdges;
+
+			// Reused per-phase execution scratch (zero heap allocations in steady state):
+			cnt::darray<PreparedPhaseNode> m_preparedNodes;
+			cnt::darray<PreparedRunner> m_preparedRunners;
+			cnt::darray<PushRunCtx> m_pushRunCtxs;
+			cnt::darray<SchedToken> m_pushTokens;
+			cnt::darray<uint8_t> m_pushHasToken;
+			cnt::darray<SchedToken> m_pushValidTokens;
+
+			uint32_t m_group = 0;
+			bool m_dirty = true;
+			bool m_running = false;
+			Failure m_failure{};
+
+			void destroy_node_payloads() {
+				for (auto& n: m_nodes) {
+					if (n.destroyCallback != nullptr && n.pCallbackCtx != nullptr)
+						n.destroyCallback(n.pCallbackCtx);
+					if (n.pWork != nullptr)
+						delete n.pWork;
+				}
+			}
+
+			GAIA_NODISCARD bool valid_handle(Handle h) const {
+				return h.pOwner == this && h.idx < m_nodes.size();
+			}
+
+			GAIA_NODISCARD Query* node_query_mut(const Node& node) const {
+				if (node.kind == ExecNodeKind::Query)
+					return node.pQuery;
+#if GAIA_SYSTEMS_ENABLED
+				if (node.kind == ExecNodeKind::System && m_world.valid(node.systemEntity) &&
+						m_world.has(node.systemEntity, System)) {
+					auto ss = m_world.acc_mut(node.systemEntity);
+					return &ss.smut<System_>().query;
+				}
+#endif
+				return nullptr;
+			}
+
+			GAIA_NODISCARD QueryExecType node_exec_type(const Node& node) const {
+				if (node.kind == ExecNodeKind::Query)
+					return node.execType;
+#if GAIA_SYSTEMS_ENABLED
+				if (node.kind == ExecNodeKind::System && m_world.valid(node.systemEntity) &&
+						m_world.has(node.systemEntity, System)) {
+					auto ss = m_world.acc(node.systemEntity);
+					return ss.get<System_>().execType;
+				}
+#endif
+				return node.execType;
+			}
+
+			GAIA_NODISCARD bool node_is_main_thread(const Node& node) const {
+				if (node.kind == ExecNodeKind::Task)
+					return node.taskMode == ExecTaskMode::MainThread;
+				if (auto* pQ = node_query_mut(node))
+					return pQ->main_thread_required();
+				return false;
+			}
+
+			GAIA_NODISCARD bool entity_ids_overlap(Entity a, Entity b) const {
+				if (a == b)
+					return true;
+				if (a == EntityBad || b == EntityBad)
+					return false;
+				if (a.pair() && b.pair()) {
+					const auto ep = [](EntityId x, EntityId y) {
+						return x == y || is_wildcard(x) || is_wildcard(y) || is_variable(x) || is_variable(y);
+					};
+					return ep((EntityId)a.id(), (EntityId)b.id()) && ep((EntityId)a.gen(), (EntityId)b.gen());
+				}
+				if (!a.pair() && !b.pair() && detail::world_has_component_bases(m_world))
+					return detail::world_component_ids_alias(m_world, {a, b});
+				return false;
+			}
+
+			GAIA_NODISCARD bool task_writes_overlap_query_changed(const Node& taskNode, Query& query) const {
+				const auto changed = query.fetch().ctx().data.changed_view();
+				if (changed.empty() || taskNode.taskWrites.empty())
+					return false;
+				for (const auto writeId: taskNode.taskWrites) {
+					for (const auto changedId: changed) {
+						if (entity_ids_overlap(writeId, changedId))
+							return true;
+					}
+				}
+				return false;
+			}
+
+			GAIA_NODISCARD bool task_writes_overlap_query_terms(const Node& taskNode, Query& query) const {
+				const auto terms = query.fetch().ctx().data.terms_view();
+				if (terms.empty() || taskNode.taskWrites.empty())
+					return false;
+				for (const auto writeId: taskNode.taskWrites) {
+					for (const auto& term: terms) {
+						if (term.id != EntityBad && entity_ids_overlap(writeId, term.id))
+							return true;
+					}
+				}
+				return false;
+			}
+
+			GAIA_NODISCARD bool classify_conflict(uint32_t aIdx, uint32_t bIdx, bool& outVisibility) const {
+				const auto& nodeA = m_nodes[aIdx];
+				const auto& nodeB = m_nodes[bIdx];
+				outVisibility = false;
+
+				auto* pQA = node_query_mut(nodeA);
+				auto* pQB = node_query_mut(nodeB);
+
+				// Query/System vs Query/System:
+				if (pQA != nullptr && pQB != nullptr) {
+					if (pQA->conflicts_for_visibility(*pQB)) {
+						outVisibility = true;
+						return true;
+					}
+					if (pQA->conflicts_with(*pQB)) {
+						outVisibility = false;
+						return true;
+					}
+					return false;
+				}
+
+				// Task A -> Query/System B:
+				if (nodeA.kind == ExecNodeKind::Task && pQB != nullptr) {
+					if (task_writes_overlap_query_changed(nodeA, *pQB)) {
+						outVisibility = true;
+						return true;
+					}
+					if (nodeA.taskStructural && task_writes_overlap_query_terms(nodeA, *pQB)) {
+						outVisibility = true;
+						return true;
+					}
+					for (const auto writeId: nodeA.taskWrites) {
+						if (pQB->access(writeId) != QueryAccess::None) {
+							outVisibility = nodeA.taskStructural;
+							return true;
+						}
+					}
+					for (const auto readId: nodeA.taskReads) {
+						if (pQB->access(readId) == QueryAccess::Write) {
+							outVisibility = false;
+							return true;
+						}
+					}
+					return false;
+				}
+
+				// Query/System A -> Task B:
+				if (pQA != nullptr && nodeB.kind == ExecNodeKind::Task) {
+					for (const auto writeId: nodeB.taskWrites) {
+						if (pQA->access(writeId) != QueryAccess::None) {
+							outVisibility = pQA->is_structural();
+							return true;
+						}
+					}
+					for (const auto readId: nodeB.taskReads) {
+						if (pQA->access(readId) == QueryAccess::Write) {
+							outVisibility = pQA->is_structural();
+							return true;
+						}
+					}
+					return false;
+				}
+
+				// Task A -> Task B:
+				if (nodeA.kind == ExecNodeKind::Task && nodeB.kind == ExecNodeKind::Task) {
+					for (const auto writeA: nodeA.taskWrites) {
+						for (const auto readB: nodeB.taskReads) {
+							if (entity_ids_overlap(writeA, readB)) {
+								outVisibility = nodeA.taskStructural;
+								return true;
+							}
+						}
+						for (const auto writeB: nodeB.taskWrites) {
+							if (entity_ids_overlap(writeA, writeB)) {
+								outVisibility = nodeA.taskStructural;
+								return true;
+							}
+						}
+					}
+					for (const auto readA: nodeA.taskReads) {
+						for (const auto writeB: nodeB.taskWrites) {
+							if (entity_ids_overlap(readA, writeB)) {
+								outVisibility = nodeA.taskStructural;
+								return true;
+							}
+						}
+					}
+				}
+
+				return false;
+			}
+
+			void build_adjacency() {
+				m_head.resize(m_nodes.size());
+				m_next.resize(m_compiledEdges.size());
+				for (auto& head: m_head)
+					head = (uint32_t)-1;
+				for (uint32_t i = 0; i < m_compiledEdges.size(); ++i) {
+					const auto a = m_compiledEdges[i].first;
+					m_next[i] = m_head[a];
+					m_head[a] = i;
+				}
+			}
+
+			GAIA_NODISCARD bool compute_topo_order() {
+				const auto n = (uint32_t)m_nodes.size();
+				m_order.clear();
+				m_ready.clear();
+				m_indegree.resize(n);
+				for (auto& deg: m_indegree)
+					deg = 0;
+				for (const auto& e: m_compiledEdges) {
+					if (m_nodes[e.first].group > m_nodes[e.second].group)
+						return false;
+					++m_indegree[e.second];
+				}
+
+				build_adjacency();
+				auto later = [&](uint32_t a, uint32_t b) {
+					if (m_nodes[a].group != m_nodes[b].group)
+						return m_nodes[a].group > m_nodes[b].group;
+					return a > b;
+				};
+
+				for (uint32_t i = 0; i < n; ++i) {
+					if (m_indegree[i] == 0) {
+						m_ready.push_back(i);
+						std::push_heap(m_ready.begin(), m_ready.end(), later);
+					}
+				}
+
+				while (!m_ready.empty()) {
+					std::pop_heap(m_ready.begin(), m_ready.end(), later);
+					const auto a = m_ready.back();
+					m_ready.pop_back();
+					m_order.push_back(a);
+					for (auto e = m_head[a]; e != (uint32_t)-1; e = m_next[e]) {
+						const auto b = m_compiledEdges[e].second;
+						if (--m_indegree[b] == 0) {
+							m_ready.push_back(b);
+							std::push_heap(m_ready.begin(), m_ready.end(), later);
+						}
+					}
+				}
+
+				return m_order.size() == n;
+			}
+
+			void run_prepared_node(uint32_t localNodeIdx, ExecRange range, WorkerExecCtx& workerCtx) const {
+				GAIA_ASSERT(localNodeIdx < m_preparedNodes.size());
+				GAIA_ASSERT(localNodeIdx < m_preparedRunners.size());
+				if (range.idxStart >= range.idxEnd)
+					return;
+
+				const auto& runner = m_preparedRunners[localNodeIdx];
+				const auto& node = m_nodes[runner.nodeIdx];
+
+				if (node.kind == ExecNodeKind::Query) {
+					node.runQueryRange(node.pCallbackCtx, *node.pWork, range, workerCtx);
+					return;
+				}
+
+#if GAIA_SYSTEMS_ENABLED
+				if (node.kind == ExecNodeKind::System) {
+					if (runner.sysBinding.runRange != nullptr)
+						runner.sysBinding.runRange(runner.sysBinding.pInvokeCtx, *node.pWork, range, workerCtx);
+					return;
+				}
+#endif
+
+				if (node.kind == ExecNodeKind::Task) {
+					WorkerBind bind(workerCtx, (uint64_t(runner.workOrder) << 32) | uint64_t(range.idxStart));
+					if (node.taskMode == ExecTaskMode::ParallelFor) {
+						if (node.taskInvokeParFn != nullptr)
+							node.taskInvokeParFn(node.pTaskCtx, range, workerCtx);
+					} else if (node.taskInvokeFn != nullptr) {
+						node.taskInvokeFn(node.pTaskCtx, &workerCtx);
+					}
+				}
+			}
+
+			static void push_invoke_serial(void* pCtx) {
+				const auto& ctx = *static_cast<const PushRunCtx*>(pCtx);
+				const auto workerIdx = sched_worker_idx(*ctx.pSched);
+				auto lease = detail::exec_worker_acquire(*ctx.pWorld, *ctx.pPool, workerIdx);
+				ctx.pGraph->run_prepared_node(ctx.localNodeIdx, ExecRange{0, ctx.itemCnt}, *lease.pCtx);
+				detail::exec_worker_release(lease);
+			}
+
+			static void push_invoke_par(void* pCtx, uint32_t idxStart, uint32_t idxEnd) {
+				const auto& ctx = *static_cast<const PushRunCtx*>(pCtx);
+				const auto workerIdx = sched_worker_idx(*ctx.pSched);
+				auto lease = detail::exec_worker_acquire(*ctx.pWorld, *ctx.pPool, workerIdx);
+				ctx.pGraph->run_prepared_node(ctx.localNodeIdx, ExecRange{idxStart, idxEnd}, *lease.pCtx);
+				detail::exec_worker_release(lease);
+			}
+
+			void run_main_thread_phase_inter(uint32_t phaseIdx) {
+				const uint32_t begin = m_phaseNodeOffsets[phaseIdx];
+				[[maybe_unused]] const uint32_t end = m_phaseNodeOffsets[phaseIdx + 1];
+				GAIA_ASSERT(end == begin + 1);
+				const auto& node = m_nodes[m_phaseNodes[begin]];
+
+				if (node.kind == ExecNodeKind::Query) {
+					node.execMainThread(node.pCallbackCtx, *node.pQuery);
+					return;
+				}
+#if GAIA_SYSTEMS_ENABLED
+				if (node.kind == ExecNodeKind::System) {
+					if (!m_world.valid(node.systemEntity) || !m_world.has(node.systemEntity, System) ||
+							!m_world.enabled_hierarchy(node.systemEntity, ChildOf))
+						return;
+					auto ss = m_world.acc_mut(node.systemEntity);
+					ss.smut<System_>().exec(m_world);
+					return;
+				}
+#endif
+				if (node.kind == ExecNodeKind::Task && node.taskInvokeFn != nullptr)
+					node.taskInvokeFn(node.pTaskCtx, nullptr);
+			}
+
+			QueryJobStatus prepare_phase_inter(uint32_t phaseIdx, ExecScope& scope) {
+				const uint32_t begin = m_phaseNodeOffsets[phaseIdx];
+				const uint32_t end = m_phaseNodeOffsets[phaseIdx + 1];
+				const uint32_t count = end - begin;
+
+				m_preparedNodes.resize(count);
+				m_preparedRunners.resize(count);
+
+				for (uint32_t localIdx = 0; localIdx < count; ++localIdx) {
+					const uint32_t nodeIdx = m_phaseNodes[begin + localIdx];
+					auto& node = m_nodes[nodeIdx];
+					auto& outNode = m_preparedNodes[localIdx];
+					auto& outRunner = m_preparedRunners[localIdx];
+
+					outNode = {};
+					outNode.nodeIdx = nodeIdx;
+					outNode.kind = node.kind;
+					outRunner = {};
+					outRunner.nodeIdx = nodeIdx;
+
+					if (node.kind == ExecNodeKind::Query) {
+						outNode.execType = node.execType;
+						outNode.pWork = node.pWork;
+						const auto status = node.prepareQuery(node.pCallbackCtx, *node.pQuery, *node.pWork, QueryPrepareDesc{});
+						if (status != QueryJobStatus::Ready && status != QueryJobStatus::Empty) {
+							m_failure = {{this, nodeIdx}, status};
+							return status;
+						}
+						if (status == QueryJobStatus::Ready) {
+							outNode.itemCnt = node.pWork->batch_cnt();
+							outNode.entityCnt = node.pWork->entity_cnt();
+							outRunner.workOrder = node.pWork->work_order();
+						}
+					}
+#if GAIA_SYSTEMS_ENABLED
+					else if (node.kind == ExecNodeKind::System) {
+						outNode.pWork = node.pWork;
+						if (!m_world.valid(node.systemEntity) || !m_world.has(node.systemEntity, System) ||
+								!m_world.enabled_hierarchy(node.systemEntity, ChildOf)) {
+							node.pWork->reset();
+							continue;
+						}
+						auto ss = m_world.acc_mut(node.systemEntity);
+						auto& sys = ss.smut<System_>();
+						outNode.execType = sys.execType;
+						outRunner.sysBinding = {};
+						outRunner.sysBinding.pWork = node.pWork;
+						outRunner.sysBinding.prepareDesc = QueryPrepareDesc{};
+						const auto status = sys.prepare_work(m_world, outRunner.sysBinding);
+						if (status != QueryJobStatus::Ready && status != QueryJobStatus::Empty) {
+							m_failure = {{this, nodeIdx}, status};
+							return status;
+						}
+						if (status == QueryJobStatus::Ready) {
+							outNode.itemCnt = node.pWork->batch_cnt();
+							outNode.entityCnt = node.pWork->entity_cnt();
+							outRunner.workOrder = node.pWork->work_order();
+						}
+					}
+#endif
+					else if (node.kind == ExecNodeKind::Task) {
+						outNode.execType = node.execType;
+						outNode.groupSize = node.taskGroupSize;
+						outRunner.workOrder = scope.next_work_order();
+						if (node.taskMode == ExecTaskMode::ParallelFor) {
+							const uint32_t items =
+									node.taskItemCntFn != nullptr ? node.taskItemCntFn(node.pTaskCtx) : node.taskItemCnt;
+							outNode.itemCnt = items;
+							outNode.entityCnt = items;
+						} else {
+							outNode.itemCnt = node.taskInvokeFn != nullptr ? 1U : 0U;
+							outNode.entityCnt = outNode.itemCnt;
+						}
+					}
+				}
+
+				return QueryJobStatus::Ready;
+			}
+
+		public:
+			//! Creates an empty execution graph bound to \a world.
+			//! \param world World used by all nodes in this graph.
+			explicit ExecGraph(World& world): m_world(world) {}
+
+			//! Destroys the graph and releases all retained callbacks and QueryWork snapshots.
+			~ExecGraph() {
+				destroy_node_payloads();
+			}
+
+			ExecGraph(const ExecGraph&) = delete;
+			ExecGraph(ExecGraph&&) = delete;
+			ExecGraph& operator=(const ExecGraph&) = delete;
+			ExecGraph& operator=(ExecGraph&&) = delete;
+
+			//! Registers a Query and callback node. Marks the graph dirty for recompilation.
+			//! \tparam Func Copyable query callback type (Iter& or typed component signature).
+			//! \param query Non-owning, stable Query reference.
+			//! \param func Callback copied into graph storage and reused across runs without per-frame allocation.
+			//! \param mode Execution mode (Default, Parallel, ParallelPerf, or ParallelEff).
+			//! \return Handle to the registered node, or an invalid handle if called during run().
+			template <typename Func>
+			Handle add_query(Query& query, Func func, QueryExecType mode = QueryExecType::Default) {
+				if (m_running)
+					return {};
+
+				auto* pRetained = new Func(GAIA_MOV(func));
+				auto* pWork = new QueryWork();
+				const auto idx = (uint32_t)m_nodes.size();
+
+				Node node{};
+				node.kind = ExecNodeKind::Query;
+				node.execType = mode;
+				node.group = m_group;
+				node.pQuery = &query;
+				node.pWork = pWork;
+				node.pCallbackCtx = pRetained;
+				node.prepareQuery = [](void*, Query& q, QueryWork& w, QueryPrepareDesc desc) -> QueryJobStatus {
+					if constexpr (detail::is_query_iter_callback_v<Func>)
+						return w.prepare(q, desc);
+					else
+						return w.template prepare_typed<Func>(q, desc);
+				};
+				node.runQueryRange = [](void* p, const QueryWork& w, ExecRange range, WorkerExecCtx& workerCtx) {
+					w.run_range(range, workerCtx, *static_cast<Func*>(p));
+				};
+				node.execMainThread = [](void* p, Query& q) {
+					auto callback = *static_cast<Func*>(p);
+					q.each(callback, QueryExecType::Default);
+				};
+				node.destroyCallback = [](void* p) {
+					delete static_cast<Func*>(p);
+				};
+
+				m_nodes.push_back(GAIA_MOV(node));
+				m_dirty = true;
+				return {this, idx};
+			}
+
+#if GAIA_SYSTEMS_ENABLED
+			//! Registers an existing ECS System entity node. Marks the graph dirty for recompilation.
+			//! \param systemEntity Entity carrying a System_ component in this graph's World.
+			//! \return Handle to the registered node, or an invalid handle if called during run().
+			Handle add_system(Entity systemEntity) {
+				if (m_running)
+					return {};
+
+				auto* pWork = new QueryWork();
+				const auto idx = (uint32_t)m_nodes.size();
+
+				Node node{};
+				node.kind = ExecNodeKind::System;
+				node.group = m_group;
+				node.systemEntity = systemEntity;
+				node.pWork = pWork;
+
+				m_nodes.push_back(GAIA_MOV(node));
+				m_dirty = true;
+				return {this, idx};
+			}
+#endif
+
+			//! Registers a custom serial, parallel-for, or main-thread task node. Marks the graph dirty.
+			//! \param desc Task callbacks, mode, and explicit resource reads/writes.
+			//! \return Handle to the registered node, or an invalid handle if called during run().
+			Handle add_task(const ExecTaskDesc& desc) {
+				if (m_running)
+					return {};
+
+				const auto idx = (uint32_t)m_nodes.size();
+
+				Node node{};
+				node.kind = ExecNodeKind::Task;
+				node.execType = desc.execType;
+				node.group = m_group;
+				node.taskMode = desc.mode;
+				node.pTaskCtx = desc.pCtx;
+				node.taskInvokeFn = desc.invokeFn;
+				node.taskInvokeParFn = desc.invokeParFn;
+				node.taskItemCntFn = desc.itemCntFn;
+				node.taskItemCnt = desc.itemCnt;
+				node.taskGroupSize = desc.groupSize;
+				node.taskStructural = desc.structural;
+				node.taskReads.reserve((uint32_t)desc.reads.size());
+				for (const auto id: desc.reads)
+					node.taskReads.push_back(id);
+				node.taskWrites.reserve((uint32_t)desc.writes.size());
+				for (const auto id: desc.writes)
+					node.taskWrites.push_back(id);
+
+				m_nodes.push_back(GAIA_MOV(node));
+				m_dirty = true;
+				return {this, idx};
+			}
+
+			//! Records an explicit directed dependency edge (visibility or payload depending on \a edge.visibility).
+			//! \param edge Dependency descriptor with prerequisite, dependent, and visibility flag.
+			//! \return False for invalid handles or during an active run().
+			bool dep(EdgeDesc edge) {
+				if (m_running || !valid_handle(edge.first) || !valid_handle(edge.second))
+					return false;
+				for (auto& existing: m_edges) {
+					if (existing.first == edge.first.idx && existing.second == edge.second.idx) {
+						if (edge.visibility && !existing.visibility) {
+							existing.visibility = true;
+							m_dirty = true;
+						}
+						return true;
+					}
+				}
+				m_edges.push_back({edge.first.idx, edge.second.idx, edge.visibility});
+				m_dirty = true;
+				return true;
+			}
+
+			//! Records a payload-only dependency edge (both nodes may prepare in the same ExecScope).
+			//! \param edge Dependency descriptor (\a visibility is forced to false).
+			//! \return False for invalid handles or during an active run().
+			bool dep_payload(EdgeDesc edge) {
+				edge.visibility = false;
+				return dep(edge);
+			}
+
+			//! Starts a new barrier group whose phases execute only after all preceding groups commit.
+			//! \return False during an active run().
+			bool barrier() {
+				if (m_running)
+					return false;
+				++m_group;
+				m_dirty = true;
+				return true;
+			}
+
+			//! Marks the compiled schedule dirty so the next compile() / run() recomputes conflict edges and phases.
+			//! Call this if you mutate a registered Query's reads/writes/terms/main_thread/structural after compilation.
+			void invalidate() {
+				if (!m_running)
+					m_dirty = true;
+			}
+
+			//! Removes all registered nodes and edges while retaining scratch buffer capacity.
+			void clear() {
+				if (m_running)
+					return;
+				destroy_node_payloads();
+				m_nodes.clear();
+				m_edges.clear();
+				m_compiledEdges.clear();
+				m_phaseNodeOffsets.clear();
+				m_phaseNodes.clear();
+				m_phaseIsMainThread.clear();
+				m_phaseEdgeOffsets.clear();
+				m_phaseEdges.clear();
+				m_group = 0;
+				m_dirty = true;
+				m_failure = {};
+			}
+
+			//! Returns whether the graph is currently compiled and up to date.
+			//! \return True when compile() has succeeded and no mutations occurred since; false otherwise.
+			GAIA_NODISCARD bool compiled() const {
+				return !m_dirty;
+			}
+
+			//! Returns the total number of registered nodes.
+			//! \return Registered node count.
+			GAIA_NODISCARD uint32_t node_cnt() const {
+				return (uint32_t)m_nodes.size();
+			}
+
+			//! Returns the number of compiled phases (valid after compile() returns Result::Completed).
+			//! \return Compiled phase count.
+			GAIA_NODISCARD uint32_t phase_cnt() const {
+				return (uint32_t)m_phaseIsMainThread.size();
+			}
+
+			//! Returns whether compiled phase \a phaseIdx is an exclusive main-thread phase.
+			//! \param phaseIdx Compiled phase index in `[0, phase_cnt())`.
+			//! \return True if the phase runs a single main-thread node on the coordinator; false for a parallel phase.
+			GAIA_NODISCARD bool phase_is_main_thread(uint32_t phaseIdx) const {
+				GAIA_ASSERT(phaseIdx < m_phaseIsMainThread.size());
+				return m_phaseIsMainThread[phaseIdx] != 0;
+			}
+
+			//! Returns the latest preparation failure diagnostic.
+			//! \return Failure handle and QueryJobStatus from the latest compile(), run(), or prepare_phase().
+			GAIA_NODISCARD Failure failure() const {
+				return m_failure;
+			}
+
+			//! Compiles topological order, inferred conflict edges, and phase buckets.
+			//! Steady-state calls when `!dirty` complete in O(1) with zero work or allocations.
+			//! \return Completed, Empty, Cycle, WrongWorld, InvalidNode, or PreparationFailed.
+			Result compile() {
+				if (m_running)
+					return Result::Busy;
+				if (m_nodes.empty()) {
+					m_phaseNodeOffsets.clear();
+					m_phaseNodes.clear();
+					m_phaseIsMainThread.clear();
+					m_phaseEdgeOffsets.clear();
+					m_phaseEdges.clear();
+					m_dirty = false;
+					return Result::Empty;
+				}
+				if (!m_dirty)
+					return Result::Completed;
+
+				m_failure = {};
+				const auto n = (uint32_t)m_nodes.size();
+
+				// Validate nodes before sorting/inferring conflicts.
+				for (uint32_t i = 0; i < n; ++i) {
+					const auto& node = m_nodes[i];
+					if (node.kind == ExecNodeKind::Query) {
+						if (node.execType != QueryExecType::Default && node.execType != QueryExecType::Parallel &&
+								node.execType != QueryExecType::ParallelPerf && node.execType != QueryExecType::ParallelEff) {
+							m_failure = {{this, i}, QueryJobStatus::InvalidMode};
+							return Result::PreparationFailed;
+						}
+						if (node.pQuery == nullptr || node.pQuery->fetch().world() != &m_world)
+							return Result::WrongWorld;
+					}
+#if GAIA_SYSTEMS_ENABLED
+					else if (node.kind == ExecNodeKind::System) {
+						if (!m_world.valid(node.systemEntity) || !m_world.has(node.systemEntity, System))
+							return Result::InvalidNode;
+						const auto mode = node_exec_type(node);
+						if (mode != QueryExecType::Default && mode != QueryExecType::Parallel &&
+								mode != QueryExecType::ParallelPerf && mode != QueryExecType::ParallelEff) {
+							m_failure = {{this, i}, QueryJobStatus::InvalidMode};
+							return Result::PreparationFailed;
+						}
+					}
+#endif
+					else if (node.kind == ExecNodeKind::Task) {
+						if (node.taskMode == ExecTaskMode::ParallelFor && node.taskInvokeParFn == nullptr)
+							return Result::InvalidNode;
+						if (node.taskMode != ExecTaskMode::ParallelFor && node.taskInvokeFn == nullptr)
+							return Result::InvalidNode;
+					}
+				}
+
+				m_compiledEdges = m_edges;
+				if (!compute_topo_order())
+					return Result::Cycle;
+
+				// Infer payload & visibility conflicts within each barrier group using topological order.
+				for (uint32_t i = 0; i < n; ++i) {
+					for (uint32_t j = i + 1; j < n; ++j) {
+						const auto a = m_order[i];
+						const auto b = m_order[j];
+						if (m_nodes[a].group != m_nodes[b].group)
+							break;
+						bool visibility = false;
+						if (classify_conflict(a, b, visibility))
+							m_compiledEdges.push_back({a, b, visibility});
+					}
+				}
+
+				build_adjacency();
+				m_phase.resize(n);
+				for (auto& p: m_phase)
+					p = 0;
+
+				uint32_t maxPhase = 0;
+				uint32_t floor = 0;
+				uint32_t group = m_nodes[m_order[0]].group;
+				for (const auto a: m_order) {
+					if (group != m_nodes[a].group) {
+						floor = maxPhase + 1;
+						group = m_nodes[a].group;
+					}
+					const bool isMain = node_is_main_thread(m_nodes[a]);
+					if (isMain)
+						floor = maxPhase + 1;
+					m_phase[a] = core::get_max(m_phase[a], floor);
+					maxPhase = core::get_max(maxPhase, m_phase[a]);
+					if (isMain)
+						floor = maxPhase + 1;
+
+					for (auto e = m_head[a]; e != (uint32_t)-1; e = m_next[e]) {
+						const auto& edge = m_compiledEdges[e];
+						m_phase[edge.second] = core::get_max(m_phase[edge.second], m_phase[a] + (uint32_t)edge.visibility);
+					}
+				}
+
+				// Compact non-empty phases so external schedulers never see empty phase slots.
+				const uint32_t rawPhaseCount = maxPhase + 1;
+				m_indegree.resize(rawPhaseCount);
+				for (auto& c: m_indegree)
+					c = 0;
+				for (const auto a: m_order)
+					++m_indegree[m_phase[a]];
+
+				// Remap raw phase -> compact phase index.
+				cnt::darray<uint32_t> phaseRemap;
+				phaseRemap.resize(rawPhaseCount);
+				uint32_t compactPhaseCount = 0;
+				for (uint32_t p = 0; p < rawPhaseCount; ++p) {
+					if (m_indegree[p] != 0)
+						phaseRemap[p] = compactPhaseCount++;
+					else
+						phaseRemap[p] = (uint32_t)-1;
+				}
+				for (uint32_t i = 0; i < n; ++i)
+					m_phase[i] = phaseRemap[m_phase[i]];
+
+				// Build compact per-phase node table.
+				m_phaseNodeOffsets.resize(compactPhaseCount + 1);
+				m_phaseIsMainThread.resize(compactPhaseCount);
+				for (uint32_t p = 0; p <= compactPhaseCount; ++p)
+					m_phaseNodeOffsets[p] = 0;
+				for (uint32_t p = 0; p < compactPhaseCount; ++p)
+					m_phaseIsMainThread[p] = 0;
+
+				for (const auto a: m_order)
+					++m_phaseNodeOffsets[m_phase[a] + 1];
+				for (uint32_t p = 0; p < compactPhaseCount; ++p)
+					m_phaseNodeOffsets[p + 1] += m_phaseNodeOffsets[p];
+
+				m_phaseNodes.resize(n);
+				m_nodeLocalIdx.resize(n);
+				cnt::darray<uint32_t> writeCursor;
+				writeCursor.resize(compactPhaseCount);
+				for (uint32_t p = 0; p < compactPhaseCount; ++p)
+					writeCursor[p] = m_phaseNodeOffsets[p];
+
+				for (const auto a: m_order) {
+					const auto p = m_phase[a];
+					const auto pos = writeCursor[p]++;
+					m_phaseNodes[pos] = a;
+					m_nodeLocalIdx[a] = pos - m_phaseNodeOffsets[p];
+					if (node_is_main_thread(m_nodes[a]))
+						m_phaseIsMainThread[p] = 1;
+				}
+
+				// Build deduplicated intra-phase edge table.
+				m_phaseEdgeOffsets.resize(compactPhaseCount + 1);
+				m_phaseEdges.clear();
+				m_nodeHasIntraPhaseSucc.resize(n);
+				for (auto& flag: m_nodeHasIntraPhaseSucc)
+					flag = 0;
+
+				m_indegree.resize(n);
+				for (auto& stamp: m_indegree)
+					stamp = (uint32_t)-1;
+
+				m_phaseEdgeOffsets[0] = 0;
+				for (uint32_t p = 0; p < compactPhaseCount; ++p) {
+					const uint32_t begin = m_phaseNodeOffsets[p];
+					const uint32_t end = m_phaseNodeOffsets[p + 1];
+					for (uint32_t idx = begin; idx < end; ++idx) {
+						const uint32_t a = m_phaseNodes[idx];
+						for (auto e = m_head[a]; e != (uint32_t)-1; e = m_next[e]) {
+							const uint32_t b = m_compiledEdges[e].second;
+							if (m_phase[b] == p && m_indegree[b] != a) {
+								m_indegree[b] = a;
+								m_nodeHasIntraPhaseSucc[a] = 1;
+								m_phaseEdges.push_back({m_nodeLocalIdx[a], m_nodeLocalIdx[b]});
+							}
+						}
+					}
+					m_phaseEdgeOffsets[p + 1] = (uint32_t)m_phaseEdges.size();
+				}
+
+				m_dirty = false;
+				return Result::Completed;
+			}
+
+			//! Pull mode: executes an exclusive main-thread phase synchronously on the coordinator.
+			//! Must be called outside any ExecScope after compile().
+			//! \param phaseIdx Compiled phase index where phase_is_main_thread(phaseIdx) is true.
+			//! \return Completed, Busy, or InvalidNode.
+			Result run_main_thread_phase(uint32_t phaseIdx) {
+				if (m_dirty) {
+					const auto res = compile();
+					if (res != Result::Completed)
+						return res;
+				}
+				if (phaseIdx >= phase_cnt() || !phase_is_main_thread(phaseIdx))
+					return Result::InvalidNode;
+				if (m_running || m_world.locked() || m_world.m_execScope != nullptr || m_world.m_deferredExecCount != 0)
+					return Result::Busy;
+
+				m_running = true;
+				struct RunGuard {
+					bool& flag;
+					~RunGuard() {
+						flag = false;
+					}
+				} guard{m_running};
+
+				run_main_thread_phase_inter(phaseIdx);
+				return Result::Completed;
+			}
+
+			//! Pull mode: prepares all nodes in parallel phase \a phaseIdx inside an active coordinator ExecScope.
+			//! External schedulers then inspect \a outPhase.nodes() / \a outPhase.deps() and dispatch
+			//! \a outPhase.run_range() across their own threads before calling scope.commit().
+			//! \param phaseIdx Compiled parallel phase index where phase_is_main_thread(phaseIdx) is false.
+			//! \param scope Active ExecScope opened on this graph's World.
+			//! \param outPhase Output view of prepared phase nodes and intra-phase DAG dependencies.
+			//! \return QueryJobStatus::Ready on success, or an error status recorded in failure().
+			QueryJobStatus prepare_phase(uint32_t phaseIdx, ExecScope& scope, PreparedPhase& outPhase) {
+				outPhase = {};
+				GAIA_ASSERT(!m_dirty && "Call ExecGraph::compile() before prepare_phase()");
+				GAIA_ASSERT(phaseIdx < phase_cnt());
+				GAIA_ASSERT(!phase_is_main_thread(phaseIdx));
+				GAIA_ASSERT(scope.world() == &m_world);
+				if (m_dirty || phaseIdx >= phase_cnt() || phase_is_main_thread(phaseIdx) || scope.world() != &m_world)
+					return QueryJobStatus::InvalidMode;
+
+				m_failure = {};
+				const auto status = prepare_phase_inter(phaseIdx, scope);
+				if (status != QueryJobStatus::Ready)
+					return status;
+
+				const uint32_t edgeBegin = m_phaseEdgeOffsets[phaseIdx];
+				const uint32_t edgeEnd = m_phaseEdgeOffsets[phaseIdx + 1];
+				outPhase.m_pGraph = this;
+				outPhase.m_phaseIdx = phaseIdx;
+				outPhase.m_nodes = {m_preparedNodes.data(), m_preparedNodes.size()};
+				outPhase.m_deps = {m_phaseEdges.data() + edgeBegin, edgeEnd - edgeBegin};
+				return QueryJobStatus::Ready;
+			}
+
+			//! Push mode: compiles if dirty and executes all phases synchronously via World::sched().
+			//! Zero heap allocations occur in steady state across frames.
+			//! \return Completed, Empty, Busy, Cycle, WrongWorld, InvalidNode, UnsupportedScheduler, or PreparationFailed.
+			Result run() {
+				if (m_running || m_world.locked() || m_world.m_execScope != nullptr || m_world.m_deferredExecCount != 0)
+					return Result::Busy;
+
+				const auto compileRes = compile();
+				if (compileRes != Result::Completed)
+					return compileRes;
+
+				const auto& s = m_world.sched();
+				// Verify scheduler capabilities for all non-main-thread nodes before preparing any phase.
+				bool hasAnyParallelPhase = false;
+				for (uint32_t i = 0; i < m_nodes.size(); ++i) {
+					const auto& node = m_nodes[i];
+					if (node_is_main_thread(node))
+						continue;
+					hasAnyParallelPhase = true;
+					const bool needsPar = (node.kind == ExecNodeKind::Task) ? (node.taskMode == ExecTaskMode::ParallelFor)
+																																	: (node_exec_type(node) != QueryExecType::Default);
+					if (s.submit == nullptr || s.wait == nullptr || s.del == nullptr ||
+							(needsPar ? (s.add_par == nullptr) : (s.add == nullptr)))
+						return Result::UnsupportedScheduler;
+				}
+				if (hasAnyParallelPhase && !m_phaseEdges.empty() && s.dep == nullptr)
+					return Result::UnsupportedScheduler;
+
+				m_running = true;
+				struct RunGuard {
+					bool& flag;
+					~RunGuard() {
+						flag = false;
+					}
+				} guard{m_running};
+
+				m_failure = {};
+				const uint32_t totalPhases = phase_cnt();
+				for (uint32_t p = 0; p < totalPhases; ++p) {
+					if (m_phaseIsMainThread[p] != 0) {
+						run_main_thread_phase_inter(p);
+						continue;
+					}
+
+					ExecScope scope(m_world);
+					const auto prepStatus = prepare_phase_inter(p, scope);
+					if (prepStatus != QueryJobStatus::Ready) {
+						scope.commit();
+						return Result::PreparationFailed;
+					}
+
+					const auto localCount = (uint32_t)m_preparedNodes.size();
+					m_pushRunCtxs.resize(localCount);
+					m_pushTokens.resize(localCount);
+					m_pushHasToken.resize(localCount);
+					m_pushValidTokens.clear();
+
+					for (uint32_t localIdx = 0; localIdx < localCount; ++localIdx) {
+						const auto& prep = m_preparedNodes[localIdx];
+						const auto& node = m_nodes[prep.nodeIdx];
+						m_pushTokens[localIdx] = SchedToken{};
+						m_pushHasToken[localIdx] = 0;
+
+						if (prep.itemCnt == 0) {
+							// Retain a lightweight junction only when intra-phase successors depend on this node.
+							if (m_nodeHasIntraPhaseSucc[prep.nodeIdx] != 0) {
+								if (s.add != nullptr) {
+									SchedTaskDesc desc{};
+									desc.invoke = [](void*) {};
+									m_pushTokens[localIdx] = s.add(s.pCtx, &desc);
+									m_pushHasToken[localIdx] = 1;
+								} else {
+									SchedParDesc desc{};
+									desc.invoke = [](void*, uint32_t, uint32_t) {};
+									desc.itemCount = 1;
+									desc.groupSize = 1;
+									desc.execType = prep.execType;
+									m_pushTokens[localIdx] = s.add_par(s.pCtx, &desc);
+									m_pushHasToken[localIdx] = 1;
+								}
+							}
+							continue;
+						}
+
+						auto& rctx = m_pushRunCtxs[localIdx];
+						rctx.pGraph = this;
+						rctx.pWorld = &m_world;
+						rctx.pPool = &scope.pool();
+						rctx.pSched = &s;
+						rctx.localNodeIdx = localIdx;
+						rctx.itemCnt = prep.itemCnt;
+
+						const bool usePar = (node.kind == ExecNodeKind::Task) ? (node.taskMode == ExecTaskMode::ParallelFor)
+																																	: (prep.execType != QueryExecType::Default);
+						if (usePar) {
+							SchedParDesc desc{};
+							desc.pCtx = &rctx;
+							desc.invoke = &ExecGraph::push_invoke_par;
+							desc.itemCount = prep.itemCnt;
+							desc.groupSize = prep.groupSize;
+							desc.execType = prep.execType;
+							m_pushTokens[localIdx] = s.add_par(s.pCtx, &desc);
+							m_pushHasToken[localIdx] = 1;
+						} else {
+							SchedTaskDesc desc{};
+							desc.pCtx = &rctx;
+							desc.invoke = &ExecGraph::push_invoke_serial;
+							m_pushTokens[localIdx] = s.add(s.pCtx, &desc);
+							m_pushHasToken[localIdx] = 1;
+						}
+					}
+
+					const uint32_t edgeBegin = m_phaseEdgeOffsets[p];
+					const uint32_t edgeEnd = m_phaseEdgeOffsets[p + 1];
+					for (uint32_t e = edgeBegin; e < edgeEnd; ++e) {
+						const auto& edge = m_phaseEdges[e];
+						if (m_pushHasToken[edge.firstLocalIdx] != 0 && m_pushHasToken[edge.secondLocalIdx] != 0)
+							s.dep(s.pCtx, m_pushTokens[edge.firstLocalIdx], m_pushTokens[edge.secondLocalIdx]);
+					}
+
+					for (uint32_t localIdx = 0; localIdx < localCount; ++localIdx) {
+						if (m_pushHasToken[localIdx] != 0)
+							m_pushValidTokens.push_back(m_pushTokens[localIdx]);
+					}
+
+					if (!m_pushValidTokens.empty()) {
+						sched_submit_n(s, m_pushValidTokens.data(), (uint32_t)m_pushValidTokens.size());
+						sched_wait_n(s, m_pushValidTokens.data(), (uint32_t)m_pushValidTokens.size());
+						for (const auto& tok: m_pushValidTokens)
+							s.del(s.pCtx, tok);
+					}
+
+					[[maybe_unused]] const bool committed = scope.commit();
+					GAIA_ASSERT(committed);
 				}
 
 				return Result::Completed;
@@ -93904,11 +97206,12 @@ namespace gaia {
 					return (Entity)Pair(relation, target);
 				}
 
-				//! Allocates real entities for one instantiate record and any later matching records.
-				//! Matching means the same prefab and parent keys. Results are replayed through
-				//! World::instantiate / instantiate_n so Prefab, Is, and child-hierarchy rules stay identical.
+				//! Allocates real entities for one instantiate record and any later matching records within [firstIdx,
+				//! opIdxEnd). Matching means the same prefab and parent keys. Results are replayed through World::instantiate /
+				//! instantiate_n so Prefab, Is, and child-hierarchy rules stay identical.
 				//! \param firstIdx Index of the first INSTANTIATE_ENTITY operation to allocate.
-				void allocate_instantiate_group(uint32_t firstIdx) {
+				//! \param opIdxEnd Exclusive upper bound of the operation slice.
+				void allocate_instantiate_group(uint32_t firstIdx, uint32_t opIdxEnd) {
 					const Op& first = m_ops[firstIdx];
 					const Entity prefab = resolve(first.other);
 					if (prefab == EntityBad)
@@ -93922,7 +97225,7 @@ namespace gaia {
 					}
 
 					cnt::darray_ext<uint32_t, 16> tempIds;
-					for (uint32_t j = firstIdx; j < m_ops.size(); ++j) {
+					for (uint32_t j = firstIdx; j < opIdxEnd; ++j) {
 						const Op& op = m_ops[j];
 						if (op.type != OpType::INSTANTIATE_ENTITY || op.other != first.other || op.pairTarget != first.pairTarget)
 							continue;
@@ -94396,11 +97699,10 @@ namespace gaia {
 					m_ops.push_back(GAIA_MOV(op));
 				}
 
-				//! Replays all requests in insertion order without sorting, cancellation or batching.
-				//! Temporary entities become available exactly at their creation record. As with direct
-				//! World calls, later requests must refer to entities and components that are still valid.
-				void replay_plain() {
-					for (const Op& op: m_ops) {
+				//! Replays a half-open slice of requests in insertion order without sorting, cancellation or batching.
+				void replay_plain_range(uint32_t opIdxStart, uint32_t opIdxEnd) {
+					for (uint32_t idx = opIdxStart; idx < opIdxEnd; ++idx) {
+						const Op& op = m_ops[idx];
 						switch (op.type) {
 							case OpType::ADD_ENTITY:
 								m_temp2real[op.target.id()] = m_world.add();
@@ -94436,6 +97738,51 @@ namespace gaia {
 				//! \endcond
 
 			public:
+				//! Returns the number of currently recorded operations.
+				//! \return Queued operation count.
+				GAIA_NODISCARD uint32_t op_cnt() const {
+					return (uint32_t)m_ops.size();
+				}
+
+				//! Returns the number of currently allocated temporary entities.
+				//! \return Temporary entity count.
+				GAIA_NODISCARD uint32_t temp_cnt() const {
+					return m_nextTemp;
+				}
+
+				//! Clears all recorded operations and temporary entities without committing them.
+				void clear_buffer() {
+					core::lock_scope lock(m_acc);
+					clear();
+				}
+
+				//! Commits a single self-contained slice [slice.opIdxStart, slice.opIdxEnd) without clearing the buffer.
+				//! Call clear_buffer() after all slices have been committed.
+				//! \param slice Operation and temporary-entity range produced by one batch.
+				//! \warning Must be called on the coordinator thread while the World is unlocked.
+				void commit_slice(CommandBufferSlice slice) {
+					core::lock_scope lock(m_acc);
+					if (slice.opIdxStart >= slice.opIdxEnd)
+						return;
+					GAIA_ASSERT(slice.opIdxEnd <= m_ops.size());
+
+					GAIA_PROF_SCOPE(cmdbuf::commit_slice);
+
+					if constexpr (!Optimize) {
+						replay_plain_range(slice.opIdxStart, slice.opIdxEnd);
+					} else {
+						bool sliceNeedsSort = false;
+						for (uint32_t i = slice.opIdxStart + 1; i < slice.opIdxEnd; ++i) {
+							if (less_op_key(m_ops[i], m_ops[i - 1])) {
+								sliceNeedsSort = true;
+								break;
+							}
+						}
+						commit_optimized_range(
+								slice.opIdxStart, slice.opIdxEnd, slice.tempIdxEnd > slice.tempIdxStart, sliceNeedsSort);
+					}
+				}
+
 				//! Commits all queued changes.
 				//! Plain buffers replay every request in recorded order, including entity creation and deletion.
 				//! In optimizing buffers, entity create, copy, and instantiate records are allocated first, then component
@@ -94455,25 +97802,26 @@ namespace gaia {
 					GAIA_PROF_SCOPE(cmdbuf::commit);
 
 					if constexpr (!Optimize)
-						replay_plain();
+						replay_plain_range(0, (uint32_t)m_ops.size());
 					else
-						commit_optimized();
+						commit_optimized_range(0, (uint32_t)m_ops.size(), m_nextTemp > 0, m_needsSort);
 					clear();
 				}
 
 			private:
-				//! Replays queued operations with entity allocation first, merged component operations next and
-				//! entity deletions last. See commit() for the merging rules.
-				void commit_optimized() {
+				//! Replays queued operations in [opIdxStart, opIdxEnd) with entity allocation first, merged component
+				//! operations next and entity deletions last. See commit() for the merging rules.
+				void commit_optimized_range(uint32_t opIdxStart, uint32_t opIdxEnd, bool hasTemps, bool needsSort) {
 					// Build flags + allocate entities
-					if (m_nextTemp > 0) {
+					if (hasTemps && m_nextTemp > 0) {
 						GAIA_PROF_SCOPE(cmdbuf::alloc);
 
 						// Bit layout for each temporary entity:
 						// bit 0 -> marked for destruction (DEL_ENTITY recorded)
 						// bit 1 -> used as a relation target (appeared as target in component ops)
 						// bit 2 -> used as a relation source / dependency (appeared as other in component ops)
-						m_tmpFlags.resize(m_nextTemp * 3);
+						if (m_tmpFlags.size() < m_nextTemp * 3)
+							m_tmpFlags.resize(m_nextTemp * 3);
 
 						// Pre-map surviving temps for ADD/CPY/INSTANTIATE (avoid allocating canceled temps)
 						if (m_temp2real.size() < m_nextTemp) {
@@ -94482,8 +97830,9 @@ namespace gaia {
 							GAIA_FOR2(from, m_nextTemp) m_temp2real[i] = EntityBad;
 						}
 
-						// Build all flags
-						for (const Op& o: m_ops) {
+						// Build all flags for this slice
+						for (uint32_t i = opIdxStart; i < opIdxEnd; ++i) {
+							const Op& o = m_ops[i];
 							// Set flag bits
 							if (is_tmp(o.target)) {
 								const uint32_t ti = o.target.id();
@@ -94500,8 +97849,8 @@ namespace gaia {
 								m_tmpFlags.set((o.pairTarget.id() * 3) + 2, true);
 						}
 
-						// Allocate real entities for the surviving temporaries
-						for (uint32_t i = 0; i < m_ops.size(); ++i) {
+						// Allocate real entities for the surviving temporaries in this slice
+						for (uint32_t i = opIdxStart; i < opIdxEnd; ++i) {
 							const Op& o = m_ops[i];
 							if (!is_tmp(o.target))
 								continue;
@@ -94517,18 +97866,17 @@ namespace gaia {
 								if (src != EntityBad)
 									m_temp2real[ti] = m_world.copy(src);
 							} else if (o.type == OpType::INSTANTIATE_ENTITY) {
-								allocate_instantiate_group(i);
+								allocate_instantiate_group(i, opIdxEnd);
 							}
 						}
 					}
 
 					// Sort by (target, other), reduce each component group, apply relations.
 					// Preserve recorded order within each component group and each target's pair operations.
-					if (m_needsSort) {
+					if (needsSort) {
 						GAIA_PROF_SCOPE(cmdbuf::sort);
 
-						m_needsSort = false;
-						core::sort(m_ops.begin(), m_ops.end(), [](const Op& a, const Op& b) {
+						core::sort(m_ops.begin() + opIdxStart, m_ops.begin() + opIdxEnd, [](const Op& a, const Op& b) {
 							if (less_op_key(a, b))
 								return true;
 							if (less_op_key(b, a))
@@ -94550,7 +97898,7 @@ namespace gaia {
 					cnt::darray_ext<Entity, 16> deleteTargets;
 					{
 						GAIA_PROF_SCOPE(cmdbuf::merges);
-						for (uint32_t p = 0; p < m_ops.size();) {
+						for (uint32_t p = opIdxStart; p < opIdxEnd;) {
 							GAIA_PROF_SCOPE(cmdbuf::merge);
 
 							const Entity tgtKey = m_ops[p].target;
@@ -94563,7 +97911,7 @@ namespace gaia {
 							// Range for this target
 							uint32_t q = p;
 							bool hasDelEntity = false;
-							while (q < m_ops.size() && m_ops[q].target == tgtKey) {
+							while (q < opIdxEnd && m_ops[q].target == tgtKey) {
 								if (m_ops[q].type == OpType::DEL_ENTITY)
 									hasDelEntity = true;
 								++q;
@@ -94707,6 +98055,29 @@ namespace gaia {
 		//! \param cmdBuffer Command buffer to replay into the world.
 		inline void cmd_buffer_commit(CommandBufferST& cmdBuffer) {
 			cmdBuffer.commit();
+		}
+		//! Returns the number of queued operations in \a cmdBuffer.
+		//! \param cmdBuffer Single-threaded command buffer to inspect.
+		//! \return Number of recorded operations.
+		inline uint32_t cmd_buffer_op_cnt(const CommandBufferST& cmdBuffer) {
+			return cmdBuffer.op_cnt();
+		}
+		//! Returns the number of allocated temporary entities in \a cmdBuffer.
+		//! \param cmdBuffer Single-threaded command buffer to inspect.
+		//! \return Number of temporary entities allocated in the buffer.
+		inline uint32_t cmd_buffer_temp_cnt(const CommandBufferST& cmdBuffer) {
+			return cmdBuffer.temp_cnt();
+		}
+		//! Commits one self-contained slice from \a cmdBuffer without clearing the buffer.
+		//! \param cmdBuffer Single-threaded command buffer holding the recorded commands.
+		//! \param slice Half-open operation and temporary-entity slice to replay.
+		inline void cmd_buffer_commit_slice(CommandBufferST& cmdBuffer, CommandBufferSlice slice) {
+			cmdBuffer.commit_slice(slice);
+		}
+		//! Clears all queued operations from \a cmdBuffer after slice commits finish.
+		//! \param cmdBuffer Single-threaded command buffer to clear.
+		inline void cmd_buffer_clear(CommandBufferST& cmdBuffer) {
+			cmdBuffer.clear_buffer();
 		}
 
 		//! Creates a heap-allocated multi-threaded command buffer.

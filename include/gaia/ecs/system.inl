@@ -70,7 +70,11 @@ namespace gaia {
 				if (pRuntime == nullptr || !pRuntime->on_each_func)
 					return;
 
-				static_cast<void>(pRuntime->on_each_func(query, execType, SystemRuntimeData::RunMode::Immediate));
+				SystemRuntimeData::RunArgs args{};
+				args.pQuery = &query;
+				args.execType = execType;
+				args.mode = SystemRuntimeData::RunMode::Immediate;
+				static_cast<void>(pRuntime->on_each_func(args));
 			}
 
 			//! Returns the job handle associated with the system.
@@ -101,17 +105,51 @@ namespace gaia {
 			//! The returned wrapper is backed by the system's underlying query and the world's scheduler descriptor. Unlike
 			//! job_handle(World&), this path can expose the query's own parallel-for child work to external schedulers.
 			//! \param world World that owns the system runtime data.
+			//! \param pStatus Optional output receiving the underlying query-job preparation status.
 			//! \return Deferred scheduler job for this system execution, or an empty job when no callback is registered.
 			//! \warning The world, system, query cache, and callback payload must outlive the returned job.
-			//! \see QueryImpl::job(Func, QueryExecType)
+			//! \see QueryImpl::job(Func, QueryExecType, QueryJobStatus*)
 			//! \see SchedJob
-			GAIA_NODISCARD SchedJob job(World& world) {
+			GAIA_NODISCARD SchedJob job(World& world, QueryJobStatus* pStatus = nullptr) {
+				auto* pRuntime = world.systems().data_try(entity);
+				GAIA_ASSERT(pRuntime != nullptr);
+				if (pRuntime == nullptr || !pRuntime->on_each_func) {
+					if (pStatus != nullptr)
+						*pStatus = QueryJobStatus::Empty;
+					return {};
+				}
+
+				SystemRuntimeData::RunArgs args{};
+				args.pQuery = &query;
+				args.execType = execType;
+				args.mode = SystemRuntimeData::RunMode::DeferredJob;
+				args.pStatus = pStatus;
+				return pRuntime->on_each_func(args);
+			}
+
+			//! Prepares this system's underlying query into a reusable QueryWork snapshot for external pull schedulers.
+			//! \param world World that owns the system runtime data.
+			//! \param binding Output work binding containing the target QueryWork and preparation constraints.
+			//! \return Preparation status (Ready, Empty, or error status).
+			GAIA_NODISCARD QueryJobStatus prepare_work(World& world, SystemWorkBinding& binding) {
+				GAIA_ASSERT(binding.pWork != nullptr);
+				binding.pInvokeCtx = nullptr;
+				binding.runRange = nullptr;
+
 				auto* pRuntime = world.systems().data_try(entity);
 				GAIA_ASSERT(pRuntime != nullptr);
 				if (pRuntime == nullptr || !pRuntime->on_each_func)
-					return {};
+					return QueryJobStatus::Empty;
 
-				return pRuntime->on_each_func(query, execType, SystemRuntimeData::RunMode::DeferredJob);
+				QueryJobStatus status = QueryJobStatus::Empty;
+				SystemRuntimeData::RunArgs args{};
+				args.pQuery = &query;
+				args.execType = execType;
+				args.mode = SystemRuntimeData::RunMode::PrepareWork;
+				args.pStatus = &status;
+				args.pWorkBinding = &binding;
+				static_cast<void>(pRuntime->on_each_func(args));
+				return status;
 			}
 
 			//! Disables automatic System_ serialization.
@@ -571,6 +609,16 @@ namespace gaia {
 				data().query.main_thread(required);
 				return *this;
 			}
+
+			//! Marks whether this system emits structural commands that must commit before conflicting successors prepare.
+			//! \param required True when conflicting successors require a visibility boundary after this system.
+			//! \return Self reference.
+			//! \see QueryImpl::structural(bool)
+			SystemBuilder& structural(bool required = true) {
+				validate();
+				data().query.structural(required);
+				return *this;
+			}
 			//! \}
 
 			//! \name System access declarations
@@ -639,12 +687,25 @@ namespace gaia {
 				validate();
 
 				auto& runtime = runtime_data();
-				runtime.on_each_func = [func](Query& query, QueryExecType execType, SystemRuntimeData::RunMode mode) mutable {
-					if (mode == SystemRuntimeData::RunMode::DeferredJob)
-						return query.job(func, execType);
+				runtime.on_each_func = [func](const SystemRuntimeData::RunArgs& args) mutable {
+					auto& query = *args.pQuery;
+					if (args.mode == SystemRuntimeData::RunMode::DeferredJob)
+						return query.job(func, args.execType, args.pStatus);
+
+					if (args.mode == SystemRuntimeData::RunMode::PrepareWork) {
+						auto& binding = *args.pWorkBinding;
+						const auto status = detail::system_prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
+						if (args.pStatus != nullptr)
+							*args.pStatus = status;
+						binding.pInvokeCtx = static_cast<void*>(&func);
+						binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
+							detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
+						};
+						return SchedJob{};
+					}
 
 					query.each_runtime_erased(
-							execType, static_cast<void*>(&func), &detail::QueryImpl::template invoke_runtime_iter<Func, Iter>,
+							args.execType, static_cast<void*>(&func), &detail::QueryImpl::template invoke_runtime_iter<Func, Iter>,
 							Constraints::EnabledOnly);
 					return SchedJob{};
 				};
@@ -679,13 +740,14 @@ namespace gaia {
 			//!
 			//! The returned wrapper uses the system's underlying query. Parallel systems therefore add query child work
 			//! directly instead of wrapping a blocking exec() call.
+			//! \param pStatus Optional output receiving the underlying query-job preparation status.
 			//! \return Deferred scheduler job for this system execution.
 			//! \warning The world, system, and callback payload must outlive the returned job.
-			//! \see QueryImpl::job(Func, QueryExecType)
+			//! \see QueryImpl::job(Func, QueryExecType, QueryJobStatus*)
 			//! \see SchedJob
-			GAIA_NODISCARD SchedJob job() {
+			GAIA_NODISCARD SchedJob job(QueryJobStatus* pStatus = nullptr) {
 				auto& ctx = data();
-				return ctx.job(m_world);
+				return ctx.job(m_world, pStatus);
 			}
 
 			//! Returns the active job handle for systems scheduled through Gaia-ECS jobs.

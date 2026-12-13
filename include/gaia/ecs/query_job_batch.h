@@ -14,26 +14,36 @@ namespace gaia {
 		public:
 			//! Outcome of a synchronous graph run. Empty means no registered nodes, not rejected query work.
 			enum class Result : uint8_t {
+				//! All registered phases completed successfully.
 				Completed,
+				//! No query nodes were registered in the batch.
 				Empty,
+				//! The batch is already running or the World is currently locked/frozen.
 				Busy,
+				//! Explicit dependencies or backward barrier crossings form a cycle.
 				Cycle,
+				//! A registered query belongs to a different World than this batch.
 				WrongWorld,
+				//! The installed ecs::Sched lacks required callbacks (add/add_par/submit/wait/del/dep).
 				UnsupportedScheduler,
-
+				//! A query node rejected preparation (see failure() for the handle and QueryJobStatus).
 				PreparationFailed
 			};
 
 			//! Non-owning registration identifier, valid only for its originating batch lifetime.
 			struct Handle {
+				//! Owning QueryJobBatch pointer, or nullptr for an invalid handle.
 				const QueryJobBatch* owner = nullptr;
+				//! Zero-based registration index within \a owner, or `(uint32_t)-1` when invalid.
 				uint32_t index = (uint32_t)-1;
 			};
 
 			//! Query preparation rejection from the latest non-busy run.
 			//! Status is meaningful only when handle.owner is non-null. Graph and scheduler errors have no query status.
 			struct Failure {
+				//! Handle of the registration that rejected preparation.
 				Handle handle{};
+				//! Preparation status reported by the rejected query.
 				QueryJobStatus status = QueryJobStatus::Ready;
 			};
 
@@ -237,7 +247,7 @@ namespace gaia {
 			//! \note Empty matching queries are successful registrations. Callback-local mutable copies reset each run.
 			//! \warning Do not call from a scheduler worker or overlap unrelated prepared jobs on this World.
 			Result run() {
-				if (m_running || m_world.locked() || m_world.m_queryJobBatch != nullptr || m_world.m_deferredQueryCount != 0)
+				if (m_running || m_world.locked() || m_world.m_execScope != nullptr || m_world.m_deferredExecCount != 0)
 					return Result::Busy;
 
 				m_failure = {};

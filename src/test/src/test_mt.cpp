@@ -1101,9 +1101,11 @@ TEST_CASE("ECS - System update wires parallel job dependencies from query access
 	CHECK(probe.submitCalls == 3);
 	CHECK(probe.waitCalls == 3);
 	CHECK(probe.delCalls == 3);
-	CHECK(probe.depCalls == 0);
-	CHECK(probe.waitsBeforeParallelAdd[1] == 1);
-	CHECK(probe.waitsBeforeParallelAdd[2] == 1);
+	CHECK(probe.depCalls == 1);
+	CHECK(probe.depFirst[0].value[0] == 1);
+	CHECK(probe.depSecond[0].value[0] == 2);
+	CHECK(probe.waitsBeforeParallelAdd[1] == 0);
+	CHECK(probe.waitsBeforeParallelAdd[2] == 0);
 	CHECK(posWritesA == EntityCount);
 	CHECK(posWritesB == EntityCount);
 	CHECK(accelReads == EntityCount);
@@ -1132,7 +1134,8 @@ TEST_CASE("ECS - Presence-only system terms omit payload dependency edges") {
 		wld.update();
 		CHECK(probe.addParallelCalls == 2);
 		CHECK(probe.submitCalls == 2);
-		CHECK(probe.waitsBeforeParallelAdd[1] == (presenceOnly ? 0 : 1));
+		CHECK(probe.depCalls == (presenceOnly ? 0 : 1));
+		CHECK(probe.waitsBeforeParallelAdd[1] == 0);
 		CHECK(wld.get<Position>(entity).x == 2);
 		CHECK(wld.get<Acceleration>(entity).x == 3);
 	}
@@ -1166,7 +1169,8 @@ TEST_CASE("ECS - Pair payload defaults determine scheduler dependency edges") {
 		CHECK(probe.addParallelCalls == 2);
 		CHECK(probe.submitCalls == 2);
 		CHECK(probe.waitCalls == 2);
-		CHECK(probe.waitsBeforeParallelAdd[1] == (mode == 1 ? 1 : 0));
+		CHECK(probe.depCalls == (mode == 1 ? 1 : 0));
+		CHECK(probe.waitsBeforeParallelAdd[1] == 0);
 		CHECK(readRows == 1);
 		CHECK(writeRows == 1);
 	}
@@ -1214,7 +1218,8 @@ TEST_CASE("ECS - Optional system payload access determines dependency edges") {
 		CHECK(probe.addParallelCalls == 2);
 		CHECK(probe.submitCalls == 2);
 		CHECK(probe.waitCalls == 2);
-		CHECK(probe.waitsBeforeParallelAdd[1] == (access == ecs::QueryAccess::Match ? 0 : 1));
+		CHECK(probe.depCalls == (access == ecs::QueryAccess::Match ? 0 : 1));
+		CHECK(probe.waitsBeforeParallelAdd[1] == 0);
 		CHECK(rows == 2);
 		CHECK(readValue == (access == ecs::QueryAccess::Read ? 2 : 0));
 		CHECK(wld.get<Position>(present).x == 2);
@@ -1260,9 +1265,11 @@ TEST_CASE("ECS - System update wires custom access dependencies") {
 
 	CHECK(probe.addParallelCalls == 3);
 	CHECK(probe.submitCalls == 3);
-	CHECK(probe.depCalls == 0);
-	CHECK(probe.waitsBeforeParallelAdd[1] == 1);
-	CHECK(probe.waitsBeforeParallelAdd[2] == 1);
+	CHECK(probe.depCalls == 1);
+	CHECK(probe.depFirst[0].value[0] == 1);
+	CHECK(probe.depSecond[0].value[0] == 2);
+	CHECK(probe.waitsBeforeParallelAdd[1] == 0);
+	CHECK(probe.waitsBeforeParallelAdd[2] == 0);
 	CHECK(writerHits == EntityCount);
 	CHECK(readerHits == EntityCount);
 	CHECK(independentHits == EntityCount);
@@ -1309,8 +1316,10 @@ TEST_CASE("ECS - System update wires shared context resource dependencies") {
 
 	CHECK(probe.addParallelCalls == 2);
 	CHECK(probe.submitCalls == 2);
-	CHECK(probe.depCalls == 0);
-	CHECK(probe.waitsBeforeParallelAdd[1] == 1);
+	CHECK(probe.depCalls == 1);
+	CHECK(probe.depFirst[0].value[0] == 1);
+	CHECK(probe.depSecond[0].value[0] == 2);
+	CHECK(probe.waitsBeforeParallelAdd[1] == 0);
 	CHECK(context.value == EntityCount);
 	CHECK(observed == EntityCount);
 }
@@ -3518,4 +3527,999 @@ TEST_CASE("Multithreading - Jobs leave no SmallBlockAllocator allocations behind
 		CHECK(after.stats[i].num_pages == before.stats[i].num_pages);
 		CHECK(after.stats[i].mem_used == before.stats[i].mem_used);
 	}
+}
+
+TEST_CASE("Multithreading - Nested worker fork-join and dependencies") {
+	auto& tp = mt::ThreadPool::get();
+	const uint32_t configs[] = {1U, 2U, core::get_max(2U, tp.hw_thread_cnt())};
+
+	for (const uint32_t workerCfg: configs) {
+		CAPTURE(workerCfg);
+		tp.set_max_workers(workerCfg, workerCfg);
+
+		constexpr uint32_t OuterItems = 32;
+		constexpr uint32_t InnerItems = 64;
+		std::atomic_uint32_t innerSum{0};
+		std::atomic_uint32_t depSum{0};
+
+		mt::JobParallel outerJob;
+		outerJob.func = [&tp, &innerSum, &depSum](const mt::JobArgs& outerArgs) {
+			for (uint32_t o = outerArgs.idxStart; o < outerArgs.idxEnd; ++o) {
+				mt::JobParallel innerJob;
+				innerJob.func = [&innerSum](const mt::JobArgs& innerArgs) {
+					for (uint32_t k = innerArgs.idxStart; k < innerArgs.idxEnd; ++k)
+						innerSum.fetch_add(1, std::memory_order_relaxed);
+				};
+				const auto innerHandle = tp.sched_par(GAIA_MOV(innerJob), InnerItems, 8);
+
+				// Also build a small dependent subgraph from inside a worker thread.
+				std::atomic_uint32_t step{0};
+				mt::Job first;
+				first.flags = mt::JobCreationFlags::ManualDelete;
+				first.func = [&step]() {
+					step.store(1, std::memory_order_release);
+				};
+				mt::Job second;
+				second.flags = mt::JobCreationFlags::ManualDelete;
+				second.func = [&step, &depSum]() {
+					if (step.load(std::memory_order_acquire) == 1)
+						depSum.fetch_add(1, std::memory_order_relaxed);
+				};
+				const auto h1 = tp.add(GAIA_MOV(first));
+				const auto h2 = tp.add(GAIA_MOV(second));
+				tp.dep(h1, h2);
+				tp.submit(h2);
+				tp.submit(h1);
+
+				tp.wait(innerHandle);
+				tp.wait(h2);
+				CHECK(tp.done(h1));
+				CHECK(tp.done(h2));
+				tp.del(h2);
+				tp.del(h1);
+			}
+		};
+
+		const auto outerHandle = tp.sched_par(GAIA_MOV(outerJob), OuterItems, 1);
+		tp.wait(outerHandle);
+
+		CHECK(innerSum.load(std::memory_order_relaxed) == OuterItems * InnerItems);
+		CHECK(depSum.load(std::memory_order_relaxed) == OuterItems);
+	}
+}
+
+TEST_CASE("Multithreading - Cross-priority nested wait does not deadlock") {
+	auto& tp = mt::ThreadPool::get();
+	// 1 High worker + 1 Low worker (+ main thread).
+	tp.set_max_workers(3, 1);
+
+	constexpr uint32_t Rounds = 32;
+	std::atomic_uint32_t completed{0};
+
+	for (uint32_t r = 0; r < Rounds; ++r) {
+		mt::Job highParent;
+		highParent.priority = mt::JobPriority::High;
+		highParent.flags = mt::JobCreationFlags::ManualDelete;
+		highParent.func = [&tp, &completed]() {
+			mt::Job lowChild;
+			lowChild.priority = mt::JobPriority::Low;
+			lowChild.func = [&completed]() {
+				completed.fetch_add(1, std::memory_order_relaxed);
+			};
+			const auto lowH = tp.sched(GAIA_MOV(lowChild));
+			tp.wait(lowH);
+		};
+
+		mt::Job lowParent;
+		lowParent.priority = mt::JobPriority::Low;
+		lowParent.flags = mt::JobCreationFlags::ManualDelete;
+		lowParent.func = [&tp, &completed]() {
+			mt::Job highChild;
+			highChild.priority = mt::JobPriority::High;
+			highChild.func = [&completed]() {
+				completed.fetch_add(1, std::memory_order_relaxed);
+			};
+			const auto highH = tp.sched(GAIA_MOV(highChild));
+			tp.wait(highH);
+		};
+
+		const auto hh = tp.add(GAIA_MOV(highParent));
+		const auto lh = tp.add(GAIA_MOV(lowParent));
+		tp.submit(hh);
+		tp.submit(lh);
+		tp.wait(hh);
+		tp.wait(lh);
+		tp.del(hh);
+		tp.del(lh);
+	}
+
+	CHECK(completed.load(std::memory_order_relaxed) == Rounds * 2U);
+}
+
+TEST_CASE("Multithreading - Multi-waiter and external thread wait with slot recycling") {
+	auto& tp = mt::ThreadPool::get();
+	const auto threads = core::get_max(2U, tp.hw_thread_cnt());
+	tp.set_max_workers(threads, threads);
+
+	constexpr uint32_t Waiters = 4;
+	constexpr uint32_t Rounds = 64;
+	std::atomic_uint32_t waiterOk{0};
+
+	for (uint32_t r = 0; r < Rounds; ++r) {
+		std::atomic_uint32_t payload{0};
+		mt::Job job;
+		job.flags = mt::JobCreationFlags::ManualDelete;
+		job.func = [&payload, &tp]() {
+			// Allocate and run auto-deleted churn jobs to stress liveGen slot reuse.
+			GAIA_FOR(8) {
+				mt::Job churn;
+				churn.func = []() {};
+				const auto ch = tp.sched(GAIA_MOV(churn));
+				tp.wait(ch);
+			}
+			payload.store(42, std::memory_order_release);
+		};
+		const auto h = tp.add(GAIA_MOV(job));
+		tp.submit(h);
+
+		std::thread extThreads[Waiters];
+		GAIA_FOR(Waiters) {
+			extThreads[i] = std::thread([&tp, h, &payload, &waiterOk]() {
+				CHECK(tp.worker_idx() == mt::BadWorkerIdx);
+				CHECK_FALSE(tp.is_main_thread());
+				CHECK_FALSE(tp.is_worker_thread());
+				tp.wait(h);
+				if (tp.done(h) && payload.load(std::memory_order_acquire) == 42)
+					waiterOk.fetch_add(1, std::memory_order_relaxed);
+			});
+		}
+
+		tp.wait(h);
+		GAIA_FOR(Waiters) extThreads[i].join();
+		CHECK(tp.done(h));
+		tp.del(h);
+	}
+
+	CHECK(waiterOk.load(std::memory_order_relaxed) == Rounds * Waiters);
+}
+
+TEST_CASE("Multithreading - Worker identity, lifecycle hooks, and >27 workers") {
+	auto& tp = mt::ThreadPool::get();
+
+	struct HookState {
+		mt::ThreadPool* tp = nullptr;
+		std::atomic_uint32_t starts{0};
+		std::atomic_uint32_t exits{0};
+		std::atomic_uint32_t idxMatches{0};
+	} state{&tp};
+
+	mt::WorkerHooks hooks{};
+	hooks.pCtx = &state;
+	hooks.onStart = [](void* pCtx, uint32_t workerIdx) {
+		auto& s = *static_cast<HookState*>(pCtx);
+		s.starts.fetch_add(1, std::memory_order_relaxed);
+		if (s.tp->worker_idx() == workerIdx && s.tp->is_worker_thread() && !s.tp->is_main_thread())
+			s.idxMatches.fetch_add(1, std::memory_order_relaxed);
+	};
+	hooks.onExit = [](void* pCtx, uint32_t workerIdx) {
+		auto& s = *static_cast<HookState*>(pCtx);
+		s.exits.fetch_add(1, std::memory_order_relaxed);
+		if (s.tp->worker_idx() == workerIdx)
+			s.idxMatches.fetch_add(1, std::memory_order_relaxed);
+	};
+
+	tp.set_max_workers(4, 2);
+	tp.set_background_workers(1);
+	CHECK(tp.total_workers() == 5U);
+	CHECK(tp.worker_idx() == 0U);
+	CHECK(tp.is_main_thread());
+	CHECK_FALSE(tp.is_worker_thread());
+
+	tp.set_worker_hooks(hooks);
+	// Run a small barrier job so all spawned workers have definitely started.
+	std::atomic_uint32_t seenMask{0};
+	mt::JobParallel probe;
+	probe.func = [&tp, &seenMask](const mt::JobArgs&) {
+		const auto idx = tp.worker_idx();
+		CHECK(idx < tp.total_workers());
+		seenMask.fetch_or(1U << idx, std::memory_order_relaxed);
+	};
+	tp.wait(tp.sched_par(GAIA_MOV(probe), 64, 1));
+	CHECK(seenMask.load(std::memory_order_relaxed) != 0);
+
+	// Clear hooks -> triggers onExit for all 4 spawned workers (3 frame + 1 background).
+	tp.set_worker_hooks({});
+	CHECK(state.starts.load(std::memory_order_relaxed) == 4U);
+	CHECK(state.exits.load(std::memory_order_relaxed) == 4U);
+	CHECK(state.idxMatches.load(std::memory_order_relaxed) == 8U);
+
+	// Verify >27 workers works cleanly (old cap was 27).
+	tp.set_background_workers(0);
+	tp.set_max_workers(32, 16);
+	CHECK(tp.workers() == 31U);
+	CHECK(tp.total_workers() == 32U);
+
+	std::atomic_uint32_t sum{0};
+	mt::JobParallel wideJob;
+	wideJob.func = [&tp, &sum](const mt::JobArgs& args) {
+		CHECK(tp.worker_idx() < 32U);
+		sum.fetch_add(args.idxEnd - args.idxStart, std::memory_order_relaxed);
+	};
+	tp.wait(tp.sched_par(GAIA_MOV(wideJob), 1024, 16));
+	CHECK(sum.load(std::memory_order_relaxed) == 1024U);
+
+	// Restore default worker count.
+	const auto hw = tp.hw_thread_cnt();
+	tp.set_max_workers(hw, hw);
+}
+
+TEST_CASE("ECS - Sched optional extensions and batch helpers") {
+	auto& tp = mt::ThreadPool::get();
+	const auto hw = core::get_max(2U, tp.hw_thread_cnt());
+	tp.set_max_workers(hw, hw);
+
+	const auto& def = ecs::sched_def();
+	CHECK(ecs::sched_worker_cnt(def) == tp.total_workers());
+	CHECK(ecs::sched_worker_idx(def) == 0U);
+
+	// Batch submit & batch wait across multiple tasks.
+	constexpr uint32_t TaskCnt = 8;
+	std::atomic_uint32_t counter{0};
+	ecs::SchedToken tokens[TaskCnt]{};
+	GAIA_FOR(TaskCnt) {
+		ecs::SchedTaskDesc desc{};
+		desc.pCtx = &counter;
+		desc.invoke = [](void* pCtx) {
+			auto& c = *static_cast<std::atomic_uint32_t*>(pCtx);
+			c.fetch_add(1, std::memory_order_relaxed);
+		};
+		tokens[i] = def.add(def.pCtx, &desc);
+	}
+	ecs::sched_submit_n(def, tokens, TaskCnt);
+	ecs::sched_wait_n(def, tokens, TaskCnt);
+	GAIA_FOR(TaskCnt) {
+		CHECK(ecs::sched_done(def, tokens[i]));
+		ecs::sched_del(def, tokens[i]);
+	}
+	CHECK(counter.load(std::memory_order_relaxed) == TaskCnt);
+
+	// SchedJob::done() check.
+	ecs::SchedTaskDesc singleDesc{};
+	singleDesc.pCtx = &counter;
+	singleDesc.invoke = [](void* pCtx) {
+		auto& c = *static_cast<std::atomic_uint32_t*>(pCtx);
+		c.fetch_add(1, std::memory_order_relaxed);
+	};
+	auto job = ecs::sched_add(def, singleDesc, nullptr, nullptr);
+	CHECK_FALSE(job.done());
+	job.submit();
+	job.wait();
+	CHECK(job.done());
+	job.del();
+	CHECK(counter.load(std::memory_order_relaxed) == TaskCnt + 1U);
+
+	// External scheduler without optional extensions falls back safely.
+	ecs::Sched minimal{};
+	minimal.sched = [](void*, const ecs::SchedTaskDesc* pDesc) -> ecs::SchedToken {
+		pDesc->invoke(pDesc->pCtx);
+		return {};
+	};
+	minimal.wait = [](void*, ecs::SchedToken) {};
+	minimal.del = [](void*, ecs::SchedToken) {};
+	CHECK(ecs::sched_worker_cnt(minimal) == 0U);
+	CHECK(ecs::sched_worker_idx(minimal) == mt::BadWorkerIdx);
+	CHECK_FALSE(ecs::sched_done(minimal, {}));
+}
+
+TEST_CASE("ECS - External pull scheduler drives ExecPool, ExecScope, and QueryWork") {
+	ecs::World world;
+	// Register components used by deferred commands before freezing the World.
+	(void)world.add<Acceleration>();
+	constexpr uint32_t Count = 1500;
+	cnt::darray<ecs::Entity> entities;
+	entities.reserve(Count);
+	GAIA_FOR(Count) {
+		auto e = world.add();
+		world.add<Position>(e, {float(i), 0.0f, 0.0f});
+		world.add<Rotation>(e, {1.0f, 2.0f, 3.0f, 0.0f});
+		entities.push_back(e);
+	}
+
+	auto q = world.query().all<Position&>().all<const Rotation>();
+	auto qChanged = world.query().all<const Position>().changed<Position>();
+	qChanged.each([](const Position&) {});
+
+	uint32_t onSetCount = 0;
+#if GAIA_OBSERVERS_ENABLED
+	const auto coordThread = std::this_thread::get_id();
+	world.observer().event(ecs::ObserverEvent::OnSet).all<Position>().on_each([&](const Position&) {
+		CHECK(std::this_thread::get_id() == coordThread);
+		++onSetCount;
+	});
+#endif
+
+	constexpr uint32_t ExtThreads = 4;
+	ecs::ExecPool pool(world, ExtThreads);
+	ecs::QueryWork work;
+
+	// Run two frames reusing the same ExecPool and QueryWork.
+	for (uint32_t frame = 0; frame < 2; ++frame) {
+		onSetCount = 0;
+		ecs::ExecScopeDesc scopeDesc{};
+		scopeDesc.pPool = &pool;
+		ecs::ExecScope scope(world, scopeDesc);
+		CHECK(world.frozen());
+		CHECK(world.locked());
+
+		const auto status = work.prepare(q);
+		CHECK(status == ecs::QueryJobStatus::Ready);
+		CHECK_FALSE(work.empty());
+		CHECK(work.entity_cnt() == Count);
+		CHECK(work.batch_cnt() > 0U);
+
+		uint32_t rowCheck = 0;
+		GAIA_FOR(work.batch_cnt()) {
+			const auto range = work.batch_row_range(i);
+			CHECK(work.batch_chunk(i) != nullptr);
+			CHECK(work.batch_rows(i) == range.idxEnd - range.idxStart);
+			rowCheck += work.batch_rows(i);
+		}
+		CHECK(rowCheck == Count);
+
+		// External pull scheduler using raw std::thread (no ecs::Sched / ThreadPool).
+		const uint32_t batchCnt = work.batch_cnt();
+		const uint32_t perThread = (batchCnt + ExtThreads - 1U) / ExtThreads;
+		std::thread threads[ExtThreads];
+		GAIA_FOR(ExtThreads) {
+			const uint32_t from = i * perThread;
+			const uint32_t to = core::get_min(from + perThread, batchCnt);
+			threads[i] = std::thread([&work, &pool, i, from, to, frame]() {
+				if (from >= to)
+					return;
+				work.run_range(ecs::ExecRange{from, to}, pool.worker(i), [frame](ecs::Iter& it) {
+					auto pos = it.view_mut<Position>(0);
+					auto rot = it.view<Rotation>(1);
+					auto ents = it.view<ecs::Entity>();
+					auto& cmd = it.cmd_buffer_st();
+					GAIA_FOR_(it.size(), r) {
+						pos[r].x += rot[r].x;
+						pos[r].y += rot[r].y;
+						if (frame == 0 && (r == 0)) {
+							auto spawned = cmd.add();
+							cmd.add<Acceleration>(spawned, {float(ents[r].id()), 0.0f, 0.0f});
+						}
+					}
+				});
+			});
+		}
+		GAIA_FOR(ExtThreads) threads[i].join();
+
+		CHECK(onSetCount == 0U);
+		CHECK(scope.commit());
+		CHECK_FALSE(world.frozen());
+		CHECK_FALSE(world.locked());
+#if GAIA_OBSERVERS_ENABLED
+		CHECK(onSetCount == Count);
+#endif
+	}
+
+	// Verify both frames accumulated accurately.
+	GAIA_FOR(Count) {
+		const auto& p = world.get<Position>(entities[i]);
+		CHECK(p.x == doctest::Approx(float(i) + 2.0f));
+		CHECK(p.y == doctest::Approx(4.0f));
+	}
+
+	// Verify deferred chunk versions were published for changed<Position>().
+	uint32_t changedHits = 0;
+	qChanged.each([&](const Position&) {
+		++changedHits;
+	});
+	CHECK(changedHits == Count);
+
+	// Verify deterministic command slices spawned one Acceleration entity per batch in frame 0.
+	uint32_t accCount = 0;
+	world.query().all<const Acceleration>().each([&](const Acceleration&) {
+		++accCount;
+	});
+	CHECK(accCount == work.batch_cnt());
+
+	// Also verify typed QueryWork::prepare_typed + run_range.
+	{
+		ecs::ExecScopeDesc scopeDesc{};
+		scopeDesc.pPool = &pool;
+		ecs::ExecScope scope(world, scopeDesc);
+		auto fn = [](Position& p, const Rotation& v) {
+			p.z += v.z;
+		};
+		CHECK(work.prepare_typed<decltype(fn)>(q) == ecs::QueryJobStatus::Ready);
+		work.run_range(ecs::ExecRange{0, work.batch_cnt()}, pool.worker(0), fn);
+		CHECK(scope.commit());
+	}
+	CHECK(world.get<Position>(entities[0]).z == doctest::Approx(3.0f));
+}
+
+TEST_CASE("ECS - Query::each parallel cmd_buffer_st and QueryExecDesc threshold") {
+	ecs::World world;
+	(void)world.add<Acceleration>();
+	constexpr uint32_t Count = 500;
+	GAIA_FOR(Count) {
+		auto e = world.add();
+		world.add<Position>(e, {float(i), 0.0f, 0.0f});
+	}
+
+	// Custom counting scheduler to verify minEntitiesForParallel serial fallback.
+	struct CountSched {
+		std::atomic_uint32_t parCalls{0};
+		uint32_t lastGroupSize = 0;
+
+		ecs::Sched sched() {
+			ecs::Sched s = ecs::sched_def();
+			s.pCtx = this;
+			s.sched_par = [](void* pCtx, const ecs::SchedParDesc* pDesc) -> ecs::SchedToken {
+				auto& self = *static_cast<CountSched*>(pCtx);
+				self.parCalls.fetch_add(1, std::memory_order_relaxed);
+				self.lastGroupSize = pDesc->groupSize;
+				return ecs::sched_def().sched_par(ecs::sched_def().pCtx, pDesc);
+			};
+			return s;
+		}
+	} counter;
+	world.set_sched(counter.sched());
+
+	auto q = world.query().all<Position&>();
+
+	// Below threshold -> executes serially with zero scheduler calls.
+	ecs::QueryExecDesc belowDesc{};
+	belowDesc.execType = ecs::QueryExecType::Parallel;
+	belowDesc.minEntitiesForParallel = Count + 1U;
+	q.each(
+			[](ecs::Iter& it) {
+				auto pos = it.view_mut<Position>(0);
+				GAIA_FOR_(it.size(), i) pos[i].x += 1.0f;
+			},
+			belowDesc);
+	CHECK(counter.parCalls.load(std::memory_order_relaxed) == 0U);
+
+	// Above threshold -> dispatches in parallel with custom groupSize and safe per-worker cmd_buffer_st().
+	ecs::QueryExecDesc aboveDesc{};
+	aboveDesc.execType = ecs::QueryExecType::Parallel;
+	aboveDesc.groupSize = 2;
+	aboveDesc.minEntitiesForParallel = 100;
+	q.each(
+			[](ecs::Iter& it) {
+				auto pos = it.view_mut<Position>(0);
+				auto ents = it.view<ecs::Entity>();
+				auto& cmd = it.cmd_buffer_st();
+				GAIA_FOR_(it.size(), i) {
+					pos[i].x += 1.0f;
+					cmd.add<Acceleration>(ents[i], {pos[i].x, 0.0f, 0.0f});
+				}
+			},
+			aboveDesc);
+	CHECK(counter.parCalls.load(std::memory_order_relaxed) == 1U);
+	CHECK(counter.lastGroupSize == 2U);
+
+	uint32_t accMatches = 0;
+	world.query().all<const Position>().all<const Acceleration>().each([&](const Position& p, const Acceleration& v) {
+		CHECK(v.x == doctest::Approx(p.x));
+		++accMatches;
+	});
+	CHECK(accMatches == Count);
+}
+
+TEST_CASE("ECS - Frozen World supports concurrent retained queries, uquery, relations, groups, and nested parallel") {
+	auto& tp = mt::ThreadPool::get();
+	const auto hw = core::get_max(4U, tp.hw_thread_cnt());
+	tp.set_max_workers(hw, hw);
+
+	ecs::World world;
+	const auto rel = world.add();
+	const auto root = world.add();
+	const auto basePrefab = world.add();
+	world.add<Position>(basePrefab, {7.0f, 0.0f, 0.0f});
+
+	const auto grpA = world.add();
+	const auto grpB = world.add();
+
+	constexpr uint32_t Count = 600;
+	cnt::darray<ecs::Entity> entities;
+	entities.reserve(Count);
+	GAIA_FOR(Count) {
+		auto e = world.add();
+		world.add<Position>(e, {float(i), 0.0f, 0.0f});
+		world.add<Rotation>(e, {1.0f, 0.0f, 0.0f, 0.0f});
+		world.add<Acceleration>(e, {2.0f, 0.0f, 0.0f});
+		world.add(e, ecs::Pair(rel, (i == 0) ? root : entities[i - 1]));
+		world.add(e, ecs::Pair(ecs::ChildOf, (i & 1) == 0 ? grpA : grpB));
+		world.as(e, basePrefab);
+		entities.push_back(e);
+	}
+
+	// Pre-created retained queries (compiled before ExecScope; syncQueries warms them).
+	auto qPosWrite = world.query().all<Position&>();
+	auto qRotWrite = world.query().all<Rotation&>();
+	auto qSharedRead1 = world.query().all<const Acceleration>();
+	auto qSharedRead2 = world.query().all<const Acceleration>();
+	auto qGrouped1 = world.query().all<const Position>().group_by(ecs::ChildOf);
+	auto qGrouped2 = world.query().all<const Position>().group_by(ecs::ChildOf);
+	// Compile cached queries once on coordinator before freezing.
+	(void)qPosWrite.fetch();
+	(void)qRotWrite.fetch();
+	(void)qSharedRead1.fetch();
+	(void)qSharedRead2.fetch();
+	(void)qGrouped1.fetch();
+	(void)qGrouped2.fetch();
+
+	std::atomic_uint32_t sharedReadSum{0};
+	std::atomic_uint32_t uquerySum{0};
+	std::atomic_uint32_t relationHits{0};
+	std::atomic_uint32_t groupHitsA{0};
+	std::atomic_uint32_t groupHitsB{0};
+
+	{
+		ecs::ExecScopeDesc scopeDesc{};
+		scopeDesc.syncQueries = true;
+		ecs::ExecScope scope(world, scopeDesc);
+		CHECK(world.frozen());
+
+		// Launch 6 concurrent systems on the same frozen World (removing CityZens's 1-World-system wall!).
+		mt::Job jobs[6];
+		jobs[0].func = [&]() {
+			// Disjoint write + nested parallel inside an ExecScope!
+			qPosWrite.each(
+					[](ecs::Iter& it) {
+						auto pos = it.view_mut<Position>(0);
+						GAIA_FOR_(it.size(), i) pos[i].x += 10.0f;
+					},
+					ecs::QueryExecType::Parallel);
+		};
+		jobs[1].func = [&]() {
+			// Disjoint write on Rotation via serial retained query on a worker thread.
+			ecs::WorkerBind bind(scope.pool().worker(tp.worker_idx()), uint64_t(scope.next_work_order()) << 32);
+			qRotWrite.each([](Rotation& r) {
+				r.x += 5.0f;
+			});
+		};
+		jobs[2].func = [&]() {
+			// Concurrent shared-QueryInfo read + grouped query on grpA.
+			qSharedRead1.each([&](const Acceleration& a) {
+				sharedReadSum.fetch_add((uint32_t)a.x, std::memory_order_relaxed);
+			});
+			qGrouped1.group_id(grpA).each([&](const Position&) {
+				groupHitsA.fetch_add(1, std::memory_order_relaxed);
+			});
+		};
+		jobs[3].func = [&]() {
+			// Concurrent shared-QueryInfo read + grouped query on grpB (same QueryInfo, different group!).
+			qSharedRead2.each([&](const Acceleration& a) {
+				sharedReadSum.fetch_add((uint32_t)a.x, std::memory_order_relaxed);
+			});
+			qGrouped2.group_id(grpB).each([&](const Position&) {
+				groupHitsB.fetch_add(1, std::memory_order_relaxed);
+			});
+		};
+		jobs[4].func = [&]() {
+			// Concurrent uncached uquery() construction and execution on frozen World!
+			GAIA_FOR(4) {
+				world.uquery().all<const Acceleration>().each([&](const Acceleration& a) {
+					uquerySum.fetch_add((uint32_t)a.x, std::memory_order_relaxed);
+				});
+			}
+		};
+		jobs[5].func = [&]() {
+			// Concurrent cold relation traversal queries (targets_all, sources_all, as_targets, is, target).
+			GAIA_FOR(50) {
+				const auto e = entities[i];
+				if (world.is(e, basePrefab))
+					relationHits.fetch_add(1, std::memory_order_relaxed);
+				if (world.target(e, rel) != ecs::EntityBad)
+					relationHits.fetch_add(1, std::memory_order_relaxed);
+				if (world.target(e, ecs::All) != ecs::EntityBad)
+					relationHits.fetch_add(1, std::memory_order_relaxed);
+				world.sources(ecs::All, e, [&](ecs::Entity) {
+					relationHits.fetch_add(1, std::memory_order_relaxed);
+				});
+			}
+		};
+
+		mt::JobHandle handles[6];
+		GAIA_FOR(6) {
+			jobs[i].flags = mt::JobCreationFlags::ManualDelete;
+			handles[i] = tp.add(GAIA_MOV(jobs[i]));
+		}
+		tp.submit(std::span(handles, 6));
+		GAIA_FOR(6) {
+			tp.wait(handles[i]);
+			tp.del(handles[i]);
+		}
+
+		CHECK(scope.commit());
+	}
+
+	CHECK(sharedReadSum.load(std::memory_order_relaxed) == Count * 4U);
+	CHECK(uquerySum.load(std::memory_order_relaxed) == Count * 8U);
+	CHECK(groupHitsA.load(std::memory_order_relaxed) == Count / 2U);
+	CHECK(groupHitsB.load(std::memory_order_relaxed) == Count / 2U);
+	CHECK(relationHits.load(std::memory_order_relaxed) >= 150U);
+	CHECK(world.get<Position>(entities[0]).x == doctest::Approx(10.0f));
+	CHECK(world.get<Position>(entities[Count - 1]).x == doctest::Approx(float(Count - 1) + 10.0f));
+	CHECK(world.get<Rotation>(entities[0]).x == doctest::Approx(6.0f));
+}
+
+namespace {
+	struct Phase4SchedBase {
+		GAIA_INHERITABLE();
+		int hp = 0;
+	};
+	struct Phase4SchedDerived {
+		int hp = 0;
+		int armor = 0;
+	};
+} // namespace
+
+TEST_CASE("ECS - Component inheritance conflict aliasing and inherited prefab QueryWork") {
+	using SchedBase = Phase4SchedBase;
+	using SchedDerived = Phase4SchedDerived;
+
+	TestWorld twld;
+	const auto baseId = wld.add<SchedBase>().entity;
+	const auto derivedId = wld.add<SchedDerived>().entity;
+	wld.as(derivedId, baseId);
+
+	auto qWriteDerived = wld.query().all<SchedDerived&>();
+	auto qReadBase = wld.query().all<const SchedBase>();
+	auto qWriteBase = wld.query().all<SchedBase&>();
+	auto qReadDerived = wld.query().all<const SchedDerived>();
+	auto qIndependent = wld.query().all<const Position>();
+
+	// Both directions must detect aliasing between derived and inheritable base components.
+	CHECK(qWriteDerived.conflicts_with(qReadBase));
+	CHECK(qReadBase.conflicts_with(qWriteDerived));
+	CHECK(qWriteBase.conflicts_with(qReadDerived));
+	CHECK(qReadDerived.conflicts_with(qWriteBase));
+	CHECK_FALSE(qReadBase.conflicts_with(qReadDerived));
+	CHECK_FALSE(qWriteDerived.conflicts_with(qIndependent));
+
+	// Verify systems_run() wires sched.dep between Derived writer and Base reader.
+	ExternalSchedProbe probe;
+	wld.set_sched(probe.sched());
+
+	const auto e = wld.add();
+	wld.add<SchedDerived>(e, {10, 5});
+	int observedHp = 0;
+	wld.system()
+			.all<SchedDerived&>()
+			.mode(ecs::QueryExecType::Parallel)
+			.on_each([](SchedDerived& d) {
+				d.hp += 7;
+			});
+	wld.system()
+			.all<const SchedBase>()
+			.mode(ecs::QueryExecType::Parallel)
+			.on_each([&](const SchedBase& b) {
+				observedHp += b.hp;
+			});
+
+	wld.update();
+	CHECK(probe.addParallelCalls == 2);
+	CHECK(probe.depCalls == 1);
+	CHECK(probe.depFirst[0].value[0] == 1);
+	CHECK(probe.depSecond[0].value[0] == 2);
+	CHECK(observedHp == 17);
+	wld.reset_sched();
+
+	// Verify QueryWork::prepare_typed() and Query::job() resolve inherited base via non-inheriting intermediate prefab.
+	wld.add(baseId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+	wld.add(derivedId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+	const auto rootPrefab = wld.prefab();
+	wld.add<SchedDerived>(rootPrefab, {42, 9});
+	const auto midPrefab = wld.prefab();
+	wld.as(midPrefab, rootPrefab);
+	const auto instance = wld.add();
+	wld.as(instance, midPrefab);
+	wld.add<Position>(instance, {1.0f, 2.0f, 3.0f});
+
+	auto qInst = wld.query().all<const Position>().all<const SchedBase>();
+	int serialSum = 0;
+	qInst.each([&](const Position&, const SchedBase& b) {
+		serialSum += b.hp;
+	});
+	CHECK(serialSum == 42);
+
+	int workSum = 0;
+	ecs::ExecPool pool(wld, 2);
+	{
+		ecs::ExecScope scope(wld, {&pool, false});
+		ecs::QueryWork work;
+		auto func = [&](const Position&, const SchedBase& b) {
+			workSum += b.hp;
+		};
+		CHECK(work.prepare_typed<decltype(func)>(qInst) == ecs::QueryJobStatus::Ready);
+		work.run_range({0, work.batch_cnt()}, pool.worker(0), func);
+		CHECK(scope.commit());
+	}
+	CHECK(workSum == serialSum);
+}
+
+TEST_CASE("ECS - systems_run pipelines payload deps and flushes on structural and changed visibility") {
+	SUBCASE("structural(true) flushes before conflicting successor") {
+		TestWorld twld;
+		ExternalSchedProbe probe;
+		wld.set_sched(probe.sched());
+
+		constexpr uint32_t Count = 8;
+		GAIA_FOR(Count) {
+			auto e = wld.add();
+			wld.add<Position>(e, {float(i), 0.0f, 0.0f});
+		}
+
+		uint32_t seenAfterDelete = 0;
+		wld.system()
+				.all<Position&>()
+				.structural(true)
+				.mode(ecs::QueryExecType::Parallel)
+				.on_each([](ecs::Iter& it) {
+					auto entities = it.view<ecs::Entity>();
+					auto pos = it.view_mut<Position>();
+					auto& cmds = it.cmd_buffer_st();
+					GAIA_EACH(it) {
+						if (pos[i].x < 4.0f)
+							cmds.del(entities[i]);
+					}
+				});
+		wld.system()
+				.all<const Position>()
+				.mode(ecs::QueryExecType::Parallel)
+				.on_each([&](ecs::Iter& it) {
+					seenAfterDelete += it.size();
+				});
+
+		wld.update();
+		CHECK(probe.addParallelCalls == 2);
+		CHECK(probe.depCalls == 0);
+		CHECK(probe.waitsBeforeParallelAdd[1] == 1);
+		CHECK(seenAfterDelete == 4);
+	}
+
+	SUBCASE("changed<T>() flushes before preparing successor") {
+		TestWorld twld;
+		ExternalSchedProbe probe;
+		wld.set_sched(probe.sched());
+
+		constexpr uint32_t Count = 6;
+		GAIA_FOR(Count) {
+			auto e = wld.add();
+			wld.add<Position>(e, {float(i), 0.0f, 0.0f});
+		}
+
+		uint32_t changedHits = 0;
+		auto writer = wld.system()
+											.all<Position&>()
+											.mode(ecs::QueryExecType::Parallel)
+											.on_each([](Position& p) {
+												p.x += 1.0f;
+											});
+		auto reader = wld.system()
+											.all<const Position>()
+											.changed<Position>()
+											.mode(ecs::QueryExecType::Parallel)
+											.on_each([&](const Position&) {
+												++changedHits;
+											});
+		(void)writer;
+		(void)reader;
+
+		// First update: writer writes Position, visibility flush commits versions, reader sees all 6 changed entities.
+		wld.update();
+		CHECK(probe.addParallelCalls == 2);
+		CHECK(probe.depCalls == 0);
+		CHECK(probe.waitsBeforeParallelAdd[1] == 1);
+		CHECK(changedHits == Count);
+	}
+}
+
+TEST_CASE("ECS - Compiled ExecGraph supports Queries, Systems, Custom Tasks in Push and Pull modes") {
+	struct GraphTag {};
+	TestWorld twld;
+	(void)wld.add<GraphTag>();
+
+	constexpr uint32_t Count = 512;
+	cnt::darray<ecs::Entity> entities;
+	entities.reserve(Count);
+	GAIA_FOR(Count) {
+		auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+		wld.add<Acceleration>(e, {2.0f, 0.0f, 0.0f});
+		entities.push_back(e);
+	}
+
+	const auto customRes = wld.add();
+	auto qAddAcc = wld.query().all<Position&>().all<const Acceleration>();
+	auto qTagCheck = wld.query().all<const GraphTag>();
+
+	std::atomic_uint32_t systemVisits{0};
+	const auto sysDoublePos = wld.system()
+																.all<Position&>()
+																.mode(ecs::QueryExecType::Parallel)
+																.on_each([&](Position& p) {
+																	p.x *= 2.0f;
+																	systemVisits.fetch_add(1, std::memory_order_relaxed);
+																})
+																.entity();
+
+	struct TaskState {
+		std::atomic_uint32_t parSum{0};
+		uint32_t mainThreadRuns = 0;
+		uint32_t tagHits = 0;
+		std::thread::id coordinatorTid{};
+		cnt::darray<ecs::Entity>* pEntities = nullptr;
+	} state{};
+	state.coordinatorTid = std::this_thread::get_id();
+	state.pEntities = &entities;
+
+	ecs::ExecGraph graph(wld);
+
+	// 1. Query node: Position.x += Acceleration.x (1 -> 3 on first run)
+	const auto hQuery = graph.add_query(
+			qAddAcc,
+			[](Position& p, const Acceleration& a) {
+				p.x += a.x;
+			},
+			ecs::QueryExecType::Parallel);
+	// 2. System node: Position.x *= 2 (conflicts payload-only with hQuery -> intra-phase DAG edge!)
+	const auto hSys = graph.add_system(sysDoublePos);
+
+	// 3. ParallelFor custom task: writes customRes & emits structural add<GraphTag> on first 8 entities.
+	const ecs::Entity tagEntity = wld.add<GraphTag>().entity;
+	const ecs::Entity taskWrites[2] = {customRes, tagEntity};
+	ecs::ExecTaskDesc parTask{};
+	parTask.pCtx = &state;
+	parTask.mode = ecs::ExecTaskMode::ParallelFor;
+	parTask.execType = ecs::QueryExecType::Parallel;
+	parTask.itemCntFn = [](void*) -> uint32_t {
+		return 8U;
+	};
+	parTask.invokeParFn = [](void* pCtx, ecs::ExecRange range, ecs::WorkerExecCtx& workerCtx) {
+		auto& s = *static_cast<TaskState*>(pCtx);
+		auto& cmds = workerCtx.cmd_buffer();
+		for (uint32_t i = range.idxStart; i < range.idxEnd; ++i) {
+			s.parSum.fetch_add(i + 1U, std::memory_order_relaxed);
+			cmds.add<GraphTag>((*s.pEntities)[i]);
+		}
+	};
+	parTask.writes = std::span<const ecs::Entity>(taskWrites, 2);
+	parTask.structural = true;
+	const auto hParTask = graph.add_task(parTask);
+
+	// 4. Query node reading GraphTag (conflicts structurally with hParTask -> placed in later visibility phase!)
+	const auto hTagQuery = graph.add_query(
+			qTagCheck,
+			[&](ecs::Iter& it) {
+				state.tagHits += it.size();
+			},
+			ecs::QueryExecType::Default);
+
+	// 5. MainThread custom task reading customRes (exclusive phase on coordinator).
+	const ecs::Entity mainReads[1] = {customRes};
+	ecs::ExecTaskDesc mainTask{};
+	mainTask.pCtx = &state;
+	mainTask.mode = ecs::ExecTaskMode::MainThread;
+	mainTask.reads = std::span<const ecs::Entity>(mainReads, 1);
+	mainTask.invokeFn = [](void* pCtx, ecs::WorkerExecCtx* pWorkerCtx) {
+		auto& s = *static_cast<TaskState*>(pCtx);
+		CHECK(pWorkerCtx == nullptr);
+		CHECK(std::this_thread::get_id() == s.coordinatorTid);
+		++s.mainThreadRuns;
+	};
+	const auto hMainTask = graph.add_task(mainTask);
+	CHECK(hQuery.valid());
+	CHECK(hSys.valid());
+	CHECK(hParTask.valid());
+	CHECK(hTagQuery.valid());
+	CHECK(hMainTask.valid());
+
+	// Cycle check on a separate graph:
+	{
+		ecs::ExecGraph cyclic(wld);
+		auto a = cyclic.add_query(qAddAcc, [](ecs::Iter&) {});
+		auto b = cyclic.add_query(qTagCheck, [](ecs::Iter&) {});
+		CHECK(cyclic.dep({a, b, true}));
+		CHECK(cyclic.dep({b, a, true}));
+		CHECK(cyclic.compile() == ecs::ExecGraph::Result::Cycle);
+	}
+
+	// Compile once and verify steady-state compilation stays clean.
+	CHECK(graph.compile() == ecs::ExecGraph::Result::Completed);
+	CHECK(graph.compiled());
+	CHECK(graph.phase_cnt() >= 3U);
+
+	// Push mode run #1 (uses World::sched()):
+	CHECK(graph.run() == ecs::ExecGraph::Result::Completed);
+	CHECK(graph.compiled());
+	CHECK(wld.get<Position>(entities[0]).x == doctest::Approx(6.0f)); // (1 + 2) * 2
+	CHECK(systemVisits.load(std::memory_order_relaxed) == Count);
+	CHECK(state.parSum.load(std::memory_order_relaxed) == 36U); // 1..8
+	CHECK(state.tagHits == 8U);
+	CHECK(state.mainThreadRuns == 1U);
+
+	// Pull mode run #2 (external std::thread pool driving phases directly without ecs::Sched!):
+	ecs::ExecPool extPool(wld, 4);
+	for (uint32_t p = 0; p < graph.phase_cnt(); ++p) {
+		if (graph.phase_is_main_thread(p)) {
+			CHECK(graph.run_main_thread_phase(p) == ecs::ExecGraph::Result::Completed);
+			continue;
+		}
+
+		ecs::ExecScope scope(wld, {&extPool, false});
+		ecs::ExecGraph::PreparedPhase phase;
+		CHECK(graph.prepare_phase(p, scope, phase) == ecs::QueryJobStatus::Ready);
+
+		const auto nodes = phase.nodes();
+		const auto deps = phase.deps();
+		const auto n = (uint32_t)nodes.size();
+
+		// Simple topological wave runner using raw std::threads (respecting intra-phase DAG deps).
+		cnt::darray<uint8_t> done;
+		done.resize(n, 0);
+		uint32_t remaining = n;
+		while (remaining > 0) {
+			cnt::darray<uint32_t> ready;
+			for (uint32_t i = 0; i < n; ++i) {
+				if (done[i] != 0)
+					continue;
+				bool allDepsDone = true;
+				for (const auto& edge: deps) {
+					if (edge.secondLocalIdx == i && done[edge.firstLocalIdx] == 0) {
+						allDepsDone = false;
+						break;
+					}
+				}
+				if (allDepsDone)
+					ready.push_back(i);
+			}
+			CHECK(!ready.empty());
+
+			// Dispatch ready wave across external std::threads (splitting multi-item nodes into 2 halves!).
+			cnt::darray<std::thread> threads;
+			uint32_t nextSlot = 0;
+			for (const auto localIdx: ready) {
+				const auto items = nodes[localIdx].itemCnt;
+				if (items == 0)
+					continue;
+				if (nodes[localIdx].pWork != nullptr)
+					CHECK(nodes[localIdx].pWork->batch_cnt() == items);
+				if (items >= 2 && nextSlot + 2 <= extPool.worker_cnt()) {
+					const uint32_t mid = items / 2;
+					const uint32_t s0 = nextSlot++;
+					const uint32_t s1 = nextSlot++;
+					threads.push_back(std::thread([&, localIdx, mid, s0]() {
+						phase.run_range(localIdx, {0, mid}, extPool.worker(s0));
+					}));
+					threads.push_back(std::thread([&, localIdx, mid, items, s1]() {
+						phase.run_range(localIdx, {mid, items}, extPool.worker(s1));
+					}));
+				} else {
+					const uint32_t s0 = nextSlot++ % extPool.worker_cnt();
+					threads.push_back(std::thread([&, localIdx, s0]() {
+						phase.run_node(localIdx, extPool.worker(s0));
+					}));
+				}
+			}
+			for (auto& t: threads)
+				t.join();
+			for (const auto localIdx: ready) {
+				done[localIdx] = 1;
+				--remaining;
+			}
+		}
+
+		CHECK(scope.commit());
+	}
+
+	CHECK(wld.get<Position>(entities[0]).x == doctest::Approx(16.0f)); // (6 + 2) * 2
+	CHECK(systemVisits.load(std::memory_order_relaxed) == Count * 2U);
+	CHECK(state.parSum.load(std::memory_order_relaxed) == 72U);
+	CHECK(state.tagHits == 16U);
+	CHECK(state.mainThreadRuns == 2U);
 }

@@ -182,21 +182,46 @@ namespace gaia {
 			const bool needsTypedEntityAccess =
 					execState.hasInheritedTerms || typed_query_arg_list_uses_sparse_storage_v<InputArgs>;
 			if (needsTypedEntityAccess) {
-				runtime.on_each_func = [func, execState,
-																ops](Query& query, QueryExecType execType, SystemRuntimeData::RunMode mode) mutable {
-					if (mode == SystemRuntimeData::RunMode::DeferredJob)
-						return query.job(func, execType);
+				runtime.on_each_func = [func, execState, ops](const SystemRuntimeData::RunArgs& args) mutable {
+					auto& query = *args.pQuery;
+					if (args.mode == SystemRuntimeData::RunMode::DeferredJob)
+						return query.job(func, args.execType, args.pStatus);
 
-					query.each_typed_erased(execType, &func, execState, ops);
+					if (args.mode == SystemRuntimeData::RunMode::PrepareWork) {
+						auto& binding = *args.pWorkBinding;
+						const auto status = detail::system_prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
+						if (args.pStatus != nullptr)
+							*args.pStatus = status;
+						binding.pInvokeCtx = static_cast<void*>(&func);
+						binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
+							detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
+						};
+						return SchedJob{};
+					}
+
+					query.each_typed_erased(args.execType, &func, execState, ops);
 					return SchedJob{};
 				};
 			} else {
-				runtime.on_each_func = [func, execState, runDirectFastChunk, runMappedChunk](
-																	 Query& query, QueryExecType execType, SystemRuntimeData::RunMode mode) mutable {
-					if (mode == SystemRuntimeData::RunMode::DeferredJob)
-						return query.job(func, execType);
+				runtime.on_each_func = [func, execState, runDirectFastChunk,
+																runMappedChunk](const SystemRuntimeData::RunArgs& args) mutable {
+					auto& query = *args.pQuery;
+					if (args.mode == SystemRuntimeData::RunMode::DeferredJob)
+						return query.job(func, args.execType, args.pStatus);
 
-					query.each_iter_erased(execType, &func, execState, runDirectFastChunk, runMappedChunk);
+					if (args.mode == SystemRuntimeData::RunMode::PrepareWork) {
+						auto& binding = *args.pWorkBinding;
+						const auto status = detail::system_prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
+						if (args.pStatus != nullptr)
+							*args.pStatus = status;
+						binding.pInvokeCtx = static_cast<void*>(&func);
+						binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
+							detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
+						};
+						return SchedJob{};
+					}
+
+					query.each_iter_erased(args.execType, &func, execState, runDirectFastChunk, runMappedChunk);
 					return SchedJob{};
 				};
 			}

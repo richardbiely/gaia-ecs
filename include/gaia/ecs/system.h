@@ -9,6 +9,18 @@
 #if GAIA_SYSTEMS_ENABLED
 namespace gaia {
 	namespace ecs {
+		//! Type-erased pull-mode work binding populated by System_::prepare_work().
+		struct SystemWorkBinding {
+			//! Reusable QueryWork snapshot filled during preparation.
+			QueryWork* pWork = nullptr;
+			//! Non-owning pointer to the system's stored callback object.
+			void* pInvokeCtx = nullptr;
+			//! Worker-safe range invocation callback.
+			void (*runRange)(void* pInvokeCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) = nullptr;
+			//! Query preparation constraints.
+			QueryPrepareDesc prepareDesc{};
+		};
+
 		//! Runtime payload for systems kept outside ECS component storage.
 		//!
 		//! System entities store their stable configuration in the ECS world, while the callable payload lives here so
@@ -21,21 +33,32 @@ namespace gaia {
 				//! Run the system immediately and return an empty scheduler job.
 				Immediate,
 				//! Prepare scheduler work and return it without submitting it.
-				DeferredJob
+				DeferredJob,
+				//! Prepare a reusable QueryWork snapshot and worker-safe range invoker for pull execution.
+				PrepareWork
 			};
 
-			//! Type-erased callback used for immediate and deferred system execution.
-			//!
-			//! The callback receives the system's underlying query, execution mode, and requested run mode. Immediate runs
-			//! execute the stored query callback directly and return an empty SchedJob. Deferred runs add a
-			//! scheduler-agnostic job wrapper from the same stored callback object. Per-system user context is stored on the
-			//! query itself and is visible to iterator callbacks through Iter::ctx().
-			//! \see QueryImpl::ctx(void*)
-			//! \see QueryImpl::job(Func, QueryExecType)
-			//! \see Iter::ctx() const
-			using TSystemRunFunc = util::MoveFunc<SchedJob(Query&, QueryExecType, RunMode)>;
+			//! Arguments passed to a system's erased runtime callback.
+			struct RunArgs {
+				//! System's underlying Query instance.
+				Query* pQuery = nullptr;
+				//! Execution mode configured on the system.
+				QueryExecType execType = QueryExecType::Default;
+				//! Requested dispatch path (immediate, deferred job, or pull work).
+				RunMode mode = RunMode::Immediate;
+				//! Optional output receiving preparation status for DeferredJob or PrepareWork.
+				QueryJobStatus* pStatus = nullptr;
+				//! Pull-mode output binding used when mode is RunMode::PrepareWork.
+				SystemWorkBinding* pWorkBinding = nullptr;
+			};
 
-			//! Called when the system runs immediately or is added as deferred scheduler work.
+			//! Type-erased callback used for immediate, deferred, and pull-work system execution.
+			//! \see QueryImpl::ctx(void*)
+			//! \see QueryImpl::job(Func, QueryExecType, QueryJobStatus*)
+			//! \see Iter::ctx() const
+			using TSystemRunFunc = util::MoveFunc<SchedJob(const RunArgs&)>;
+
+			//! Called when the system runs immediately, is added as deferred scheduler work, or prepares pull work.
 			TSystemRunFunc on_each_func;
 		};
 

@@ -123,6 +123,7 @@ NOTE: Due to its extensive use of acceleration structures and caching, this libr
     * [Job dependencies](#job-dependencies)
     * [Priorities](#priorities)
     * [Threads](#threads)
+    * [Running queries on your own threads](#running-queries-on-your-own-threads)
     * [Scheduler adapters](#scheduler-adapters)
     * [Migrating query jobs from 1.0.0](#migrating-query-jobs-from-100)
   * [Customization](#customization)
@@ -2580,18 +2581,49 @@ q.each([](ecs::Iter& iter) { ... }, ecs::QueryExecType::ParallelEff);
 
 Not only is multi-threaded execution possible, but you can also influence what kind of cores actually run your logic. Maybe you want to limit your system's power consumption in which case you target only the efficiency cores. Or, if you want maximum performance, you can easily have all your system's cores participate.
 
-`QueryExecType::Parallel` splits one query across workers while the calling thread keeps the World lock. Do not call `.each()` on the same World from two user threads at once. Even disjoint queries share the World version and the structural-change lock.
+When a query only matches a handful of entities, waking worker threads can cost more than running serially. Pass `ecs::QueryExecDesc` to set a minimum entity threshold or a custom batch size:
+
+```cpp
+ecs::QueryExecDesc execDesc{};
+execDesc.execType = ecs::QueryExecType::Parallel;
+execDesc.minEntitiesForParallel = 2048; // run serially when fewer than 2048 entities match
+q.each([](Position& p, const Velocity& v) {
+  p.x += v.x;
+}, execDesc);
+```
+
+Do not call `.each()` on the same `World` from multiple threads without a scope. If you want several threads to read or iterate the same `World` at the same time — or drive Gaia-ECS from your own threading system — wrap the parallel region in an `ecs::ExecScope` (see [Running queries on your own threads](#running-queries-on-your-own-threads)).
 
 ### Running several queries
 
-Use `ecs::QueryJobBatch` when several queries need to run together. Register the work with `add()`, declare necessary ordering with `dep()`, then call `run()`. You do not submit, wait for or delete individual jobs.
+When a frame runs several queries, systems, or non-ECS tasks together, use `ecs::ExecGraph`. You register the work once, declare any ordering edges you need, and call `run()` each frame. The graph compiles its phases and conflict edges once (until you add nodes or call `invalidate()`), reuses its internal snapshots across frames without reallocating, and handles component-inheritance aliasing as well as visibility barriers (`structural()` and `changed<T>()`).
 
 ```cpp
 // Position and Velocity are application components with an x field.
 auto moveQuery = w.query().all<Position&>().all<const Velocity&>();
 auto boundsQuery = w.query().all<Position&>();
-ecs::QueryJobBatch batch(w);
 
+ecs::ExecGraph graph(w);
+auto move = graph.add_query(moveQuery, [](Position& p, const Velocity& v) {
+  p.x += v.x;
+}, ecs::QueryExecType::Parallel);
+auto bounds = graph.add_query(boundsQuery, [](Position& p) {
+  if (p.x < 0)
+    p.x = 0;
+});
+// Both queries share one ExecScope; bounds runs after move finishes writing Position.
+graph.dep_payload({move, bounds});
+
+const auto result = graph.run();
+GAIA_ASSERT(result == ecs::ExecGraph::Result::Completed);
+```
+
+You can also mix in existing system entities with `add_system(systemEntity)` and custom serial, parallel-for, or main-thread work with `add_task(desc)`.
+
+If you only need a lightweight query-only batch, `ecs::QueryJobBatch` is also available:
+
+```cpp
+ecs::QueryJobBatch batch(w);
 auto move = batch.add(moveQuery, [](Position& p, const Velocity& v) {
   p.x += v.x;
 }, ecs::QueryExecType::Parallel);
@@ -4878,11 +4910,91 @@ while (!stopProgram) {
 
 If you need to designate a certain thread as the main thread, you can do it by calling `ThreadPool::make_main_thread` from that thread.
 
+Jobs can also spawn child jobs and call `wait()` from inside worker threads without deadlocking — waiting workers help drain ready work until their target finishes. If your application keeps per-worker scratch buffers or needs thread-local setup/teardown (for example, initializing a profiler or cleaning up third-party thread-local state), use `worker_idx()`, `total_workers()`, and `set_worker_hooks(...)`:
+
+```cpp
+auto& tp = mt::ThreadPool::get();
+mt::WorkerHooks hooks{};
+hooks.pCtx = myProfiler;
+hooks.onStart = [](void* pCtx, uint32_t workerIdx) { /* register worker thread */ };
+hooks.onExit = [](void* pCtx, uint32_t workerIdx) { /* clean up thread-local state */ };
+tp.set_worker_hooks(hooks);
+```
+
 Note, the operating system has the last word here. It might decide to schedule low-priority threads to high-performance cores or high-priority threads to efficiency cores depending on how the scheduler decides it should be.
+
+### Running queries on your own threads
+
+If your engine already has its own thread pool, fiber system, or task graph (such as Taskflow, EnkiTS, TBB, OpenMP, or a custom frame graph), you do not have to route everything through `ecs::Sched`. Instead, you can pull prepared work straight out of Gaia-ECS and run it on whatever threads you choose.
+
+Three small types make this work:
+
+1. **`ecs::ExecPool`** — holds one cache-line-aligned `ecs::WorkerExecCtx` per worker thread. While workers run, any chunk version updates, `OnSet` notifications, sorted-query invalidations, and `it.cmd_buffer_st()` structural commands go into that worker's private arena without locking. Keep one pool alive and reuse it every frame.
+2. **`ecs::ExecScope`** — opened on the coordinator thread around a parallel phase. It freezes the `World` while workers are active and, when you call `commit()` after joining your threads, replays every recorded command and observer in deterministic order.
+3. **`ecs::QueryWork`** — a reusable snapshot of the chunks and row ranges matched by a `Query`. You prepare it on the coordinator, inspect how many batches or entities matched (`batch_cnt()`, `entity_cnt()`, `batch_rows(i)`), split the batch range across your own threads, and call `work.run_range(...)`.
+
+```cpp
+ecs::ExecPool pool(w, myThreadCount); // keep and reuse across frames
+ecs::QueryWork work;                  // keep and reuse across frames
+auto q = w.query().all<Position&>().all<const Velocity>();
+
+auto kernel = [](Position& p, const Velocity& v) {
+  p.x += v.x;
+};
+
+{
+  ecs::ExecScope scope(w, {&pool, false});
+  if (work.prepare_typed<decltype(kernel)>(q) == ecs::QueryJobStatus::Ready) {
+    const uint32_t batches = work.batch_cnt();
+    myScheduler.parallel_for(batches, [&](uint32_t idxStart, uint32_t idxEnd, uint32_t workerIdx) {
+      work.run_range({idxStart, idxEnd}, pool.worker(workerIdx), kernel);
+    });
+  }
+  scope.commit(); // commits deferred versions, commands, and observers deterministically
+}
+```
+
+#### Locked vs. frozen Worlds (concurrent reads and queries)
+
+During an ordinary single-threaded `Query::each()`, Gaia-ECS **locks** the `World` (`world.locked() == true`). Locking prevents structural changes (adding/removing entities or components), but internal caches and counters — such as the world version counter, lazy relation traversal caches, and query group caches — are still updated on the calling thread. Because of those internal updates, two threads must not share a `World` that is only locked.
+
+Opening an `ecs::ExecScope` goes one step further and **freezes** the `World` (`world.frozen() == true`, which also implies `world.locked() == true`). While a `World` is frozen, shared internal caches and counters stay read-only and cache misses fall back to thread-local scratch buffers. This lets multiple worker threads safely run the following on the same `World` at the same time:
+
+- Pre-created retained queries (`q.each(...)`) whose component writes are disjoint
+- Uncached queries (`w.uquery()...`)
+- Direct component and relation lookups (`w.get()`, `w.has()`, `w.target()`, `w.targets()`, `w.sources()`, `w.is()`)
+
+Before starting workers that run retained queries, refresh any dirty cached queries on the coordinator by calling `w.sync_queries()` (or passing `{&pool, true}` to `ExecScope`). Do not create brand-new cached `w.query()` objects or register new component types from worker threads while frozen.
+
+#### Driving a compiled `ExecGraph` from your own scheduler
+
+You can also let `ecs::ExecGraph` figure out phases and dependencies, then step through those phases inside your own frame graph:
+
+```cpp
+graph.compile(); // cached until you modify the graph or call invalidate()
+
+for (uint32_t p = 0; p < graph.phase_cnt(); ++p) {
+  if (graph.phase_is_main_thread(p)) {
+    graph.run_main_thread_phase(p);
+    continue;
+  }
+
+  ecs::ExecScope scope(w, {&pool, false});
+  ecs::ExecGraph::PreparedPhase phase;
+  if (graph.prepare_phase(p, scope, phase) == ecs::QueryJobStatus::Ready) {
+    // Dispatch phase.nodes() according to phase.deps() on your own scheduler,
+    // calling phase.run_range(localIdx, {idxStart, idxEnd}, pool.worker(workerIdx)).
+    run_phase_on_my_scheduler(phase, pool);
+  }
+  scope.commit();
+}
+```
 
 ### Scheduler adapters
 
 If you already have your own task scheduler or are integrating Gaia-ECS into a larger engine, ECS parallel execution can be routed through a custom scheduler instead of the built-in Gaia thread pool.
+
+In addition to the core callbacks (`sched`, `sched_par`, `add`, `add_par`, `submit`, `dep`, `wait`, `del`), `ecs::Sched` provides optional callbacks (`done`, `worker_cnt`, `worker_idx`, `submit_n`, `wait_n`). Leaving any of them null falls back safely, while implementing `worker_cnt` and `worker_idx` lets Gaia-ECS index directly into per-worker `ExecPool` slots with zero synchronization.
 
 Scheduler task descriptors carry `SchedFlags`. When `SchedFlags::Background` is present, the adapter should route the task to a scheduler lane that is allowed to outlive the current frame. The default Gaia-ECS scheduler maps this flag to `ThreadPool::sched_background`. External adapters need to preserve it for both `SchedTaskDesc` and `SchedParDesc` so background work does not silently fall back to a frame-bound queue.
 
