@@ -8,7 +8,9 @@ var classgaia_1_1ecs_1_1detail_1_1CommandBuffer =
     [ "add", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#adbdbbb12a7638cb78a29ca95b32ef55e", null ],
     [ "add", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#a718e2c8afa7c65d9de4a337c49e0b011", null ],
     [ "add", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#a8893d38a24c8e4dbe7efe0bdbe684812", null ],
+    [ "clear_buffer", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#a777868527ed37ca3d64d211ba086b849", null ],
     [ "commit", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#ae09c25e0d46adb42274641baf36e2a9a", null ],
+    [ "commit_slice", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#ad66946e02295b0050866dae0330734e5", null ],
     [ "copy", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#a32b55cd2db5da22dafaf8fc473b80f29", null ],
     [ "del", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#a9008f6c1deb2a067d1efd8e445b20c3c", null ],
     [ "del", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#a26b8c93c2eea8fcf964bad120da98eb4", null ],
@@ -20,7 +22,9 @@ var classgaia_1_1ecs_1_1detail_1_1CommandBuffer =
     [ "instantiate_n", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#a71543671229e8294c56b61338f90ff2d", null ],
     [ "instantiate_n", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#a63220e31d8d6fc7a0e516f0a63fe6f46", null ],
     [ "instantiate_n", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#a1dc32228f1bfa928c4ddfa4088da45f6", null ],
+    [ "op_cnt", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#a31d82d02afff452ef23910fa539aaec3", null ],
     [ "set", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#a5d89dbbc708f552aada61060be3f0644", null ],
     [ "set", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#a356a557fbe3752099d4a1abe6b71b8a5", null ],
-    [ "set", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#a8ac5bd9271cece9411c23a3f75236a5a", null ]
+    [ "set", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#a8ac5bd9271cece9411c23a3f75236a5a", null ],
+    [ "temp_cnt", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#a9830a4c645a2a701ba2ba5e58328d15b", null ]
 ];

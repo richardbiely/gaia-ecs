@@ -1,15 +1,14 @@
 var searchData=
 [
-  ['data_0',['Shared data',['../index.html#shared-data',1,'']]],
-  ['data_20layouts_1',['Data layouts',['../index.html#data-layouts',1,'']]],
-  ['data_20on_20runtime_20relationships_2',['Data on runtime relationships',['../index.html#data-on-runtime-relationships',1,'']]],
-  ['data_20processing_3',['Data processing',['../index.html#data-processing',1,'']]],
-  ['debug_20builds_4',['Debug builds',['../index.html#debug-builds',1,'']]],
-  ['delayed_20execution_5',['Delayed execution',['../index.html#delayed-execution',1,'']]],
-  ['delete_20entity_6',['Create or delete entity',['../index.html#create-or-delete-entity',1,'']]],
-  ['dependencies_7',['Dependencies',['../index.html#dependencies',1,'']]],
-  ['dependencies_8',['dependencies',['../index.html#entity-dependencies',1,'Entity dependencies'],['../index.html#job-dependencies',1,'Job dependencies'],['../index.html#system-dependencies',1,'System dependencies']]],
-  ['detection_9',['Change detection',['../index.html#change-detection',1,'']]],
-  ['documentation_10',['Documentation',['../index.html#documentation',1,'']]],
-  ['dynamic_20vectors_11',['Dynamic vectors',['../index.html#dynamic-vectors',1,'']]]
+  ['background_20jobs_0',['Background jobs',['../index.html#background-jobs',1,'']]],
+  ['basic_20operations_1',['Basic operations',['../index.html#basic-operations',1,'']]],
+  ['basics_2',['basics',['../index.html#relationship-basics',1,'Relationship basics'],['../index.html#system-basics',1,'System basics']]],
+  ['batch_20details_3',['Query batch details',['../index.html#query-batch-details',1,'']]],
+  ['batched_20creation_4',['Batched creation',['../index.html#batched-creation',1,'']]],
+  ['behavior_5',['behavior',['../index.html#job-behavior',1,'Job behavior'],['../index.html#query-cache-behavior',1,'Query cache behavior']]],
+  ['benchmarks_6',['Benchmarks',['../index.html#benchmarks',1,'']]],
+  ['bitmask_20metadata_7',['Enum and bitmask metadata',['../index.html#enum-and-bitmask-metadata',1,'']]],
+  ['buffers_8',['System callbacks and command buffers',['../index.html#system-callbacks-and-command-buffers',1,'']]],
+  ['builds_9',['Debug builds',['../index.html#debug-builds',1,'']]],
+  ['bulk_20editing_10',['Bulk editing',['../index.html#bulk-editing',1,'']]]
 ];

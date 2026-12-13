@@ -117,10 +117,8 @@ $(function(){initNavTree('classgaia_1_1ecs_1_1detail_1_1QueryImpl.html','','clas
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-nested-classes" class="groupheader"><a id="nested-classes" name="nested-classes"></a>
 Classes</h2></td></tr>
-<tr class="memitem:ParallelScope" id="r_ParallelScope"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelScope.html">ParallelScope</a></td></tr>
-<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Records <span class="tt">OnSet</span> notifications and sorted-query invalidations produced by a parallel region instead of applying them from worker threads, then applies them on the coordinator thread once the region joins. Observers therefore always run on the thread that started the query, in work-item order, exactly like the serial path. Sorted-query invalidation flips a shared <span class="tt">SortEntities</span> dirty bit that is not safe to touch from a worker thread. The observer channel is active only when GAIA_OBSERVERS_ENABLED; the sorted-query channel always defers.  <a href="classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelScope.html#details">More...</a><br /></td></tr>
-<tr class="memitem:ParallelSlot" id="r_ParallelSlot"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelSlot.html">ParallelSlot</a></td></tr>
-<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Binds a parallel work-item range to its shared deferred-notification slot for the lifetime of the scope. Work items are distributed in disjoint ranges, so the first item of a range identifies a queue no other thread writes to. Both the observer (<span class="tt">OnSet</span>) and sorted-query-invalidation deferral channels read this same slot, so a single binding serves both.  <a href="classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelSlot.html#details">More...</a><br /></td></tr>
+<tr class="memitem:ParallelBatchExecState" id="r_ParallelBatchExecState"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelBatchExecState.html">ParallelBatchExecState</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Per-worker batch key metadata passed when running parallel chunk ranges.  <a href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelBatchExecState.html#details">More...</a><br /></td></tr>
 <tr class="memitem:QueryPlan" id="r_QueryPlan"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryPlan.html">QueryPlan</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Prepared query execution metadata shared by typed callbacks and public <a class="el" href="classgaia_1_1ecs_1_1Iter.html" title="Iterator for iterating entity subsets selected by Constraints. Disabled entities always precede enabl...">Iter</a> callbacks.  <a href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryPlan.html#details">More...</a><br /></td></tr>
 <tr class="memitem:QueryCacheRange" id="r_QueryCacheRange"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryCacheRange.html">QueryCacheRange</a></td></tr>
@@ -203,6 +201,9 @@ Public Member Functions</h2></td></tr>
 <tr class="memdesc:a80f7994567bd86eb3ce2bb0b2f9f9fc2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether an archetype is eligible for query execution.  <br /></td></tr>
 <tr class="memitem:ada4d59aa2eadd98eced93ce300fbf99c" id="r_ada4d59aa2eadd98eced93ce300fbf99c"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ada4d59aa2eadd98eced93ce300fbf99c">can_process_archetype_inter</a> (const <a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html">QueryInfo</a> &amp;queryInfo, const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;archetype, <a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5">Constraints</a> constraints, int8_t barrierPasses=-1) const</td></tr>
 <tr class="memdesc:ada4d59aa2eadd98eced93ce300fbf99c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks whether a matched archetype can be processed for the current row constraints.  <br /></td></tr>
+<tr class="memitem:a3c11d04f675ca55907dd7ee5753d91a6" id="r_a3c11d04f675ca55907dd7ee5753d91a6"><td class="memTemplParams" colspan="2"><a id="a3c11d04f675ca55907dd7ee5753d91a6" name="a3c11d04f675ca55907dd7ee5753d91a6"></a>
+template&lt;<a class="el" href="namespacegaia_1_1ecs.html#af6e908ae607ebd1b679079c323b6473b">QueryExecType</a> ExecType, typename TMode, typename Func&gt; </td></tr>
+<tr class="memitem:a3c11d04f675ca55907dd7ee5753d91a6 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><b>dispatch_parallel_batches</b> (Func &amp;func)</td></tr>
 <tr class="memitem:a1c385740f47a2b4e3c2de1077c0d8bbc" id="r_a1c385740f47a2b4e3c2de1077c0d8bbc"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryPlan.html">QueryPlan</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1c385740f47a2b4e3c2de1077c0d8bbc">prepare_query_plan</a> (const <a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html">QueryInfo</a> &amp;queryInfo, <a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5">Constraints</a> constraints) const</td></tr>
 <tr class="memdesc:a1c385740f47a2b4e3c2de1077c0d8bbc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Selects the prepared execution plan for public iterator callbacks.  <br /></td></tr>
 <tr class="memitem:a4f3da7626d2532efeaaa224d22fc3b4e" id="r_a4f3da7626d2532efeaaa224d22fc3b4e"><td class="memTemplParams" colspan="2">template&lt;bool HasFilters, bool HasGroups, typename Func&gt; </td></tr>
@@ -333,9 +334,9 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>destroy</b> ()</td></
 <tr class="memitem:a487cefb5bcd7c566a21134ae00523a1b" id="r_a487cefb5bcd7c566a21134ae00523a1b"><td class="memTemplParams" colspan="2">template&lt;typename Container&gt; </td></tr>
 <tr class="memitem:a487cefb5bcd7c566a21134ae00523a1b template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a487cefb5bcd7c566a21134ae00523a1b">groups</a> (Container &amp;out, bool sortGroups)</td></tr>
 <tr class="memdesc:a487cefb5bcd7c566a21134ae00523a1b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Collects active non-zero group ids for a grouped query. The ids can be fed back to group_id(...) to process each group without knowing group ids ahead of time.  <br /></td></tr>
-<tr class="memitem:a2d88fc8023ce3388ede3788316d33306" id="r_a2d88fc8023ce3388ede3788316d33306"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
-<tr class="memitem:a2d88fc8023ce3388ede3788316d33306 template"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="classgaia_1_1ecs_1_1SchedJob.html">SchedJob</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2d88fc8023ce3388ede3788316d33306">job</a> (Func func, <a class="el" href="namespacegaia_1_1ecs.html#af6e908ae607ebd1b679079c323b6473b">QueryExecType</a> execType)</td></tr>
-<tr class="memdesc:a2d88fc8023ce3388ede3788316d33306"><td class="mdescLeft">&#160;</td><td class="mdescRight">Adds a query execution job without submitting it.  <br /></td></tr>
+<tr class="memitem:a3d2db72de0c03289aef489383cc3e0d2" id="r_a3d2db72de0c03289aef489383cc3e0d2"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
+<tr class="memitem:a3d2db72de0c03289aef489383cc3e0d2 template"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="classgaia_1_1ecs_1_1SchedJob.html">SchedJob</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3d2db72de0c03289aef489383cc3e0d2">job</a> (Func func, <a class="el" href="namespacegaia_1_1ecs.html#af6e908ae607ebd1b679079c323b6473b">QueryExecType</a> execType=<a class="el" href="namespacegaia_1_1ecs.html#af6e908ae607ebd1b679079c323b6473ba7a1920d61156abc05a60135aefe8bc67">QueryExecType::Default</a>, <a class="el" href="namespacegaia_1_1ecs.html#a3ff9b86b941ed266d274a7f27dd8e0ca">QueryJobStatus</a> *status=nullptr)</td></tr>
+<tr class="memdesc:a3d2db72de0c03289aef489383cc3e0d2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Prepares matching rows and callback metadata on the coordinator without submitting work. Default executes the snapshot serially in one scheduler task. Parallel modes expose batch fanout. Matching and changed filters are evaluated now. <a class="el" href="structgaia_1_1ecs_1_1Component.html" title="Identifier of a registered component type. Packs the component id, size, alignment,...">Component</a> payloads remain live, not copied. Requires deferred add/add_par, submit, wait and del callbacks. Eager-only schedulers are rejected.  <br /></td></tr>
 <tr class="memitem:a9172840a29b328cd834eea73309527f4" id="r_a9172840a29b328cd834eea73309527f4"><td class="memTemplParams" colspan="2">template&lt;typename Func, std::enable_if_t&lt; detail::is_query_iter_callback_v&lt; Func &gt;, int &gt; = 0&gt; </td></tr>
 <tr class="memitem:a9172840a29b328cd834eea73309527f4 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9172840a29b328cd834eea73309527f4">each</a> (Func func)</td></tr>
 <tr class="memdesc:a9172840a29b328cd834eea73309527f4"><td class="mdescLeft">&#160;</td><td class="mdescRight">Iterates query matches using the default execution mode. Each callback receives a contiguous chunk window. DontFragment / sparse entity-filter terms restrict that window to matching rows, the same set <a class="el" href="#abb331e63037dcb0e875d9de04613856e" title="Calculates the number of entities matching the query.">count()</a> reports. A chunk with mixed membership can therefore invoke <em class="arg">func</em> more than once.  <br /></td></tr>
@@ -354,6 +355,9 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>destroy</b> ()</td></
 <tr class="memitem:a8b5642e9a3f1492cdcbd9aafa4593612" id="r_a8b5642e9a3f1492cdcbd9aafa4593612"><td class="memTemplParams" colspan="2">template&lt;typename Func, std::enable_if_t&lt;!detail::is_query_iter_callback_v&lt; Func &gt;, int &gt; = 0&gt; </td></tr>
 <tr class="memitem:a8b5642e9a3f1492cdcbd9aafa4593612 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8b5642e9a3f1492cdcbd9aafa4593612">each</a> (Func func, <a class="el" href="namespacegaia_1_1ecs.html#af6e908ae607ebd1b679079c323b6473b">QueryExecType</a> execType)</td></tr>
 <tr class="memdesc:a8b5642e9a3f1492cdcbd9aafa4593612"><td class="mdescLeft">&#160;</td><td class="mdescRight">Iterates query matches with a typed component callback using the selected execution mode.  <br /></td></tr>
+<tr class="memitem:a0ff3da7a434efc12a4628b596cc7559c" id="r_a0ff3da7a434efc12a4628b596cc7559c"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
+<tr class="memitem:a0ff3da7a434efc12a4628b596cc7559c template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0ff3da7a434efc12a4628b596cc7559c">each</a> (Func func, <a class="el" href="structgaia_1_1ecs_1_1QueryExecDesc.html">QueryExecDesc</a> desc)</td></tr>
+<tr class="memdesc:a0ff3da7a434efc12a4628b596cc7559c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Iterates query matches with an iterator or typed callback using explicit execution options (execution mode, row constraints, parallel group size, and serial fallback threshold).  <br /></td></tr>
 <tr class="memitem:a7cd3435fca2cae4865f6c84ff0748225" id="r_a7cd3435fca2cae4865f6c84ff0748225"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
 <tr class="memitem:a7cd3435fca2cae4865f6c84ff0748225 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7cd3435fca2cae4865f6c84ff0748225">each_iter</a> (<a class="el" href="classgaia_1_1ecs_1_1Iter.html">Iter</a> &amp;it, Func func)</td></tr>
 <tr class="memdesc:a7cd3435fca2cae4865f6c84ff0748225"><td class="mdescLeft">&#160;</td><td class="mdescRight">Runs a typed callback against an already prepared iterator. This is used by higher-level adapters that normalize execution to <span class="tt"><a class="el" href="classgaia_1_1ecs_1_1Iter.html" title="Iterator for iterating entity subsets selected by Constraints. Disabled entities always precede enabl...">Iter</a>&amp;</span> first and then materialize typed arguments on top of the iterator.  <br /></td></tr>
@@ -402,6 +406,12 @@ SystemBuilder::ctx(void*) </dd></dl>
 <tr class="memdesc:a05533a7c1a2ca67e5030201934b986a8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Marks whether this query must run on the main thread/serial path.  <br /></td></tr>
 <tr class="memitem:a73f5ad1a0dde9f09637977762a354ecb" id="r_a73f5ad1a0dde9f09637977762a354ecb"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a73f5ad1a0dde9f09637977762a354ecb">main_thread_required</a> () const</td></tr>
 <tr class="memdesc:a73f5ad1a0dde9f09637977762a354ecb"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query must run on the main thread/serial path.  <br /></td></tr>
+<tr class="memitem:a89b23d89bd106cb2f662a2d12f831cfd" id="r_a89b23d89bd106cb2f662a2d12f831cfd"><td class="memItemLeft" align="right" valign="top">QueryImpl &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a89b23d89bd106cb2f662a2d12f831cfd">structural</a> (bool required=true)</td></tr>
+<tr class="memdesc:a89b23d89bd106cb2f662a2d12f831cfd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Marks whether this query emits structural commands that must commit before conflicting successors prepare.  <br /></td></tr>
+<tr class="memitem:a7e732d55be093f6388c3a318cca563e8" id="r_a7e732d55be093f6388c3a318cca563e8"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7e732d55be093f6388c3a318cca563e8">is_structural</a> () const</td></tr>
+<tr class="memdesc:a7e732d55be093f6388c3a318cca563e8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query is marked as emitting structural commands.  <br /></td></tr>
+<tr class="memitem:ace8c4617bbe12d2567712b5beb956067" id="r_ace8c4617bbe12d2567712b5beb956067"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ace8c4617bbe12d2567712b5beb956067">has_changed_filters</a> ()</td></tr>
+<tr class="memdesc:ace8c4617bbe12d2567712b5beb956067"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query has any <a class="el" href="#aca61ae31f97ef9503ff11c032601e82e" title="Marks a typed term for changed() filtering.">changed()</a> filters configured.  <br /></td></tr>
 <tr id="pub-methods-2" class="groupHeader"><td colspan="2"><div class="groupHeader">Query access declarations</div></td></tr>
 <tr><td colspan="2" class="ititle"><div class="groupText"><p>Explicit access metadata for data used outside positive query terms. </p>
 </div></td></tr>
@@ -423,6 +433,12 @@ SystemBuilder::ctx(void*) </dd></dl>
 <tr class="memdesc:a064bdfc27add2c8ecee393e34361e1d3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the effective read/write access for an id.  <br /></td></tr>
 <tr class="memitem:ac1abf80c1227b1e32ad41f27046fea2b" id="r_ac1abf80c1227b1e32ad41f27046fea2b"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac1abf80c1227b1e32ad41f27046fea2b">conflicts_with</a> (QueryImpl &amp;other)</td></tr>
 <tr class="memdesc:ac1abf80c1227b1e32ad41f27046fea2b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query conflicts with another query's effective access declarations.  <br /></td></tr>
+<tr class="memitem:adaf4429e6e178e4c3ab2e11697416998" id="r_adaf4429e6e178e4c3ab2e11697416998"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#adaf4429e6e178e4c3ab2e11697416998">conflicts_with_changed</a> (QueryImpl &amp;other)</td></tr>
+<tr class="memdesc:adaf4429e6e178e4c3ab2e11697416998"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether any write declared by this query overlaps any <a class="el" href="#aca61ae31f97ef9503ff11c032601e82e" title="Marks a typed term for changed() filtering.">changed()</a> filter on <em class="arg">other</em>.  <br /></td></tr>
+<tr class="memitem:a69664fb7fe318d8537d083f34001f50b" id="r_a69664fb7fe318d8537d083f34001f50b"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a69664fb7fe318d8537d083f34001f50b">custom_writes_overlap_terms</a> (QueryImpl &amp;other)</td></tr>
+<tr class="memdesc:a69664fb7fe318d8537d083f34001f50b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query has an explicit custom <a class="el" href="#afe68a00ee539daa387d6a8d748af62e6" title="Declares an additional component or pair type written by this query callback.">writes()</a> id that is not a positive matched term of this query and overlaps any term of <em class="arg">other</em>.  <br /></td></tr>
+<tr class="memitem:a0592990cc02d412e2d4c92e02cb2a07e" id="r_a0592990cc02d412e2d4c92e02cb2a07e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0592990cc02d412e2d4c92e02cb2a07e">conflicts_for_visibility</a> (QueryImpl &amp;other)</td></tr>
+<tr class="memdesc:a0592990cc02d412e2d4c92e02cb2a07e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query's deferred effects must be committed before <em class="arg">other</em> prepares.  <br /></td></tr>
 <tr class="memitem:a3d6c9c6a912a71cea655f9e2e4d4704d" id="r_a3d6c9c6a912a71cea655f9e2e4d4704d"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3d6c9c6a912a71cea655f9e2e4d4704d">can_run_parallel</a> (QueryImpl &amp;other)</td></tr>
 <tr class="memdesc:a3d6c9c6a912a71cea655f9e2e4d4704d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query can run concurrently with another query based on declared scheduling metadata.  <br /></td></tr>
 </table><table class="memberdecls">
@@ -453,9 +469,9 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memitem:ae0db299dd5b4ab4a5c57f4c91bd6b337" id="r_ae0db299dd5b4ab4a5c57f4c91bd6b337"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
 <tr class="memitem:ae0db299dd5b4ab4a5c57f4c91bd6b337 template"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae0db299dd5b4ab4a5c57f4c91bd6b337">run_query_arch_func</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> *pWorld, Func func, ChunkBatch &amp;batch, <a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5">Constraints</a> constraints)</td></tr>
 <tr class="memdesc:ae0db299dd5b4ab4a5c57f4c91bd6b337"><td class="mdescLeft">&#160;</td><td class="mdescRight">Executes an archetype-level iterator callback for one prepared chunk batch. The iterator is initialized with archetype metadata but no chunk rows.  <br /></td></tr>
-<tr class="memitem:a2a6078892c93899d31c882f460f8402b" id="r_a2a6078892c93899d31c882f460f8402b"><td class="memTemplParams" colspan="2">template&lt;typename Func, typename TMode&gt; </td></tr>
-<tr class="memitem:a2a6078892c93899d31c882f460f8402b template"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2a6078892c93899d31c882f460f8402b">run_query_func</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> *pWorld, Func func, std::span&lt; ChunkBatch &gt; batches)</td></tr>
-<tr class="memdesc:a2a6078892c93899d31c882f460f8402b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Executes an iterator callback over a contiguous list of prepared chunk batches.  <br /></td></tr>
+<tr class="memitem:a4b45c5a79ecb1f147d73f0846c9d031e" id="r_a4b45c5a79ecb1f147d73f0846c9d031e"><td class="memTemplParams" colspan="2">template&lt;typename Func, typename TMode&gt; </td></tr>
+<tr class="memitem:a4b45c5a79ecb1f147d73f0846c9d031e template"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4b45c5a79ecb1f147d73f0846c9d031e">run_query_func</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> *pWorld, Func func, std::span&lt; ChunkBatch &gt; batches, const <a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelBatchExecState.html">ParallelBatchExecState</a> *pExec=nullptr)</td></tr>
+<tr class="memdesc:a4b45c5a79ecb1f147d73f0846c9d031e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Executes an iterator callback over a contiguous list of prepared chunk batches.  <br /></td></tr>
 <tr class="memitem:a04cc36115d96458ce6e004f1e5154041" id="r_a04cc36115d96458ce6e004f1e5154041"><td class="memTemplParams" colspan="2">template&lt;typename Func, typename TIter&gt; </td></tr>
 <tr class="memitem:a04cc36115d96458ce6e004f1e5154041 template"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a04cc36115d96458ce6e004f1e5154041">invoke_runtime_iter</a> (void *pFunc, TIter &amp;it)</td></tr>
 <tr class="memdesc:a04cc36115d96458ce6e004f1e5154041"><td class="mdescLeft">&#160;</td><td class="mdescRight">Invokes a type-erased public iterator callback.  <br /></td></tr>
@@ -482,6 +498,8 @@ static bool&#160;</td><td class="memItemRight" valign="bottom"><b>SilenceInvalid
 Friends</h2></td></tr>
 <tr class="memitem:a5c68b3a5f40d0e50ab75c6d7d89ec9d1" id="r_a5c68b3a5f40d0e50ab75c6d7d89ec9d1"><td class="memItemLeft" align="right" valign="top"><a id="a5c68b3a5f40d0e50ab75c6d7d89ec9d1" name="a5c68b3a5f40d0e50ab75c6d7d89ec9d1"></a>
 class&#160;</td><td class="memItemRight" valign="bottom"><b>SystemBuilder</b></td></tr>
+<tr class="memitem:a3f1d20f46a5a050368ac2c28415fafe8" id="r_a3f1d20f46a5a050368ac2c28415fafe8"><td class="memItemLeft" align="right" valign="top"><a id="a3f1d20f46a5a050368ac2c28415fafe8" name="a3f1d20f46a5a050368ac2c28415fafe8"></a>
+class&#160;</td><td class="memItemRight" valign="bottom"><b>::gaia::ecs::QueryWork</b></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Builds, caches, and executes a Gaia-ECS query. </p>
@@ -1442,6 +1460,40 @@ template&lt;typename T&gt; </div>
 
 </div>
 </div>
+<a id="a0592990cc02d412e2d4c92e02cb2a07e" name="a0592990cc02d412e2d4c92e02cb2a07e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0592990cc02d412e2d4c92e02cb2a07e">&#9670;&#160;</a></span>conflicts_for_visibility()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::detail::QueryImpl::conflicts_for_visibility </td>
+          <td>(</td>
+          <td class="paramtype">QueryImpl &amp;</td>          <td class="paramname"><span class="paramname"><em>other</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns whether this query's deferred effects must be committed before <em class="arg">other</em> prepares. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">other</td><td>Later query in execution order. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when <em class="arg">other</em> requires a visibility boundary after this query completes. </dd></dl>
+
+</div>
+</div>
 <a id="ac1abf80c1227b1e32ad41f27046fea2b" name="ac1abf80c1227b1e32ad41f27046fea2b"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ac1abf80c1227b1e32ad41f27046fea2b">&#9670;&#160;</a></span>conflicts_with()</h2>
 
@@ -1466,13 +1518,47 @@ template&lt;typename T&gt; </div>
 </div><div class="memdoc">
 
 <p>Returns whether this query conflicts with another query's effective access declarations. </p>
-<p>Two queries conflict when both access the same id and at least one side writes it. This check uses component access declared by positive query terms plus custom <a class="el" href="#a2b2c39b6e514fc082664e77c7c271bcf" title="Declares an additional component or pair type read by this query callback.">reads()</a>/writes() declarations. It does not account for world structural mutation or arbitrary side effects. </p><dl class="params"><dt>Parameters</dt><dd>
+<p>Two queries conflict when both access the same id (or component-inheritance-aliased base/derived ids) and at least one side writes it. This check uses component access declared by positive query terms plus custom <a class="el" href="#a2b2c39b6e514fc082664e77c7c271bcf" title="Declares an additional component or pair type read by this query callback.">reads()</a>/writes() declarations. It does not account for undeclared world structural mutation or arbitrary side effects. </p><dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">other</td><td><a class="el" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> to compare against. </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>True if the two queries should not run concurrently based on declared access. </dd></dl>
+
+</div>
+</div>
+<a id="adaf4429e6e178e4c3ab2e11697416998" name="adaf4429e6e178e4c3ab2e11697416998"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#adaf4429e6e178e4c3ab2e11697416998">&#9670;&#160;</a></span>conflicts_with_changed()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::detail::QueryImpl::conflicts_with_changed </td>
+          <td>(</td>
+          <td class="paramtype">QueryImpl &amp;</td>          <td class="paramname"><span class="paramname"><em>other</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns whether any write declared by this query overlaps any <a class="el" href="#aca61ae31f97ef9503ff11c032601e82e" title="Marks a typed term for changed() filtering.">changed()</a> filter on <em class="arg">other</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">other</td><td>Later query whose <a class="el" href="#aca61ae31f97ef9503ff11c032601e82e" title="Marks a typed term for changed() filtering.">changed()</a> filters are inspected. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when this query's deferred versions must commit before <em class="arg">other</em> prepares. </dd></dl>
 
 </div>
 </div>
@@ -1634,6 +1720,40 @@ template&lt;typename T&gt; </div>
 
 </div>
 </div>
+<a id="a69664fb7fe318d8537d083f34001f50b" name="a69664fb7fe318d8537d083f34001f50b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a69664fb7fe318d8537d083f34001f50b">&#9670;&#160;</a></span>custom_writes_overlap_terms()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::detail::QueryImpl::custom_writes_overlap_terms </td>
+          <td>(</td>
+          <td class="paramtype">QueryImpl &amp;</td>          <td class="paramname"><span class="paramname"><em>other</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns whether this query has an explicit custom <a class="el" href="#afe68a00ee539daa387d6a8d748af62e6" title="Declares an additional component or pair type written by this query callback.">writes()</a> id that is not a positive matched term of this query and overlaps any term of <em class="arg">other</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">other</td><td>Later query whose terms are inspected. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when custom writes may structurally alter <em class="arg">other's</em> matched entities. </dd></dl>
+
+</div>
+</div>
 <a id="aef8bfeec67e318b3f3004c4e96c0cc9d" name="aef8bfeec67e318b3f3004c4e96c0cc9d"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#aef8bfeec67e318b3f3004c4e96c0cc9d">&#9670;&#160;</a></span>depth_order() <span class="overload">[1/2]</span></h2>
 
@@ -1731,7 +1851,7 @@ template&lt;typename Rel&gt; </div>
 </div>
 </div>
 <a id="a9172840a29b328cd834eea73309527f4" name="a9172840a29b328cd834eea73309527f4"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a9172840a29b328cd834eea73309527f4">&#9670;&#160;</a></span>each() <span class="overload">[1/6]</span></h2>
+<h2 class="memtitle"><span class="permalink"><a href="#a9172840a29b328cd834eea73309527f4">&#9670;&#160;</a></span>each() <span class="overload">[1/7]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1760,11 +1880,12 @@ template&lt;typename Func, std::enable_if_t&lt;!detail::is_query_iter_callback_v
   </table>
   </dd>
 </dl>
+<dl class="section warning"><dt>Warning</dt><dd>Not thread-safe across two user threads on one <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a>, even for disjoint queries. </dd></dl>
 
 </div>
 </div>
 <a id="a9172840a29b328cd834eea73309527f4" name="a9172840a29b328cd834eea73309527f4"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a9172840a29b328cd834eea73309527f4">&#9670;&#160;</a></span>each() <span class="overload">[2/6]</span></h2>
+<h2 class="memtitle"><span class="permalink"><a href="#a9172840a29b328cd834eea73309527f4">&#9670;&#160;</a></span>each() <span class="overload">[2/7]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1804,11 +1925,12 @@ template&lt;typename Func, std::enable_if_t&lt; detail::is_query_iter_callback_v
 <dl class="section see"><dt>See also</dt><dd>Iter::ctx() const </dd>
 <dd>
 <a class="el" href="#abb331e63037dcb0e875d9de04613856e" title="Calculates the number of entities matching the query.">count(Constraints)</a> </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>Not thread-safe across two user threads on one <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a>, even for disjoint queries. Use <a class="el" href="namespacegaia_1_1ecs.html#af6e908ae607ebd1b679079c323b6473ba98402eecfbcefc336954458a01752131" title="Parallel, any core.">QueryExecType::Parallel</a> or <a class="el" href="#a3d2db72de0c03289aef489383cc3e0d2" title="Prepares matching rows and callback metadata on the coordinator without submitting work....">Query::job</a> to iterate on many threads. </dd></dl>
 
 </div>
 </div>
 <a id="a8711a4c088056beb9f9ad1e10c98e2bc" name="a8711a4c088056beb9f9ad1e10c98e2bc"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a8711a4c088056beb9f9ad1e10c98e2bc">&#9670;&#160;</a></span>each() <span class="overload">[3/6]</span></h2>
+<h2 class="memtitle"><span class="permalink"><a href="#a8711a4c088056beb9f9ad1e10c98e2bc">&#9670;&#160;</a></span>each() <span class="overload">[3/7]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1853,8 +1975,54 @@ template&lt;typename Func, std::enable_if_t&lt; detail::is_query_iter_callback_v
 
 </div>
 </div>
+<a id="a0ff3da7a434efc12a4628b596cc7559c" name="a0ff3da7a434efc12a4628b596cc7559c"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0ff3da7a434efc12a4628b596cc7559c">&#9670;&#160;</a></span>each() <span class="overload">[4/7]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;typename Func&gt; </div>
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::detail::QueryImpl::each </td>
+          <td>(</td>
+          <td class="paramtype">Func</td>          <td class="paramname"><span class="paramname"><em>func</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1QueryExecDesc.html">QueryExecDesc</a></td>          <td class="paramname"><span class="paramname"><em>desc</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Iterates query matches with an iterator or typed callback using explicit execution options (execution mode, row constraints, parallel group size, and serial fallback threshold). </p>
+<dl class="tparams"><dt>Template Parameters</dt><dd>
+  <table class="tparams">
+    <tr><td class="paramname">Func</td><td>Iterator (<span class="tt"><a class="el" href="classgaia_1_1ecs_1_1Iter.html" title="Iterator for iterating entity subsets selected by Constraints. Disabled entities always precede enabl...">Iter</a>&amp;</span>) or typed component callback. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">func</td><td>Callable invoked for each match. </td></tr>
+    <tr><td class="paramname">desc</td><td>Execution options. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
 <a id="a8b5642e9a3f1492cdcbd9aafa4593612" name="a8b5642e9a3f1492cdcbd9aafa4593612"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a8b5642e9a3f1492cdcbd9aafa4593612">&#9670;&#160;</a></span>each() <span class="overload">[4/6]</span></h2>
+<h2 class="memtitle"><span class="permalink"><a href="#a8b5642e9a3f1492cdcbd9aafa4593612">&#9670;&#160;</a></span>each() <span class="overload">[5/7]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1888,11 +2056,12 @@ template&lt;typename Func, std::enable_if_t&lt;!detail::is_query_iter_callback_v
   </table>
   </dd>
 </dl>
+<dl class="section warning"><dt>Warning</dt><dd>Not thread-safe across two user threads on one <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a>, even for disjoint queries. </dd></dl>
 
 </div>
 </div>
 <a id="a8b5642e9a3f1492cdcbd9aafa4593612" name="a8b5642e9a3f1492cdcbd9aafa4593612"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a8b5642e9a3f1492cdcbd9aafa4593612">&#9670;&#160;</a></span>each() <span class="overload">[5/6]</span></h2>
+<h2 class="memtitle"><span class="permalink"><a href="#a8b5642e9a3f1492cdcbd9aafa4593612">&#9670;&#160;</a></span>each() <span class="overload">[6/7]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1939,7 +2108,7 @@ template&lt;typename Func, std::enable_if_t&lt; detail::is_query_iter_callback_v
 </div>
 </div>
 <a id="a21fb431748c2800744fba9b3ae6a2d7d" name="a21fb431748c2800744fba9b3ae6a2d7d"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a21fb431748c2800744fba9b3ae6a2d7d">&#9670;&#160;</a></span>each() <span class="overload">[6/6]</span></h2>
+<h2 class="memtitle"><span class="permalink"><a href="#a21fb431748c2800744fba9b3ae6a2d7d">&#9670;&#160;</a></span>each() <span class="overload">[7/7]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1987,6 +2156,7 @@ template&lt;typename Func, std::enable_if_t&lt; detail::is_query_iter_callback_v
   </table>
   </dd>
 </dl>
+<dl class="section warning"><dt>Warning</dt><dd>Not thread-safe across two user threads on one <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a>, even for disjoint queries. <a class="el" href="namespacegaia_1_1ecs.html#af6e908ae607ebd1b679079c323b6473ba98402eecfbcefc336954458a01752131" title="Parallel, any core.">QueryExecType::Parallel</a> splits this query across workers while the calling thread keeps the <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> lock. </dd></dl>
 
 </div>
 </div>
@@ -2885,6 +3055,34 @@ template&lt;typename Container&gt; </div>
 
 </div>
 </div>
+<a id="ace8c4617bbe12d2567712b5beb956067" name="ace8c4617bbe12d2567712b5beb956067"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ace8c4617bbe12d2567712b5beb956067">&#9670;&#160;</a></span>has_changed_filters()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::detail::QueryImpl::has_changed_filters </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns whether this query has any <a class="el" href="#aca61ae31f97ef9503ff11c032601e82e" title="Marks a typed term for changed() filtering.">changed()</a> filters configured. </p>
+<dl class="section return"><dt>Returns</dt><dd>True when at least one <a class="el" href="#aca61ae31f97ef9503ff11c032601e82e" title="Marks a typed term for changed() filtering.">changed()</a> filter is present. </dd></dl>
+
+</div>
+</div>
 <a id="a985c51d2fb9ae3ab648e913ddc14c676" name="a985c51d2fb9ae3ab648e913ddc14c676"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a985c51d2fb9ae3ab648e913ddc14c676">&#9670;&#160;</a></span>has_depth_order_hierarchy_enabled_barrier()</h2>
 
@@ -3139,6 +3337,34 @@ template&lt;typename Func, typename TIter&gt; </div>
 
 </div>
 </div>
+<a id="a7e732d55be093f6388c3a318cca563e8" name="a7e732d55be093f6388c3a318cca563e8"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a7e732d55be093f6388c3a318cca563e8">&#9670;&#160;</a></span>is_structural()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::detail::QueryImpl::is_structural </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns whether this query is marked as emitting structural commands. </p>
+<dl class="section return"><dt>Returns</dt><dd>True when structural(true) was set. </dd></dl>
+
+</div>
+</div>
 <a id="a417851145f11d503093031fade3719ac" name="a417851145f11d503093031fade3719ac"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a417851145f11d503093031fade3719ac">&#9670;&#160;</a></span>iter_mode_constraints()</h2>
 
@@ -3175,16 +3401,13 @@ template&lt;typename TMode&gt; </div>
 
 </div>
 </div>
-<a id="a2d88fc8023ce3388ede3788316d33306" name="a2d88fc8023ce3388ede3788316d33306"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a2d88fc8023ce3388ede3788316d33306">&#9670;&#160;</a></span>job()</h2>
+<a id="a3d2db72de0c03289aef489383cc3e0d2" name="a3d2db72de0c03289aef489383cc3e0d2"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3d2db72de0c03289aef489383cc3e0d2">&#9670;&#160;</a></span>job()</h2>
 
 <div class="memitem">
 <div class="memproto">
 <div class="memtemplate">
 template&lt;typename Func&gt; </div>
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
       <table class="memname">
         <tr>
           <td class="memname">GAIA_NODISCARD <a class="el" href="classgaia_1_1ecs_1_1SchedJob.html">SchedJob</a> gaia::ecs::detail::QueryImpl::job </td>
@@ -3194,35 +3417,34 @@ template&lt;typename Func&gt; </div>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype"><a class="el" href="namespacegaia_1_1ecs.html#af6e908ae607ebd1b679079c323b6473b">QueryExecType</a></td>          <td class="paramname"><span class="paramname"><em>execType</em></span>&#160;)</td>
+          <td class="paramtype"><a class="el" href="namespacegaia_1_1ecs.html#af6e908ae607ebd1b679079c323b6473b">QueryExecType</a></td>          <td class="paramname"><span class="paramname"><em>execType</em></span><span class="paramdefsep"> = </span><span class="paramdefval"><a class="el" href="namespacegaia_1_1ecs.html#af6e908ae607ebd1b679079c323b6473ba7a1920d61156abc05a60135aefe8bc67">QueryExecType::Default</a></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="namespacegaia_1_1ecs.html#a3ff9b86b941ed266d274a7f27dd8e0ca">QueryJobStatus</a> *</td>          <td class="paramname"><span class="paramname"><em>status</em></span><span class="paramdefsep"> = </span><span class="paramdefval">nullptr</span>&#160;)</td>
         </tr>
       </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
-  </tr>
-</table>
 </div><div class="memdoc">
 
-<p>Adds a query execution job without submitting it. </p>
-<p>The returned <a class="el" href="classgaia_1_1ecs_1_1SchedJob.html" title="Move-only wrapper for scheduler-owned ECS work.">SchedJob</a> is backed by the world's ECS scheduler descriptor rather than a <a class="el" href="structgaia_1_1mt_1_1JobHandle.html" title="Packed identifier for a job-pool slot, generation, and priority.">gaia::mt::JobHandle</a>, so external schedulers can provide their own token, submission, dependency, wait, and cleanup behavior. The job owns only the callback copy and scheduler token. The query and world must outlive the job. </p><dl class="tparams"><dt>Template Parameters</dt><dd>
+<p>Prepares matching rows and callback metadata on the coordinator without submitting work. Default executes the snapshot serially in one scheduler task. Parallel modes expose batch fanout. Matching and changed filters are evaluated now. <a class="el" href="structgaia_1_1ecs_1_1Component.html" title="Identifier of a registered component type. Packs the component id, size, alignment,...">Component</a> payloads remain live, not copied. Requires deferred add/add_par, submit, wait and del callbacks. Eager-only schedulers are rejected. </p>
+<dl class="tparams"><dt>Template Parameters</dt><dd>
   <table class="tparams">
-    <tr><td class="paramname">Func</td><td><a class="el" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> callback type accepted by <a class="el" href="#a9172840a29b328cd834eea73309527f4" title="Iterates query matches using the default execution mode. Each callback receives a contiguous chunk wi...">each()</a>. </td></tr>
+    <tr><td class="paramname">Func</td><td>Iterator or typed query callback. </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">func</td><td>Callback invoked when the added job runs. </td></tr>
-    <tr><td class="paramname">execType</td><td><a class="el" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> execution mode used inside the job. </td></tr>
+    <tr><td class="paramname">func</td><td>Callback copied into the prepared execution. </td></tr>
+    <tr><td class="paramname">execType</td><td>Serial prepared execution or parallel batch fanout. </td></tr>
+    <tr><td class="paramname">status</td><td>Optional output distinguishing empty matches from preparation failures. </td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>Move-only scheduler job wrapper for the added query execution. </dd></dl>
-<dl class="section warning"><dt>Warning</dt><dd>Structural mutations that invalidate this query while the job is pending are not safe. </dd></dl>
-<dl class="section see"><dt>See also</dt><dd><a class="el" href="classgaia_1_1ecs_1_1SchedJob.html" title="Move-only wrapper for scheduler-owned ECS work.">SchedJob</a> </dd>
-<dd>
-<a class="el" href="#a8b5642e9a3f1492cdcbd9aafa4593612" title="Iterates query matches using the selected execution mode.">each(Func, QueryExecType)</a> </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>Move-only job, or an invalid job for empty matches, invalid mode, unavailable scheduler, or typed inherited writes requiring missing local overrides. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>Prepare siblings before submitting any. Submit, wait and del on the coordinator. Keep the query, shared cache, context and world alive and unchanged until completion. Callbacks must declare compatible access, avoid structural mutation and not execute nested queries. Parallel modes do not preserve callback order, including sorted and grouped queries. </dd></dl>
+<dl class="section see"><dt>See also</dt><dd><a class="el" href="classgaia_1_1ecs_1_1SchedJob.html" title="Move-only wrapper for scheduler-owned ECS work.">SchedJob</a> </dd></dl>
 
 </div>
 </div>
@@ -4272,12 +4494,12 @@ template&lt;typename Func, typename TMode&gt; </div>
   </table>
   </dd>
 </dl>
-<dl class="section see"><dt>See also</dt><dd><a class="el" href="#a2a6078892c93899d31c882f460f8402b" title="Executes an iterator callback over a contiguous list of prepared chunk batches.">run_query_func(World*, Func, std::span&lt;ChunkBatch&gt;)</a> </dd></dl>
+<dl class="section see"><dt>See also</dt><dd>run_query_func(World*, Func, std::span&lt;ChunkBatch&gt;) </dd></dl>
 
 </div>
 </div>
-<a id="a2a6078892c93899d31c882f460f8402b" name="a2a6078892c93899d31c882f460f8402b"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a2a6078892c93899d31c882f460f8402b">&#9670;&#160;</a></span>run_query_func() <span class="overload">[2/2]</span></h2>
+<a id="a4b45c5a79ecb1f147d73f0846c9d031e" name="a4b45c5a79ecb1f147d73f0846c9d031e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a4b45c5a79ecb1f147d73f0846c9d031e">&#9670;&#160;</a></span>run_query_func() <span class="overload">[2/2]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -4300,7 +4522,12 @@ template&lt;typename Func, typename TMode&gt; </div>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">std::span&lt; ChunkBatch &gt;</td>          <td class="paramname"><span class="paramname"><em>batches</em></span>&#160;)</td>
+          <td class="paramtype">std::span&lt; ChunkBatch &gt;</td>          <td class="paramname"><span class="paramname"><em>batches</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelBatchExecState.html">ParallelBatchExecState</a> *</td>          <td class="paramname"><span class="paramname"><em>pExec</em></span><span class="paramdefsep"> = </span><span class="paramdefval">nullptr</span>&#160;)</td>
         </tr>
       </table>
   </td>
@@ -4323,6 +4550,7 @@ template&lt;typename Func, typename TMode&gt; </div>
     <tr><td class="paramname">pWorld</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> owning the chunk batches. </td></tr>
     <tr><td class="paramname">func</td><td>Callback invoked once per initialized chunk iterator. </td></tr>
     <tr><td class="paramname">batches</td><td>Prepared chunk batches to iterate. </td></tr>
+    <tr><td class="paramname">pExec</td><td>Optional parallel batch execution state for deterministic worker batch keys. </td></tr>
   </table>
   </dd>
 </dl>
@@ -4671,6 +4899,40 @@ template&lt;typename T&gt; </div>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">func</td><td>The function to use for sorting. Return -1 to put the first entity before the second, 0 to keep the order, and 1 to put the first entity after the second. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Self reference. </dd></dl>
+
+</div>
+</div>
+<a id="a89b23d89bd106cb2f662a2d12f831cfd" name="a89b23d89bd106cb2f662a2d12f831cfd"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a89b23d89bd106cb2f662a2d12f831cfd">&#9670;&#160;</a></span>structural()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">QueryImpl &amp; gaia::ecs::detail::QueryImpl::structural </td>
+          <td>(</td>
+          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>required</em></span><span class="paramdefsep"> = </span><span class="paramdefval">true</span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Marks whether this query emits structural commands that must commit before conflicting successors prepare. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">required</td><td>True when conflicting successors require a visibility boundary after this query. </td></tr>
   </table>
   </dd>
 </dl>

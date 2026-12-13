@@ -140,7 +140,7 @@ CopyIter &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>operator=</
 <tr class="memitem:a1a880b122c1f63c28d5066d4a7724b88" id="r_a1a880b122c1f63c28d5066d4a7724b88"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD const <a class="el" href="classgaia_1_1ecs_1_1Chunk.html">Chunk</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1a880b122c1f63c28d5066d4a7724b88">chunk</a> () const</td></tr>
 <tr class="memdesc:a1a880b122c1f63c28d5066d4a7724b88"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the associated source chunk.  <br /></td></tr>
 <tr class="memitem:a0962f9cc59386ab70b6fec8d796efaa2" id="r_a0962f9cc59386ab70b6fec8d796efaa2"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="namespacegaia_1_1ecs.html#a508688bb37c4eb375c38ee5b55c0e8b2">CommandBufferST</a> &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0962f9cc59386ab70b6fec8d796efaa2">cmd_buffer_st</a> () const</td></tr>
-<tr class="memdesc:a0962f9cc59386ab70b6fec8d796efaa2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the world's single-threaded command buffer.  <br /></td></tr>
+<tr class="memdesc:a0962f9cc59386ab70b6fec8d796efaa2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns a private recording buffer inside prepared query jobs. Allocated on first use and reused. Completion replays commands in job/range order. Outside prepared jobs this returns the <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> single-threaded buffer.  <br /></td></tr>
 <tr class="memitem:a34ec7b489273126e67ae4e670d3451b2" id="r_a34ec7b489273126e67ae4e670d3451b2"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="namespacegaia_1_1ecs.html#a89fb1c4ac8e3770cf81a8169b2ea959d">CommandBufferMT</a> &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a34ec7b489273126e67ae4e670d3451b2">cmd_buffer_mt</a> () const</td></tr>
 <tr class="memdesc:a34ec7b489273126e67ae4e670d3451b2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the world's multi-threaded command buffer.  <br /></td></tr>
 <tr class="memitem:a10641b96cfe5d6f58fd9924c7a41f34d" id="r_a10641b96cfe5d6f58fd9924c7a41f34d"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
@@ -308,8 +308,8 @@ uint16_t&#160;</td><td class="memItemRight" valign="bottom"><b>m_cnt</b></td></t
 </table>
 </div><div class="memdoc">
 
-<p>Returns the world's single-threaded command buffer. </p>
-<dl class="section return"><dt>Returns</dt><dd>Single-threaded command buffer associated with the world. </dd></dl>
+<p>Returns a private recording buffer inside prepared query jobs. Allocated on first use and reused. Completion replays commands in job/range order. Outside prepared jobs this returns the <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> single-threaded buffer. </p>
+<dl class="section return"><dt>Returns</dt><dd>World-owned buffer. Temporary ids must not cross buffer boundaries. </dd></dl>
 
 </div>
 </div>

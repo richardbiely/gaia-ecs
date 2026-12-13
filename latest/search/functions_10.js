@@ -12,7 +12,10 @@ var searchData=
   ['queryhandle_9',['QueryHandle',['../structgaia_1_1ecs_1_1QueryHandle.html#ac8c6b445125ba0d4f2a03d4a8d019b53',1,'gaia::ecs::QueryHandle']]],
   ['queryhandlelookupkey_10',['QueryHandleLookupKey',['../structgaia_1_1ecs_1_1QueryHandleLookupKey.html#a49024b8cc0544d9002be09b7e2aeb9c7',1,'gaia::ecs::QueryHandleLookupKey']]],
   ['queryimpl_11',['QueryImpl',['../classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#af93e27dd334bc4c1f97b1ea708aa9daf',1,'gaia::ecs::detail::QueryImpl']]],
-  ['querymask_12',['queryMask',['../classgaia_1_1ecs_1_1Archetype.html#a01ef733a4df0b32e0decae231f560aeb',1,'gaia::ecs::Archetype']]],
-  ['queued_5ffor_5fdeletion_13',['queued_for_deletion',['../classgaia_1_1ecs_1_1Chunk.html#ac71efa84d84a23a95176895046455e8e',1,'gaia::ecs::Chunk']]],
-  ['quick_5fsort_14',['quick_sort',['../namespacegaia_1_1core.html#a4706bcd3b02f00a6e236102da0f24782',1,'gaia::core::quick_sort(Container &amp;arr, int low, int high, TCmpFunc cmpFunc, TSwapFunc swapFunc)'],['../namespacegaia_1_1core.html#a33f45fa68687ed956606ef9b2b471e65',1,'gaia::core::quick_sort(Container &amp;arr, int low, int high, TCmpFunc cmpFunc)']]]
+  ['queryjobbatch_12',['QueryJobBatch',['../classgaia_1_1ecs_1_1QueryJobBatch.html#aec269661e973d1514bbcaac18342eaed',1,'gaia::ecs::QueryJobBatch']]],
+  ['queryjobscope_13',['QueryJobScope',['../classgaia_1_1ecs_1_1QueryJobScope.html#acf755d1fcf40ecf2b6c7e4c05c8fa53e',1,'gaia::ecs::QueryJobScope']]],
+  ['querymask_14',['queryMask',['../classgaia_1_1ecs_1_1Archetype.html#a01ef733a4df0b32e0decae231f560aeb',1,'gaia::ecs::Archetype']]],
+  ['querywork_15',['QueryWork',['../classgaia_1_1ecs_1_1QueryWork.html#a0ed980fc1556b339584f64578160b798',1,'gaia::ecs::QueryWork::QueryWork()=default'],['../classgaia_1_1ecs_1_1QueryWork.html#abce1d9966907cee1127f3ac8c8aa81bd',1,'gaia::ecs::QueryWork::QueryWork(QueryWork &amp;&amp;) noexcept=default']]],
+  ['queued_5ffor_5fdeletion_16',['queued_for_deletion',['../classgaia_1_1ecs_1_1Chunk.html#ac71efa84d84a23a95176895046455e8e',1,'gaia::ecs::Chunk']]],
+  ['quick_5fsort_17',['quick_sort',['../namespacegaia_1_1core.html#a4706bcd3b02f00a6e236102da0f24782',1,'gaia::core::quick_sort(Container &amp;arr, int low, int high, TCmpFunc cmpFunc, TSwapFunc swapFunc)'],['../namespacegaia_1_1core.html#a33f45fa68687ed956606ef9b2b471e65',1,'gaia::core::quick_sort(Container &amp;arr, int low, int high, TCmpFunc cmpFunc)']]]
 ];

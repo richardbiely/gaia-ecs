@@ -1,8 +1,6 @@
 var namespacegaia_1_1mt =
 [
-    [ "detail", "namespacegaia_1_1mt_1_1detail.html", [
-      [ "tl_workerCtx", "namespacegaia_1_1mt_1_1detail.html#a54edcd7a9f84efe6f5c35c5a9345890c", null ]
-    ] ],
+    [ "detail", "namespacegaia_1_1mt_1_1detail.html", "namespacegaia_1_1mt_1_1detail" ],
     [ "Event", "classgaia_1_1mt_1_1Event.html", "classgaia_1_1mt_1_1Event" ],
     [ "Futex", "structgaia_1_1mt_1_1Futex.html", "structgaia_1_1mt_1_1Futex" ],
     [ "JobAllocCtx", "structgaia_1_1mt_1_1JobAllocCtx.html", "structgaia_1_1mt_1_1JobAllocCtx" ],
@@ -11,6 +9,7 @@ var namespacegaia_1_1mt =
     [ "Job", "structgaia_1_1mt_1_1Job.html", "structgaia_1_1mt_1_1Job" ],
     [ "JobParallel", "structgaia_1_1mt_1_1JobParallel.html", "structgaia_1_1mt_1_1JobParallel" ],
     [ "JobParallelRef", "structgaia_1_1mt_1_1JobParallelRef.html", "structgaia_1_1mt_1_1JobParallelRef" ],
+    [ "WorkerHooks", "structgaia_1_1mt_1_1WorkerHooks.html", "structgaia_1_1mt_1_1WorkerHooks" ],
     [ "ThreadCtx", "structgaia_1_1mt_1_1ThreadCtx.html", "structgaia_1_1mt_1_1ThreadCtx" ],
     [ "JobHandle", "structgaia_1_1mt_1_1JobHandle.html", "structgaia_1_1mt_1_1JobHandle" ],
     [ "JobNull_t", "structgaia_1_1mt_1_1JobNull__t.html", "structgaia_1_1mt_1_1JobNull__t" ],
@@ -35,6 +34,7 @@ var namespacegaia_1_1mt =
     ] ],
     [ "store", "namespacegaia_1_1mt.html#a596322ac4452531cdb362179d64821c0", null ],
     [ "try_pop", "namespacegaia_1_1mt.html#af6b809507b0eb655cd6376144d7750a7", null ],
+    [ "BadWorkerIdx", "namespacegaia_1_1mt.html#a3c470bd33c6950100f40e02ceca1bfbf", null ],
     [ "JobNull", "namespacegaia_1_1mt.html#a2d0249c3dc3c0c4498ba9ba6860cb1e1", null ],
     [ "JobPriorityCnt", "namespacegaia_1_1mt.html#ab9a8c31288cbdfeff280560e77712409", null ]
 ];

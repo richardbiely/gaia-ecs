@@ -1,8 +1,11 @@
 var searchData=
 [
-  ['name_20entity_0',['Name entity',['../index.html#name-entity',1,'']]],
-  ['names_20and_20lookup_1',['Names and lookup',['../index.html#names-and-lookup',1,'']]],
-  ['nested_20structs_20and_20fixed_20arrays_2',['Nested structs and fixed arrays',['../index.html#nested-structs-and-fixed-arrays',1,'']]],
-  ['non_20fragmenting_20membership_3',['Non-fragmenting membership',['../index.html#non-fragmenting-membership',1,'']]],
-  ['non_20fragmenting_20membership_4',['Storage modes and non-fragmenting membership',['../index.html#storage-modes-and-non-fragmenting-membership',1,'']]]
+  ['layouts_0',['Data layouts',['../index.html#data-layouts',1,'']]],
+  ['level_20api_1',['Query low-level API',['../index.html#query-low-level-api',1,'']]],
+  ['license_2',['License',['../index.html#license',1,'']]],
+  ['lifespan_3',['lifespan',['../index.html#archetype-lifespan',1,'Archetype lifespan'],['../index.html#entity-lifespan',1,'Entity lifespan']]],
+  ['locked_20vs_20frozen_20worlds_20concurrent_20reads_20and_20queries_4',['Locked vs. frozen Worlds (concurrent reads and queries)',['../index.html#locked-vs-frozen-worlds-concurrent-reads-and-queries',1,'']]],
+  ['logging_5',['Logging',['../index.html#logging',1,'']]],
+  ['lookup_6',['Names and lookup',['../index.html#names-and-lookup',1,'']]],
+  ['low_20level_20api_7',['Query low-level API',['../index.html#query-low-level-api',1,'']]]
 ];

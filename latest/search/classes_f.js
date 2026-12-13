@@ -14,12 +14,14 @@ var searchData=
   ['pair_11',['pair',['../classgaia_1_1ecs_1_1pair.html',1,'gaia::ecs']]],
   ['pair_3c_20entity_2c_20entity_20_3e_12',['pair&lt; Entity, Entity &gt;',['../classgaia_1_1ecs_1_1pair_3_01Entity_00_01Entity_01_4.html',1,'gaia::ecs']]],
   ['paircountbucket_13',['PairCountBucket',['../structgaia_1_1ecs_1_1Archetype_1_1PairIndexData_1_1PairCountBucket.html',1,'gaia::ecs::Archetype::PairIndexData']]],
-  ['parallelscope_14',['ParallelScope',['../classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelScope.html',1,'gaia::ecs::detail::QueryImpl']]],
-  ['parallelslot_15',['ParallelSlot',['../classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelSlot.html',1,'gaia::ecs::detail::QueryImpl']]],
-  ['parent_5f_16',['Parent_',['../structgaia_1_1ecs_1_1Parent__.html',1,'gaia::ecs']]],
-  ['pendingsystemjob_17',['PendingSystemJob',['../structgaia_1_1ecs_1_1detail_1_1PendingSystemJob.html',1,'gaia::ecs::detail']]],
+  ['parallelbatchexecstate_14',['ParallelBatchExecState',['../structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelBatchExecState.html',1,'gaia::ecs::detail::QueryImpl']]],
+  ['parent_5f_15',['Parent_',['../structgaia_1_1ecs_1_1Parent__.html',1,'gaia::ecs']]],
+  ['pendingsystemjob_16',['PendingSystemJob',['../structgaia_1_1ecs_1_1detail_1_1PendingSystemJob.html',1,'gaia::ecs::detail']]],
+  ['phasedepedge_17',['PhaseDepEdge',['../structgaia_1_1ecs_1_1ExecGraph_1_1PhaseDepEdge.html',1,'gaia::ecs::ExecGraph']]],
   ['prefab_5f_18',['Prefab_',['../structgaia_1_1ecs_1_1Prefab__.html',1,'gaia::ecs']]],
   ['prefabchildedge_19',['PrefabChildEdge',['../structgaia_1_1ecs_1_1detail_1_1PrefabChildEdge.html',1,'gaia::ecs::detail']]],
   ['prefabinstantiateplannode_20',['PrefabInstantiatePlanNode',['../structgaia_1_1ecs_1_1detail_1_1PrefabInstantiatePlanNode.html',1,'gaia::ecs::detail']]],
-  ['properties_21',['Properties',['../structgaia_1_1ecs_1_1Archetype_1_1Properties.html',1,'gaia::ecs::Archetype']]]
+  ['preparedphase_21',['PreparedPhase',['../classgaia_1_1ecs_1_1ExecGraph_1_1PreparedPhase.html',1,'gaia::ecs::ExecGraph']]],
+  ['preparedphasenode_22',['PreparedPhaseNode',['../structgaia_1_1ecs_1_1ExecGraph_1_1PreparedPhaseNode.html',1,'gaia::ecs::ExecGraph']]],
+  ['properties_23',['Properties',['../structgaia_1_1ecs_1_1Archetype_1_1Properties.html',1,'gaia::ecs::Archetype']]]
 ];

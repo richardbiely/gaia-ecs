@@ -109,6 +109,9 @@ $(function(){initNavTree('namespacegaia_1_1ecs_1_1detail.html','',''); });
   <div class="headertitle"><div class="title">gaia::ecs::detail Namespace Reference</div></div>
 </div><!--header-->
 <div class="contents">
+
+<p>Finds the first inherited owner providing <em class="arg">term</em> for <em class="arg">archetype</em>.  
+<a href="#details">More...</a></p>
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-nested-classes" class="groupheader"><a id="nested-classes" name="nested-classes"></a>
 Classes</h2></td></tr>
@@ -122,6 +125,8 @@ Classes</h2></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Prefab child edge discovered while building an instantiation or synchronization plan.  <a href="structgaia_1_1ecs_1_1detail_1_1PrefabChildEdge.html#details">More...</a><br /></td></tr>
 <tr class="memitem:PrefabInstantiatePlanNode" id="r_PrefabInstantiatePlanNode"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1PrefabInstantiatePlanNode.html">PrefabInstantiatePlanNode</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">One node in a prefab instantiation or synchronization plan.  <a href="structgaia_1_1ecs_1_1detail_1_1PrefabInstantiatePlanNode.html#details">More...</a><br /></td></tr>
+<tr class="memitem:ComponentIdPair" id="r_ComponentIdPair"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1ComponentIdPair.html">ComponentIdPair</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Two entity/component ids grouped into a struct for conflict/aliasing helpers.  <a href="structgaia_1_1ecs_1_1detail_1_1ComponentIdPair.html#details">More...</a><br /></td></tr>
 <tr class="memitem:NonFragmentingRelationStore" id="r_NonFragmentingRelationStore"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1NonFragmentingRelationStore.html">NonFragmentingRelationStore</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Storage for exclusive relation pairs that do not fragment archetypes.  <a href="structgaia_1_1ecs_1_1detail_1_1NonFragmentingRelationStore.html#details">More...</a><br /></td></tr>
 <tr class="memitem:QueryImpl" id="r_QueryImpl"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1detail_1_1QueryImpl.html">QueryImpl</a></td></tr>
@@ -140,6 +145,8 @@ Classes</h2></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Context used while collecting system scheduling keys.  <a href="structgaia_1_1ecs_1_1detail_1_1SystemCollectCtx.html#details">More...</a><br /></td></tr>
 <tr class="memitem:SystemRunCtx" id="r_SystemRunCtx"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1SystemRunCtx.html">SystemRunCtx</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Context used by the erased system run callback.  <a href="structgaia_1_1ecs_1_1detail_1_1SystemRunCtx.html#details">More...</a><br /></td></tr>
+<tr class="memitem:ThreadQueryMatchScratch" id="r_ThreadQueryMatchScratch"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1ThreadQueryMatchScratch.html">ThreadQueryMatchScratch</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Thread-local reentrant stack of <a class="el" href="structgaia_1_1ecs_1_1QueryMatchScratch.html" title="Temporary VM matching buffer meant to be owned by an ECS World. QueryInfo only acquires a frame while...">QueryMatchScratch</a> frames.  <a href="structgaia_1_1ecs_1_1detail_1_1ThreadQueryMatchScratch.html#details">More...</a><br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-enum-members" class="groupheader"><a id="enum-members" name="enum-members"></a>
 Enumerations</h2></td></tr>
@@ -148,8 +155,36 @@ Enumerations</h2></td></tr>
 , <a class="el" href="#ab60ef8c185ca4a1dc31a98ad67007f14af00a0bec2512ad5c044e058190aa74a5">NonFragmentingArchetypePair</a>
  }</td></tr>
 <tr class="memdesc:ab60ef8c185ca4a1dc31a98ad67007f14"><td class="mdescLeft">&#160;</td><td class="mdescRight">Classifies a pair add/remove by the relation's storage model.  <a href="#ab60ef8c185ca4a1dc31a98ad67007f14">More...</a><br /></td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 id="header-func-members" class="groupheader"><a id="func-members" name="func-members"></a>
+Functions</h2></td></tr>
+<tr class="memitem:ac680413c5af6d119f11e9202e00ee7e9" id="r_ac680413c5af6d119f11e9202e00ee7e9"><td class="memItemLeft" align="right" valign="top"><a id="ac680413c5af6d119f11e9202e00ee7e9" name="ac680413c5af6d119f11e9202e00ee7e9"></a>
+bool &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>thread_query_match_scratch_destroyed</b> ()</td></tr>
+<tr class="memdesc:ac680413c5af6d119f11e9202e00ee7e9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Tracks whether the calling thread's <a class="el" href="structgaia_1_1ecs_1_1detail_1_1ThreadQueryMatchScratch.html" title="Thread-local reentrant stack of QueryMatchScratch frames.">ThreadQueryMatchScratch</a> has already been destroyed during teardown. Static <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> instances destroyed during exit() run after main-thread thread_local destructors, so query_match_scratch_acquire/release fall back to World-owned storage once this flag is set. <br /></td></tr>
+<tr class="memitem:a994cbcb6ee9f04eed90632ba09b2596b" id="r_a994cbcb6ee9f04eed90632ba09b2596b"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1ThreadQueryMatchScratch.html">ThreadQueryMatchScratch</a> &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a994cbcb6ee9f04eed90632ba09b2596b">thread_query_match_scratch</a> ()</td></tr>
+<tr class="memdesc:a994cbcb6ee9f04eed90632ba09b2596b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the calling thread's query-match scratch stack (valid while !thread_query_match_scratch_destroyed()).  <br /></td></tr>
+<tr class="memitem:aa9f395130affe9df4a1917066701b10a" id="r_aa9f395130affe9df4a1917066701b10a"><td class="memItemLeft" align="right" valign="top"><a id="aa9f395130affe9df4a1917066701b10a" name="aa9f395130affe9df4a1917066701b10a"></a>
+<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>&#160;</td><td class="memItemRight" valign="bottom"><b>world_inherited_id_owner</b> (const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> id)</td></tr>
+<tr class="memdesc:aa9f395130affe9df4a1917066701b10a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the inherited owner of <em class="arg">id</em> for <em class="arg">entity</em> using <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a>'s full inheritance rules. <br /></td></tr>
+<tr class="memitem:a4592cb31d004573ec027060c411a8b0f" id="r_a4592cb31d004573ec027060c411a8b0f"><td class="memItemLeft" align="right" valign="top"><a id="a4592cb31d004573ec027060c411a8b0f" name="a4592cb31d004573ec027060c411a8b0f"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>world_has_component_bases</b> (const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world)</td></tr>
+<tr class="memdesc:a4592cb31d004573ec027060c411a8b0f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether <em class="arg">world</em> has any component-inheritance base mappings. <br /></td></tr>
+<tr class="memitem:a8e75b21a2497540b9886d663a17a8314" id="r_a8e75b21a2497540b9886d663a17a8314"><td class="memItemLeft" align="right" valign="top"><a id="a8e75b21a2497540b9886d663a17a8314" name="a8e75b21a2497540b9886d663a17a8314"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>world_component_ids_alias</b> (const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, <a class="el" href="structgaia_1_1ecs_1_1detail_1_1ComponentIdPair.html">ComponentIdPair</a> ids)</td></tr>
+<tr class="memdesc:a8e75b21a2497540b9886d663a17a8314"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether two non-pair component ids alias through component inheritance in <em class="arg">world</em>. <br /></td></tr>
 </table>
-<a name="doc-enum-members" id="doc-enum-members"></a><h2 id="header-doc-enum-members" class="groupheader">Enumeration Type Documentation</h2>
+<a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
+<div class="textblock"><p>Finds the first inherited owner providing <em class="arg">term</em> for <em class="arg">archetype</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> to query. </td></tr>
+    <tr><td class="paramname">archetype</td><td><a class="el" href="classgaia_1_1ecs_1_1Archetype.html" title="Fixed-shape group of chunks storing entities that share the same component layout....">Archetype</a> to inspect. </td></tr>
+    <tr><td class="paramname">term</td><td>Term to resolve. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>First inherited owner providing <em class="arg">term</em>, or EntityBad. </dd></dl>
+</div><a name="doc-enum-members" id="doc-enum-members"></a><h2 id="header-doc-enum-members" class="groupheader">Enumeration Type Documentation</h2>
 <a id="ab60ef8c185ca4a1dc31a98ad67007f14" name="ab60ef8c185ca4a1dc31a98ad67007f14"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ab60ef8c185ca4a1dc31a98ad67007f14">&#9670;&#160;</a></span>RelationMutationPath</h2>
 
@@ -179,6 +214,35 @@ Enumerations</h2></td></tr>
 <tr><td class="fieldname"><a id="ab60ef8c185ca4a1dc31a98ad67007f14af00a0bec2512ad5c044e058190aa74a5" name="ab60ef8c185ca4a1dc31a98ad67007f14af00a0bec2512ad5c044e058190aa74a5"></a>NonFragmentingArchetypePair&#160;</td><td class="fielddoc"><p>Non-fragmenting pair stored through the generic archetype path. </p>
 </td></tr>
 </table>
+
+</div>
+</div>
+<a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Function Documentation</h2>
+<a id="a994cbcb6ee9f04eed90632ba09b2596b" name="a994cbcb6ee9f04eed90632ba09b2596b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a994cbcb6ee9f04eed90632ba09b2596b">&#9670;&#160;</a></span>thread_query_match_scratch()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1ThreadQueryMatchScratch.html">ThreadQueryMatchScratch</a> &amp; gaia::ecs::detail::thread_query_match_scratch </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns the calling thread's query-match scratch stack (valid while !thread_query_match_scratch_destroyed()). </p>
+<dl class="section return"><dt>Returns</dt><dd>Thread-local scratch stack reference. </dd></dl>
 
 </div>
 </div>

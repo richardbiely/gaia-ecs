@@ -1,13 +1,18 @@
 var searchData=
 [
-  ['queries_0',['Multi-variable queries',['../index.html#multi-variable-queries',1,'']]],
-  ['query_1',['Query',['../index.html#query',1,'']]],
-  ['query_2',['query',['../index.html#simple-query',1,'Simple query'],['../index.html#uncached-query',1,'Uncached query']]],
-  ['query_20cache_20behavior_3',['Query cache behavior',['../index.html#query-cache-behavior',1,'']]],
-  ['query_20low_20level_20api_4',['Query low-level API',['../index.html#query-low-level-api',1,'']]],
-  ['query_20remarks_5',['Query remarks',['../index.html#query-remarks',1,'']]],
-  ['query_20string_6',['Query string',['../index.html#query-string',1,'']]],
-  ['query_20traversal_7',['Query traversal',['../index.html#query-traversal',1,'']]],
-  ['query_20variables_8',['Query variables',['../index.html#query-variables',1,'']]],
-  ['querying_20runtime_20components_9',['Querying runtime components',['../index.html#querying-runtime-components',1,'']]]
+  ['observers_0',['Observers',['../index.html#observers',1,'']]],
+  ['observers_20for_20relation_20pairs_1',['Observers for relation pairs',['../index.html#observers-for-relation-pairs',1,'']]],
+  ['of_20contents_2',['Table of Contents',['../index.html#table-of-contents',1,'']]],
+  ['on_20runtime_20relationships_3',['Data on runtime relationships',['../index.html#data-on-runtime-relationships',1,'']]],
+  ['on_20your_20own_20threads_4',['Running queries on your own threads',['../index.html#running-queries-on-your-own-threads',1,'']]],
+  ['only_20dependencies_5',['Payload-only dependencies',['../index.html#payload-only-dependencies',1,'']]],
+  ['opaque_20adapters_6',['Opaque adapters',['../index.html#opaque-adapters',1,'']]],
+  ['operations_7',['Basic operations',['../index.html#basic-operations',1,'']]],
+  ['optional_20tool_20metadata_8',['Optional tool metadata',['../index.html#optional-tool-metadata',1,'']]],
+  ['or_20delete_20entity_9',['Create or delete entity',['../index.html#create-or-delete-entity',1,'']]],
+  ['or_20get_20component_20value_10',['Set or get component value',['../index.html#set-or-get-component-value',1,'']]],
+  ['or_20remove_20component_11',['Add or remove component',['../index.html#add-or-remove-component',1,'']]],
+  ['order_12',['Traversal order',['../index.html#traversal-order',1,'']]],
+  ['own_20scheduler_13',['Driving a compiled &lt;span class=&quot;tt&quot;&gt;ExecGraph&lt;/span&gt; from your own scheduler',['../index.html#driving-a-compiled-execgraph-from-your-own-scheduler',1,'']]],
+  ['own_20threads_14',['Running queries on your own threads',['../index.html#running-queries-on-your-own-threads',1,'']]]
 ];

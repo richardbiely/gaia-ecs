@@ -230,7 +230,9 @@ Table of Contents</h1>
 <li><a class="el" href="#job-dependencies">Job dependencies</a></li>
 <li><a class="el" href="#priorities">Priorities</a></li>
 <li><a class="el" href="#threads">Threads</a></li>
+<li><a class="el" href="#running-queries-on-your-own-threads">Running queries on your own threads</a></li>
 <li><a class="el" href="#scheduler-adapters">Scheduler adapters</a></li>
+<li><a class="el" href="#migrating-query-jobs-from-100">Migrating query jobs from 1.0.0</a></li>
 </ul>
 </li>
 <li><a class="el" href="#customization">Customization</a><ul>
@@ -2198,7 +2200,7 @@ Sorting</h3>
 <p>Resorting is triggered automatically any time the query matches a new archetype, or some of the archetypes it matched disappeared. Adding, deleting, or moving entities on the matched archetypes also triggers resorting.</p>
 <h3 class="doxsection"><a class="anchor" id="parallel-execution"></a>
 Parallel execution</h3>
-<p>Queries can make use of <a class="el" href="#multithreading">mulithreading</a>. By default, all queries are handles by the thread that iterates the query. However, it is possible to execute them by multiple threads at once simply by providing the right <span class="tt">ecs::QueryExecType</span> parameter.</p>
+<p>Queries run on the calling thread by default. Pass <span class="tt">ecs::QueryExecType::Parallel</span> to split one query across workers. <span class="tt">each()</span> waits for the work to finish before returning.</p>
 <div class="fragment"><div class="line"><span class="comment">// Ordinary single-thread query (default)</span></div>
 <div class="line">q.each([](ecs::Iter&amp; iter) { ... });</div>
 <div class="line"><span class="comment">// Ordinary single-thread query (explicit)</span></div>
@@ -2210,7 +2212,52 @@ Parallel execution</h3>
 <div class="line"><span class="comment">// Multi-thread query, use efficiency cores only</span></div>
 <div class="line">q.each([](ecs::Iter&amp; iter) { ... }, ecs::QueryExecType::ParallelEff);</div>
 </div><!-- fragment --><p>Not only is multi-threaded execution possible, but you can also influence what kind of cores actually run your logic. Maybe you want to limit your system's power consumption in which case you target only the efficiency cores. Or, if you want maximum performance, you can easily have all your system's cores participate.</p>
-<p>For dependency-aware deferred execution, add the query as a scheduler job with <span class="tt">Query::job(...)</span> and wire the returned <span class="tt">ecs::SchedJob</span> before submitting it. See <a class="el" href="#scheduler-adapters">scheduler adapters</a>.</p>
+<p>When a query only matches a handful of entities, waking worker threads can cost more than running serially. Pass <span class="tt">ecs::QueryExecDesc</span> to set a minimum entity threshold or a custom batch size:</p>
+<div class="fragment"><div class="line">ecs::QueryExecDesc execDesc{};</div>
+<div class="line">execDesc.execType = ecs::QueryExecType::Parallel;</div>
+<div class="line">execDesc.minEntitiesForParallel = 2048; <span class="comment">// run serially when fewer than 2048 entities match</span></div>
+<div class="line">q.each([](Position&amp; p, <span class="keyword">const</span> Velocity&amp; v) {</div>
+<div class="line">  p.x += v.x;</div>
+<div class="line">}, execDesc);</div>
+</div><!-- fragment --><p>Do not call <span class="tt">.each()</span> on the same <span class="tt">World</span> from multiple threads without a scope. If you want several threads to read or iterate the same <span class="tt">World</span> at the same time — or drive Gaia-ECS from your own threading system — wrap the parallel region in an <span class="tt">ecs::ExecScope</span> (see <a class="el" href="#running-queries-on-your-own-threads">Running queries on your own threads</a>).</p>
+<h3 class="doxsection"><a class="anchor" id="running-several-queries"></a>
+Running several queries</h3>
+<p>When a frame runs several queries, systems, or non-ECS tasks together, use <span class="tt">ecs::ExecGraph</span>. You register the work once, declare any ordering edges you need, and call <span class="tt">run()</span> each frame. The graph compiles its phases and conflict edges once (until you add nodes or call <span class="tt">invalidate()</span>), reuses its internal snapshots across frames without reallocating, and handles component-inheritance aliasing as well as visibility barriers (<span class="tt">structural()</span> and <span class="tt">changed&lt;T&gt;()</span>).</p>
+<div class="fragment"><div class="line"><span class="comment">// Position and Velocity are application components with an x field.</span></div>
+<div class="line"><span class="keyword">auto</span> moveQuery = w.query().all&lt;Position&amp;&gt;().all&lt;const Velocity&amp;&gt;();</div>
+<div class="line"><span class="keyword">auto</span> boundsQuery = w.query().all&lt;Position&amp;&gt;();</div>
+<div class="line"> </div>
+<div class="line">ecs::ExecGraph graph(w);</div>
+<div class="line"><span class="keyword">auto</span> move = graph.add_query(moveQuery, [](Position&amp; p, <span class="keyword">const</span> Velocity&amp; v) {</div>
+<div class="line">  p.x += v.x;</div>
+<div class="line">}, ecs::QueryExecType::Parallel);</div>
+<div class="line"><span class="keyword">auto</span> bounds = graph.add_query(boundsQuery, [](Position&amp; p) {</div>
+<div class="line">  <span class="keywordflow">if</span> (p.x &lt; 0)</div>
+<div class="line">    p.x = 0;</div>
+<div class="line">});</div>
+<div class="line"><span class="comment">// Both queries share one ExecScope; bounds runs after move finishes writing Position.</span></div>
+<div class="line">graph.dep_payload({move, bounds});</div>
+<div class="line"> </div>
+<div class="line"><span class="keyword">const</span> <span class="keyword">auto</span> result = graph.run();</div>
+<div class="line">GAIA_ASSERT(result == ecs::ExecGraph::Result::Completed);</div>
+</div><!-- fragment --><p>You can also mix in existing system entities with <span class="tt">add_system(systemEntity)</span> and custom serial, parallel-for, or main-thread work with <span class="tt">add_task(desc)</span>.</p>
+<p>If you only need a lightweight query-only batch, <span class="tt">ecs::QueryJobBatch</span> is also available:</p>
+<div class="fragment"><div class="line">ecs::QueryJobBatch batch(w);</div>
+<div class="line"><span class="keyword">auto</span> move = batch.add(moveQuery, [](Position&amp; p, <span class="keyword">const</span> Velocity&amp; v) {</div>
+<div class="line">  p.x += v.x;</div>
+<div class="line">}, ecs::QueryExecType::Parallel);</div>
+<div class="line"><span class="keyword">auto</span> bounds = batch.add(boundsQuery, [](Position&amp; p) {</div>
+<div class="line">  <span class="keywordflow">if</span> (p.x &lt; 0)</div>
+<div class="line">    p.x = 0;</div>
+<div class="line">});</div>
+<div class="line"><span class="keyword">const</span> <span class="keywordtype">bool</span> linked = batch.dep(move, bounds);</div>
+<div class="line">GAIA_ASSERT(linked);</div>
+<div class="line"><span class="keyword">const</span> <span class="keyword">auto</span> result = batch.run();</div>
+<div class="line">GAIA_ASSERT(result == ecs::QueryJobBatch::Result::Completed);</div>
+</div><!-- fragment --><p><span class="tt">dep(move, bounds)</span> means the first query and its effects finish before the second query is matched and executed. Independent registrations can run concurrently. <span class="tt">run()</span> waits for the whole batch and returns its result. Register once and call <span class="tt">run()</span> again for each update.</p>
+<p>Keep the queries and World alive and at stable addresses while the batch exists. Declare queries before the batch, as above. Callbacks use copies of the registered callable on each run. Store persistent state outside those copies. Declare all component reads and writes, including accesses through captured objects.</p>
+<p>The application code is the same with a custom scheduler. Install its adapter with <span class="tt">w.set_sched(...)</span> and keep using the batch. Direct <span class="tt">job()</span> and <span class="tt">QueryJobScope</span> are only needed when your application must manage individual scheduler jobs itself.</p>
+<p>See the runnable <a href="src/examples/example_query_jobs">query jobs example</a> for parallel iteration, dependent queries and an external scheduler. See <a class="el" href="#query-batch-details">query batch details</a> for result handling and optional scheduling controls, or <a class="el" href="#manual-query-jobs">manual query jobs</a> for low-level integration.</p>
 <h2 class="doxsection"><a class="anchor" id="relationships"></a>
 Relationships</h2>
 <h3 class="doxsection"><a class="anchor" id="relationship-basics"></a>
@@ -3762,7 +3809,9 @@ Containers</h2>
 Multithreading</h2>
 <h3 class="doxsection"><a class="anchor" id="worlds-threads-and-allocation-arenas"></a>
 Worlds, threads, and allocation arenas</h3>
-<p>Do not mutate the same World from two threads at once. Running queries and systems in parallel inside one World is fine.</p>
+<p>Do not mutate the same World from two threads at once. That includes calling <span class="tt">Query::each()</span> or <span class="tt">System::exec()</span> on one World from two threads, even when the queries match disjoint components.</p>
+<p><span class="tt">QueryExecType::Parallel</span> splits one query across workers under a coordinator-held World lock. Use <span class="tt">ecs::QueryJobBatch</span> to register multiple queries and dependencies, then call <span class="tt">run()</span> on the coordinator. It owns job preparation, submission and completion, and applies deferred effects before preparing the next visibility phase. Concurrent callbacks must have compatible component access.</p>
+<p>For manual scheduler integration, <span class="tt">Query::job()</span> prepares work eagerly on the coordinator and <span class="tt">ecs::QueryJobScope</span> groups its completion effects. Neither API makes arbitrary concurrent <span class="tt">each()</span> calls or concurrent job preparation safe. See <a class="el" href="#scheduler-adapters">scheduler adapters</a> for both workflows.</p>
 <p><span class="tt">mem::SmallBlockAllocator</span>, <span class="tt">ecs::ChunkAllocator</span>, and <span class="tt">mem::PagedAllocator</span> are shared by every World in the process and are not locked by default.</p>
 <p>To run several Worlds at once, set <span class="tt">GAIA_ALLOC_ARENA_LOCK</span> to <span class="tt">1</span> before including gaia.h, or pass <span class="tt">-DGAIA_ALLOC_ARENA_LOCK=1</span>. The allocators then take a spinlock on <span class="tt">alloc</span> / <span class="tt">free</span> / <span class="tt">flush</span>. That does not make one World safe to mutate from two threads. The default is <span class="tt">0</span>. With the lock off, assert builds abort if two threads enter an allocator together.</p>
 <p>The job system (<span class="tt">mt::ThreadPool</span>) has its own synchronization and is not affected by this flag.</p>
@@ -3964,10 +4013,75 @@ Threads</h3>
 <div class="line">  tp.update();</div>
 <div class="line">}</div>
 </div><!-- fragment --><p>If you need to designate a certain thread as the main thread, you can do it by calling <span class="tt">ThreadPool::make_main_thread</span> from that thread.</p>
-<p>Note, the operating system has the last word here. It might decide to schedule low-priority threads to high-performance cores or high-priority threads to efficiency cores depending on how the scheduler decides it should be.</p>
-<h3 class="doxsection"><a class="anchor" id="scheduler-adapters"></a>
+<p>Jobs can also spawn child jobs and call <span class="tt">wait()</span> from inside worker threads without deadlocking — waiting workers help drain ready work until their target finishes. If your application keeps per-worker scratch buffers or needs thread-local setup/teardown (for example, initializing a profiler or cleaning up third-party thread-local state), use <span class="tt">worker_idx()</span>, <span class="tt">total_workers()</span>, and <span class="tt">set_worker_hooks(...)</span>:</p>
+<div class="fragment"><div class="line"><span class="keyword">auto</span>&amp; tp = mt::ThreadPool::get();</div>
+<div class="line">mt::WorkerHooks hooks{};</div>
+<div class="line">hooks.pCtx = myProfiler;</div>
+<div class="line">hooks.onStart = [](<span class="keywordtype">void</span>* pCtx, uint32_t workerIdx) { <span class="comment">/* register worker thread */</span> };</div>
+<div class="line">hooks.onExit = [](<span class="keywordtype">void</span>* pCtx, uint32_t workerIdx) { <span class="comment">/* clean up thread-local state */</span> };</div>
+<div class="line">tp.set_worker_hooks(hooks);</div>
+</div><!-- fragment --><p>Note, the operating system has the last word here. It might decide to schedule low-priority threads to high-performance cores or high-priority threads to efficiency cores depending on how the scheduler decides it should be.</p>
+<h3 class="doxsection"><a class="anchor" id="running-queries-on-your-own-threads"></a>
+Running queries on your own threads</h3>
+<p>If your engine already has its own thread pool, fiber system, or task graph (such as Taskflow, EnkiTS, TBB, OpenMP, or a custom frame graph), you do not have to route everything through <span class="tt">ecs::Sched</span>. Instead, you can pull prepared work straight out of Gaia-ECS and run it on whatever threads you choose.</p>
+<p>Three small types make this work:</p>
+<ol type="1">
+<li><b><span class="tt">ecs::ExecPool</span></b> — holds one cache-line-aligned <span class="tt">ecs::WorkerExecCtx</span> per worker thread. While workers run, any chunk version updates, <span class="tt">OnSet</span> notifications, sorted-query invalidations, and <span class="tt">it.cmd_buffer_st()</span> structural commands go into that worker's private arena without locking. Keep one pool alive and reuse it every frame.</li>
+<li><b><span class="tt">ecs::ExecScope</span></b> — opened on the coordinator thread around a parallel phase. It freezes the <span class="tt">World</span> while workers are active and, when you call <span class="tt">commit()</span> after joining your threads, replays every recorded command and observer in deterministic order.</li>
+<li><b><span class="tt">ecs::QueryWork</span></b> — a reusable snapshot of the chunks and row ranges matched by a <span class="tt">Query</span>. You prepare it on the coordinator, inspect how many batches or entities matched (<span class="tt">batch_cnt()</span>, <span class="tt">entity_cnt()</span>, <span class="tt">batch_rows(i)</span>), split the batch range across your own threads, and call <span class="tt">work.run_range(...)</span>.</li>
+</ol>
+<div class="fragment"><div class="line">ecs::ExecPool pool(w, myThreadCount); <span class="comment">// keep and reuse across frames</span></div>
+<div class="line">ecs::QueryWork work;                  <span class="comment">// keep and reuse across frames</span></div>
+<div class="line"><span class="keyword">auto</span> q = w.query().all&lt;Position&amp;&gt;().all&lt;const Velocity&gt;();</div>
+<div class="line"> </div>
+<div class="line"><span class="keyword">auto</span> kernel = [](Position&amp; p, <span class="keyword">const</span> Velocity&amp; v) {</div>
+<div class="line">  p.x += v.x;</div>
+<div class="line">};</div>
+<div class="line"> </div>
+<div class="line">{</div>
+<div class="line">  ecs::ExecScope scope(w, {&amp;pool, <span class="keyword">false</span>});</div>
+<div class="line">  <span class="keywordflow">if</span> (work.prepare_typed&lt;<span class="keyword">decltype</span>(kernel)&gt;(q) == ecs::QueryJobStatus::Ready) {</div>
+<div class="line">    <span class="keyword">const</span> uint32_t batches = work.batch_cnt();</div>
+<div class="line">    myScheduler.parallel_for(batches, [&amp;](uint32_t idxStart, uint32_t idxEnd, uint32_t workerIdx) {</div>
+<div class="line">      work.run_range({idxStart, idxEnd}, pool.worker(workerIdx), kernel);</div>
+<div class="line">    });</div>
+<div class="line">  }</div>
+<div class="line">  scope.commit(); <span class="comment">// commits deferred versions, commands, and observers deterministically</span></div>
+<div class="line">}</div>
+</div><!-- fragment --><h4 class="doxsection"><a class="anchor" id="locked-vs-frozen-worlds-concurrent-reads-and-queries"></a>
+Locked vs. frozen Worlds (concurrent reads and queries)</h4>
+<p>During an ordinary single-threaded <span class="tt">Query::each()</span>, Gaia-ECS <b>locks</b> the <span class="tt">World</span> (<span class="tt">world.locked() == true</span>). Locking prevents structural changes (adding/removing entities or components), but internal caches and counters — such as the world version counter, lazy relation traversal caches, and query group caches — are still updated on the calling thread. Because of those internal updates, two threads must not share a <span class="tt">World</span> that is only locked.</p>
+<p>Opening an <span class="tt">ecs::ExecScope</span> goes one step further and <b>freezes</b> the <span class="tt">World</span> (<span class="tt">world.frozen() == true</span>, which also implies <span class="tt">world.locked() == true</span>). While a <span class="tt">World</span> is frozen, shared internal caches and counters stay read-only and cache misses fall back to thread-local scratch buffers. This lets multiple worker threads safely run the following on the same <span class="tt">World</span> at the same time:</p>
+<ul>
+<li>Pre-created retained queries (<span class="tt">q.each(...)</span>) whose component writes are disjoint</li>
+<li>Uncached queries (<span class="tt">w.uquery()...</span>)</li>
+<li>Direct component and relation lookups (<span class="tt">w.get()</span>, <span class="tt">w.has()</span>, <span class="tt">w.target()</span>, <span class="tt">w.targets()</span>, <span class="tt">w.sources()</span>, <span class="tt">w.is()</span>)</li>
+</ul>
+<p>Before starting workers that run retained queries, refresh any dirty cached queries on the coordinator by calling <span class="tt">w.sync_queries()</span> (or passing <span class="tt">{&amp;pool, true}</span> to <span class="tt">ExecScope</span>). Do not create brand-new cached <span class="tt">w.query()</span> objects or register new component types from worker threads while frozen.</p>
+<h4 class="doxsection"><a class="anchor" id="driving-a-compiled-execgraph-from-your-own-scheduler"></a>
+Driving a compiled <span class="tt">ExecGraph</span> from your own scheduler</h4>
+<p>You can also let <span class="tt">ecs::ExecGraph</span> figure out phases and dependencies, then step through those phases inside your own frame graph:</p>
+<div class="fragment"><div class="line">graph.compile(); <span class="comment">// cached until you modify the graph or call invalidate()</span></div>
+<div class="line"> </div>
+<div class="line"><span class="keywordflow">for</span> (uint32_t p = 0; p &lt; graph.phase_cnt(); ++p) {</div>
+<div class="line">  <span class="keywordflow">if</span> (graph.phase_is_main_thread(p)) {</div>
+<div class="line">    graph.run_main_thread_phase(p);</div>
+<div class="line">    <span class="keywordflow">continue</span>;</div>
+<div class="line">  }</div>
+<div class="line"> </div>
+<div class="line">  ecs::ExecScope scope(w, {&amp;pool, <span class="keyword">false</span>});</div>
+<div class="line">  ecs::ExecGraph::PreparedPhase phase;</div>
+<div class="line">  <span class="keywordflow">if</span> (graph.prepare_phase(p, scope, phase) == ecs::QueryJobStatus::Ready) {</div>
+<div class="line">    <span class="comment">// Dispatch phase.nodes() according to phase.deps() on your own scheduler,</span></div>
+<div class="line">    <span class="comment">// calling phase.run_range(localIdx, {idxStart, idxEnd}, pool.worker(workerIdx)).</span></div>
+<div class="line">    run_phase_on_my_scheduler(phase, pool);</div>
+<div class="line">  }</div>
+<div class="line">  scope.commit();</div>
+<div class="line">}</div>
+</div><!-- fragment --><h3 class="doxsection"><a class="anchor" id="scheduler-adapters"></a>
 Scheduler adapters</h3>
 <p>If you already have your own task scheduler or are integrating Gaia-ECS into a larger engine, ECS parallel execution can be routed through a custom scheduler instead of the built-in Gaia thread pool.</p>
+<p>In addition to the core callbacks (<span class="tt">sched</span>, <span class="tt">sched_par</span>, <span class="tt">add</span>, <span class="tt">add_par</span>, <span class="tt">submit</span>, <span class="tt">dep</span>, <span class="tt">wait</span>, <span class="tt">del</span>), <span class="tt">ecs::Sched</span> provides optional callbacks (<span class="tt">done</span>, <span class="tt">worker_cnt</span>, <span class="tt">worker_idx</span>, <span class="tt">submit_n</span>, <span class="tt">wait_n</span>). Leaving any of them null falls back safely, while implementing <span class="tt">worker_cnt</span> and <span class="tt">worker_idx</span> lets Gaia-ECS index directly into per-worker <span class="tt">ExecPool</span> slots with zero synchronization.</p>
 <p>Scheduler task descriptors carry <span class="tt">SchedFlags</span>. When <span class="tt">SchedFlags::Background</span> is present, the adapter should route the task to a scheduler lane that is allowed to outlive the current frame. The default Gaia-ECS scheduler maps this flag to <span class="tt">ThreadPool::sched_background</span>. External adapters need to preserve it for both <span class="tt">SchedTaskDesc</span> and <span class="tt">SchedParDesc</span> so background work does not silently fall back to a frame-bound queue.</p>
 <div class="fragment"><div class="line"><span class="keyword">struct </span>MySchedCtx {</div>
 <div class="line">  MyEngine::Scheduler* scheduler;</div>
@@ -4040,25 +4154,68 @@ Scheduler adapters</h3>
 <div class="line">w.system().all&lt;Velocity&gt;().mode(ecs::QueryExecType::Parallel).on_each([](Velocity&amp;) {</div>
 <div class="line">  <span class="comment">// ... runs through your custom scheduler</span></div>
 <div class="line">});</div>
-</div><!-- fragment --><p>Queries and systems can also be added as scheduler-owned work without submitting immediately. This is useful when an engine wants to wire dependencies in its own job graph and wait once at the end of a phase:</p>
-<div class="fragment"><div class="line">ecs::Query moveQuery = w.query().all&lt;Position&gt;().all&lt;Velocity&gt;();</div>
-<div class="line">ecs::Query boundsQuery = w.query().all&lt;Position&gt;();</div>
-<div class="line"> </div>
-<div class="line"><span class="keyword">auto</span> moveJob = moveQuery.job([](ecs::Iter&amp; it) {</div>
-<div class="line">  <span class="comment">// ... some work</span></div>
-<div class="line">}, ecs::QueryExecType::Parallel);</div>
-<div class="line"> </div>
-<div class="line"><span class="keyword">auto</span> boundsJob = boundsQuery.job([](ecs::Iter&amp; it) {</div>
-<div class="line">  <span class="comment">// ... some work</span></div>
-<div class="line">}, ecs::QueryExecType::Parallel);</div>
-<div class="line"> </div>
-<div class="line">boundsJob.dep(moveJob);</div>
-<div class="line">moveJob.submit();</div>
-<div class="line">boundsJob.submit();</div>
-<div class="line"> </div>
-<div class="line">moveJob.wait();</div>
-<div class="line">boundsJob.wait();</div>
-</div><!-- fragment --><p><span class="tt">SchedJob</span> is move-only and owns the scheduler token plus the small cleanup context Gaia-ECS needs to keep callbacks and chunk batches alive until completion. Parallel <span class="tt">ecs::Iter&amp;</span> callbacks and typed callbacks both add parallel-for work directly when the query can be split into chunk batches; entity-seeded and grouped paths may still fall back to one added task.</p>
+</div><!-- fragment --><h3 class="doxsection"><a class="anchor" id="migrating-query-jobs-from-100"></a>
+Migrating query jobs from 1.0.0</h3>
+<p>The query-job changes below are <b>behaviorally breaking compared with 1.0.0</b>, even though existing <span class="tt">query.job(callback, mode)</span> calls still compile. Ordinary synchronous <span class="tt">each()</span> usage, including blocking parallel <span class="tt">each()</span>, does not require migration. <span class="tt">QueryJobBatch</span> is optional, not a requirement for every ECS job.</p>
+<ul>
+<li><b>Matching happens at preparation time.</b> In 1.0.0, <span class="tt">Default</span> jobs entered <span class="tt">each()</span> when executed. Some parallel query paths also used that fallback. All query jobs now select their rows and evaluate changed filters when <span class="tt">job()</span> is called on the coordinator. Component values remain live, not copied. A dependency between already-created <span class="tt">SchedJob</span> objects only orders execution. It does not refresh the successor's matches.</li>
+<li><b>Default jobs protect World structure earlier.</b> Nonempty jobs now hold structural protection from preparation through cleanup, including <span class="tt">Default</span> jobs. Finish setup before creating jobs. Prepare overlapping jobs before submitting any, then submit, wait and delete them on the coordinator. Do not change World structure or execute nested queries from their callbacks. The 1.0.0 API already warned against structural changes that invalidate a pending query.</li>
+<li><b>Empty Default jobs no longer create a deferred task.</b> A query with no matching rows returns an invalid job at preparation time. Use the optional <span class="tt">QueryJobStatus*</span> argument to distinguish <span class="tt">Empty</span> from <span class="tt">InvalidMode</span>, <span class="tt">UnsupportedScheduler</span> or <span class="tt">MissingOverride</span>.</li>
+<li><b>Deferred jobs require deferred scheduler support.</b> The 1.0.0 eager fallback through <span class="tt">sched</span> or <span class="tt">sched_par</span> is no longer used by <span class="tt">Query::job()</span>. Custom adapters need <span class="tt">add</span> for Default jobs or <span class="tt">add_par</span> for parallel jobs, plus <span class="tt">submit</span>, <span class="tt">wait</span> and <span class="tt">del</span>. Eager-only adapters can still serve blocking parallel <span class="tt">each()</span>.</li>
+<li><b>Waiting for one job may not publish its effects yet.</b> Chunk change versions, observer notifications and structural commands remain deferred while sibling jobs or enclosing locks protect the World. Do not rely on an individual wait to make these effects visible while other jobs are pending.</li>
+<li><b>Iterator command buffers are work-item local inside prepared jobs.</b> <span class="tt">it.cmd_buffer_st()</span> no longer selects the shared World buffer there. Record commands in it and let coordinator completion replay them. Preregister component types used by worker commands, and keep temporary entity IDs within the buffer that created them. Outside prepared jobs, this API still selects the World's buffer. <span class="tt">it.cmd_buffer_mt()</span> remains shared.</li>
+<li><b>Inherited writable arguments need local overrides.</b> Prepared typed jobs reject missing local overrides with <span class="tt">MissingOverride</span> rather than creating them during worker execution. Create the overrides before preparation, or stage them through a predecessor's command buffer and prepare the writable query after those commands have been applied.</li>
+</ul>
+<p>For dependent queries, the recommended migration is <a class="el" href="#running-several-queries">registering a `QueryJobBatch`</a> with <span class="tt">add()</span>, expressing effects-visible ordering with <span class="tt">dep()</span>, then calling <span class="tt">run()</span>. The batch prepares each successor after its prerequisites and their deferred effects complete. It also owns submission, waits and cleanup. Use <a class="el" href="#manual-query-jobs">manual query jobs</a> and the new <span class="tt">QueryJobScope</span> only when the application needs to own individual job handles.</p>
+<h3 class="doxsection"><a class="anchor" id="query-batch-details"></a>
+Query batch details</h3>
+<p>Start with <a class="el" href="#running-several-queries">running several queries</a>. The following details cover reusable registrations, failure handling and advanced scheduling choices.</p>
+<p><span class="tt">add(query, callback, mode = QueryExecType::Default)</span> copies the callback and returns a batch-local handle. It does not match the query or lock the World. The batch owns callbacks and execution jobs, not the queries or World. Keep those objects alive and at stable addresses for the batch's lifetime. Each run reads the queries' current configuration and uses fresh callback copies. Store persistent application state outside those copies.</p>
+<ul>
+<li><span class="tt">dep(first, second)</span> completes the first job and applies its deferred effects before matching the second query. Use this when structural commands, observer reactions or changed filters must be visible to the successor.</li>
+<li><span class="tt">barrier()</span> separates all earlier registrations from subsequent registrations. Later queries are prepared after earlier groups complete and apply their effects.</li>
+<li><span class="tt">run()</span> synchronously prepares each phase, wires dependencies, submits work, waits and deletes its jobs. No work survives the call. The batch can be run again.</li>
+</ul>
+<p>Declared query access conflicts add payload-order dependencies automatically. Explicit dependencies take precedence over registration order. Unordered conflicting registrations follow registration order. Access through captured objects or undeclared World lookups remains the application's responsibility. A query marked <span class="tt">main_thread()</span> runs synchronously on the calling coordinator in its own phase, with completion boundaries before and after it, regardless of the requested execution mode.</p>
+<p>Use batch methods only on the coordinator, not from scheduler workers. Do not overlap <span class="tt">run()</span> with unrelated prepared jobs on the same World. Worker registrations require <span class="tt">submit</span>, <span class="tt">wait</span> and <span class="tt">del</span>, with <span class="tt">add</span> for <span class="tt">Default</span> execution and <span class="tt">add_par</span> for parallel execution. The scheduler needs <span class="tt">dep</span> only when the plan has dependencies within one phase, including inferred access conflicts. Visibility boundaries do not require it. Main-thread-only batches need no scheduler callbacks. These requirements are checked before preparing jobs and conservatively include registrations that match no rows.</p>
+<p><span class="tt">run()</span> reports <span class="tt">Completed</span> even when registered queries match no rows. <span class="tt">Empty</span> means there are no registrations. Check other results such as <span class="tt">Busy</span>, <span class="tt">Cycle</span>, <span class="tt">WrongWorld</span>, <span class="tt">UnsupportedScheduler</span> and <span class="tt">PreparationFailed</span> instead of treating them as empty work. For <span class="tt">PreparationFailed</span>, <span class="tt">batch.failure()</span> identifies the rejected registration and its <span class="tt">QueryJobStatus</span>:</p>
+<div class="fragment"><div class="line"><span class="keywordflow">if</span> (batch.run() == ecs::QueryJobBatch::Result::PreparationFailed) {</div>
+<div class="line">  <span class="keyword">const</span> <span class="keyword">auto</span> failure = batch.failure();</div>
+<div class="line">  <span class="comment">// failure.handle.index identifies the registration returned by add().</span></div>
+<div class="line">  <span class="keywordflow">if</span> (failure.status == ecs::QueryJobStatus::MissingOverride) {</div>
+<div class="line">    <span class="comment">// Create the required local overrides before retrying the batch.</span></div>
+<div class="line">  }</div>
+<div class="line">}</div>
+</div><!-- fragment --><p>The diagnostic is cleared at the start of each non-busy run. A <span class="tt">Busy</span> attempt preserves it. Its status is meaningful only when <span class="tt">failure.handle.owner</span> is non-null. Graph and scheduler errors have no query-preparation diagnostic. A preparation failure can occur after earlier phases have already completed and does not roll them back. Invalid execution modes are rejected before any callbacks run, including for main-thread registrations. Dependency methods return <span class="tt">false</span> for invalid handles or mutation during a run. Backward dependencies across a barrier are rejected as cycles.</p>
+<h4 class="doxsection"><a class="anchor" id="payload-only-dependencies"></a>
+Payload-only dependencies</h4>
+<p>Use <span class="tt">dep()</span> by default. As an optimization, <span class="tt">dep_payload(first, second)</span> orders callback execution without requiring an effects-visibility boundary. Both queries can be prepared against the same World state. The successor can read updated component values, but the edge does not refresh its matching or changed filters, or deliver prerequisite commands and observer reactions. Use this only when those effects are not needed by the successor.</p>
+<h3 class="doxsection"><a class="anchor" id="manual-query-jobs"></a>
+Manual query jobs</h3>
+<p>An external scheduler does not require this lower-level API. Keep using <span class="tt">QueryJobBatch</span> unless your application needs to own individual scheduler jobs. For manual integration, queries and systems can instead be added as scheduler-owned work without submitting immediately. Use <span class="tt">ecs::QueryJobScope</span> to group completion effects while retaining ownership of the job wrappers:</p>
+<div class="fragment"><div class="line"><span class="keyword">auto</span> positions = w.query().all&lt;Position&amp;&gt;();</div>
+<div class="line"><span class="keyword">auto</span> velocities = w.query().all&lt;Velocity&amp;&gt;();</div>
+<div class="line">ecs::QueryJobScope scope(w);</div>
+<div class="line">ecs::QueryJobStatus status;</div>
+<div class="line"><span class="keyword">auto</span> positionJob = positions.job([](Position&amp; p) { p.x += 1; },</div>
+<div class="line">    ecs::QueryExecType::Default, &amp;status);</div>
+<div class="line"><span class="keyword">auto</span> velocityJob = velocities.job([](Velocity&amp; v) { v.x += 1; });</div>
+<div class="line">positionJob.submit();</div>
+<div class="line">velocityJob.submit();</div>
+<div class="line">positionJob.wait();</div>
+<div class="line">velocityJob.wait();</div>
+<div class="line"><span class="keyword">const</span> <span class="keywordtype">bool</span> finished = scope.finish();</div>
+<div class="line">GAIA_ASSERT(finished);</div>
+<div class="line"><span class="comment">// Check status if positionJob is invalid to distinguish empty work from failure.</span></div>
+</div><!-- fragment --><p><span class="tt">SchedJob</span> is move-only and owns its scheduler token and prepared callback state. <span class="tt">Query::job(callback, execType = QueryExecType::Default, status = nullptr)</span> eagerly prepares matching, enabled rows, sorting and changed filters on the coordinator. This snapshots row membership and callback metadata, not component values. For manual dependencies, call <span class="tt">successor.dep(prerequisite)</span> before submission. Such an edge orders execution but cannot make an already prepared query match newly added rows or newly changed chunks. Unlike the owning batch's <span class="tt">dep()</span>, it does not create a new matching phase.</p>
+<p>The optional third argument is an <span class="tt">ecs::QueryJobStatus*</span>. <span class="tt">Ready</span> means a job was prepared. <span class="tt">Empty</span> returns an invalid job because there are no matching rows. <span class="tt">InvalidMode</span>, <span class="tt">UnsupportedScheduler</span> and <span class="tt">MissingOverride</span> also return invalid jobs, but indicate failure rather than empty work. An unavailable or incomplete deferred scheduler is rejected without consuming changed-filter state.</p>
+<p><span class="tt">Default</span> adds one serial worker task over the prepared set. Parallel modes expose parallel-for work. Grouped, selected-group, sorted, entity-seeded, sparse and inherited query paths also execute prepared work rather than entering <span class="tt">each()</span> on a worker. Parallel callbacks do not preserve sorted or grouped callback order.</p>
+<p><span class="tt">QueryJobScope</span> enrolls jobs prepared while it is active and holds the structural lock. Prepare all overlapping jobs before submitting any. Submit, wait and delete wrappers on the coordinator. After every enrolled job has been waited for or cancelled with <span class="tt">del()</span>, <span class="tt">finish()</span> releases the scope's lock and finalizes the scope. It returns <span class="tt">false</span> while an enrolled job remains unfinished. Effects are applied in preparation order only when no enclosing structural lock remains. A <span class="tt">true</span> result therefore does not guarantee visibility under an enclosing lock. Finish before destroying the scope. It does not own, submit or wait for your jobs. Without a scope, coordinator waits or deletions finalize jobs, but deferred effects wait until other prepared jobs release the World's structural locks. Waiting for one job alone is not a structural visibility boundary while sibling jobs still hold those locks.</p>
+<p>Keep queries, shared caches, callback context and World alive and structurally unchanged while jobs are prepared. Concurrent callbacks must have compatible component access. Do not mutate World structure directly, execute nested queries or prepare jobs concurrently. These APIs do not support arbitrary concurrent <span class="tt">each()</span> calls on one World.</p>
+<p><b>Recording structural changes in jobs</b></p>
+<p>Inside a prepared query callback, <span class="tt">it.cmd_buffer_st()</span> returns a private command buffer for that prepared work item, including in parallel modes. Record <span class="tt">add</span>, <span class="tt">set</span>, <span class="tt">del</span>, copy or instantiate commands there instead of changing World structure directly. Commands are replayed on the coordinator at a safe completion boundary. Within a scope or batch phase, replay follows job preparation order and then prepared range order, not worker completion order. Unscoped jobs replay in coordinator finalization order, then prepared range order. Do not commit the buffer from a worker. Outside prepared jobs, <span class="tt">it.cmd_buffer_st()</span> still returns the World's single-threaded buffer. <span class="tt">it.cmd_buffer_mt()</span> remains the shared World multi-threaded buffer.</p>
+<p>Register every component type used by worker commands on the coordinator before preparing jobs, for example with <span class="tt">w.add&lt;Position&gt;()</span>. Recording a command must not register a new type while workers are running. Temporary entity IDs belong only to the buffer that created them. Use them only in subsequent commands in that same buffer, not in another job or range, a captured cross-worker list or a direct World lookup. Do not retain a private buffer or its temporary IDs for a later run.</p>
+<p>Typed inherited reads bind their component owners during preparation. Writable inherited callback arguments require preexisting local overrides for every affected entity, in both archetype/chunk and sparse storage. A job needing a missing override is rejected with <span class="tt">MissingOverride</span>. Create overrides on the coordinator before preparing work, or record an explicit <span class="tt">add</span> or <span class="tt">set</span> through an iterator's command buffer and put the writable query in a later batch phase using <span class="tt">dep()</span> or <span class="tt">barrier()</span>. Use <span class="tt">add</span> when attaching a missing component. <span class="tt">set</span> requires the component to exist, possibly through inheritance, and can stage a local override. A staged command does not provide a writable reference inside the recording callback. The local override must already exist when the writable job is prepared.</p>
 <p>For a fully deferred external scheduler, implement <span class="tt">add</span> / <span class="tt">add_par</span>, <span class="tt">submit</span>, <span class="tt">dep</span>, <span class="tt">wait</span>, and <span class="tt">del</span>. If only <span class="tt">sched</span> / <span class="tt">sched_par</span> are provided, Gaia-ECS can still run blocking parallel query/system execution through the adapter, but <span class="tt">Query::job(...)</span> / <span class="tt">System::job()</span> cannot produce truly deferred dependency-ready work because the scheduler has no separate add step.</p>
 <p>Deferred adapters should make the same background decision inside <span class="tt">add</span> and <span class="tt">add_par</span>, store it with the scheduler-owned token, and keep <span class="tt">submit</span> from moving background work back into a frame queue.</p>
 <p>If no scheduler is installed, Gaia-ECS falls back to its built-in <span class="tt"><a class="el" href="classgaia_1_1mt_1_1ThreadPool.html" title="Process-wide worker pool for dependent frame and background jobs.">gaia::mt::ThreadPool</a></span>.</p>
@@ -4246,8 +4403,10 @@ Examples</h2>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><a href="https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example2">Basic</a>  </td><td class="markdownTableBodyNone">Simple example using some basic features of the framework.  </td></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone"><a href="https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example_roguelike">Roguelike</a>  </td><td class="markdownTableBodyNone">Playable five-floor dungeon demonstrating application architecture, systems, phases, prefabs, relationships, change detection, command buffers, and deterministic collision. See the <a href="https://github.com/richardbiely/gaia-ecs/blob/main/src/examples/example_roguelike/README.md">example README</a>.  </td></tr>
+<td class="markdownTableBodyNone"><a href="src/examples/example_query_jobs">Query jobs</a>  </td><td class="markdownTableBodyNone">Parallel iteration and dependent query batches. Runs the same batch with Gaia's scheduler and a small external scheduler adapter, with no manual job management in application code.  </td></tr>
 <tr class="markdownTableRowEven">
+<td class="markdownTableBodyNone"><a href="https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example_roguelike">Roguelike</a>  </td><td class="markdownTableBodyNone">Playable five-floor dungeon demonstrating application architecture, systems, phases, prefabs, relationships, change detection, command buffers, and deterministic collision. See the <a href="https://github.com/richardbiely/gaia-ecs/blob/main/src/examples/example_roguelike/README.md">example README</a>.  </td></tr>
+<tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><a href="https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example_wasm">WASM</a>  </td><td class="markdownTableBodyNone">WebAssembly example that runs in the browser and now includes a lightweight Explorer-style UI for inspecting entities/components in real time.  </td></tr>
 </table>
 <p>&gt;<b>NOTE:</b> To build the WASM example with <b>Emscripten</b>: </p><div class="fragment"><div class="line">emcmake cmake -S . -B build-wasm -DGAIA_BUILD_EXAMPLES=ON</div>

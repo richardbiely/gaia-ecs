@@ -1,8 +1,8 @@
 var searchData=
 [
   ['background_0',['background',['../structgaia_1_1mt_1_1ThreadCtx.html#a53c425122b8820f9c3d6f5c779c869de',1,'gaia::mt::ThreadCtx']]],
-  ['baddeferslot_1',['BadDeferSlot',['../namespacegaia_1_1ecs.html#a25911f823edbc810ed2f538d07c08d47',1,'gaia::ecs']]],
-  ['badindex_2',['BadIndex',['../namespacegaia.html#af64083bad9dffeca6c16b532da4a4d18',1,'gaia']]],
+  ['badindex_1',['BadIndex',['../namespacegaia.html#af64083bad9dffeca6c16b532da4a4d18',1,'gaia']]],
+  ['badworkeridx_2',['BadWorkerIdx',['../namespacegaia_1_1mt.html#a3c470bd33c6950100f40e02ceca1bfbf',1,'gaia::mt']]],
   ['barrierenabledversion_3',['barrierEnabledVersion',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1NonTrivialPayload.html#a4d5fda1dced69a59f6a412c95a3732ca',1,'gaia::ecs::QueryInfo::QueryState::NonTrivialPayload']]],
   ['barriermayprune_4',['barrierMayPrune',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1NonTrivialPayload.html#a21609a6c61652aee8507b3d51d233d3a',1,'gaia::ecs::QueryInfo::QueryState::NonTrivialPayload']]],
   ['barrierrelversion_5',['barrierRelVersion',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1NonTrivialPayload.html#ae26e71c8dbf68d48cedb817eeee3b179',1,'gaia::ecs::QueryInfo::QueryState::NonTrivialPayload']]],

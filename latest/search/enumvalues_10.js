@@ -8,7 +8,7 @@ var searchData=
   ['seed_5',['Seed',['../classgaia_1_1ecs_1_1QueryInfo.html#a6083a66405863f8723c6b81f6904bc28adba005190e58b252f9b5375cdf5655d9',1,'gaia::ecs::QueryInfo']]],
   ['self_6',['Self',['../namespacegaia_1_1ecs.html#a27e85c04d9a4788fdc13349f4c57e38caad6e7652b1bdfb38783486c2c3d5e806',1,'gaia::ecs']]],
   ['semantic_7',['Semantic',['../namespacegaia_1_1ecs.html#ad78b1c69caebe56e06968b14c4ee04abad41142bc02387f74ecbd1b7ac93ad012',1,'gaia::ecs']]],
-  ['serial_8',['Serial',['../namespacegaia_1_1ecs.html#af6e908ae607ebd1b679079c323b6473ba5255d3daaa0a6276b844d61401e6f493',1,'gaia::ecs']]],
+  ['serial_8',['Serial',['../namespacegaia_1_1ecs.html#a7e49f17af08a8011ec880c3c0aa64312a5255d3daaa0a6276b844d61401e6f493',1,'gaia::ecs::Serial'],['../namespacegaia_1_1ecs.html#af6e908ae607ebd1b679079c323b6473ba5255d3daaa0a6276b844d61401e6f493',1,'gaia::ecs::Serial']]],
   ['shared_9',['Shared',['../namespacegaia_1_1ecs.html#a4e319508aebc8e8a559d77c6f8534234aa6156ea9d66fef24e87e841fbabf7cca',1,'gaia::ecs']]],
   ['simple_10',['Simple',['../namespacegaia_1_1ecs_1_1vm.html#a9f0ee1e405b5fc8bd6e13fc3529351bda1fbb1e3943c2c6c560247ac8f9289780',1,'gaia::ecs::vm']]],
   ['singlealldirect_11',['SingleAllDirect',['../structgaia_1_1ecs_1_1QueryCtx.html#ab8166867f88443ab6730b17e3e3b063cafcaca7329ff24b8a2ec74fa08d5125c7',1,'gaia::ecs::QueryCtx']]],
@@ -30,5 +30,6 @@ var searchData=
   ['sparse_27',['Sparse',['../namespacegaia_1_1ecs.html#a6b55a6cb8d204f379de77520430054eda7407fb7e6a4df6392aaabd2368157312',1,'gaia::ecs']]],
   ['sparsedense_28',['SparseDense',['../classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#ad1e79b5af228c9fb3ba9e22fbdd5bbe4a85df6056a02c261f3008b49e34c4d2bd',1,'gaia::ecs::detail::QueryImpl']]],
   ['special_5fbegin_29',['special_begin',['../namespacegaia_1_1ser.html#ad9a349ae048bd13594a316b91f0fe4cfa202d0811b0fe83168db6315339635146',1,'gaia::ser']]],
-  ['struct_30',['Struct',['../namespacegaia_1_1ecs.html#ac452eeb9b45d2cef9ac61e11fbb57eaaa886ef5dbd655a6c97726d7091c6b173e',1,'gaia::ecs']]]
+  ['struct_30',['Struct',['../namespacegaia_1_1ecs.html#ac452eeb9b45d2cef9ac61e11fbb57eaaa886ef5dbd655a6c97726d7091c6b173e',1,'gaia::ecs']]],
+  ['system_31',['System',['../namespacegaia_1_1ecs.html#a17a55ec7a50edd73715106cd5d5d0896aa45da96d0bf6575970f2d27af22be28a',1,'gaia::ecs']]]
 ];

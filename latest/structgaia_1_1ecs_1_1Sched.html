@@ -136,6 +136,16 @@ void *&#160;</td><td class="memItemRight" valign="bottom"><b>pCtx</b> = nullptr<
 <tr class="memdesc:a6aafd89845024172d8a08401aa863899"><td class="mdescLeft">&#160;</td><td class="mdescRight">Waits until the scheduled work referenced by <em class="arg">token</em> finishes.  <br /></td></tr>
 <tr class="memitem:a73d678356ef671e5ce2173198235182f" id="r_a73d678356ef671e5ce2173198235182f"><td class="memItemLeft" align="right" valign="top">void(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a73d678356ef671e5ce2173198235182f">del</a> )(void *<a class="el" href="#a2f554df0ba4bd3a0ab257ddad75bcbf0">pCtx</a>, <a class="el" href="structgaia_1_1ecs_1_1SchedToken.html">SchedToken</a> token) = nullptr</td></tr>
 <tr class="memdesc:a73d678356ef671e5ce2173198235182f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Deletes any scheduler-owned resources associated with <em class="arg">token</em>.  <br /></td></tr>
+<tr class="memitem:a5fa8f2d83e8ce8e3976eea3e9f162204" id="r_a5fa8f2d83e8ce8e3976eea3e9f162204"><td class="memItemLeft" align="right" valign="top">bool(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5fa8f2d83e8ce8e3976eea3e9f162204">done</a> )(void *<a class="el" href="#a2f554df0ba4bd3a0ab257ddad75bcbf0">pCtx</a>, <a class="el" href="structgaia_1_1ecs_1_1SchedToken.html">SchedToken</a> token) = nullptr</td></tr>
+<tr class="memdesc:a5fa8f2d83e8ce8e3976eea3e9f162204"><td class="mdescLeft">&#160;</td><td class="mdescRight">Non-blocking completion poll for a submitted token.  <br /></td></tr>
+<tr class="memitem:abce04c3452e4b44808f5fbaae5cad0e7" id="r_abce04c3452e4b44808f5fbaae5cad0e7"><td class="memItemLeft" align="right" valign="top">uint32_t(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abce04c3452e4b44808f5fbaae5cad0e7">worker_cnt</a> )(void *<a class="el" href="#a2f554df0ba4bd3a0ab257ddad75bcbf0">pCtx</a>) = nullptr</td></tr>
+<tr class="memdesc:abce04c3452e4b44808f5fbaae5cad0e7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the total number of execution contexts (including coordinator) for sizing per-worker state.  <br /></td></tr>
+<tr class="memitem:a578bb634b6049e82b30ef5f2fce2edad" id="r_a578bb634b6049e82b30ef5f2fce2edad"><td class="memItemLeft" align="right" valign="top">uint32_t(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a578bb634b6049e82b30ef5f2fce2edad">worker_idx</a> )(void *<a class="el" href="#a2f554df0ba4bd3a0ab257ddad75bcbf0">pCtx</a>) = nullptr</td></tr>
+<tr class="memdesc:a578bb634b6049e82b30ef5f2fce2edad"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the dense [0, <a class="el" href="#abce04c3452e4b44808f5fbaae5cad0e7" title="Returns the total number of execution contexts (including coordinator) for sizing per-worker state.">worker_cnt()</a>) index of the calling thread, or <a class="el" href="namespacegaia_1_1mt.html#a3c470bd33c6950100f40e02ceca1bfbf" title="Sentinel returned by ThreadPool::worker_idx() when the calling thread is not a pool thread.">mt::BadWorkerIdx</a>.  <br /></td></tr>
+<tr class="memitem:a6ce13bcd6b0bf13d687452010e768645" id="r_a6ce13bcd6b0bf13d687452010e768645"><td class="memItemLeft" align="right" valign="top">void(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6ce13bcd6b0bf13d687452010e768645">submit_n</a> )(void *<a class="el" href="#a2f554df0ba4bd3a0ab257ddad75bcbf0">pCtx</a>, const <a class="el" href="structgaia_1_1ecs_1_1SchedToken.html">SchedToken</a> *pTokens, uint32_t count) = nullptr</td></tr>
+<tr class="memdesc:a6ce13bcd6b0bf13d687452010e768645"><td class="mdescLeft">&#160;</td><td class="mdescRight">Submits a batch of previously added tokens in one call.  <br /></td></tr>
+<tr class="memitem:a421f00159d952660ee30fa4207d33483" id="r_a421f00159d952660ee30fa4207d33483"><td class="memItemLeft" align="right" valign="top">void(*&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a421f00159d952660ee30fa4207d33483">wait_n</a> )(void *<a class="el" href="#a2f554df0ba4bd3a0ab257ddad75bcbf0">pCtx</a>, const <a class="el" href="structgaia_1_1ecs_1_1SchedToken.html">SchedToken</a> *pTokens, uint32_t count) = nullptr</td></tr>
+<tr class="memdesc:a421f00159d952660ee30fa4207d33483"><td class="mdescLeft">&#160;</td><td class="mdescRight">Waits for a batch of submitted tokens in one call.  <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Scheduler descriptor used by ECS runtime code. All callbacks may be null when the descriptor is only used as a placeholder and will be resolved through <a class="el" href="namespacegaia_1_1ecs.html#afc17f1fdcb6bd30a9042d92cf2986860" title="Returns the default ECS scheduler backed by gaia::mt::ThreadPool.">sched_def()</a>. </p>
@@ -235,6 +245,30 @@ void *&#160;</td><td class="memItemRight" valign="bottom"><b>pCtx</b> = nullptr<
 
 </div>
 </div>
+<a id="a5fa8f2d83e8ce8e3976eea3e9f162204" name="a5fa8f2d83e8ce8e3976eea3e9f162204"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5fa8f2d83e8ce8e3976eea3e9f162204">&#9670;&#160;</a></span>done</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool(* gaia::ecs::Sched::done) (void *<a class="el" href="#a2f554df0ba4bd3a0ab257ddad75bcbf0">pCtx</a>, <a class="el" href="structgaia_1_1ecs_1_1SchedToken.html">SchedToken</a> token) = nullptr</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Non-blocking completion poll for a submitted token. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">pCtx</td><td>Scheduler-owned context. </td></tr>
+    <tr><td class="paramname">token</td><td>Opaque synchronization token. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when the work has completed. </dd></dl>
+
+</div>
+</div>
 <a id="a7b724ac78d0d219b71b2869d09a460a5" name="a7b724ac78d0d219b71b2869d09a460a5"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a7b724ac78d0d219b71b2869d09a460a5">&#9670;&#160;</a></span>sched</h2>
 
@@ -306,6 +340,30 @@ void *&#160;</td><td class="memItemRight" valign="bottom"><b>pCtx</b> = nullptr<
 
 </div>
 </div>
+<a id="a6ce13bcd6b0bf13d687452010e768645" name="a6ce13bcd6b0bf13d687452010e768645"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a6ce13bcd6b0bf13d687452010e768645">&#9670;&#160;</a></span>submit_n</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void(* gaia::ecs::Sched::submit_n) (void *<a class="el" href="#a2f554df0ba4bd3a0ab257ddad75bcbf0">pCtx</a>, const <a class="el" href="structgaia_1_1ecs_1_1SchedToken.html">SchedToken</a> *pTokens, uint32_t count) = nullptr</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Submits a batch of previously added tokens in one call. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">pCtx</td><td>Scheduler-owned context. </td></tr>
+    <tr><td class="paramname">pTokens</td><td>Array of tokens to submit. </td></tr>
+    <tr><td class="paramname">count</td><td>Number of tokens in <em class="arg">pTokens</em>. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
 <a id="a6aafd89845024172d8a08401aa863899" name="a6aafd89845024172d8a08401aa863899"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a6aafd89845024172d8a08401aa863899">&#9670;&#160;</a></span>wait</h2>
 
@@ -326,6 +384,76 @@ void *&#160;</td><td class="memItemRight" valign="bottom"><b>pCtx</b> = nullptr<
   </table>
   </dd>
 </dl>
+
+</div>
+</div>
+<a id="a421f00159d952660ee30fa4207d33483" name="a421f00159d952660ee30fa4207d33483"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a421f00159d952660ee30fa4207d33483">&#9670;&#160;</a></span>wait_n</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void(* gaia::ecs::Sched::wait_n) (void *<a class="el" href="#a2f554df0ba4bd3a0ab257ddad75bcbf0">pCtx</a>, const <a class="el" href="structgaia_1_1ecs_1_1SchedToken.html">SchedToken</a> *pTokens, uint32_t count) = nullptr</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Waits for a batch of submitted tokens in one call. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">pCtx</td><td>Scheduler-owned context. </td></tr>
+    <tr><td class="paramname">pTokens</td><td>Array of tokens to wait for. </td></tr>
+    <tr><td class="paramname">count</td><td>Number of tokens in <em class="arg">pTokens</em>. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="abce04c3452e4b44808f5fbaae5cad0e7" name="abce04c3452e4b44808f5fbaae5cad0e7"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#abce04c3452e4b44808f5fbaae5cad0e7">&#9670;&#160;</a></span>worker_cnt</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">uint32_t(* gaia::ecs::Sched::worker_cnt) (void *<a class="el" href="#a2f554df0ba4bd3a0ab257ddad75bcbf0">pCtx</a>) = nullptr</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Returns the total number of execution contexts (including coordinator) for sizing per-worker state. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">pCtx</td><td>Scheduler-owned context. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Worker count, or 0 if unspecified. </dd></dl>
+
+</div>
+</div>
+<a id="a578bb634b6049e82b30ef5f2fce2edad" name="a578bb634b6049e82b30ef5f2fce2edad"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a578bb634b6049e82b30ef5f2fce2edad">&#9670;&#160;</a></span>worker_idx</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">uint32_t(* gaia::ecs::Sched::worker_idx) (void *<a class="el" href="#a2f554df0ba4bd3a0ab257ddad75bcbf0">pCtx</a>) = nullptr</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Returns the dense [0, <a class="el" href="#abce04c3452e4b44808f5fbaae5cad0e7" title="Returns the total number of execution contexts (including coordinator) for sizing per-worker state.">worker_cnt()</a>) index of the calling thread, or <a class="el" href="namespacegaia_1_1mt.html#a3c470bd33c6950100f40e02ceca1bfbf" title="Sentinel returned by ThreadPool::worker_idx() when the calling thread is not a pool thread.">mt::BadWorkerIdx</a>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">pCtx</td><td>Scheduler-owned context. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Dense worker index or <a class="el" href="namespacegaia_1_1mt.html#a3c470bd33c6950100f40e02ceca1bfbf" title="Sentinel returned by ThreadPool::worker_idx() when the calling thread is not a pool thread.">mt::BadWorkerIdx</a>. </dd></dl>
 
 </div>
 </div>

@@ -110,10 +110,21 @@ $(function(){initNavTree('namespacegaia_1_1ecs.html','',''); });
 </div><!--header-->
 <div class="contents">
 <table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 id="header-namespaces" class="groupheader"><a id="namespaces" name="namespaces"></a>
+Namespaces</h2></td></tr>
+<tr class="memitem:detail" id="r_detail"><td class="memItemLeft" align="right" valign="top">namespace &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacegaia_1_1ecs_1_1detail.html">detail</a></td></tr>
+<tr class="memdesc:namespacegaia_1_1ecs_1_1detail"><td class="mdescLeft">&#160;</td><td class="mdescRight">Finds the first inherited owner providing <em class="arg">term</em> for <em class="arg">archetype</em>. <br /></td></tr>
+</table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-nested-classes" class="groupheader"><a id="nested-classes" name="nested-classes"></a>
 Classes</h2></td></tr>
-<tr class="memitem:DeferSlotScope" id="r_DeferSlotScope"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1DeferSlotScope.html">DeferSlotScope</a></td></tr>
-<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Binds the calling thread to a work-item deferral slot for the lifetime of the scope.  <a href="classgaia_1_1ecs_1_1DeferSlotScope.html#details">More...</a><br /></td></tr>
+<tr class="memitem:ExecRange" id="r_ExecRange"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1ExecRange.html">ExecRange</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Half-open batch or row index range [idxStart, idxEnd).  <a href="structgaia_1_1ecs_1_1ExecRange.html#details">More...</a><br /></td></tr>
+<tr class="memitem:ExecScopeDesc" id="r_ExecScopeDesc"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1ExecScopeDesc.html">ExecScopeDesc</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Options for opening an <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> on a <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a>.  <a href="structgaia_1_1ecs_1_1ExecScopeDesc.html#details">More...</a><br /></td></tr>
+<tr class="memitem:ExecScope" id="r_ExecScope"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1ExecScope.html">ExecScope</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.  <a href="classgaia_1_1ecs_1_1ExecScope.html#details">More...</a><br /></td></tr>
+<tr class="memitem:QueryJobScope" id="r_QueryJobScope"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1QueryJobScope.html">QueryJobScope</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Backwards-compatible alias wrapper around <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> for prepared <a class="el" href="classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a3d2db72de0c03289aef489383cc3e0d2" title="Prepares matching rows and callback metadata on the coordinator without submitting work....">Query::job()</a> batches. Prefer <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> directly for new code.  <a href="classgaia_1_1ecs_1_1QueryJobScope.html#details">More...</a><br /></td></tr>
 <tr class="memitem:ArchetypeChunkPair" id="r_ArchetypeChunkPair"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1ArchetypeChunkPair.html">ArchetypeChunkPair</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Pairs an archetype with one of its chunks.  <a href="structgaia_1_1ecs_1_1ArchetypeChunkPair.html#details">More...</a><br /></td></tr>
 <tr class="memitem:ArchetypeBase" id="r_ArchetypeBase"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1ArchetypeBase.html">ArchetypeBase</a></td></tr>
@@ -128,6 +139,8 @@ Classes</h2></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Fixed-capacity archetype storage unit holding entities and their component columns.  <a href="classgaia_1_1ecs_1_1Chunk.html#details">More...</a><br /></td></tr>
 <tr class="memitem:RawSparseStoreOps" id="r_RawSparseStoreOps"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1RawSparseStoreOps.html">RawSparseStoreOps</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Prebound operations for one runtime sparse component store.  <a href="structgaia_1_1ecs_1_1RawSparseStoreOps.html#details">More...</a><br /></td></tr>
+<tr class="memitem:QueryPrepareDesc" id="r_QueryPrepareDesc"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1QueryPrepareDesc.html">QueryPrepareDesc</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Options for preparing a reusable <a class="el" href="classgaia_1_1ecs_1_1QueryWork.html" title="Reusable, scheduler-agnostic snapshot of matched chunk/row ranges and pre-bound inherited/sparse meta...">QueryWork</a> snapshot on the coordinator.  <a href="structgaia_1_1ecs_1_1QueryPrepareDesc.html#details">More...</a><br /></td></tr>
 <tr class="memitem:Iter" id="r_Iter"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1Iter.html">Iter</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Iterator for iterating entity subsets selected by <a class="el" href="#a9aa230e37cf0d8688020939d18fb0bc5" title="Selects which entity enablement states an iterator exposes.">Constraints</a>. Disabled entities always precede enabled ones in AcceptAll mode.  <a href="classgaia_1_1ecs_1_1Iter.html#details">More...</a><br /></td></tr>
 <tr class="memitem:CopyIter" id="r_CopyIter"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1CopyIter.html">CopyIter</a></td></tr>
@@ -136,6 +149,8 @@ Classes</h2></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Single-threaded command-buffer access guard. Locking is a no-op.  <a href="structgaia_1_1ecs_1_1AccessContextST.html#details">More...</a><br /></td></tr>
 <tr class="memitem:AccessContextMT" id="r_AccessContextMT"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1AccessContextMT.html">AccessContextMT</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Multi-threaded command-buffer access guard backed by a spin lock.  <a href="structgaia_1_1ecs_1_1AccessContextMT.html#details">More...</a><br /></td></tr>
+<tr class="memitem:CommandBufferSlice" id="r_CommandBufferSlice"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1CommandBufferSlice.html">CommandBufferSlice</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Half-open slice of queued commands and temporary entities inside a <a class="el" href="#a508688bb37c4eb375c38ee5b55c0e8b2" title="Single-threaded command buffer.">CommandBufferST</a>. Used by <a class="el" href="classgaia_1_1ecs_1_1WorkerExecCtx.html" title="Per-worker lock-free deferral and command recording arena.">WorkerExecCtx</a> to replay per-batch structural commands in deterministic order.  <a href="structgaia_1_1ecs_1_1CommandBufferSlice.html#details">More...</a><br /></td></tr>
 <tr class="memitem:ComponentRawView" id="r_ComponentRawView"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1ComponentRawView.html">ComponentRawView</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Non-owning read-only view over raw component bytes on an entity.  <a href="structgaia_1_1ecs_1_1ComponentRawView.html#details">More...</a><br /></td></tr>
 <tr class="memitem:ComponentRawMutView" id="r_ComponentRawMutView"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1ComponentRawMutView.html">ComponentRawMutView</a></td></tr>
@@ -172,6 +187,18 @@ Classes</h2></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Entity-scoped component accessor bound to a specific world, chunk and row. It is not a standalone chunk view and expects the referenced entity to remain valid.  <a href="structgaia_1_1ecs_1_1ComponentGetter.html#details">More...</a><br /></td></tr>
 <tr class="memitem:ComponentSetter" id="r_ComponentSetter"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1ComponentSetter.html">ComponentSetter</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Entity-scoped mutable component accessor bound to a specific world, chunk and row. It is not a standalone chunk view and expects the referenced entity to remain valid.  <a href="structgaia_1_1ecs_1_1ComponentSetter.html#details">More...</a><br /></td></tr>
+<tr class="memitem:WorkerExecCtx" id="r_WorkerExecCtx"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1WorkerExecCtx.html">WorkerExecCtx</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Per-worker lock-free deferral and command recording arena.  <a href="classgaia_1_1ecs_1_1WorkerExecCtx.html#details">More...</a><br /></td></tr>
+<tr class="memitem:ExecPool" id="r_ExecPool"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1ExecPool.html">ExecPool</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Reusable pool of cache-line-aligned <a class="el" href="classgaia_1_1ecs_1_1WorkerExecCtx.html" title="Per-worker lock-free deferral and command recording arena.">WorkerExecCtx</a> slots sized to worker count (not chunk count).  <a href="classgaia_1_1ecs_1_1ExecPool.html#details">More...</a><br /></td></tr>
+<tr class="memitem:WorkerBind" id="r_WorkerBind"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1WorkerBind.html">WorkerBind</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">RAII binding of a <a class="el" href="classgaia_1_1ecs_1_1WorkerExecCtx.html" title="Per-worker lock-free deferral and command recording arena.">WorkerExecCtx</a> to the calling thread.  <a href="classgaia_1_1ecs_1_1WorkerBind.html#details">More...</a><br /></td></tr>
+<tr class="memitem:QueryWork" id="r_QueryWork"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1QueryWork.html">QueryWork</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Reusable, scheduler-agnostic snapshot of matched chunk/row ranges and pre-bound inherited/sparse metadata for one <a class="el" href="#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a>.  <a href="classgaia_1_1ecs_1_1QueryWork.html#details">More...</a><br /></td></tr>
+<tr class="memitem:ExecTaskDesc" id="r_ExecTaskDesc"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1ExecTaskDesc.html">ExecTaskDesc</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Descriptor for registering a custom non-query task inside an <a class="el" href="classgaia_1_1ecs_1_1ExecGraph.html" title="Reusable compiled execution graph supporting Queries, Systems, and Custom Tasks in both push and pull...">ExecGraph</a>.  <a href="structgaia_1_1ecs_1_1ExecTaskDesc.html#details">More...</a><br /></td></tr>
+<tr class="memitem:ExecGraph" id="r_ExecGraph"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1ExecGraph.html">ExecGraph</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Reusable compiled execution graph supporting Queries, Systems, and Custom Tasks in both push and pull modes.  <a href="classgaia_1_1ecs_1_1ExecGraph.html#details">More...</a><br /></td></tr>
 <tr class="memitem:Component" id="r_Component"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1Component.html">Component</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Identifier of a registered component type. Packs the component id, size, alignment, storage mode and SoA layout into one 64-bit value.  <a href="structgaia_1_1ecs_1_1Component.html#details">More...</a><br /></td></tr>
 <tr class="memitem:pair" id="r_pair"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1pair.html">pair</a></td></tr>
@@ -225,6 +252,8 @@ Classes</h2></td></tr>
 <tr class="memitem:EntityIdOptions" id="r_EntityIdOptions"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1EntityIdOptions.html">EntityIdOptions</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Options for <span class="tt"><a class="el" href="classgaia_1_1ecs_1_1World.html#a952a47c7db61e52b19fc97bdcaaf228a" title="Invokes func for each id assigned to entity. By default this is the complete direct type: archetype-r...">World::ids</a></span> / <span class="tt"><a class="el" href="classgaia_1_1ecs_1_1World.html#a57f49b9f6f535ebab302e3b55ca46932" title="Invokes func for each id assigned to entity until func returns false. Membership and visit order matc...">World::ids_if</a></span>. Defaults visit the complete direct type: every storage source and both id kinds. Chain helpers to narrow or combine: the first storage or kind helper restricts, later ones accumulate. Match helpers use the same names as <span class="tt"><a class="el" href="structgaia_1_1ecs_1_1QueryTermOptions.html" title="Additional options for query terms. This can be used to configure source lookup, traversal and access...">QueryTermOptions</a></span>: <span class="tt"><a class="el" href="structgaia_1_1ecs_1_1EntityIdOptions.html#a9e586b59bcf578ded21449ae08496457" title="Restricts visitation to ids stored on the entity.">direct()</a></span> and <span class="tt"><a class="el" href="structgaia_1_1ecs_1_1EntityIdOptions.html#a095618650902151d83c375e6d5578185" title="Allows direct and inherited matches. After the direct type, appends OnInstantiate(Inherit) ids from I...">in()</a></span>. Unlike queries, the default is <span class="tt"><a class="el" href="#ad78b1c69caebe56e06968b14c4ee04abafd1dd0c603be8170f9eae0be9f2f6afb" title="Matches only directly stored terms.">QueryMatchKind::Direct</a></span> because this API lists assigned ids rather than testing presence of a known term.  <a href="structgaia_1_1ecs_1_1EntityIdOptions.html#details">More...</a><br /></td></tr>
 <tr class="memitem:Observer_5F" id="r_Observer_5F"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1Observer__.html">Observer_</a></td></tr>
+<tr class="memitem:QueryExecDesc" id="r_QueryExecDesc"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1QueryExecDesc.html">QueryExecDesc</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Options for Query::each(func, QueryExecDesc) execution.  <a href="structgaia_1_1ecs_1_1QueryExecDesc.html#details">More...</a><br /></td></tr>
 <tr class="memitem:QueryArchetypeCacheCursor" id="r_QueryArchetypeCacheCursor"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1QueryArchetypeCacheCursor.html">QueryArchetypeCacheCursor</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Incremental query-matching cursor for one entity-to-archetype lookup bucket.  <a href="structgaia_1_1ecs_1_1QueryArchetypeCacheCursor.html#details">More...</a><br /></td></tr>
 <tr class="memitem:ComponentIndexEntry" id="r_ComponentIndexEntry"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1ComponentIndexEntry.html">ComponentIndexEntry</a></td></tr>
@@ -263,6 +292,8 @@ Classes</h2></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Inputs passed through query-slot allocation to construct a <a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html" title="Compiled query plan and its incrementally maintained result caches.">QueryInfo</a> instance.  <a href="structgaia_1_1ecs_1_1QueryInfoCreationCtx.html#details">More...</a><br /></td></tr>
 <tr class="memitem:QueryInfo" id="r_QueryInfo"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html">QueryInfo</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Compiled query plan and its incrementally maintained result caches.  <a href="classgaia_1_1ecs_1_1QueryInfo.html#details">More...</a><br /></td></tr>
+<tr class="memitem:QueryJobBatch" id="r_QueryJobBatch"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1QueryJobBatch.html">QueryJobBatch</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Reusable coordinator-owned execution graph. Registration copies callbacks, but retains non-owning query references. Queries and <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> must outlive the batch and must not move during its lifetime. All graph access is coordinator-only. <a class="el" href="classgaia_1_1ecs_1_1QueryJobBatch.html#aa67773144d589568b0e29453b4560d11" title="Validates the graph, then owns all preparation, dependency wiring, submission, joins and deletion.">run()</a> prepares each visibility phase only after the preceding phase has joined and applied its effects. Explicit dependencies take precedence over registration order. Undeclared accesses remain the caller's responsibility. Registration/scratch capacity is retained across runs. <a class="el" href="classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a3d2db72de0c03289aef489383cc3e0d2" title="Prepares matching rows and callback metadata on the coordinator without submitting work....">Query::job</a> still owns per-execution scheduler resources.  <a href="classgaia_1_1ecs_1_1QueryJobBatch.html#details">More...</a><br /></td></tr>
 <tr class="memitem:SchedToken" id="r_SchedToken"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1SchedToken.html">SchedToken</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Opaque synchronization token returned by a scheduler. The scheduler owns the meaning of the payload.  <a href="structgaia_1_1ecs_1_1SchedToken.html#details">More...</a><br /></td></tr>
 <tr class="memitem:SchedTaskDesc" id="r_SchedTaskDesc"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1SchedTaskDesc.html">SchedTaskDesc</a></td></tr>
@@ -410,6 +441,16 @@ using&#160;</td><td class="memItemRight" valign="bottom"><b>EntityBuilder</b> = 
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-enum-members" class="groupheader"><a id="enum-members" name="enum-members"></a>
 Enumerations</h2></td></tr>
+<tr class="memitem:a3ff9b86b941ed266d274a7f27dd8e0ca" id="r_a3ff9b86b941ed266d274a7f27dd8e0ca"><td class="memItemLeft" align="right" valign="top">enum class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3ff9b86b941ed266d274a7f27dd8e0ca">QueryJobStatus</a> : uint8_t { <br />
+&#160;&#160;<a class="el" href="#a3ff9b86b941ed266d274a7f27dd8e0caae7d31fc0602fb2ede144d18cdffd816b">Ready</a>
+, <a class="el" href="#a3ff9b86b941ed266d274a7f27dd8e0caace2c8aed9c2fa0cfbed56cbda4d8bf07">Empty</a>
+, <a class="el" href="#a3ff9b86b941ed266d274a7f27dd8e0caa6593ba14ae200b59fd71ea6143223e06">InvalidMode</a>
+, <a class="el" href="#a3ff9b86b941ed266d274a7f27dd8e0caa3e497d0121027a1349f077380a7810cc">UnsupportedScheduler</a>
+, <br />
+&#160;&#160;<a class="el" href="#a3ff9b86b941ed266d274a7f27dd8e0caa84ec267a4a78992beb2bb5d50155e336">MissingOverride</a>
+<br />
+ }</td></tr>
+<tr class="memdesc:a3ff9b86b941ed266d274a7f27dd8e0ca"><td class="mdescLeft">&#160;</td><td class="mdescRight">Outcome of preparing a query job or QueryWork snapshot. Empty matches are not a preparation failure.  <a href="#a3ff9b86b941ed266d274a7f27dd8e0ca">More...</a><br /></td></tr>
 <tr class="memitem:a9aa230e37cf0d8688020939d18fb0bc5" id="r_a9aa230e37cf0d8688020939d18fb0bc5"><td class="memItemLeft" align="right" valign="top">enum class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9aa230e37cf0d8688020939d18fb0bc5">Constraints</a> : uint8_t { <a class="el" href="#a9aa230e37cf0d8688020939d18fb0bc5a902d0056838a085cb3562765e9767c49">EnabledOnly</a>
 , <a class="el" href="#a9aa230e37cf0d8688020939d18fb0bc5ae2ecc325f079352942b1c343bf5421a2">DisabledOnly</a>
 , <a class="el" href="#a9aa230e37cf0d8688020939d18fb0bc5aa39fcd238e2f08406de6f5f8c98394f3">AcceptAll</a>
@@ -454,6 +495,16 @@ Enumerations</h2></td></tr>
 <br />
  }</td></tr>
 <tr class="memdesc:a10414341f24b4c2ba533926c0af33923"><td class="mdescLeft">&#160;</td><td class="mdescRight">Presentation and validation flags attached to a reflected runtime field.  <a href="#a10414341f24b4c2ba533926c0af33923">More...</a><br /></td></tr>
+<tr class="memitem:a17a55ec7a50edd73715106cd5d5d0896" id="r_a17a55ec7a50edd73715106cd5d5d0896"><td class="memItemLeft" align="right" valign="top">enum class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a17a55ec7a50edd73715106cd5d5d0896">ExecNodeKind</a> : uint8_t { <a class="el" href="#a17a55ec7a50edd73715106cd5d5d0896a66c1b4c7f3dc385b68a9fa903ccd016d">Query</a>
+, <a class="el" href="#a17a55ec7a50edd73715106cd5d5d0896aa45da96d0bf6575970f2d27af22be28a">System</a>
+, <a class="el" href="#a17a55ec7a50edd73715106cd5d5d0896aeaeb30f9f18e0c50b178676f3eaef45f">Task</a>
+ }</td></tr>
+<tr class="memdesc:a17a55ec7a50edd73715106cd5d5d0896"><td class="mdescLeft">&#160;</td><td class="mdescRight">Kind of node registered in an ExecGraph.  <a href="#a17a55ec7a50edd73715106cd5d5d0896">More...</a><br /></td></tr>
+<tr class="memitem:a7e49f17af08a8011ec880c3c0aa64312" id="r_a7e49f17af08a8011ec880c3c0aa64312"><td class="memItemLeft" align="right" valign="top">enum class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7e49f17af08a8011ec880c3c0aa64312">ExecTaskMode</a> : uint8_t { <a class="el" href="#a7e49f17af08a8011ec880c3c0aa64312a5255d3daaa0a6276b844d61401e6f493">Serial</a>
+, <a class="el" href="#a7e49f17af08a8011ec880c3c0aa64312a3884ec580d0b63020234bf3703a38d3d">ParallelFor</a>
+, <a class="el" href="#a7e49f17af08a8011ec880c3c0aa64312aa25c27b3514b6909cfc66f3dba9fbbd5">MainThread</a>
+ }</td></tr>
+<tr class="memdesc:a7e49f17af08a8011ec880c3c0aa64312"><td class="mdescLeft">&#160;</td><td class="mdescRight">Execution mode for a custom Task node in an ExecGraph.  <a href="#a7e49f17af08a8011ec880c3c0aa64312">More...</a><br /></td></tr>
 <tr class="memitem:a6b55a6cb8d204f379de77520430054ed" id="r_a6b55a6cb8d204f379de77520430054ed"><td class="memItemLeft" align="right" valign="top">enum class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6b55a6cb8d204f379de77520430054ed">DataStorageType</a> : uint32_t { <a class="el" href="#a6b55a6cb8d204f379de77520430054eda51c45b795d5d18a3e4e0c37e8b20a141">Table</a>
 , <a class="el" href="#a6b55a6cb8d204f379de77520430054eda7407fb7e6a4df6392aaabd2368157312">Sparse</a>
 , <a class="el" href="#a6b55a6cb8d204f379de77520430054eda9cc8831e94f0ebd5bf5c95e6d0ef8830">DontFragment</a>
@@ -662,26 +713,14 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>query_buffer_reset</b
 <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>&#160;</td><td class="memItemRight" valign="bottom"><b>expr_to_entity</b> (const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, va_list &amp;args, std::span&lt; const char &gt; exprRaw)</td></tr>
 <tr class="memitem:adfebbd0956f8eb29e5ea7d0059b55a18" id="r_adfebbd0956f8eb29e5ea7d0059b55a18"><td class="memItemLeft" align="right" valign="top"><a class="el" href="#ad0cd461c602518ee0897e754d6eb3fce">GroupId</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#adfebbd0956f8eb29e5ea7d0059b55a18">group_by_func_default</a> (const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;archetype, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> groupBy)</td></tr>
 <tr class="memdesc:adfebbd0956f8eb29e5ea7d0059b55a18"><td class="mdescLeft">&#160;</td><td class="mdescRight">Groups an archetype by the target of its first pair using a requested relation.  <br /></td></tr>
-<tr class="memitem:acdd1a8621c621926b3a0094e711bb4e2" id="r_acdd1a8621c621926b3a0094e711bb4e2"><td class="memItemLeft" align="right" valign="top"><a id="acdd1a8621c621926b3a0094e711bb4e2" name="acdd1a8621c621926b3a0094e711bb4e2"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>lock</b> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world)</td></tr>
-<tr class="memitem:aecfd242747096705583710b4b20ca2dd" id="r_aecfd242747096705583710b4b20ca2dd"><td class="memItemLeft" align="right" valign="top"><a id="aecfd242747096705583710b4b20ca2dd" name="aecfd242747096705583710b4b20ca2dd"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>unlock</b> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world)</td></tr>
-<tr class="memitem:a85d879cd08132fc6ae95987107fda3ca" id="r_a85d879cd08132fc6ae95987107fda3ca"><td class="memItemLeft" align="right" valign="top"><a id="a85d879cd08132fc6ae95987107fda3ca" name="a85d879cd08132fc6ae95987107fda3ca"></a>
-bool&#160;</td><td class="memItemRight" valign="bottom"><b>locked</b> (const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world)</td></tr>
-<tr class="memitem:a6f5dde6571044232074cd30ebe614102" id="r_a6f5dde6571044232074cd30ebe614102"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6f5dde6571044232074cd30ebe614102">world_defer_sort_inv_begin</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, uint32_t slotCount)</td></tr>
-<tr class="memdesc:a6f5dde6571044232074cd30ebe614102"><td class="mdescLeft">&#160;</td><td class="mdescRight">Starts recording sorted-query invalidations in <em class="arg">world</em> instead of applying them.  <br /></td></tr>
-<tr class="memitem:a59784ed043eb6096ffff11a669bddcff" id="r_a59784ed043eb6096ffff11a669bddcff"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a59784ed043eb6096ffff11a669bddcff">world_defer_sort_inv_end</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world)</td></tr>
-<tr class="memdesc:a59784ed043eb6096ffff11a669bddcff"><td class="mdescLeft">&#160;</td><td class="mdescRight">Applies the sorted-query invalidations recorded in <em class="arg">world</em> since the matching <a class="el" href="#a6f5dde6571044232074cd30ebe614102" title="Starts recording sorted-query invalidations in world instead of applying them.">world_defer_sort_inv_begin()</a>.  <br /></td></tr>
-<tr class="memitem:a0102daf224aad2c58a8dfc21910d4808" id="r_a0102daf224aad2c58a8dfc21910d4808"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0102daf224aad2c58a8dfc21910d4808">world_defer_parallel_begin</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, uint32_t itemCount)</td></tr>
-<tr class="memdesc:a0102daf224aad2c58a8dfc21910d4808"><td class="mdescLeft">&#160;</td><td class="mdescRight">Opens both the <span class="tt">OnSet</span> and sorted-query-invalidation deferral regions of a parallel region as one unit; see <a class="el" href="world_8h_source.html">world.h</a> for the definitions.  <br /></td></tr>
-<tr class="memitem:a24c888d37a1490394f0fed04ac36fe4a" id="r_a24c888d37a1490394f0fed04ac36fe4a"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a24c888d37a1490394f0fed04ac36fe4a">world_defer_parallel_end</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world)</td></tr>
-<tr class="memdesc:a24c888d37a1490394f0fed04ac36fe4a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Applies the <span class="tt">OnSet</span> notifications and sorted-query invalidations recorded since the matching <a class="el" href="#a0102daf224aad2c58a8dfc21910d4808" title="Opens both the OnSet and sorted-query-invalidation deferral regions of a parallel region as one unit;...">world_defer_parallel_begin()</a>.  <br /></td></tr>
-<tr class="memitem:adba580661117d797fdd0c6bb38949ab9" id="r_adba580661117d797fdd0c6bb38949ab9"><td class="memItemLeft" align="right" valign="top"><a id="adba580661117d797fdd0c6bb38949ab9" name="adba580661117d797fdd0c6bb38949ab9"></a>
-GAIA_NODISCARD uint32_t &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>defer_slot_ref</b> ()</td></tr>
-<tr class="memdesc:adba580661117d797fdd0c6bb38949ab9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Work-item slot the calling thread records deferred notifications into. Both the observer (<span class="tt">OnSet</span>) and sorted-query-invalidation channels read it, so a work item writes into one slot-aligned queue per channel. Thread-local so a work item keeps its own slot regardless of which thread runs it, including schedulers that execute work inline on the caller thread. <br /></td></tr>
-<tr class="memitem:af4c623ed14bb33cb608b3cec4130bddd" id="r_af4c623ed14bb33cb608b3cec4130bddd"><td class="memItemLeft" align="right" valign="top"><a id="af4c623ed14bb33cb608b3cec4130bddd" name="af4c623ed14bb33cb608b3cec4130bddd"></a>
-GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>defer_slot</b> ()</td></tr>
-<tr class="memdesc:af4c623ed14bb33cb608b3cec4130bddd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the deferred-notification slot owned by the calling thread. <br /></td></tr>
+<tr class="memitem:acdd1a8621c621926b3a0094e711bb4e2" id="r_acdd1a8621c621926b3a0094e711bb4e2"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#acdd1a8621c621926b3a0094e711bb4e2">lock</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world)</td></tr>
+<tr class="memdesc:acdd1a8621c621926b3a0094e711bb4e2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Locks <em class="arg">world</em> against structural changes. Nested locks from the same thread are allowed.  <br /></td></tr>
+<tr class="memitem:aecfd242747096705583710b4b20ca2dd" id="r_aecfd242747096705583710b4b20ca2dd"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aecfd242747096705583710b4b20ca2dd">unlock</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world)</td></tr>
+<tr class="memdesc:aecfd242747096705583710b4b20ca2dd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Unlocks <em class="arg">world</em> for structural changes.  <br /></td></tr>
+<tr class="memitem:a85d879cd08132fc6ae95987107fda3ca" id="r_a85d879cd08132fc6ae95987107fda3ca"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a85d879cd08132fc6ae95987107fda3ca">locked</a> (const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world)</td></tr>
+<tr class="memdesc:a85d879cd08132fc6ae95987107fda3ca"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks if <em class="arg">world</em> is locked against structural changes.  <br /></td></tr>
+<tr class="memitem:af35dc59be209d2c91d56f3b44d9b230b" id="r_af35dc59be209d2c91d56f3b44d9b230b"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af35dc59be209d2c91d56f3b44d9b230b">frozen</a> (const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world)</td></tr>
+<tr class="memdesc:af35dc59be209d2c91d56f3b44d9b230b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks if an <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> currently holds a multi-threaded read-only freeze on <em class="arg">world</em>.  <br /></td></tr>
 <tr class="memitem:a85478620606b6235a772c22b4fe48f0d" id="r_a85478620606b6235a772c22b4fe48f0d"><td class="memItemLeft" align="right" valign="top"><a id="a85478620606b6235a772c22b4fe48f0d" name="a85478620606b6235a772c22b4fe48f0d"></a>
 <a class="el" href="#a508688bb37c4eb375c38ee5b55c0e8b2">CommandBufferST</a> &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>cmd_buffer_st_get</b> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world)</td></tr>
 <tr class="memitem:a2cc2e73160634aeafe5c563165b03147" id="r_a2cc2e73160634aeafe5c563165b03147"><td class="memItemLeft" align="right" valign="top"><a id="a2cc2e73160634aeafe5c563165b03147" name="a2cc2e73160634aeafe5c563165b03147"></a>
@@ -739,6 +778,14 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>commit_cmd_buffer_mt<
 <tr class="memdesc:a4808a82dd3d4d681d4ddd1803264d7cf"><td class="mdescLeft">&#160;</td><td class="mdescRight">Destroys a heap-allocated single-threaded command buffer.  <br /></td></tr>
 <tr class="memitem:a191203dd4f849fac16e1c33366275784" id="r_a191203dd4f849fac16e1c33366275784"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a191203dd4f849fac16e1c33366275784">cmd_buffer_commit</a> (<a class="el" href="#a508688bb37c4eb375c38ee5b55c0e8b2">CommandBufferST</a> &amp;cmdBuffer)</td></tr>
 <tr class="memdesc:a191203dd4f849fac16e1c33366275784"><td class="mdescLeft">&#160;</td><td class="mdescRight">Commits a single-threaded command buffer.  <br /></td></tr>
+<tr class="memitem:aa6777897558106afc3dee920beb71a29" id="r_aa6777897558106afc3dee920beb71a29"><td class="memItemLeft" align="right" valign="top">uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa6777897558106afc3dee920beb71a29">cmd_buffer_op_cnt</a> (const <a class="el" href="#a508688bb37c4eb375c38ee5b55c0e8b2">CommandBufferST</a> &amp;cmdBuffer)</td></tr>
+<tr class="memdesc:aa6777897558106afc3dee920beb71a29"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the number of queued operations in <em class="arg">cmdBuffer</em>.  <br /></td></tr>
+<tr class="memitem:a804ca67f5d7dbf1b8715f3a04cf59723" id="r_a804ca67f5d7dbf1b8715f3a04cf59723"><td class="memItemLeft" align="right" valign="top">uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a804ca67f5d7dbf1b8715f3a04cf59723">cmd_buffer_temp_cnt</a> (const <a class="el" href="#a508688bb37c4eb375c38ee5b55c0e8b2">CommandBufferST</a> &amp;cmdBuffer)</td></tr>
+<tr class="memdesc:a804ca67f5d7dbf1b8715f3a04cf59723"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the number of allocated temporary entities in <em class="arg">cmdBuffer</em>.  <br /></td></tr>
+<tr class="memitem:ae491b4573095ab96ab6e7569246d34de" id="r_ae491b4573095ab96ab6e7569246d34de"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae491b4573095ab96ab6e7569246d34de">cmd_buffer_commit_slice</a> (<a class="el" href="#a508688bb37c4eb375c38ee5b55c0e8b2">CommandBufferST</a> &amp;cmdBuffer, <a class="el" href="structgaia_1_1ecs_1_1CommandBufferSlice.html">CommandBufferSlice</a> slice)</td></tr>
+<tr class="memdesc:ae491b4573095ab96ab6e7569246d34de"><td class="mdescLeft">&#160;</td><td class="mdescRight">Commits one self-contained slice from <em class="arg">cmdBuffer</em> without clearing the buffer.  <br /></td></tr>
+<tr class="memitem:a4d4552f6d8c2b45f2698dfe8c6f71111" id="r_a4d4552f6d8c2b45f2698dfe8c6f71111"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4d4552f6d8c2b45f2698dfe8c6f71111">cmd_buffer_clear</a> (<a class="el" href="#a508688bb37c4eb375c38ee5b55c0e8b2">CommandBufferST</a> &amp;cmdBuffer)</td></tr>
+<tr class="memdesc:a4d4552f6d8c2b45f2698dfe8c6f71111"><td class="mdescLeft">&#160;</td><td class="mdescRight">Clears all queued operations from <em class="arg">cmdBuffer</em> after slice commits finish.  <br /></td></tr>
 <tr class="memitem:a6c586d75e00c05001f94427400feeb5f" id="r_a6c586d75e00c05001f94427400feeb5f"><td class="memItemLeft" align="right" valign="top"><a class="el" href="#a89fb1c4ac8e3770cf81a8169b2ea959d">CommandBufferMT</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6c586d75e00c05001f94427400feeb5f">cmd_buffer_mt_create</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world)</td></tr>
 <tr class="memdesc:a6c586d75e00c05001f94427400feeb5f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Creates a heap-allocated multi-threaded command buffer.  <br /></td></tr>
 <tr class="memitem:a6525fc6af867a94a6711e73a33e8383a" id="r_a6525fc6af867a94a6711e73a33e8383a"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6525fc6af867a94a6711e73a33e8383a">cmd_buffer_destroy</a> (<a class="el" href="#a89fb1c4ac8e3770cf81a8169b2ea959d">CommandBufferMT</a> &amp;cmdBuffer)</td></tr>
@@ -914,12 +961,12 @@ GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><b>is_var
 <tr class="memitem:aa2a37346d17f1c566f23196973d935c7" id="r_aa2a37346d17f1c566f23196973d935c7"><td class="memTemplParams" colspan="2">template&lt;uint32_t MAX_COMPONENTS&gt; </td></tr>
 <tr class="memitem:aa2a37346d17f1c566f23196973d935c7 template"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa2a37346d17f1c566f23196973d935c7">comp_idx</a> (const <a class="el" href="structgaia_1_1ecs_1_1QueryTerm.html">QueryTerm</a> *pTerms, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> src)</td></tr>
 <tr class="memdesc:aa2a37346d17f1c566f23196973d935c7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Finds the index at which the provided component id is located in the component array.  <br /></td></tr>
-<tr class="memitem:a93e112f35b84f3bfe452c02c975c3a4d" id="r_a93e112f35b84f3bfe452c02c975c3a4d"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a93e112f35b84f3bfe452c02c975c3a4d">world_query_first_inherited_owner</a> (const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;archetype, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> term)</td></tr>
-<tr class="memdesc:a93e112f35b84f3bfe452c02c975c3a4d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Finds the first inherited owner providing <em class="arg">term</em> for <em class="arg">archetype</em>.  <br /></td></tr>
+<tr class="memitem:a93e112f35b84f3bfe452c02c975c3a4d" id="r_a93e112f35b84f3bfe452c02c975c3a4d"><td class="memItemLeft" align="right" valign="top"><a id="a93e112f35b84f3bfe452c02c975c3a4d" name="a93e112f35b84f3bfe452c02c975c3a4d"></a>
+<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>&#160;</td><td class="memItemRight" valign="bottom"><b>world_query_first_inherited_owner</b> (const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;archetype, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> term)</td></tr>
 <tr class="memitem:ad2a8efe984c5bc1b35b462eeb60b0132" id="r_ad2a8efe984c5bc1b35b462eeb60b0132"><td class="memItemLeft" align="right" valign="top">const void *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad2a8efe984c5bc1b35b462eeb60b0132">world_query_inherited_arg_data_const_ptr</a> (const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> owner, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> id)</td></tr>
 <tr class="memdesc:ad2a8efe984c5bc1b35b462eeb60b0132"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns raw inherited component data for a resolved owner entity.  <br /></td></tr>
 <tr class="memitem:ae473d8f2ccf0b47bc1dda1e7a793991a" id="r_ae473d8f2ccf0b47bc1dda1e7a793991a"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="structgaia_1_1ecs_1_1QueryMatchScratch.html">QueryMatchScratch</a> &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae473d8f2ccf0b47bc1dda1e7a793991a">query_match_scratch_acquire</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world)</td></tr>
-<tr class="memdesc:ae473d8f2ccf0b47bc1dda1e7a793991a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Acquires temporary scratch storage used during query matching.  <br /></td></tr>
+<tr class="memdesc:ae473d8f2ccf0b47bc1dda1e7a793991a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Acquires temporary scratch storage used during query matching. Stored thread-locally so concurrent uquery() and disjoint query matching never race on <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a>. Allocates via AllocHelper rather than SmallBlockAllocator so thread-local scratch neither holds SmallBlockAllocator pages across <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> lifetimes nor depends on SmallBlockAllocator at thread exit. Falls back to World-owned scratch if invoked during process teardown after TLS destruction.  <br /></td></tr>
 <tr class="memitem:ac6a4f49edc10cff3912e0e2df9c1d6a1" id="r_ac6a4f49edc10cff3912e0e2df9c1d6a1"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac6a4f49edc10cff3912e0e2df9c1d6a1">query_match_scratch_release</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, bool keepStamps)</td></tr>
 <tr class="memdesc:ac6a4f49edc10cff3912e0e2df9c1d6a1"><td class="mdescLeft">&#160;</td><td class="mdescRight">Releases previously acquired query-match scratch storage.  <br /></td></tr>
 <tr class="memitem:a700a105f06bbde30538a6dc4d6c75425" id="r_a700a105f06bbde30538a6dc4d6c75425"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a700a105f06bbde30538a6dc4d6c75425">sched_flags_has</a> (<a class="el" href="#ad44f6c749f58eef3aa8233e5c47dc425">SchedFlags</a> flags, <a class="el" href="#ad44f6c749f58eef3aa8233e5c47dc425">SchedFlags</a> flag)</td></tr>
@@ -944,6 +991,16 @@ GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><b>is_var
 <tr class="memdesc:ab6e4a637d73eee07cd13bf697627afb3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Waits until the scheduled work referenced by <em class="arg">token</em> finishes.  <br /></td></tr>
 <tr class="memitem:adf6966a03af8970918bbbd5e5ae80939" id="r_adf6966a03af8970918bbbd5e5ae80939"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#adf6966a03af8970918bbbd5e5ae80939">sched_del</a> (const <a class="el" href="structgaia_1_1ecs_1_1Sched.html">Sched</a> &amp;sched, <a class="el" href="structgaia_1_1ecs_1_1SchedToken.html">SchedToken</a> token)</td></tr>
 <tr class="memdesc:adf6966a03af8970918bbbd5e5ae80939"><td class="mdescLeft">&#160;</td><td class="mdescRight">Deletes any scheduler-owned resources associated with <em class="arg">token</em>.  <br /></td></tr>
+<tr class="memitem:afbd857543f2b4ae5bb30947541092410" id="r_afbd857543f2b4ae5bb30947541092410"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#afbd857543f2b4ae5bb30947541092410">sched_done</a> (const <a class="el" href="structgaia_1_1ecs_1_1Sched.html">Sched</a> &amp;sched, <a class="el" href="structgaia_1_1ecs_1_1SchedToken.html">SchedToken</a> token)</td></tr>
+<tr class="memdesc:afbd857543f2b4ae5bb30947541092410"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks whether the submitted work referenced by <em class="arg">token</em> has completed without blocking.  <br /></td></tr>
+<tr class="memitem:aec7a3a0ff27d3dead2e9360bbea4713e" id="r_aec7a3a0ff27d3dead2e9360bbea4713e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aec7a3a0ff27d3dead2e9360bbea4713e">sched_worker_cnt</a> (const <a class="el" href="structgaia_1_1ecs_1_1Sched.html">Sched</a> &amp;sched)</td></tr>
+<tr class="memdesc:aec7a3a0ff27d3dead2e9360bbea4713e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the scheduler's worker context count (including coordinator), or 0 when unspecified.  <br /></td></tr>
+<tr class="memitem:a038b9b3647bc12089dfafd49819380cd" id="r_a038b9b3647bc12089dfafd49819380cd"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a038b9b3647bc12089dfafd49819380cd">sched_worker_idx</a> (const <a class="el" href="structgaia_1_1ecs_1_1Sched.html">Sched</a> &amp;sched)</td></tr>
+<tr class="memdesc:a038b9b3647bc12089dfafd49819380cd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the calling thread's dense worker index in [0, <a class="el" href="#aec7a3a0ff27d3dead2e9360bbea4713e" title="Returns the scheduler&#39;s worker context count (including coordinator), or 0 when unspecified.">sched_worker_cnt()</a>), or <a class="el" href="namespacegaia_1_1mt.html#a3c470bd33c6950100f40e02ceca1bfbf" title="Sentinel returned by ThreadPool::worker_idx() when the calling thread is not a pool thread.">mt::BadWorkerIdx</a>.  <br /></td></tr>
+<tr class="memitem:a0b12a76961f3866c69746553ba9bcfeb" id="r_a0b12a76961f3866c69746553ba9bcfeb"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0b12a76961f3866c69746553ba9bcfeb">sched_submit_n</a> (const <a class="el" href="structgaia_1_1ecs_1_1Sched.html">Sched</a> &amp;sched, const <a class="el" href="structgaia_1_1ecs_1_1SchedToken.html">SchedToken</a> *pTokens, uint32_t count)</td></tr>
+<tr class="memdesc:a0b12a76961f3866c69746553ba9bcfeb"><td class="mdescLeft">&#160;</td><td class="mdescRight">Submits a batch of added scheduler tokens. Uses <a class="el" href="structgaia_1_1ecs_1_1Sched.html#a6ce13bcd6b0bf13d687452010e768645" title="Submits a batch of previously added tokens in one call.">Sched::submit_n</a> when provided, otherwise submits each token individually.  <br /></td></tr>
+<tr class="memitem:a1c5383b4afa6ef78601d1cc287d8a6b3" id="r_a1c5383b4afa6ef78601d1cc287d8a6b3"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1c5383b4afa6ef78601d1cc287d8a6b3">sched_wait_n</a> (const <a class="el" href="structgaia_1_1ecs_1_1Sched.html">Sched</a> &amp;sched, const <a class="el" href="structgaia_1_1ecs_1_1SchedToken.html">SchedToken</a> *pTokens, uint32_t count)</td></tr>
+<tr class="memdesc:a1c5383b4afa6ef78601d1cc287d8a6b3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Waits for a batch of submitted scheduler tokens. Uses <a class="el" href="structgaia_1_1ecs_1_1Sched.html#a421f00159d952660ee30fa4207d33483" title="Waits for a batch of submitted tokens in one call.">Sched::wait_n</a> when provided, otherwise waits on each token individually.  <br /></td></tr>
 <tr class="memitem:ac14e5bdcb4c92c1945a6fa3e15043004" id="r_ac14e5bdcb4c92c1945a6fa3e15043004"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
 <tr class="memitem:ac14e5bdcb4c92c1945a6fa3e15043004 template"><td class="memItemLeft" align="right" valign="top">decltype(auto)&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac14e5bdcb4c92c1945a6fa3e15043004">world_direct_entity_arg_raw</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
 <tr class="memdesc:ac14e5bdcb4c92c1945a6fa3e15043004"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns a direct query argument for <em class="arg">entity</em> using raw mutable access.  <br /></td></tr>
@@ -970,9 +1027,6 @@ GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><b>is_var
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-var-members" class="groupheader"><a id="var-members" name="var-members"></a>
 Variables</h2></td></tr>
-<tr class="memitem:a25911f823edbc810ed2f538d07c08d47" id="r_a25911f823edbc810ed2f538d07c08d47"><td class="memItemLeft" align="right" valign="top"><a id="a25911f823edbc810ed2f538d07c08d47" name="a25911f823edbc810ed2f538d07c08d47"></a>
-static constexpr uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>BadDeferSlot</b> = (uint32_t)-1</td></tr>
-<tr class="memdesc:a25911f823edbc810ed2f538d07c08d47"><td class="mdescLeft">&#160;</td><td class="mdescRight">Slot value used while no deferred region is active on this thread. <br /></td></tr>
 <tr class="memitem:ad692b19e3ee0d9471ab3e36775b4622e" id="r_ad692b19e3ee0d9471ab3e36775b4622e"><td class="memItemLeft" align="right" valign="top"><a id="ad692b19e3ee0d9471ab3e36775b4622e" name="ad692b19e3ee0d9471ab3e36775b4622e"></a>
 static constexpr uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>MemoryBlockAlignment</b> = 64</td></tr>
 <tr class="memdesc:ad692b19e3ee0d9471ab3e36775b4622e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Alignment of chunk allocator memory blocks in bytes. <br /></td></tr>
@@ -1341,6 +1395,70 @@ static const <a class="el" href="structgaia_1_1ecs_1_1QueryHandleLookupKey.html"
 
 </div>
 </div>
+<a id="a17a55ec7a50edd73715106cd5d5d0896" name="a17a55ec7a50edd73715106cd5d5d0896"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a17a55ec7a50edd73715106cd5d5d0896">&#9670;&#160;</a></span>ExecNodeKind</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">enum class <a class="el" href="#a17a55ec7a50edd73715106cd5d5d0896">gaia::ecs::ExecNodeKind</a> : uint8_t</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel strong">strong</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Kind of node registered in an <a class="el" href="classgaia_1_1ecs_1_1ExecGraph.html" title="Reusable compiled execution graph supporting Queries, Systems, and Custom Tasks in both push and pull...">ExecGraph</a>. </p>
+<table class="fieldtable">
+<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="a17a55ec7a50edd73715106cd5d5d0896a66c1b4c7f3dc385b68a9fa903ccd016d" name="a17a55ec7a50edd73715106cd5d5d0896a66c1b4c7f3dc385b68a9fa903ccd016d"></a>Query&#160;</td><td class="fielddoc"><p><a class="el" href="#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> + retained callback node. </p>
+</td></tr>
+<tr><td class="fieldname"><a id="a17a55ec7a50edd73715106cd5d5d0896aa45da96d0bf6575970f2d27af22be28a" name="a17a55ec7a50edd73715106cd5d5d0896aa45da96d0bf6575970f2d27af22be28a"></a>System&#160;</td><td class="fielddoc"><p>Existing ECS System entity node (requires GAIA_SYSTEMS_ENABLED). </p>
+</td></tr>
+<tr><td class="fieldname"><a id="a17a55ec7a50edd73715106cd5d5d0896aeaeb30f9f18e0c50b178676f3eaef45f" name="a17a55ec7a50edd73715106cd5d5d0896aeaeb30f9f18e0c50b178676f3eaef45f"></a>Task&#160;</td><td class="fielddoc"><p>Custom serial, parallel-for, or main-thread task node with explicit resource dependencies. </p>
+</td></tr>
+</table>
+
+</div>
+</div>
+<a id="a7e49f17af08a8011ec880c3c0aa64312" name="a7e49f17af08a8011ec880c3c0aa64312"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a7e49f17af08a8011ec880c3c0aa64312">&#9670;&#160;</a></span>ExecTaskMode</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">enum class <a class="el" href="#a7e49f17af08a8011ec880c3c0aa64312">gaia::ecs::ExecTaskMode</a> : uint8_t</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel strong">strong</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Execution mode for a custom Task node in an <a class="el" href="classgaia_1_1ecs_1_1ExecGraph.html" title="Reusable compiled execution graph supporting Queries, Systems, and Custom Tasks in both push and pull...">ExecGraph</a>. </p>
+<table class="fieldtable">
+<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="a7e49f17af08a8011ec880c3c0aa64312a5255d3daaa0a6276b844d61401e6f493" name="a7e49f17af08a8011ec880c3c0aa64312a5255d3daaa0a6276b844d61401e6f493"></a>Serial&#160;</td><td class="fielddoc"><p>Single task run on a worker (or coordinator fallback). </p>
+</td></tr>
+<tr><td class="fieldname"><a id="a7e49f17af08a8011ec880c3c0aa64312a3884ec580d0b63020234bf3703a38d3d" name="a7e49f17af08a8011ec880c3c0aa64312a3884ec580d0b63020234bf3703a38d3d"></a>ParallelFor&#160;</td><td class="fielddoc"><p>Parallel-for range task over [0, itemCnt). </p>
+</td></tr>
+<tr><td class="fieldname"><a id="a7e49f17af08a8011ec880c3c0aa64312aa25c27b3514b6909cfc66f3dba9fbbd5" name="a7e49f17af08a8011ec880c3c0aa64312aa25c27b3514b6909cfc66f3dba9fbbd5"></a>MainThread&#160;</td><td class="fielddoc"><p>Exclusive main-thread task with completion boundaries before and after. </p>
+</td></tr>
+</table>
+
+</div>
+</div>
 <a id="afd0dc696ebdfac3e6d99b1880eb92102" name="afd0dc696ebdfac3e6d99b1880eb92102"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#afd0dc696ebdfac3e6d99b1880eb92102">&#9670;&#160;</a></span>QueryAccess</h2>
 
@@ -1510,6 +1628,42 @@ static const <a class="el" href="structgaia_1_1ecs_1_1QueryHandleLookupKey.html"
 <tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="adb45d0bbed5490cf74d5bfbb0342ad05a6adf97f83acf6453d4a6a4b1070f3754" name="adb45d0bbed5490cf74d5bfbb0342ad05a6adf97f83acf6453d4a6a4b1070f3754"></a>None&#160;</td><td class="fielddoc"><p>Input contains no special form. </p>
 </td></tr>
 <tr><td class="fieldname"><a id="adb45d0bbed5490cf74d5bfbb0342ad05a47c14840d8e15331fa420b9b2f757cd9" name="adb45d0bbed5490cf74d5bfbb0342ad05a47c14840d8e15331fa420b9b2f757cd9"></a>Variable&#160;</td><td class="fielddoc"><p>Input contains a query variable. </p>
+</td></tr>
+</table>
+
+</div>
+</div>
+<a id="a3ff9b86b941ed266d274a7f27dd8e0ca" name="a3ff9b86b941ed266d274a7f27dd8e0ca"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3ff9b86b941ed266d274a7f27dd8e0ca">&#9670;&#160;</a></span>QueryJobStatus</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">enum class <a class="el" href="#a3ff9b86b941ed266d274a7f27dd8e0ca">gaia::ecs::QueryJobStatus</a> : uint8_t</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel strong">strong</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Outcome of preparing a query job or <a class="el" href="classgaia_1_1ecs_1_1QueryWork.html" title="Reusable, scheduler-agnostic snapshot of matched chunk/row ranges and pre-bound inherited/sparse meta...">QueryWork</a> snapshot. Empty matches are not a preparation failure. </p>
+<table class="fieldtable">
+<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="a3ff9b86b941ed266d274a7f27dd8e0caae7d31fc0602fb2ede144d18cdffd816b" name="a3ff9b86b941ed266d274a7f27dd8e0caae7d31fc0602fb2ede144d18cdffd816b"></a>Ready&#160;</td><td class="fielddoc"><p>Matching rows were prepared and are ready to execute. </p>
+</td></tr>
+<tr><td class="fieldname"><a id="a3ff9b86b941ed266d274a7f27dd8e0caace2c8aed9c2fa0cfbed56cbda4d8bf07" name="a3ff9b86b941ed266d274a7f27dd8e0caace2c8aed9c2fa0cfbed56cbda4d8bf07"></a>Empty&#160;</td><td class="fielddoc"><p>No rows matched the query; no work needs to be scheduled. </p>
+</td></tr>
+<tr><td class="fieldname"><a id="a3ff9b86b941ed266d274a7f27dd8e0caa6593ba14ae200b59fd71ea6143223e06" name="a3ff9b86b941ed266d274a7f27dd8e0caa6593ba14ae200b59fd71ea6143223e06"></a>InvalidMode&#160;</td><td class="fielddoc"><p>The requested <a class="el" href="#af6e908ae607ebd1b679079c323b6473b" title="Query execution type.">QueryExecType</a> is not valid for this path. </p>
+</td></tr>
+<tr><td class="fieldname"><a id="a3ff9b86b941ed266d274a7f27dd8e0caa3e497d0121027a1349f077380a7810cc" name="a3ff9b86b941ed266d274a7f27dd8e0caa3e497d0121027a1349f077380a7810cc"></a>UnsupportedScheduler&#160;</td><td class="fielddoc"><p>The installed <a class="el" href="structgaia_1_1ecs_1_1Sched.html" title="Scheduler descriptor used by ECS runtime code. All callbacks may be null when the descriptor is only ...">ecs::Sched</a> lacks required deferred callbacks. </p>
+</td></tr>
+<tr><td class="fieldname"><a id="a3ff9b86b941ed266d274a7f27dd8e0caa84ec267a4a78992beb2bb5d50155e336" name="a3ff9b86b941ed266d274a7f27dd8e0caa84ec267a4a78992beb2bb5d50155e336"></a>MissingOverride&#160;</td><td class="fielddoc"><p>A writable typed inherited component lacked a preexisting local override. </p>
 </td></tr>
 </table>
 
@@ -1971,6 +2125,39 @@ static const <a class="el" href="structgaia_1_1ecs_1_1QueryHandleLookupKey.html"
 
 </div>
 </div>
+<a id="a4d4552f6d8c2b45f2698dfe8c6f71111" name="a4d4552f6d8c2b45f2698dfe8c6f71111"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a4d4552f6d8c2b45f2698dfe8c6f71111">&#9670;&#160;</a></span>cmd_buffer_clear()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::cmd_buffer_clear </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="#a508688bb37c4eb375c38ee5b55c0e8b2">CommandBufferST</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>cmdBuffer</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Clears all queued operations from <em class="arg">cmdBuffer</em> after slice commits finish. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">cmdBuffer</td><td>Single-threaded command buffer to clear. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
 <a id="ab5779c3805a96b30983a61cfda40ae31" name="ab5779c3805a96b30983a61cfda40ae31"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ab5779c3805a96b30983a61cfda40ae31">&#9670;&#160;</a></span>cmd_buffer_commit() <span class="overload">[1/2]</span></h2>
 
@@ -2031,6 +2218,44 @@ static const <a class="el" href="structgaia_1_1ecs_1_1QueryHandleLookupKey.html"
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">cmdBuffer</td><td>Command buffer to replay into the world. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="ae491b4573095ab96ab6e7569246d34de" name="ae491b4573095ab96ab6e7569246d34de"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ae491b4573095ab96ab6e7569246d34de">&#9670;&#160;</a></span>cmd_buffer_commit_slice()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::cmd_buffer_commit_slice </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="#a508688bb37c4eb375c38ee5b55c0e8b2">CommandBufferST</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>cmdBuffer</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1CommandBufferSlice.html">CommandBufferSlice</a></td>          <td class="paramname"><span class="paramname"><em>slice</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Commits one self-contained slice from <em class="arg">cmdBuffer</em> without clearing the buffer. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">cmdBuffer</td><td>Single-threaded command buffer holding the recorded commands. </td></tr>
+    <tr><td class="paramname">slice</td><td>Half-open operation and temporary-entity slice to replay. </td></tr>
   </table>
   </dd>
 </dl>
@@ -2137,6 +2362,40 @@ static const <a class="el" href="structgaia_1_1ecs_1_1QueryHandleLookupKey.html"
 
 </div>
 </div>
+<a id="aa6777897558106afc3dee920beb71a29" name="aa6777897558106afc3dee920beb71a29"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa6777897558106afc3dee920beb71a29">&#9670;&#160;</a></span>cmd_buffer_op_cnt()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">uint32_t gaia::ecs::cmd_buffer_op_cnt </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="#a508688bb37c4eb375c38ee5b55c0e8b2">CommandBufferST</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>cmdBuffer</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns the number of queued operations in <em class="arg">cmdBuffer</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">cmdBuffer</td><td>Single-threaded command buffer to inspect. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Number of recorded operations. </dd></dl>
+
+</div>
+</div>
 <a id="aa9f344211eb3aa52d1638467ff2702bf" name="aa9f344211eb3aa52d1638467ff2702bf"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#aa9f344211eb3aa52d1638467ff2702bf">&#9670;&#160;</a></span>cmd_buffer_st_create()</h2>
 
@@ -2168,6 +2427,40 @@ static const <a class="el" href="structgaia_1_1ecs_1_1QueryHandleLookupKey.html"
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Pointer to the new command buffer. Destroy it with cmd_buffer_destroy. </dd></dl>
+
+</div>
+</div>
+<a id="a804ca67f5d7dbf1b8715f3a04cf59723" name="a804ca67f5d7dbf1b8715f3a04cf59723"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a804ca67f5d7dbf1b8715f3a04cf59723">&#9670;&#160;</a></span>cmd_buffer_temp_cnt()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">uint32_t gaia::ecs::cmd_buffer_temp_cnt </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="#a508688bb37c4eb375c38ee5b55c0e8b2">CommandBufferST</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>cmdBuffer</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns the number of allocated temporary entities in <em class="arg">cmdBuffer</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">cmdBuffer</td><td>Single-threaded command buffer to inspect. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Number of temporary entities allocated in the buffer. </dd></dl>
 
 </div>
 </div>
@@ -2515,6 +2808,43 @@ template&lt;uint32_t MAX_COMPONENTS&gt; </div>
 
 </div>
 </div>
+<a id="af35dc59be209d2c91d56f3b44d9b230b" name="af35dc59be209d2c91d56f3b44d9b230b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af35dc59be209d2c91d56f3b44d9b230b">&#9670;&#160;</a></span>frozen()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::frozen </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>world</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Checks if an <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> currently holds a multi-threaded read-only freeze on <em class="arg">world</em>. </p>
+<p>Unlike <a class="el" href="#a85d879cd08132fc6ae95987107fda3ca" title="Checks if world is locked against structural changes.">locked()</a>, which is a single-threaded structural guard, <a class="el" href="#af35dc59be209d2c91d56f3b44d9b230b" title="Checks if an ExecScope currently holds a multi-threaded read-only freeze on world.">frozen()</a> additionally freezes shared internal <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> and <a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html" title="Compiled query plan and its incrementally maintained result caches.">QueryInfo</a> caches/counters so multiple worker threads can safely read and iterate the same <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> concurrently without data races. Frozen always implies locked. </p><dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> to inspect. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True while an <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> freeze is active on <em class="arg">world</em>. False otherwise. </dd></dl>
+<dl class="section see"><dt>See also</dt><dd><a class="el" href="#a85d879cd08132fc6ae95987107fda3ca" title="Checks if world is locked against structural changes.">locked(const World&amp;)</a> </dd>
+<dd>
+<a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> </dd></dl>
+
+</div>
+</div>
 <a id="adfebbd0956f8eb29e5ea7d0059b55a18" name="adfebbd0956f8eb29e5ea7d0059b55a18"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#adfebbd0956f8eb29e5ea7d0059b55a18">&#9670;&#160;</a></span>group_by_func_default()</h2>
 
@@ -2603,6 +2933,75 @@ template&lt;uint32_t MAX_COMPONENTS&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Hierarchy depth encoded as the query group identifier. </dd></dl>
+
+</div>
+</div>
+<a id="acdd1a8621c621926b3a0094e711bb4e2" name="acdd1a8621c621926b3a0094e711bb4e2"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#acdd1a8621c621926b3a0094e711bb4e2">&#9670;&#160;</a></span>lock()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::lock </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>world</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Locks <em class="arg">world</em> against structural changes. Nested locks from the same thread are allowed. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> to lock. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section warning"><dt>Warning</dt><dd>Not thread-safe. Two threads must not lock the same <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> at once. That includes two threads calling <a class="el" href="classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a9172840a29b328cd834eea73309527f4" title="Iterates query matches using the default execution mode. Each callback receives a contiguous chunk wi...">Query::each()</a> even on disjoint queries. </dd></dl>
+
+</div>
+</div>
+<a id="a85d879cd08132fc6ae95987107fda3ca" name="a85d879cd08132fc6ae95987107fda3ca"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a85d879cd08132fc6ae95987107fda3ca">&#9670;&#160;</a></span>locked()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::locked </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>world</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Checks if <em class="arg">world</em> is locked against structural changes. </p>
+<p>A locked world forbids structural mutations (such as entity creation, deletion, or component add/remove), while still permitting single-threaded internal bookkeeping updates (version bumps, lazy relation caches, and query cache updates). </p><dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> to inspect. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True while at least one structural-change lock is held. False otherwise. </dd></dl>
+<dl class="section see"><dt>See also</dt><dd><a class="el" href="#af35dc59be209d2c91d56f3b44d9b230b" title="Checks if an ExecScope currently holds a multi-threaded read-only freeze on world.">frozen(const World&amp;)</a> </dd></dl>
 
 </div>
 </div>
@@ -2967,10 +3366,10 @@ template&lt;uint32_t MAX_COMPONENTS&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Acquires temporary scratch storage used during query matching. </p>
+<p>Acquires temporary scratch storage used during query matching. Stored thread-locally so concurrent uquery() and disjoint query matching never race on <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a>. Allocates via AllocHelper rather than SmallBlockAllocator so thread-local scratch neither holds SmallBlockAllocator pages across <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> lifetimes nor depends on SmallBlockAllocator at thread exit. Falls back to World-owned scratch if invoked during process teardown after TLS destruction. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> providing the scratch stack. </td></tr>
+    <tr><td class="paramname">world</td><td>Owning world (used for post-TLS teardown fallback). </td></tr>
   </table>
   </dd>
 </dl>
@@ -3008,7 +3407,7 @@ template&lt;uint32_t MAX_COMPONENTS&gt; </div>
 <p>Releases previously acquired query-match scratch storage. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> providing the scratch stack. </td></tr>
+    <tr><td class="paramname">world</td><td>Owning world (used for post-TLS teardown fallback). </td></tr>
     <tr><td class="paramname">keepStamps</td><td>Whether stamp buffers should be preserved. </td></tr>
   </table>
   </dd>
@@ -3376,6 +3775,45 @@ template&lt;uint32_t MAX_COMPONENTS&gt; </div>
 
 </div>
 </div>
+<a id="afbd857543f2b4ae5bb30947541092410" name="afbd857543f2b4ae5bb30947541092410"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#afbd857543f2b4ae5bb30947541092410">&#9670;&#160;</a></span>sched_done()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::sched_done </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1Sched.html">Sched</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>sched</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1SchedToken.html">SchedToken</a></td>          <td class="paramname"><span class="paramname"><em>token</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Checks whether the submitted work referenced by <em class="arg">token</em> has completed without blocking. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">sched</td><td>Scheduler descriptor. </td></tr>
+    <tr><td class="paramname">token</td><td>Opaque synchronization token. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when the scheduler provides done() and reports completion, false otherwise. </dd></dl>
+
+</div>
+</div>
 <a id="a700a105f06bbde30538a6dc4d6c75425" name="a700a105f06bbde30538a6dc4d6c75425"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a700a105f06bbde30538a6dc4d6c75425">&#9670;&#160;</a></span>sched_flags_has()</h2>
 
@@ -3565,6 +4003,50 @@ template&lt;uint32_t MAX_COMPONENTS&gt; </div>
 
 </div>
 </div>
+<a id="a0b12a76961f3866c69746553ba9bcfeb" name="a0b12a76961f3866c69746553ba9bcfeb"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0b12a76961f3866c69746553ba9bcfeb">&#9670;&#160;</a></span>sched_submit_n()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::sched_submit_n </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1Sched.html">Sched</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>sched</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1SchedToken.html">SchedToken</a> *</td>          <td class="paramname"><span class="paramname"><em>pTokens</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint32_t</td>          <td class="paramname"><span class="paramname"><em>count</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Submits a batch of added scheduler tokens. Uses <a class="el" href="structgaia_1_1ecs_1_1Sched.html#a6ce13bcd6b0bf13d687452010e768645" title="Submits a batch of previously added tokens in one call.">Sched::submit_n</a> when provided, otherwise submits each token individually. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">sched</td><td>Scheduler descriptor. </td></tr>
+    <tr><td class="paramname">pTokens</td><td>Array of tokens to submit. </td></tr>
+    <tr><td class="paramname">count</td><td>Number of tokens in <em class="arg">pTokens</em>. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
 <a id="ab6e4a637d73eee07cd13bf697627afb3" name="ab6e4a637d73eee07cd13bf697627afb3"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ab6e4a637d73eee07cd13bf697627afb3">&#9670;&#160;</a></span>sched_wait()</h2>
 
@@ -3600,6 +4082,118 @@ template&lt;uint32_t MAX_COMPONENTS&gt; </div>
   </table>
   </dd>
 </dl>
+
+</div>
+</div>
+<a id="a1c5383b4afa6ef78601d1cc287d8a6b3" name="a1c5383b4afa6ef78601d1cc287d8a6b3"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1c5383b4afa6ef78601d1cc287d8a6b3">&#9670;&#160;</a></span>sched_wait_n()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::sched_wait_n </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1Sched.html">Sched</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>sched</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1SchedToken.html">SchedToken</a> *</td>          <td class="paramname"><span class="paramname"><em>pTokens</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint32_t</td>          <td class="paramname"><span class="paramname"><em>count</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Waits for a batch of submitted scheduler tokens. Uses <a class="el" href="structgaia_1_1ecs_1_1Sched.html#a421f00159d952660ee30fa4207d33483" title="Waits for a batch of submitted tokens in one call.">Sched::wait_n</a> when provided, otherwise waits on each token individually. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">sched</td><td>Scheduler descriptor. </td></tr>
+    <tr><td class="paramname">pTokens</td><td>Array of tokens to wait for. </td></tr>
+    <tr><td class="paramname">count</td><td>Number of tokens in <em class="arg">pTokens</em>. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="aec7a3a0ff27d3dead2e9360bbea4713e" name="aec7a3a0ff27d3dead2e9360bbea4713e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aec7a3a0ff27d3dead2e9360bbea4713e">&#9670;&#160;</a></span>sched_worker_cnt()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD uint32_t gaia::ecs::sched_worker_cnt </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1Sched.html">Sched</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>sched</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns the scheduler's worker context count (including coordinator), or 0 when unspecified. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">sched</td><td>Scheduler descriptor. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Worker count or 0. </dd></dl>
+
+</div>
+</div>
+<a id="a038b9b3647bc12089dfafd49819380cd" name="a038b9b3647bc12089dfafd49819380cd"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a038b9b3647bc12089dfafd49819380cd">&#9670;&#160;</a></span>sched_worker_idx()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD uint32_t gaia::ecs::sched_worker_idx </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1Sched.html">Sched</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>sched</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns the calling thread's dense worker index in [0, <a class="el" href="#aec7a3a0ff27d3dead2e9360bbea4713e" title="Returns the scheduler&#39;s worker context count (including coordinator), or 0 when unspecified.">sched_worker_cnt()</a>), or <a class="el" href="namespacegaia_1_1mt.html#a3c470bd33c6950100f40e02ceca1bfbf" title="Sentinel returned by ThreadPool::worker_idx() when the calling thread is not a pool thread.">mt::BadWorkerIdx</a>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">sched</td><td>Scheduler descriptor. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Dense worker index or <a class="el" href="namespacegaia_1_1mt.html#a3c470bd33c6950100f40e02ceca1bfbf" title="Sentinel returned by ThreadPool::worker_idx() when the calling thread is not a pool thread.">mt::BadWorkerIdx</a>. </dd></dl>
 
 </div>
 </div>
@@ -3706,6 +4300,39 @@ template&lt;uint32_t MAX_COMPONENTS&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Record pointer, or nullptr. </dd></dl>
+
+</div>
+</div>
+<a id="aecfd242747096705583710b4b20ca2dd" name="aecfd242747096705583710b4b20ca2dd"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aecfd242747096705583710b4b20ca2dd">&#9670;&#160;</a></span>unlock()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::unlock </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>world</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Unlocks <em class="arg">world</em> for structural changes. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> to unlock. </td></tr>
+  </table>
+  </dd>
+</dl>
 
 </div>
 </div>
@@ -4353,149 +4980,6 @@ template&lt;uint32_t MAX_COMPONENTS&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Number of matching direct relations. </dd></dl>
-
-</div>
-</div>
-<a id="a0102daf224aad2c58a8dfc21910d4808" name="a0102daf224aad2c58a8dfc21910d4808"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a0102daf224aad2c58a8dfc21910d4808">&#9670;&#160;</a></span>world_defer_parallel_begin()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">void gaia::ecs::world_defer_parallel_begin </td>
-          <td>(</td>
-          <td class="paramtype"><a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>world</em></span>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype">uint32_t</td>          <td class="paramname"><span class="paramname"><em>itemCount</em></span>&#160;)</td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Opens both the <span class="tt">OnSet</span> and sorted-query-invalidation deferral regions of a parallel region as one unit; see <a class="el" href="world_8h_source.html">world.h</a> for the definitions. </p>
-<p>Starts recording both <span class="tt">OnSet</span> notifications and sorted-query invalidations produced by a parallel region instead of applying them right away. The observer channel is active only when GAIA_OBSERVERS_ENABLED; sorted-query invalidation always defers.</p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> owning the query cache and observers. </td></tr>
-    <tr><td class="paramname">itemCount</td><td>Number of work items that can record concurrently. </td></tr>
-  </table>
-  </dd>
-</dl>
-
-</div>
-</div>
-<a id="a24c888d37a1490394f0fed04ac36fe4a" name="a24c888d37a1490394f0fed04ac36fe4a"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a24c888d37a1490394f0fed04ac36fe4a">&#9670;&#160;</a></span>world_defer_parallel_end()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">void gaia::ecs::world_defer_parallel_end </td>
-          <td>(</td>
-          <td class="paramtype"><a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>world</em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Applies the <span class="tt">OnSet</span> notifications and sorted-query invalidations recorded since the matching <a class="el" href="#a0102daf224aad2c58a8dfc21910d4808" title="Opens both the OnSet and sorted-query-invalidation deferral regions of a parallel region as one unit;...">world_defer_parallel_begin()</a>. </p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> owning the query cache and observers. </td></tr>
-  </table>
-  </dd>
-</dl>
-
-</div>
-</div>
-<a id="a6f5dde6571044232074cd30ebe614102" name="a6f5dde6571044232074cd30ebe614102"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a6f5dde6571044232074cd30ebe614102">&#9670;&#160;</a></span>world_defer_sort_inv_begin()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">void gaia::ecs::world_defer_sort_inv_begin </td>
-          <td>(</td>
-          <td class="paramtype"><a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>world</em></span>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype">uint32_t</td>          <td class="paramname"><span class="paramname"><em>slotCount</em></span>&#160;)</td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Starts recording sorted-query invalidations in <em class="arg">world</em> instead of applying them. </p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> owning the query cache. </td></tr>
-    <tr><td class="paramname">slotCount</td><td>Number of work items that can record concurrently. </td></tr>
-  </table>
-  </dd>
-</dl>
-
-</div>
-</div>
-<a id="a59784ed043eb6096ffff11a669bddcff" name="a59784ed043eb6096ffff11a669bddcff"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a59784ed043eb6096ffff11a669bddcff">&#9670;&#160;</a></span>world_defer_sort_inv_end()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">void gaia::ecs::world_defer_sort_inv_end </td>
-          <td>(</td>
-          <td class="paramtype"><a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>world</em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Applies the sorted-query invalidations recorded in <em class="arg">world</em> since the matching <a class="el" href="#a6f5dde6571044232074cd30ebe614102" title="Starts recording sorted-query invalidations in world instead of applying them.">world_defer_sort_inv_begin()</a>. </p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> owning the query cache. </td></tr>
-  </table>
-  </dd>
-</dl>
 
 </div>
 </div>
@@ -6237,51 +6721,6 @@ template&lt;typename T&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd><a class="el" href="#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> argument bound to <em class="arg">entity</em>. </dd></dl>
-
-</div>
-</div>
-<a id="a93e112f35b84f3bfe452c02c975c3a4d" name="a93e112f35b84f3bfe452c02c975c3a4d"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a93e112f35b84f3bfe452c02c975c3a4d">&#9670;&#160;</a></span>world_query_first_inherited_owner()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> gaia::ecs::world_query_first_inherited_owner </td>
-          <td>(</td>
-          <td class="paramtype">const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>world</em></span>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype">const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>archetype</em></span>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>term</em></span>&#160;)</td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Finds the first inherited owner providing <em class="arg">term</em> for <em class="arg">archetype</em>. </p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> to query. </td></tr>
-    <tr><td class="paramname">archetype</td><td><a class="el" href="classgaia_1_1ecs_1_1Archetype.html" title="Fixed-shape group of chunks storing entities that share the same component layout....">Archetype</a> to inspect. </td></tr>
-    <tr><td class="paramname">term</td><td>Term to resolve. </td></tr>
-  </table>
-  </dd>
-</dl>
-<dl class="section return"><dt>Returns</dt><dd>First inherited owner providing <em class="arg">term</em>, or EntityBad. </dd></dl>
 
 </div>
 </div>

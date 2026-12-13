@@ -78,7 +78,8 @@ var NAVTREE =
         [ "Change detection", "index.html#change-detection", null ],
         [ "Grouping", "index.html#grouping", null ],
         [ "Sorting", "index.html#sorting", null ],
-        [ "Parallel execution", "index.html#parallel-execution", null ]
+        [ "Parallel execution", "index.html#parallel-execution", null ],
+        [ "Running several queries", "index.html#running-several-queries", null ]
       ] ],
       [ "Relationships", "index.html#relationships", [
         [ "Relationship basics", "index.html#relationship-basics", null ],
@@ -136,7 +137,16 @@ var NAVTREE =
         [ "Job behavior", "index.html#job-behavior", null ],
         [ "Background jobs", "index.html#background-jobs", null ],
         [ "Threads", "index.html#threads", null ],
-        [ "Scheduler adapters", "index.html#scheduler-adapters", null ]
+        [ "Running queries on your own threads", "index.html#running-queries-on-your-own-threads", [
+          [ "Locked vs. frozen Worlds (concurrent reads and queries)", "index.html#locked-vs-frozen-worlds-concurrent-reads-and-queries", null ],
+          [ "Driving a compiled <span class=\"tt\">ExecGraph</span> from your own scheduler", "index.html#driving-a-compiled-execgraph-from-your-own-scheduler", null ]
+        ] ],
+        [ "Scheduler adapters", "index.html#scheduler-adapters", null ],
+        [ "Migrating query jobs from 1.0.0", "index.html#migrating-query-jobs-from-100", null ],
+        [ "Query batch details", "index.html#query-batch-details", [
+          [ "Payload-only dependencies", "index.html#payload-only-dependencies", null ]
+        ] ],
+        [ "Manual query jobs", "index.html#manual-query-jobs", null ]
       ] ],
       [ "Customization", "index.html#customization", [
         [ "Logging", "index.html#logging", null ]
@@ -208,29 +218,31 @@ var NAVTREEINDEX =
 "classgaia_1_1cnt_1_1sringbuffer.html#a24bbb2b6a8701ee0d4d9b75c36213bd2",
 "classgaia_1_1ecs_1_1Archetype.html#a3e65f7dc4e768372147ed0a5b27f4272",
 "classgaia_1_1ecs_1_1Chunk.html#a86b5f4873ef794bfcd92a557292f82fc",
-"classgaia_1_1ecs_1_1QueryInfo.html#a33e537aa04091a4466391190e2dd5e0da72ef2b9b6965d078e3c7f95487a82d1c",
-"classgaia_1_1ecs_1_1World.html#a1645f5b02df4db272bd4d0e8e620f5d5",
-"classgaia_1_1ecs_1_1World.html#a802a7f9cf02e6abbaec852233bb7c7f2",
-"classgaia_1_1ecs_1_1World.html#af29860f21d90b028e7e882bd6271f62c",
-"classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a8df686e5a8359c94ce6c5d6f7e71256c",
-"classgaia_1_1mt_1_1JobCallable.html#ae7851cc3c9df7ac4f1eb1dd32343f09d",
-"component__getter_8h_source.html",
+"classgaia_1_1ecs_1_1ExecGraph_1_1PreparedPhase.html#af506bdeb37ac8d01d6d9f6947a25ef3a",
+"classgaia_1_1ecs_1_1QueryInfo.html#aec5606c7ca2bd87452867ce30e7ea2b1",
+"classgaia_1_1ecs_1_1World.html#a2cf5736548cc44c2ed0805dc9b74a074",
+"classgaia_1_1ecs_1_1World.html#a950a809f79f42dde23d9b82f7059a825",
+"classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html#a26b8c93c2eea8fcf964bad120da98eb4",
+"classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#aa99b47c8857c1b8e0d337745ae6ac6ec",
+"classgaia_1_1mt_1_1SpinLock.html#a3087ce09fd41f09e6836c88edb63d795",
+"darray__ext__soa__impl_8h_source.html",
 "index.html#threads",
-"namespacegaia_1_1ecs.html#a508688bb37c4eb375c38ee5b55c0e8b2",
-"namespacegaia_1_1mem.html#aa48019e104afc0c508cf5a6db35192cd",
-"structgaia_1_1cnt_1_1const__page__iterator__soa.html",
-"structgaia_1_1cnt_1_1ilist.html#a59e3d6d5d420e4896c982160591eb131",
-"structgaia_1_1cnt_1_1sparse__iterator.html",
-"structgaia_1_1core_1_1has__size__begin__end.html",
-"structgaia_1_1ecs_1_1ComponentDesc.html#a07e550becfc822b332d740f962e32852",
-"structgaia_1_1ecs_1_1EntityLookupKey.html#a5dce644690d5b3d6ba3731a05b43d666",
-"structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#a66d39e4bba0027eb415adb30dd9ce7d8",
-"structgaia_1_1ecs_1_1QueryTerm.html#ad4d95431ac470c8746a084d66325aba8",
-"structgaia_1_1ecs_1_1SortEntityIdCond.html",
-"structgaia_1_1ecs_1_1detail_1_1SystemPhaseScheduleItem.html#aed0700f4ebde319dea8ff019e7eb35ce",
-"structgaia_1_1mem_1_1MemoryPageStats.html#a3b2f57e91fe5f29dfcb9c32ad3b33e19",
-"structgaia_1_1mem_1_1data__view__policy__soa__get.html#ad5010c60962c538068167c5dfc889e23",
-"structgaia_1_1util_1_1str.html#a273627440398ea3af9ccc33b4451dd0e"
+"namespacegaia_1_1ecs.html#a46df9aa75263be2486ec886fbe3e59be",
+"namespacegaia_1_1mem.html#a2dfad240bbacdd1c75564fe72896032e",
+"structgaia_1_1cnt_1_1const__page__iterator.html#a3684aeb8996fb3b03d0ff9f784bcab7b",
+"structgaia_1_1cnt_1_1ilist.html#a149d8b40e88f429e60e208ce2fe0549c",
+"structgaia_1_1cnt_1_1paged__ilist.html#ab22a0862a5ef12c6fa1d9706113aacfb",
+"structgaia_1_1core_1_1equal__to.html",
+"structgaia_1_1ecs_1_1ComponentCursor.html#a8cfac2a61877d72eb7cbf14a5c9b6ea8",
+"structgaia_1_1ecs_1_1Entity.html#aaae9666c04c358536a89baff5e65b7b2",
+"structgaia_1_1ecs_1_1QueryCtx.html#a5c21e6754dd9afa669fecb6cb24f29e3ac79d8cc30f3a83ed1e78ad96f8434f85",
+"structgaia_1_1ecs_1_1QueryExecDesc.html#a356405bf4951a86c8f2dba0b2d9049c7",
+"structgaia_1_1ecs_1_1RuntimeOpaqueAdapter.html#ab3b67518f7fccfc84c5f1472a3207519",
+"structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#ad9d4ba20ff08ed3f55fb379697a29bd1",
+"structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#af0a01c898e8c042ff706af403755bebd",
+"structgaia_1_1mem_1_1data__view__policy__aos.html#a2358c69b576b04859789d51ca3da31aa",
+"structgaia_1_1mt_1_1Job.html#a8b1a0383dcb081d2543fd17da7eb77aa",
+"structgaia_1_1util_1_1str.html#ae191cb88394b04089281c89d936f20e8"
 ];
 
 var SYNCONMSG = 'click to disable panel synchronization';

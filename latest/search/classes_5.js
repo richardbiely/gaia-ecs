@@ -1,13 +1,20 @@
 var searchData=
 [
-  ['entity_0',['Entity',['../structgaia_1_1ecs_1_1Entity.html',1,'gaia::ecs']]],
-  ['entitybuilder_1',['EntityBuilder',['../structgaia_1_1ecs_1_1World_1_1EntityBuilder.html',1,'gaia::ecs::World']]],
-  ['entitydesc_2',['EntityDesc',['../structgaia_1_1ecs_1_1EntityDesc.html',1,'gaia::ecs']]],
-  ['entityidoptions_3',['EntityIdOptions',['../structgaia_1_1ecs_1_1EntityIdOptions.html',1,'gaia::ecs']]],
-  ['entitylookupkey_4',['EntityLookupKey',['../structgaia_1_1ecs_1_1EntityLookupKey.html',1,'gaia::ecs']]],
-  ['equal_5fto_5',['equal_to',['../structgaia_1_1core_1_1equal__to.html',1,'gaia::core']]],
-  ['error_5f_6',['Error_',['../structgaia_1_1ecs_1_1Error__.html',1,'gaia::ecs']]],
-  ['event_7',['Event',['../classgaia_1_1mt_1_1Event.html',1,'gaia::mt']]],
-  ['exclusive_5f_8',['Exclusive_',['../structgaia_1_1ecs_1_1Exclusive__.html',1,'gaia::ecs']]],
-  ['execpayload_9',['ExecPayload',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1ExecPayload.html',1,'gaia::ecs::QueryInfo::QueryState']]]
+  ['edgedesc_0',['EdgeDesc',['../structgaia_1_1ecs_1_1ExecGraph_1_1EdgeDesc.html',1,'gaia::ecs::ExecGraph']]],
+  ['entity_1',['Entity',['../structgaia_1_1ecs_1_1Entity.html',1,'gaia::ecs']]],
+  ['entitybuilder_2',['EntityBuilder',['../structgaia_1_1ecs_1_1World_1_1EntityBuilder.html',1,'gaia::ecs::World']]],
+  ['entitydesc_3',['EntityDesc',['../structgaia_1_1ecs_1_1EntityDesc.html',1,'gaia::ecs']]],
+  ['entityidoptions_4',['EntityIdOptions',['../structgaia_1_1ecs_1_1EntityIdOptions.html',1,'gaia::ecs']]],
+  ['entitylookupkey_5',['EntityLookupKey',['../structgaia_1_1ecs_1_1EntityLookupKey.html',1,'gaia::ecs']]],
+  ['equal_5fto_6',['equal_to',['../structgaia_1_1core_1_1equal__to.html',1,'gaia::core']]],
+  ['error_5f_7',['Error_',['../structgaia_1_1ecs_1_1Error__.html',1,'gaia::ecs']]],
+  ['event_8',['Event',['../classgaia_1_1mt_1_1Event.html',1,'gaia::mt']]],
+  ['exclusive_5f_9',['Exclusive_',['../structgaia_1_1ecs_1_1Exclusive__.html',1,'gaia::ecs']]],
+  ['execgraph_10',['ExecGraph',['../classgaia_1_1ecs_1_1ExecGraph.html',1,'gaia::ecs']]],
+  ['execpayload_11',['ExecPayload',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1ExecPayload.html',1,'gaia::ecs::QueryInfo::QueryState']]],
+  ['execpool_12',['ExecPool',['../classgaia_1_1ecs_1_1ExecPool.html',1,'gaia::ecs']]],
+  ['execrange_13',['ExecRange',['../structgaia_1_1ecs_1_1ExecRange.html',1,'gaia::ecs']]],
+  ['execscope_14',['ExecScope',['../classgaia_1_1ecs_1_1ExecScope.html',1,'gaia::ecs']]],
+  ['execscopedesc_15',['ExecScopeDesc',['../structgaia_1_1ecs_1_1ExecScopeDesc.html',1,'gaia::ecs']]],
+  ['exectaskdesc_16',['ExecTaskDesc',['../structgaia_1_1ecs_1_1ExecTaskDesc.html',1,'gaia::ecs']]]
 ];

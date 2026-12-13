@@ -7,6 +7,8 @@ var searchData=
   ['varbindingmask_4',['varBindingMask',['../structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#ad94e413ca9e847e411c9b9b26d56f6ff',1,'gaia::ecs::vm::MatchingCtx']]],
   ['varbindings_5',['varBindings',['../structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#a1f8559b9c87500828070e99f0fc4f3ac',1,'gaia::ecs::vm::MatchingCtx']]],
   ['variable_6',['variable',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1DynamicCacheState.html#aa6460b2f03897af53f2b79a8ed57ff64',1,'gaia::ecs::QueryInfo::QueryState::DynamicCacheState']]],
-  ['versions_7',['versions',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1DynamicCacheState_1_1RelationPayload.html#aa071ab7ec3e2afe3d9e1cb53cfccd93e',1,'gaia::ecs::QueryInfo::QueryState::DynamicCacheState::RelationPayload']]],
-  ['visited_8',['visited',['../structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a99fbd60a767578609c92d8ec2e3ea678',1,'gaia::ecs::detail::SystemScheduleScratch']]]
+  ['version_7',['version',['../structgaia_1_1ecs_1_1WorkerExecCtx_1_1VersionWrite.html#ac0f086cf189c71a8d59f273e3b086466',1,'gaia::ecs::WorkerExecCtx::VersionWrite']]],
+  ['versions_8',['versions',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1DynamicCacheState_1_1RelationPayload.html#aa071ab7ec3e2afe3d9e1cb53cfccd93e',1,'gaia::ecs::QueryInfo::QueryState::DynamicCacheState::RelationPayload']]],
+  ['visibility_9',['visibility',['../structgaia_1_1ecs_1_1ExecGraph_1_1EdgeDesc.html#a1df403fee79a9cc971d065f7aee2da74',1,'gaia::ecs::ExecGraph::EdgeDesc']]],
+  ['visited_10',['visited',['../structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a99fbd60a767578609c92d8ec2e3ea678',1,'gaia::ecs::detail::SystemScheduleScratch']]]
 ];

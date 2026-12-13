@@ -124,6 +124,16 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>make_main_thread</b> 
 <tr class="memdesc:ad34530603ddff9f01e0a04236f7e736d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the number of frame worker threads.  <br /></td></tr>
 <tr class="memitem:a0b092b9ecb5f1277146278d6f038f8ed" id="r_a0b092b9ecb5f1277146278d6f038f8ed"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0b092b9ecb5f1277146278d6f038f8ed">background_workers</a> () const</td></tr>
 <tr class="memdesc:a0b092b9ecb5f1277146278d6f038f8ed"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the number of background worker threads.  <br /></td></tr>
+<tr class="memitem:af008705c5f00c1b04e387df5c5d42aac" id="r_af008705c5f00c1b04e387df5c5d42aac"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af008705c5f00c1b04e387df5c5d42aac">total_workers</a> () const</td></tr>
+<tr class="memdesc:af008705c5f00c1b04e387df5c5d42aac"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns total execution contexts in the pool (main thread + frame workers + background workers). Dense worker indices returned by <a class="el" href="#a6ca16a13086798eb2cba6efc4f5a7fa8" title="Returns the dense worker index of the calling thread.">worker_idx()</a> lie in [0, <a class="el" href="#af008705c5f00c1b04e387df5c5d42aac" title="Returns total execution contexts in the pool (main thread + frame workers + background workers)....">total_workers()</a>).  <br /></td></tr>
+<tr class="memitem:a6ca16a13086798eb2cba6efc4f5a7fa8" id="r_a6ca16a13086798eb2cba6efc4f5a7fa8"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6ca16a13086798eb2cba6efc4f5a7fa8">worker_idx</a> () const</td></tr>
+<tr class="memdesc:a6ca16a13086798eb2cba6efc4f5a7fa8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the dense worker index of the calling thread.  <br /></td></tr>
+<tr class="memitem:a8d38083c9619be5620d755b4aac121bc" id="r_a8d38083c9619be5620d755b4aac121bc"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8d38083c9619be5620d755b4aac121bc">is_main_thread</a> () const</td></tr>
+<tr class="memdesc:a8d38083c9619be5620d755b4aac121bc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether the calling thread is the effective main thread of this pool.  <br /></td></tr>
+<tr class="memitem:a06b33d00c33b371391a9954d22064de1" id="r_a06b33d00c33b371391a9954d22064de1"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a06b33d00c33b371391a9954d22064de1">is_worker_thread</a> () const</td></tr>
+<tr class="memdesc:a06b33d00c33b371391a9954d22064de1"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether the calling thread is a spawned worker thread of this pool.  <br /></td></tr>
+<tr class="memitem:a41c26f8503b63a845aeeebc28cc5c378" id="r_a41c26f8503b63a845aeeebc28cc5c378"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a41c26f8503b63a845aeeebc28cc5c378">set_worker_hooks</a> (<a class="el" href="structgaia_1_1mt_1_1WorkerHooks.html">WorkerHooks</a> hooks)</td></tr>
+<tr class="memdesc:a41c26f8503b63a845aeeebc28cc5c378"><td class="mdescLeft">&#160;</td><td class="mdescRight">Installs optional lifecycle callbacks invoked on each spawned worker thread. If worker threads are already running, they are cleanly stopped (invoking any previous onExit hook) and recreated (invoking the new onStart hook).  <br /></td></tr>
 <tr class="memitem:a6973cb5704fb43eee582498925ed3b4f" id="r_a6973cb5704fb43eee582498925ed3b4f"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6973cb5704fb43eee582498925ed3b4f">set_max_workers</a> (uint32_t count, uint32_t countHighPrio)</td></tr>
 <tr class="memdesc:a6973cb5704fb43eee582498925ed3b4f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Set the maximum number of frame execution contexts for this system.  <br /></td></tr>
 <tr class="memitem:a0223557ad9bf5f8fe05a5fd3794f2268" id="r_a0223557ad9bf5f8fe05a5fd3794f2268"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0223557ad9bf5f8fe05a5fd3794f2268">set_workers_high_prio_inter</a> (uint32_t &amp;workerIdx, uint32_t count)</td></tr>
@@ -146,7 +156,7 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>make_main_thread</b> 
 <tr class="memdesc:a7ca40ef0d480aa0b72c97949d2d4aa50"><td class="mdescLeft">&#160;</td><td class="mdescRight">Makes <em class="arg">jobSecond</em> depend on the jobs listed in <em class="arg">jobsFirst</em>. This means <em class="arg">jobSecond</em> will not run until all jobs from <em class="arg">jobsFirst</em> finish.  <br /></td></tr>
 <tr class="memitem:a0a807d32b413152b466f4ea38b5673f2" id="r_a0a807d32b413152b466f4ea38b5673f2"><td class="memTemplParams" colspan="2">template&lt;typename TJob&gt; </td></tr>
 <tr class="memitem:a0a807d32b413152b466f4ea38b5673f2 template"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0a807d32b413152b466f4ea38b5673f2">add</a> (TJob job)</td></tr>
-<tr class="memdesc:a0a807d32b413152b466f4ea38b5673f2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Creates a threadpool job from <em class="arg">job</em>.  <br /></td></tr>
+<tr class="memdesc:a0a807d32b413152b466f4ea38b5673f2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Creates a threadpool job from <em class="arg">job</em>. May be called from the main thread, a pool worker thread, or an external thread.  <br /></td></tr>
 <tr class="memitem:ac9a9c7911546ff9424636d4ea04762a3" id="r_ac9a9c7911546ff9424636d4ea04762a3"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac9a9c7911546ff9424636d4ea04762a3">del</a> (<a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a> jobHandle)</td></tr>
 <tr class="memdesc:ac9a9c7911546ff9424636d4ea04762a3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Deletes a job handle <em class="arg">jobHandle</em> from the threadpool. The job's callable, and everything it captured, is destroyed on the calling thread.  <br /></td></tr>
 <tr class="memitem:a9b18aa30cea5e815c01c0bc59682baba" id="r_a9b18aa30cea5e815c01c0bc59682baba"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9b18aa30cea5e815c01c0bc59682baba">submit</a> (std::span&lt; <a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a> &gt; jobHandles)</td></tr>
@@ -164,17 +174,17 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>make_main_thread</b> 
 <tr class="memitem:a8c7dec10f814ff615028c232277d6fd6" id="r_a8c7dec10f814ff615028c232277d6fd6"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8c7dec10f814ff615028c232277d6fd6">sched</a> (<a class="el" href="structgaia_1_1mt_1_1Job.html">Job</a> job)</td></tr>
 <tr class="memdesc:a8c7dec10f814ff615028c232277d6fd6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Schedules a job to run on a worker thread.  <br /></td></tr>
 <tr class="memitem:ae63a44ccc90166361df38f7912d9ed24" id="r_ae63a44ccc90166361df38f7912d9ed24"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae63a44ccc90166361df38f7912d9ed24">sched_background</a> (<a class="el" href="structgaia_1_1mt_1_1Job.html">Job</a> job)</td></tr>
-<tr class="memdesc:ae63a44ccc90166361df38f7912d9ed24"><td class="mdescLeft">&#160;</td><td class="mdescRight">Schedules a job to run on background workers. Background jobs are not drained by <a class="el" href="#a208c24048e8b702dced46716d0c79ba3" title="Uses the main thread to help with frame job processing. Background jobs are intentionally excluded fr...">update()</a> and may span multiple frames. If no background workers are configured, <a class="el" href="#abae2dc1ab79367b708af43dfa2cae810" title="Wait until a job associated with the jobHandle finishes executing. Cleans up any job allocations and ...">wait()</a> is the explicit fallback path that can execute queued background work on the calling thread.  <br /></td></tr>
+<tr class="memdesc:ae63a44ccc90166361df38f7912d9ed24"><td class="mdescLeft">&#160;</td><td class="mdescRight">Schedules a job to run on background workers. Background jobs are not drained by <a class="el" href="#a208c24048e8b702dced46716d0c79ba3" title="Uses the main thread to help with frame job processing. Background jobs are intentionally excluded fr...">update()</a> and may span multiple frames. If no background workers are configured, <a class="el" href="#abae2dc1ab79367b708af43dfa2cae810" title="Wait until a job associated with the jobHandle finishes executing. May be called from the main thread...">wait()</a> is the explicit fallback path that can execute queued background work on the calling thread.  <br /></td></tr>
 <tr class="memitem:aa3d2253eba9d35238f70435f548b1c4f" id="r_aa3d2253eba9d35238f70435f548b1c4f"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa3d2253eba9d35238f70435f548b1c4f">sched</a> (<a class="el" href="structgaia_1_1mt_1_1Job.html">Job</a> job, <a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a> dependsOn)</td></tr>
 <tr class="memdesc:aa3d2253eba9d35238f70435f548b1c4f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Schedules a job to run on a worker thread.  <br /></td></tr>
 <tr class="memitem:a53ffd7b70b14397a14bd1f465bb1521d" id="r_a53ffd7b70b14397a14bd1f465bb1521d"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a53ffd7b70b14397a14bd1f465bb1521d">sched_par</a> (<a class="el" href="structgaia_1_1mt_1_1JobParallel.html">JobParallel</a> job, uint32_t itemsToProcess, uint32_t groupSize)</td></tr>
 <tr class="memdesc:a53ffd7b70b14397a14bd1f465bb1521d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Schedules a job to run on worker threads in parallel.  <br /></td></tr>
 <tr class="memitem:a104b8eb7b657174c0e4a721b63a34f42" id="r_a104b8eb7b657174c0e4a721b63a34f42"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a104b8eb7b657174c0e4a721b63a34f42">sched_par</a> (<a class="el" href="structgaia_1_1mt_1_1JobParallelRef.html">JobParallelRef</a> job, uint32_t itemsToProcess, uint32_t groupSize)</td></tr>
-<tr class="memdesc:a104b8eb7b657174c0e4a721b63a34f42"><td class="mdescLeft">&#160;</td><td class="mdescRight">Schedules a non-owning parallel job descriptor on worker threads.  <br /></td></tr>
+<tr class="memdesc:a104b8eb7b657174c0e4a721b63a34f42"><td class="mdescLeft">&#160;</td><td class="mdescRight">Schedules a non-owning parallel job descriptor on worker threads. May be called from the main thread, a pool worker thread, or an external thread.  <br /></td></tr>
 <tr class="memitem:ad9024adc7e01356464b3111a549261b8" id="r_ad9024adc7e01356464b3111a549261b8"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad9024adc7e01356464b3111a549261b8">done</a> (<a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a> jobHandle) const</td></tr>
-<tr class="memdesc:ad9024adc7e01356464b3111a549261b8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks whether <em class="arg">jobHandle</em> finished executing, without waiting and without running any job. Once it returns true, everything the job wrote is visible to the calling thread. This lets the main thread poll multi-frame background work once per frame and collect it when it is ready.  <br /></td></tr>
+<tr class="memdesc:ad9024adc7e01356464b3111a549261b8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks whether <em class="arg">jobHandle</em> finished executing, without waiting and without running any job. Once it returns true, everything the job wrote is visible to the calling thread.  <br /></td></tr>
 <tr class="memitem:abae2dc1ab79367b708af43dfa2cae810" id="r_abae2dc1ab79367b708af43dfa2cae810"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abae2dc1ab79367b708af43dfa2cae810">wait</a> (<a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a> jobHandle)</td></tr>
-<tr class="memdesc:abae2dc1ab79367b708af43dfa2cae810"><td class="mdescLeft">&#160;</td><td class="mdescRight">Wait until a job associated with the jobHandle finishes executing. Cleans up any job allocations and dependencies associated with <em class="arg">jobHandle</em>. The calling thread participates in frame job processing until <em class="arg">jobHandle</em> is done. For background jobs, the calling thread only runs background work when no background workers are configured.  <br /></td></tr>
+<tr class="memdesc:abae2dc1ab79367b708af43dfa2cae810"><td class="mdescLeft">&#160;</td><td class="mdescRight">Wait until a job associated with the jobHandle finishes executing. May be called from the main thread, a pool worker thread (supporting nested fork-join), or an external thread. Pool threads participate in job processing while waiting so nested waits cannot deadlock. For background jobs, frame threads only run background work when no background workers are configured.  <br /></td></tr>
 <tr class="memitem:a208c24048e8b702dced46716d0c79ba3" id="r_a208c24048e8b702dced46716d0c79ba3"><td class="memItemLeft" align="right" valign="top"><a id="a208c24048e8b702dced46716d0c79ba3" name="a208c24048e8b702dced46716d0c79ba3"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>update</b> ()</td></tr>
 <tr class="memdesc:a208c24048e8b702dced46716d0c79ba3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Uses the main thread to help with frame job processing. Background jobs are intentionally excluded from <a class="el" href="#a208c24048e8b702dced46716d0c79ba3" title="Uses the main thread to help with frame job processing. Background jobs are intentionally excluded fr...">update()</a>. <br /></td></tr>
@@ -221,7 +231,7 @@ template&lt;typename TJob&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Creates a threadpool job from <em class="arg">job</em>. </p>
+<p>Creates a threadpool job from <em class="arg">job</em>. May be called from the main thread, a pool worker thread, or an external thread. </p>
 <dl class="tparams"><dt>Template Parameters</dt><dd>
   <table class="tparams">
     <tr><td class="paramname">TJob</td><td><a class="el" href="structgaia_1_1mt_1_1Job.html" title="Callable and scheduling options for a single job.">Job</a> descriptor type convertible to <a class="el" href="structgaia_1_1mt_1_1Job.html" title="Callable and scheduling options for a single job.">Job</a>. </td></tr>
@@ -234,10 +244,7 @@ template&lt;typename TJob&gt; </div>
   </table>
   </dd>
 </dl>
-<dl class="section warning"><dt>Warning</dt><dd>Must be used from the main thread. </dd>
-<dd>
-Frame jobs should be created before frame work is submitted. It is valid to create new frame jobs while unrelated background jobs are running. </dd></dl>
-<dl class="section return"><dt>Returns</dt><dd><a class="el" href="structgaia_1_1mt_1_1Job.html" title="Callable and scheduling options for a single job.">Job</a> handle of the scheduled job. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd><a class="el" href="structgaia_1_1mt_1_1Job.html" title="Callable and scheduling options for a single job.">Job</a> handle of the allocated job. </dd></dl>
 
 </div>
 </div>
@@ -377,7 +384,7 @@ Frame jobs should be created before frame work is submitted. It is valid to crea
   </table>
   </dd>
 </dl>
-<dl class="section warning"><dt>Warning</dt><dd>This must must to be called before any of the listed jobs are scheduled. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>This must be called before any of the listed jobs are scheduled. </dd></dl>
 
 </div>
 </div>
@@ -417,9 +424,7 @@ Frame jobs should be created before frame work is submitted. It is valid to crea
   </dd>
 </dl>
 <dl class="section note"><dt>Note</dt><dd>Unlike <a class="el" href="#a684585cca8c1be78e730e8681db6b34e" title="Makes jobSecond depend on jobFirst. This means jobSecond will not run until jobFirst finishes.">dep()</a> this function needs to be called when job handles are reused. </dd></dl>
-<dl class="section warning"><dt>Warning</dt><dd>This must be called before any of the listed jobs are scheduled. </dd>
-<dd>
-This must be called from the main thread. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>This must be called before any of the listed jobs are scheduled. </dd></dl>
 
 </div>
 </div>
@@ -459,9 +464,7 @@ This must be called from the main thread. </dd></dl>
   </dd>
 </dl>
 <dl class="section note"><dt>Note</dt><dd>Unlike <a class="el" href="#a684585cca8c1be78e730e8681db6b34e" title="Makes jobSecond depend on jobFirst. This means jobSecond will not run until jobFirst finishes.">dep()</a> this function needs to be called when job handles are reused. </dd></dl>
-<dl class="section warning"><dt>Warning</dt><dd>This must be called before any of the listed jobs are scheduled. </dd>
-<dd>
-This must be called from the main thread. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>This must be called before any of the listed jobs are scheduled. </dd></dl>
 
 </div>
 </div>
@@ -488,7 +491,7 @@ This must be called from the main thread. </dd></dl>
 </table>
 </div><div class="memdoc">
 
-<p>Checks whether <em class="arg">jobHandle</em> finished executing, without waiting and without running any job. Once it returns true, everything the job wrote is visible to the calling thread. This lets the main thread poll multi-frame background work once per frame and collect it when it is ready. </p>
+<p>Checks whether <em class="arg">jobHandle</em> finished executing, without waiting and without running any job. Once it returns true, everything the job wrote is visible to the calling thread. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">jobHandle</td><td>A ManualDelete job that was submitted and not deleted yet. An automatically deleted job releases its handle when it finishes, so it can not be polled. </td></tr>
@@ -496,7 +499,6 @@ This must be called from the main thread. </dd></dl>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>True when the job is done. </dd></dl>
-<dl class="section warning"><dt>Warning</dt><dd>Must be called from the effective main thread. </dd></dl>
 
 </div>
 </div>
@@ -581,6 +583,62 @@ This must be called from the main thread. </dd></dl>
 
 <p>Returns the number of HW threads available on the system. 1 is minimum. </p>
 <dl class="section return"><dt>Returns</dt><dd>The number of hardware threads or 1 if failed. </dd></dl>
+
+</div>
+</div>
+<a id="a8d38083c9619be5620d755b4aac121bc" name="a8d38083c9619be5620d755b4aac121bc"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a8d38083c9619be5620d755b4aac121bc">&#9670;&#160;</a></span>is_main_thread()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::mt::ThreadPool::is_main_thread </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns whether the calling thread is the effective main thread of this pool. </p>
+<dl class="section return"><dt>Returns</dt><dd>True on the effective main thread; false otherwise. </dd></dl>
+
+</div>
+</div>
+<a id="a06b33d00c33b371391a9954d22064de1" name="a06b33d00c33b371391a9954d22064de1"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a06b33d00c33b371391a9954d22064de1">&#9670;&#160;</a></span>is_worker_thread()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::mt::ThreadPool::is_worker_thread </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns whether the calling thread is a spawned worker thread of this pool. </p>
+<dl class="section return"><dt>Returns</dt><dd>True on a spawned pool worker thread; false on the main thread or external threads. </dd></dl>
 
 </div>
 </div>
@@ -819,7 +877,7 @@ Dependencies can't be modified for this job. </dd></dl>
 </table>
 </div><div class="memdoc">
 
-<p>Schedules a job to run on background workers. Background jobs are not drained by <a class="el" href="#a208c24048e8b702dced46716d0c79ba3" title="Uses the main thread to help with frame job processing. Background jobs are intentionally excluded fr...">update()</a> and may span multiple frames. If no background workers are configured, <a class="el" href="#abae2dc1ab79367b708af43dfa2cae810" title="Wait until a job associated with the jobHandle finishes executing. Cleans up any job allocations and ...">wait()</a> is the explicit fallback path that can execute queued background work on the calling thread. </p>
+<p>Schedules a job to run on background workers. Background jobs are not drained by <a class="el" href="#a208c24048e8b702dced46716d0c79ba3" title="Uses the main thread to help with frame job processing. Background jobs are intentionally excluded fr...">update()</a> and may span multiple frames. If no background workers are configured, <a class="el" href="#abae2dc1ab79367b708af43dfa2cae810" title="Wait until a job associated with the jobHandle finishes executing. May be called from the main thread...">wait()</a> is the explicit fallback path that can execute queued background work on the calling thread. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">job</td><td><a class="el" href="structgaia_1_1mt_1_1Job.html" title="Callable and scheduling options for a single job.">Job</a> descriptor. </td></tr>
@@ -913,7 +971,7 @@ Dependencies can't be modified for this job. </dd></dl>
 </table>
 </div><div class="memdoc">
 
-<p>Schedules a non-owning parallel job descriptor on worker threads. </p>
+<p>Schedules a non-owning parallel job descriptor on worker threads. May be called from the main thread, a pool worker thread, or an external thread. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">job</td><td>Non-owning job descriptor. </td></tr>
@@ -922,9 +980,7 @@ Dependencies can't be modified for this job. </dd></dl>
   </table>
   </dd>
 </dl>
-<dl class="section warning"><dt>Warning</dt><dd>Must be used from the main thread. </dd>
-<dd>
-The pointed-to context must remain alive until the returned handle completes. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>The pointed-to context must remain alive until the returned handle completes. </dd></dl>
 <dl class="section return"><dt>Returns</dt><dd><a class="el" href="structgaia_1_1mt_1_1Job.html" title="Callable and scheduling options for a single job.">Job</a> handle of the scheduled batch of jobs. </dd></dl>
 
 </div>
@@ -999,6 +1055,40 @@ The pointed-to context must remain alive until the returned handle completes. </
   </dd>
 </dl>
 <dl class="section warning"><dt>Warning</dt><dd>All jobs are finished first before threads are recreated. </dd></dl>
+
+</div>
+</div>
+<a id="a41c26f8503b63a845aeeebc28cc5c378" name="a41c26f8503b63a845aeeebc28cc5c378"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a41c26f8503b63a845aeeebc28cc5c378">&#9670;&#160;</a></span>set_worker_hooks()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::mt::ThreadPool::set_worker_hooks </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1mt_1_1WorkerHooks.html">WorkerHooks</a></td>          <td class="paramname"><span class="paramname"><em>hooks</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Installs optional lifecycle callbacks invoked on each spawned worker thread. If worker threads are already running, they are cleanly stopped (invoking any previous onExit hook) and recreated (invoking the new onStart hook). </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">hooks</td><td>Lifecycle hooks to install. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section warning"><dt>Warning</dt><dd>Must be called from the effective main thread. All active jobs are drained before recreating workers. </dd></dl>
 
 </div>
 </div>
@@ -1204,6 +1294,34 @@ The pointed-to context must remain alive until the returned handle completes. </
 
 </div>
 </div>
+<a id="af008705c5f00c1b04e387df5c5d42aac" name="af008705c5f00c1b04e387df5c5d42aac"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af008705c5f00c1b04e387df5c5d42aac">&#9670;&#160;</a></span>total_workers()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD uint32_t gaia::mt::ThreadPool::total_workers </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns total execution contexts in the pool (main thread + frame workers + background workers). Dense worker indices returned by <a class="el" href="#a6ca16a13086798eb2cba6efc4f5a7fa8" title="Returns the dense worker index of the calling thread.">worker_idx()</a> lie in [0, <a class="el" href="#af008705c5f00c1b04e387df5c5d42aac" title="Returns total execution contexts in the pool (main thread + frame workers + background workers)....">total_workers()</a>). </p>
+<dl class="section return"><dt>Returns</dt><dd>Total execution context count. </dd></dl>
+
+</div>
+</div>
 <a id="abae2dc1ab79367b708af43dfa2cae810" name="abae2dc1ab79367b708af43dfa2cae810"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#abae2dc1ab79367b708af43dfa2cae810">&#9670;&#160;</a></span>wait()</h2>
 
@@ -1227,14 +1345,41 @@ The pointed-to context must remain alive until the returned handle completes. </
 </table>
 </div><div class="memdoc">
 
-<p>Wait until a job associated with the jobHandle finishes executing. Cleans up any job allocations and dependencies associated with <em class="arg">jobHandle</em>. The calling thread participates in frame job processing until <em class="arg">jobHandle</em> is done. For background jobs, the calling thread only runs background work when no background workers are configured. </p>
+<p>Wait until a job associated with the jobHandle finishes executing. May be called from the main thread, a pool worker thread (supporting nested fork-join), or an external thread. Pool threads participate in job processing while waiting so nested waits cannot deadlock. For background jobs, frame threads only run background work when no background workers are configured. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">jobHandle</td><td><a class="el" href="structgaia_1_1mt_1_1Job.html" title="Callable and scheduling options for a single job.">Job</a> handle to wait for. </td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section warning"><dt>Warning</dt><dd>Must be called from the effective main thread. </dd></dl>
+
+</div>
+</div>
+<a id="a6ca16a13086798eb2cba6efc4f5a7fa8" name="a6ca16a13086798eb2cba6efc4f5a7fa8"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a6ca16a13086798eb2cba6efc4f5a7fa8">&#9670;&#160;</a></span>worker_idx()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD uint32_t gaia::mt::ThreadPool::worker_idx </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns the dense worker index of the calling thread. </p>
+<dl class="section return"><dt>Returns</dt><dd>0 for the effective main thread, 1..<a class="el" href="#af008705c5f00c1b04e387df5c5d42aac" title="Returns total execution contexts in the pool (main thread + frame workers + background workers)....">total_workers()</a>-1 for spawned pool workers, or BadWorkerIdx for external threads. </dd></dl>
 
 </div>
 </div>

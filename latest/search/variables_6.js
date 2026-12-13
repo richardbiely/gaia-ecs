@@ -10,5 +10,5 @@ var searchData=
   ['groupdeps_7',['groupDeps',['../structgaia_1_1ecs_1_1QueryCtx_1_1Data_1_1LookupIdentity.html#add9b16e71e210c972b71e818059fa013',1,'gaia::ecs::QueryCtx::Data::LookupIdentity::groupDeps'],['../structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#a08cef351ec738ee2902014b56ee928a7',1,'gaia::ecs::QueryCtx::Data::groupDeps']]],
   ['groupidmax_8',['GroupIdMax',['../namespacegaia_1_1ecs.html#a08a752ae30de7540a688e040bf106a9f',1,'gaia::ecs']]],
   ['groupindices_9',['groupIndices',['../structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a7a136b3950a2491f264db290d1ea04d5',1,'gaia::ecs::detail::SystemScheduleScratch']]],
-  ['groupsize_10',['groupSize',['../structgaia_1_1ecs_1_1SchedParDesc.html#a7ce77a1e798d27672f6253ac658e2ed0',1,'gaia::ecs::SchedParDesc']]]
+  ['groupsize_10',['groupSize',['../structgaia_1_1ecs_1_1ExecTaskDesc.html#a1b7a1ba7241fa9b6112f02c8648256ca',1,'gaia::ecs::ExecTaskDesc::groupSize'],['../structgaia_1_1ecs_1_1ExecGraph_1_1PreparedPhaseNode.html#a7fab674e64fc0b4327a0df309eb1fd4d',1,'gaia::ecs::ExecGraph::PreparedPhaseNode::groupSize'],['../structgaia_1_1ecs_1_1QueryExecDesc.html#a5a84771d33fb555ad40dda6ef27410e8',1,'gaia::ecs::QueryExecDesc::groupSize'],['../structgaia_1_1ecs_1_1SchedParDesc.html#a7ce77a1e798d27672f6253ac658e2ed0',1,'gaia::ecs::SchedParDesc::groupSize']]]
 ];

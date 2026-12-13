@@ -6,7 +6,7 @@
 <meta http-equiv="X-UA-Compatible" content="IE=11"/>
 <meta name="generator" content="Doxygen 1.15.0"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Gaia-ECS: gaia::ecs::detail::QueryImpl::ParallelSlot Class Reference</title>
+<title>Gaia-ECS: gaia::ecs::CommandBufferSlice Struct Reference</title>
 <link href="tabs.css" rel="stylesheet" type="text/css"/>
 <script type="text/javascript" src="jquery.js"></script>
 <script type="text/javascript" src="dynsections.js"></script>
@@ -80,7 +80,7 @@ $(function() {
   </div>
 </div>
 <script type="text/javascript">
-$(function(){initNavTree('classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelSlot.html','','classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelSlot-members'); });
+$(function(){initNavTree('structgaia_1_1ecs_1_1CommandBufferSlice.html','','structgaia_1_1ecs_1_1CommandBufferSlice-members'); });
 </script>
 <div id="container">
 <div id="doc-content">
@@ -106,32 +106,34 @@ $(function(){initNavTree('classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelSlo
 </div>
 
 <div class="header">
-  <div class="headertitle"><div class="title">gaia::ecs::detail::QueryImpl::ParallelSlot Class Reference<span class="mlabels"><span class="mlabel final">final</span></span></div></div>
+  <div class="headertitle"><div class="title">gaia::ecs::CommandBufferSlice Struct Reference</div></div>
 </div><!--header-->
 <div class="contents">
 
-<p>Binds a parallel work-item range to its shared deferred-notification slot for the lifetime of the scope. Work items are distributed in disjoint ranges, so the first item of a range identifies a queue no other thread writes to. Both the observer (<span class="tt">OnSet</span>) and sorted-query-invalidation deferral channels read this same slot, so a single binding serves both.  
+<p>Half-open slice of queued commands and temporary entities inside a <a class="el" href="namespacegaia_1_1ecs.html#a508688bb37c4eb375c38ee5b55c0e8b2" title="Single-threaded command buffer.">CommandBufferST</a>. Used by <a class="el" href="classgaia_1_1ecs_1_1WorkerExecCtx.html" title="Per-worker lock-free deferral and command recording arena.">WorkerExecCtx</a> to replay per-batch structural commands in deterministic order.  
  <a href="#details">More...</a></p>
 
-<p><code>#include &lt;<a class="el" href="query_8h_source.html">query.h</a>&gt;</code></p>
+<p><code>#include &lt;<a class="el" href="command__buffer__fwd_8h_source.html">command_buffer_fwd.h</a>&gt;</code></p>
 <table class="memberdecls">
-<tr class="heading"><td colspan="2"><h2 id="header-pub-methods" class="groupheader"><a id="pub-methods" name="pub-methods"></a>
-Public Member Functions</h2></td></tr>
-<tr class="memitem:a9cbb0b9fb5c75f2db3e9c9a09979a58d" id="r_a9cbb0b9fb5c75f2db3e9c9a09979a58d"><td class="memItemLeft" align="right" valign="top"><a id="a9cbb0b9fb5c75f2db3e9c9a09979a58d" name="a9cbb0b9fb5c75f2db3e9c9a09979a58d"></a>
-&#160;</td><td class="memItemRight" valign="bottom"><b>ParallelSlot</b> (uint32_t idxStart)</td></tr>
-<tr class="memitem:ac1d34e7fe5e0ef74ecbd41471ae05663" id="r_ac1d34e7fe5e0ef74ecbd41471ae05663"><td class="memItemLeft" align="right" valign="top"><a id="ac1d34e7fe5e0ef74ecbd41471ae05663" name="ac1d34e7fe5e0ef74ecbd41471ae05663"></a>
-&#160;</td><td class="memItemRight" valign="bottom"><b>ParallelSlot</b> (ParallelSlot &amp;&amp;)=delete</td></tr>
-<tr class="memitem:a8171d6a40ab4d5be0052e24081ac0fce" id="r_a8171d6a40ab4d5be0052e24081ac0fce"><td class="memItemLeft" align="right" valign="top"><a id="a8171d6a40ab4d5be0052e24081ac0fce" name="a8171d6a40ab4d5be0052e24081ac0fce"></a>
-&#160;</td><td class="memItemRight" valign="bottom"><b>ParallelSlot</b> (const ParallelSlot &amp;)=delete</td></tr>
-<tr class="memitem:afcca280c17f83450d110101198a34fc5" id="r_afcca280c17f83450d110101198a34fc5"><td class="memItemLeft" align="right" valign="top"><a id="afcca280c17f83450d110101198a34fc5" name="afcca280c17f83450d110101198a34fc5"></a>
-ParallelSlot &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>operator=</b> (ParallelSlot &amp;&amp;)=delete</td></tr>
-<tr class="memitem:a804b0dddebac9ae3db64817c2cdbbbb3" id="r_a804b0dddebac9ae3db64817c2cdbbbb3"><td class="memItemLeft" align="right" valign="top"><a id="a804b0dddebac9ae3db64817c2cdbbbb3" name="a804b0dddebac9ae3db64817c2cdbbbb3"></a>
-ParallelSlot &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>operator=</b> (const ParallelSlot &amp;)=delete</td></tr>
+<tr class="heading"><td colspan="2"><h2 id="header-pub-attribs" class="groupheader"><a id="pub-attribs" name="pub-attribs"></a>
+Public Attributes</h2></td></tr>
+<tr class="memitem:ac50c1f537abdf3e47402921eb9e29b07" id="r_ac50c1f537abdf3e47402921eb9e29b07"><td class="memItemLeft" align="right" valign="top"><a id="ac50c1f537abdf3e47402921eb9e29b07" name="ac50c1f537abdf3e47402921eb9e29b07"></a>
+uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>opIdxStart</b> = 0</td></tr>
+<tr class="memdesc:ac50c1f537abdf3e47402921eb9e29b07"><td class="mdescLeft">&#160;</td><td class="mdescRight">Inclusive start index in the command buffer's operation queue. <br /></td></tr>
+<tr class="memitem:ae74b44fa86b973b75991d75ada5ece7e" id="r_ae74b44fa86b973b75991d75ada5ece7e"><td class="memItemLeft" align="right" valign="top"><a id="ae74b44fa86b973b75991d75ada5ece7e" name="ae74b44fa86b973b75991d75ada5ece7e"></a>
+uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>opIdxEnd</b> = 0</td></tr>
+<tr class="memdesc:ae74b44fa86b973b75991d75ada5ece7e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Exclusive end index in the command buffer's operation queue. <br /></td></tr>
+<tr class="memitem:a83b20c339c55f2d3a82291c049ba1ffa" id="r_a83b20c339c55f2d3a82291c049ba1ffa"><td class="memItemLeft" align="right" valign="top"><a id="a83b20c339c55f2d3a82291c049ba1ffa" name="a83b20c339c55f2d3a82291c049ba1ffa"></a>
+uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>tempIdxStart</b> = 0</td></tr>
+<tr class="memdesc:a83b20c339c55f2d3a82291c049ba1ffa"><td class="mdescLeft">&#160;</td><td class="mdescRight">Inclusive start index in the command buffer's temporary-entity table. <br /></td></tr>
+<tr class="memitem:a98da185c6560c39f0902a65ff5267103" id="r_a98da185c6560c39f0902a65ff5267103"><td class="memItemLeft" align="right" valign="top"><a id="a98da185c6560c39f0902a65ff5267103" name="a98da185c6560c39f0902a65ff5267103"></a>
+uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>tempIdxEnd</b> = 0</td></tr>
+<tr class="memdesc:a98da185c6560c39f0902a65ff5267103"><td class="mdescLeft">&#160;</td><td class="mdescRight">Exclusive end index in the command buffer's temporary-entity table. <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
-<div class="textblock"><p>Binds a parallel work-item range to its shared deferred-notification slot for the lifetime of the scope. Work items are distributed in disjoint ranges, so the first item of a range identifies a queue no other thread writes to. Both the observer (<span class="tt">OnSet</span>) and sorted-query-invalidation deferral channels read this same slot, so a single binding serves both. </p>
-</div><hr/>The documentation for this class was generated from the following file:<ul>
-<li>/home/runner/work/gaia-ecs/gaia-ecs/include/gaia/ecs/<a class="el" href="query_8h_source.html">query.h</a></li>
+<div class="textblock"><p>Half-open slice of queued commands and temporary entities inside a <a class="el" href="namespacegaia_1_1ecs.html#a508688bb37c4eb375c38ee5b55c0e8b2" title="Single-threaded command buffer.">CommandBufferST</a>. Used by <a class="el" href="classgaia_1_1ecs_1_1WorkerExecCtx.html" title="Per-worker lock-free deferral and command recording arena.">WorkerExecCtx</a> to replay per-batch structural commands in deterministic order. </p>
+</div><hr/>The documentation for this struct was generated from the following file:<ul>
+<li>/home/runner/work/gaia-ecs/gaia-ecs/include/gaia/ecs/<a class="el" href="command__buffer__fwd_8h_source.html">command_buffer_fwd.h</a></li>
 </ul>
 </div><!-- contents -->
 </div><!-- doc-content -->
@@ -146,7 +148,7 @@ ParallelSlot &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>operato
 <!-- start footer part -->
 <div id="nav-path" class="navpath"><!-- id is needed for treeview function! -->
   <ul>
-    <li class="navelem"><a href="namespacegaia.html">gaia</a></li><li class="navelem"><a href="namespacegaia_1_1ecs.html">ecs</a></li><li class="navelem"><a href="namespacegaia_1_1ecs_1_1detail.html">detail</a></li><li class="navelem"><a href="classgaia_1_1ecs_1_1detail_1_1QueryImpl.html">QueryImpl</a></li><li class="navelem"><a href="classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelSlot.html">ParallelSlot</a></li>
+    <li class="navelem"><a href="namespacegaia.html">gaia</a></li><li class="navelem"><a href="namespacegaia_1_1ecs.html">ecs</a></li><li class="navelem"><a href="structgaia_1_1ecs_1_1CommandBufferSlice.html">CommandBufferSlice</a></li>
     <li class="footer">Generated by <a href="https://www.doxygen.org/index.html"><img class="footer" src="doxygen.svg" width="104" height="31" alt="doxygen"/></a> 1.15.0 </li>
   </ul>
 </div>

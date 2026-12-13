@@ -138,6 +138,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>submit</b> ()</td></t
 <tr class="memdesc:a094e0dd1dc56c2359dc1a5d47d769ef4"><td class="mdescLeft">&#160;</td><td class="mdescRight">Submits the added work if it has not been submitted yet. <br /></td></tr>
 <tr class="memitem:ad14123d95c330812d0970ba3fd4d8342" id="r_ad14123d95c330812d0970ba3fd4d8342"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad14123d95c330812d0970ba3fd4d8342">dep</a> (const SchedJob &amp;jobFirst)</td></tr>
 <tr class="memdesc:ad14123d95c330812d0970ba3fd4d8342"><td class="mdescLeft">&#160;</td><td class="mdescRight">Adds a dependency edge so this job runs after <em class="arg">jobFirst</em>.  <br /></td></tr>
+<tr class="memitem:aade1b9061bec550baf900dc2a11c16bc" id="r_aade1b9061bec550baf900dc2a11c16bc"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aade1b9061bec550baf900dc2a11c16bc">done</a> () const</td></tr>
+<tr class="memdesc:aade1b9061bec550baf900dc2a11c16bc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Non-blocking completion check for submitted work.  <br /></td></tr>
 <tr class="memitem:aa37279899a4c5c2865ad03beb8fd23ee" id="r_aa37279899a4c5c2865ad03beb8fd23ee"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa37279899a4c5c2865ad03beb8fd23ee">wait</a> ()</td></tr>
 <tr class="memdesc:aa37279899a4c5c2865ad03beb8fd23ee"><td class="mdescLeft">&#160;</td><td class="mdescRight">Waits for submitted work to complete.  <br /></td></tr>
 <tr class="memitem:a8385b98c625b10ad5c84651b1fedbc6b" id="r_a8385b98c625b10ad5c84651b1fedbc6b"><td class="memItemLeft" align="right" valign="top"><a id="a8385b98c625b10ad5c84651b1fedbc6b" name="a8385b98c625b10ad5c84651b1fedbc6b"></a>
@@ -271,6 +273,35 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>del</b> ()</td></tr>
 <dl class="section see"><dt>See also</dt><dd><a class="el" href="namespacegaia_1_1ecs.html#a9dbb8e1ab69afdf370324fa51b34104d" title="Adds a scheduler dependency edge.">sched_dep()</a> </dd>
 <dd>
 <a class="el" href="classgaia_1_1mt_1_1ThreadPool.html#a684585cca8c1be78e730e8681db6b34e" title="Makes jobSecond depend on jobFirst. This means jobSecond will not run until jobFirst finishes.">mt::ThreadPool::dep()</a> </dd></dl>
+
+</div>
+</div>
+<a id="aade1b9061bec550baf900dc2a11c16bc" name="aade1b9061bec550baf900dc2a11c16bc"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aade1b9061bec550baf900dc2a11c16bc">&#9670;&#160;</a></span>done()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool gaia::ecs::SchedJob::done </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Non-blocking completion check for submitted work. </p>
+<dl class="section return"><dt>Returns</dt><dd>True if the job is already waited, invalid, or the scheduler reports completion; false otherwise. </dd></dl>
+<dl class="section see"><dt>See also</dt><dd><a class="el" href="namespacegaia_1_1ecs.html#afbd857543f2b4ae5bb30947541092410" title="Checks whether the submitted work referenced by token has completed without blocking.">sched_done()</a> </dd></dl>
 
 </div>
 </div>
