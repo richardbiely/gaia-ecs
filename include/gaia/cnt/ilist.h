@@ -1286,6 +1286,51 @@ namespace gaia {
 				add_free(ilist_handle_traits<TItemHandle>::make(index, generation, TItemHandle{}), nextFreeIdx);
 			}
 
+			//! Truncates the list to \a newSize live slots, destroying all slots at or above \a newSize
+			//! and resetting the implicit free-list.
+			//! \param newSize Number of leading live slots to retain.
+			void truncate(size_type newSize) {
+				GAIA_ASSERT(newSize <= m_size);
+#if GAIA_ASSERT_ENABLED
+				GAIA_FOR(newSize) GAIA_ASSERT(has(i));
+#endif
+
+				if (newSize == m_size) {
+					m_nextFreeIdx = (size_type)-1;
+					m_freeItems = 0;
+					return;
+				}
+
+				for (size_type index = newSize; index < m_size; ++index) {
+					auto* pPage = try_page(index);
+					if (pPage == nullptr)
+						continue;
+					const auto slot = slot_index(index);
+					if (pPage->aliveMask.test(slot))
+						pPage->destroy(slot);
+					pPage->handles[slot] = TItemHandle{};
+					pPage->nextFree[slot] = TItemHandle::IdMask;
+				}
+
+				const auto keepPages = page_count_for_slots(newSize);
+				const auto pageCnt = page_table_size();
+				for (size_type p = keepPages; p < pageCnt; ++p) {
+					auto*& pPage = page_slot(p);
+					if (pPage != nullptr) {
+						delete pPage;
+						pPage = nullptr;
+					}
+				}
+				if constexpr (!FixedPageTable) {
+					if (keepPages < (size_type)m_pages.size())
+						m_pages.resize(keepPages);
+				}
+
+				m_size = newSize;
+				m_nextFreeIdx = (size_type)-1;
+				m_freeItems = 0;
+			}
+
 			//! Allocates a new item in the list.
 			//! \param ctx Creation context forwarded to TListItem::create().
 			//! \return Handle of the allocated item.

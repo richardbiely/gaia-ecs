@@ -14854,6 +14854,51 @@ namespace gaia {
 				add_free(ilist_handle_traits<TItemHandle>::make(index, generation, TItemHandle{}), nextFreeIdx);
 			}
 
+			//! Truncates the list to \a newSize live slots, destroying all slots at or above \a newSize
+			//! and resetting the implicit free-list.
+			//! \param newSize Number of leading live slots to retain.
+			void truncate(size_type newSize) {
+				GAIA_ASSERT(newSize <= m_size);
+#if GAIA_ASSERT_ENABLED
+				GAIA_FOR(newSize) GAIA_ASSERT(has(i));
+#endif
+
+				if (newSize == m_size) {
+					m_nextFreeIdx = (size_type)-1;
+					m_freeItems = 0;
+					return;
+				}
+
+				for (size_type index = newSize; index < m_size; ++index) {
+					auto* pPage = try_page(index);
+					if (pPage == nullptr)
+						continue;
+					const auto slot = slot_index(index);
+					if (pPage->aliveMask.test(slot))
+						pPage->destroy(slot);
+					pPage->handles[slot] = TItemHandle{};
+					pPage->nextFree[slot] = TItemHandle::IdMask;
+				}
+
+				const auto keepPages = page_count_for_slots(newSize);
+				const auto pageCnt = page_table_size();
+				for (size_type p = keepPages; p < pageCnt; ++p) {
+					auto*& pPage = page_slot(p);
+					if (pPage != nullptr) {
+						delete pPage;
+						pPage = nullptr;
+					}
+				}
+				if constexpr (!FixedPageTable) {
+					if (keepPages < (size_type)m_pages.size())
+						m_pages.resize(keepPages);
+				}
+
+				m_size = newSize;
+				m_nextFreeIdx = (size_type)-1;
+				m_freeItems = 0;
+			}
+
 			//! Allocates a new item in the list.
 			//! \param ctx Creation context forwarded to TListItem::create().
 			//! \return Handle of the allocated item.
@@ -38842,6 +38887,34 @@ namespace gaia {
 				return true;
 			}
 
+			//! Source chunk and row reference used when moving a single row across chunks.
+			struct ChunkRowRef {
+				Chunk* pChunk = nullptr;
+				uint16_t row = 0;
+			};
+
+			//! Move-constructs all table-stored component columns from \a src into \a dstRow.
+			//! \param src Source chunk and row.
+			//! \param dstRow Destination row inside this chunk.
+			void move_row_from(const ChunkRowRef& src, uint16_t dstRow) {
+				GAIA_ASSERT(src.pChunk != nullptr);
+				GAIA_ASSERT(src.row < src.pChunk->size());
+				GAIA_ASSERT(dstRow < m_header.capacity);
+
+				auto dstRecs = comp_rec_view();
+				auto srcRecs = src.pChunk->comp_rec_view();
+				GAIA_ASSERT(dstRecs.size() == srcRecs.size());
+
+				GAIA_FOR(m_header.cntEntities) {
+					const auto& dstRec = dstRecs[i];
+					if (!component_uses_table_storage(dstRec.comp) || dstRec.pItem == nullptr)
+						continue;
+
+					dstRec.pItem->ctor_move(
+							dstRec.pData, srcRecs[i].pData, dstRow, src.row, m_header.capacity, src.pChunk->capacity());
+				}
+			}
+
 			//! Remove the last entity from a chunk.
 			//! If as a result the chunk becomes empty it is scheduled for deletion.
 			void remove_last_entity() {
@@ -40849,6 +40922,19 @@ namespace gaia {
 				}
 			}
 
+			//! Allocates and initializes a chunk matching this archetype's shape.
+			//! \param chunkIdx Chunk index assigned to the new chunk.
+			//! \return Newly created chunk.
+			GAIA_NODISCARD Chunk* create_chunk(uint32_t chunkIdx) const {
+				auto* pChunk = Chunk::create(
+						m_world, m_cc, chunkIdx, //
+						m_shape.properties.capacity, m_shape.properties.cntEntities, //
+						m_shape.properties.chunkDataBytes, //
+						m_worldVersion, m_shape.dataOffsets, m_shape.ids, m_shape.compItems, m_shape.compOffs);
+				pChunk->set_base_index(m_pBaseIndex);
+				return pChunk;
+			}
+
 			//! Deserializes the archetype, recreating missing chunks from the shape description
 			//! without overwriting this archetype's target world list index.
 			//! \param s serializer to read from.
@@ -40892,12 +40978,7 @@ namespace gaia {
 					auto* pChunk = m_storage.chunks[chunkIdx];
 					// If the chunk doesn't exist it means it's not a part of the initial setup.
 					if (pChunk == nullptr) {
-						pChunk = Chunk::create(
-								m_world, m_cc, chunkIdx, //
-								m_shape.properties.capacity, m_shape.properties.cntEntities, //
-								m_shape.properties.chunkDataBytes, //
-								m_worldVersion, m_shape.dataOffsets, m_shape.ids, m_shape.compItems, m_shape.compOffs);
-						pChunk->set_base_index(m_pBaseIndex);
+						pChunk = create_chunk(chunkIdx);
 						m_storage.chunks[chunkIdx] = pChunk;
 					}
 
@@ -41128,12 +41209,7 @@ namespace gaia {
 				GAIA_ASSERT(chunkCnt < UINT32_MAX);
 
 				// No free space found anywhere. Let's create a new chunk.
-				auto* pChunk = Chunk::create(
-						m_world, m_cc, chunkCnt, //
-						m_shape.properties.capacity, m_shape.properties.cntEntities, //
-						m_shape.properties.chunkDataBytes, //
-						m_worldVersion, m_shape.dataOffsets, m_shape.ids, m_shape.compItems, m_shape.compOffs);
-				pChunk->set_base_index(m_pBaseIndex);
+				auto* pChunk = create_chunk(chunkCnt);
 
 				m_storage.firstFreeChunkIdx = m_storage.chunks.size();
 				m_storage.chunks.push_back(pChunk);
@@ -56174,6 +56250,20 @@ namespace gaia {
 
 					pInfo->invalidate_sort();
 				}
+			}
+
+			//! Invalidates every live cached query so its matches and sort order rebuild on next use.
+			void invalidate_all() {
+				if (m_queryArr.empty())
+					return;
+
+				m_syncDirty = true;
+				for (auto& info: m_queryArr) {
+					if (info.refs() == 0)
+						continue;
+					info.invalidate(QueryInfo::InvalidationKind::All);
+				}
+				invalidate_sorted_queries();
 			}
 
 			//! Reconciles the reverse archetype index for \a queryInfo with its current result archetypes.
@@ -80755,6 +80845,7 @@ namespace gaia {
 					m_relationCachesPopulated = false;
 					m_hasOnDeleteTargetPolicy = false;
 					m_hasCantCombinePolicy = false;
+					m_hasRequiresPolicy = false;
 					m_pairLookup.clear();
 					m_nonFragmentingRelationsByRel = {};
 					for (auto& [compKey, store]: m_sparseComponentsByComp) {
@@ -81000,10 +81091,51 @@ namespace gaia {
 			}
 
 		private:
-			static constexpr uint32_t WorldSerializerVersion = 6;
+			static constexpr uint32_t WorldSerializerVersion = 7;
 #if GAIA_JSON_ENABLED
 			static constexpr uint32_t WorldSerializerJSONVersion = 1;
 #endif
+
+			//! Parsed snapshot header values shared across world loading helpers.
+			struct LoadWorldHeader {
+				uint32_t version = 0;
+				uint32_t savedLastCoreComponentId = 0;
+				uint32_t currLastCoreComponentId = 0;
+			};
+
+			//! Deferred location descriptor resolved once all snapshot archetypes are loaded.
+			struct LoadedRecordLocation {
+				uint32_t archetypeIdx = (uint32_t)BadIndex;
+				uint32_t chunkIdx = (uint32_t)BadIndex;
+				uint32_t recordSlot = BadIndex;
+				Entity pairEntity = EntityBad;
+			};
+
+			//! Parsed EntityContainer payload paired with its serialized location indices.
+			struct LoadedEntityRecordPayload {
+				EntityContainer ec{};
+				uint32_t archetypeIdx = (uint32_t)BadIndex;
+				uint32_t chunkIdx = (uint32_t)BadIndex;
+			};
+
+			//! Mapping from serialized archetype list index to the target world archetype.
+			struct SavedArchetypeEntry {
+				Archetype* pArchetype = nullptr;
+				bool preservedMerge = false;
+			};
+
+			//! Returns true when a pair record in the target world belongs to preserved core state not overwritten by load.
+			//! \param header Snapshot header parameters.
+			//! \param pair Pair entity to inspect.
+			//! \return True when \a pair must remain intact across pre-load reset.
+			static bool is_preserved_core_pair_for_load(const LoadWorldHeader& header, Entity pair) {
+				if (!pair.pair())
+					return false;
+				if (pair.id() > header.currLastCoreComponentId || pair.gen() > header.currLastCoreComponentId)
+					return false;
+				return pair == Pair(OnDelete, Error) || pair == Pair(OnDeleteTarget, Delete) ||
+							 pair.id() > header.savedLastCoreComponentId || pair.gen() > header.savedLastCoreComponentId;
+			}
 
 			//! Reads \a len bytes from \a s into \a dst with a trailing NUL terminator without calling data().
 			//! Validates remaining stream bounds when \a s exposes bytes() and fails if reading truncates.
@@ -81050,6 +81182,295 @@ namespace gaia {
 				const auto rel = m_recs.entities.handle(entity.id());
 				const auto tgt = m_recs.entities.handle(entity.gen());
 				m_pairLookup.add_pair(rel, tgt);
+			}
+
+			//! Removes stale non-surviving rows, emptied chunks, and obsolete archetypes before loading a snapshot.
+			//! \param header Snapshot header parameters.
+			void strip_non_core_rows_for_load(const LoadWorldHeader& header) {
+				for (uint32_t archIdx = 0; archIdx < m_archetypes.size();) {
+					auto* pArchetype = m_archetypes[archIdx];
+					for (uint32_t chunkIdx = 0; chunkIdx < pArchetype->chunks().size();) {
+						auto* pChunk = pArchetype->chunks()[chunkIdx];
+						for (uint16_t row = 0; row < pChunk->size();) {
+							const auto e = pChunk->entity_view()[row];
+							const bool keep = (!e.pair() && e.id() <= header.currLastCoreComponentId) ||
+																(e.pair() && is_preserved_core_pair_for_load(header, e));
+							if (keep) {
+								++row;
+								continue;
+							}
+							pArchetype->remove_entity_raw(*pChunk, row, m_recs);
+						}
+
+						if (pChunk->empty()) {
+							pArchetype->del(pChunk);
+							continue;
+						}
+						++chunkIdx;
+					}
+
+					const bool keepArchetype = pArchetype == m_pRootArchetype || pArchetype == m_pEntityArchetype ||
+																		 pArchetype == m_pCompArchetype || !pArchetype->empty();
+					if (keepArchetype) {
+						++archIdx;
+						continue;
+					}
+
+					m_queryCache.remove_archetype_from_queries(pArchetype);
+					del_empty_archetype(pArchetype);
+				}
+			}
+
+			//! Clears pre-existing user state while preserving core entities absent from older snapshots.
+			//! \param header Snapshot header parameters.
+			void reset_state_for_load(const LoadWorldHeader& header) {
+				// Revive any queued chunks/archetypes so dying flags do not survive across load.
+				for (const auto& chunkItem: m_chunksToDel) {
+					if (chunkItem.pChunk != nullptr && !chunkItem.pChunk->dead())
+						chunkItem.pChunk->revive();
+				}
+				m_chunksToDel.clear();
+				for (auto* pArchetype: m_archetypesToDel) {
+					if (pArchetype != nullptr && !pArchetype->dead())
+						pArchetype->revive();
+				}
+				m_archetypesToDel.clear();
+				for (const auto& reqItem: m_reqArchetypesToDel) {
+					if (auto* pArchetype = reqItem.archetype(); pArchetype != nullptr && !pArchetype->dead())
+						pArchetype->revive();
+				}
+				m_reqArchetypesToDel.clear();
+				m_reqEntitiesToDel.clear();
+				m_archetypeRowsToDel.clear();
+				m_entitiesDeleting.clear();
+				m_entitiesDeletingSet.clear();
+#if GAIA_USE_SAFE_ENTITY
+				m_safeEntityDels.clear();
+#endif
+
+				// Clear external per-component / non-fragmenting stores before stripping rows.
+				m_nonFragmentingRelationsByRel.clear();
+				for (auto& [compKey, store]: m_sparseComponentsByComp) {
+					(void)compKey;
+					store.func_clear_store(store.pStore);
+					store.func_del_store(store.pStore);
+				}
+				m_sparseComponentsByComp.clear();
+
+				// Release all owned alias strings and keep only untouched default symbol names for core components.
+				for (auto& aliasPair: m_aliasToEntity) {
+					if (aliasPair.first.owned())
+						mem::mem_free((void*)aliasPair.first.str());
+				}
+				m_aliasToEntity.clear();
+
+				cnt::map<EntityNameLookupKey, Entity> keptNames;
+				for (auto& namePair: m_nameToEntity) {
+					const auto& key = namePair.first;
+					const auto entity = namePair.second;
+					const bool isCoreEntity = !entity.pair() && entity.id() <= header.currLastCoreComponentId;
+					if (!key.owned() && isCoreEntity) {
+						if (const auto* pItem = comp_cache().find(entity); pItem != nullptr) {
+							const auto sym = pItem->symbol_name();
+							if (key.str() == sym.data() && key.len() == sym.size()) {
+								keptNames.try_emplace(EntityNameLookupKey(key.str(), key.len(), 0), entity);
+								continue;
+							}
+						}
+					}
+					if (key.owned())
+						mem::mem_free((void*)key.str());
+				}
+				m_nameToEntity = GAIA_MOV(keptNames);
+				invalidate_scope_path_cache();
+
+				// Strip non-surviving rows while all entity and pair records are still intact for Chunk::remove_entity.
+				strip_non_core_rows_for_load(header);
+
+				// Ensure surviving core entities have clean EntityDesc pointers matching keptNames.
+				for (uint32_t coreId = 0; coreId <= header.currLastCoreComponentId; ++coreId) {
+					const auto& coreEc = m_recs.entities[coreId];
+					if (coreEc.pChunk == nullptr)
+						continue;
+					const auto compIdx = core::get_index(coreEc.pChunk->ids_view(), GAIA_ID(EntityDesc));
+					if (compIdx == BadIndex)
+						continue;
+					auto* pDesc = reinterpret_cast<EntityDesc*>(coreEc.pChunk->comp_ptr_mut(compIdx, coreEc.row));
+					pDesc->alias = nullptr;
+					pDesc->alias_len = 0;
+					if (const auto* pItem = comp_cache().find(EntityContainer::handle(coreEc)); pItem != nullptr) {
+						const auto sym = pItem->symbol_name();
+						pDesc->name = sym.data();
+						pDesc->name_len = sym.size();
+					}
+				}
+
+				// Erase non-preserved pair records and invalidate weak handles pointing to them.
+				cnt::darray<Entity> pairsToErase;
+				for (auto it = m_recs.pair_record_begin(); it != m_recs.pair_record_end(); ++it) {
+					const Entity pairEntity = it->first.entity();
+					if (is_preserved_core_pair_for_load(header, pairEntity))
+						continue;
+					invalidate_weak_entities(it->second);
+					pairsToErase.push_back(pairEntity);
+				}
+				for (const Entity pairEntity: pairsToErase) {
+					EntityContainer removed{};
+					m_recs.pair_record_remove(pairEntity, removed);
+				}
+				m_pairLookup.clear();
+
+				// Truncate stale user records while leaving core records 0..currLastCoreComponentId intact.
+#if GAIA_USE_WEAK_ENTITY
+				const auto prevEntityRecsSize = (uint32_t)m_recs.entities.size();
+				for (uint32_t recIdx = header.currLastCoreComponentId + 1; recIdx < prevEntityRecsSize; ++recIdx) {
+					if (m_recs.entities.has(recIdx))
+						invalidate_weak_entities(m_recs.entities[recIdx]);
+				}
+#endif
+				m_recs.entities.truncate(header.currLastCoreComponentId + 1);
+
+				// Clear traversal/version caches, policy flags, and cached queries.
+				m_entityToAsRelations.clear();
+				m_entityToAsRelationsTravCache.clear();
+				m_entityToAsTargets.clear();
+				m_entityToAsTargetsTravCache.clear();
+				m_componentBases.clear();
+				m_inheritable.clear();
+				m_targetsTravCache.clear();
+				m_srcBfsTravCache.clear();
+				m_depthOrderCache.clear();
+				m_sourcesAllCache.clear();
+				m_targetsAllCache.clear();
+				m_relationCachesPopulated = false;
+				m_relationVersions.clear();
+				m_lastRelationVersionRelation = EntityBad;
+				m_pLastRelationVersion = nullptr;
+				m_srcEntityVersions.clear();
+				m_hasOnDeleteTargetPolicy = false;
+				m_hasCantCombinePolicy = false;
+				m_hasRequiresPolicy = false;
+				m_queryCache.invalidate_all();
+#if GAIA_ASSERT_ENABLED
+				++m_structuralEpoch;
+#endif
+			}
+
+			//! Loads an archetype's serialized chunks by appending snapshot entities alongside surviving new core rows.
+			//! \param archetype Target archetype already holding surviving core entities or pairs.
+			//! \param s Source serializer positioned at the start of Archetype::save output.
+			//! \param header Snapshot header parameters.
+			//! \param[out] outSavedListIdx Receives the serialized archetype list index read from \a s.
+			//! \return True when all chunks loaded cleanly within bounds.
+			bool load_archetype_preserving_core(
+					Archetype& archetype, ser::serializer& s, const LoadWorldHeader& header, uint32_t& outSavedListIdx) {
+				uint32_t savedFirstFreeChunkIdx = 0;
+				outSavedListIdx = BadIndex;
+				uint32_t chunkCnt = 0;
+				s.load(savedFirstFreeChunkIdx);
+				(void)savedFirstFreeChunkIdx;
+				s.load(outSavedListIdx);
+				s.load(chunkCnt);
+				if (s.failed())
+					return false;
+
+				if (s.has_bytes()) {
+					const auto totalBytes = (uint64_t)s.bytes();
+					const auto pos = (uint64_t)s.tell();
+					const auto remaining = pos <= totalBytes ? totalBytes - pos : 0ULL;
+					if ((uint64_t)chunkCnt > remaining / sizeof(uint32_t)) {
+						s.fail();
+						return false;
+					}
+				}
+
+				GAIA_FOR(chunkCnt) {
+					uint32_t chunkIdx = 0;
+					s.load(chunkIdx);
+					if (s.failed() || chunkIdx >= chunkCnt) {
+						s.fail();
+						return false;
+					}
+
+					auto* pTempChunk = archetype.create_chunk(0);
+					if (!pTempChunk->load(s)) {
+						Chunk::free(pTempChunk);
+						return false;
+					}
+
+					const uint16_t rowCnt = pTempChunk->size();
+					for (uint16_t r = 0; r < rowCnt; ++r) {
+						const Entity chunkEntity = pTempChunk->entity_view()[r];
+						EntityContainer* pEc = nullptr;
+						if (chunkEntity.pair()) {
+							pEc = m_recs.pair_record_find(chunkEntity);
+							if (pEc == nullptr)
+								continue;
+							if (pEc->pChunk != nullptr && pEc->pArchetype != nullptr)
+								continue;
+						} else {
+							if (chunkEntity.id() > header.savedLastCoreComponentId &&
+									chunkEntity.id() <= header.currLastCoreComponentId)
+								continue;
+							if (chunkEntity.id() >= m_recs.entities.size()) {
+								Chunk::free(pTempChunk);
+								s.fail();
+								return false;
+							}
+							pEc = &m_recs.entities[chunkEntity.id()];
+							if (chunkEntity.id() <= header.savedLastCoreComponentId && pEc->pChunk != nullptr &&
+									pEc->pArchetype != nullptr) {
+								if (pEc->pArchetype == &archetype) {
+									if (pEc->pChunk->enabled(pEc->row) != pTempChunk->enabled(r))
+										archetype.enable_entity(pEc->pChunk, pEc->row, pTempChunk->enabled(r), m_recs);
+									continue;
+								}
+								auto* pOldArchetype = pEc->pArchetype;
+								auto* pOldChunk = pEc->pChunk;
+								pOldArchetype->remove_entity_raw(*pOldChunk, pEc->row, m_recs);
+								if (pOldChunk->empty())
+									pOldArchetype->del(pOldChunk);
+							}
+						}
+
+						auto* pDstChunk = archetype.foc_free_chunk();
+						pEc->flags &= (EntityContainerFlagsType)(~(EntityContainerFlagsType)EntityContainerFlags::Load);
+						store_entity(*pEc, chunkEntity, &archetype, pDstChunk);
+						pDstChunk->update_versions();
+						archetype.try_update_free_chunk_idx();
+						pDstChunk->move_row_from({pTempChunk, r}, pEc->row);
+						if (!pTempChunk->enabled(r))
+							archetype.enable_entity(pDstChunk, pEc->row, false, m_recs);
+					}
+
+					Chunk::free(pTempChunk);
+				}
+
+				return true;
+			}
+
+			//! Clears unowned EntityDesc string pointers after an early failure mid-load so later reads stay safe.
+			void reset_stale_entity_descs(const LoadWorldHeader& header) {
+				for (auto* pArchetype: m_archetypes) {
+					for (auto* pChunk: pArchetype->chunks()) {
+						const auto compIdx = core::get_index(pChunk->ids_view(), GAIA_ID(EntityDesc));
+						if (compIdx == BadIndex)
+							continue;
+						const auto ev = pChunk->entity_view();
+						const uint16_t rowCnt = (uint16_t)ev.size();
+						GAIA_FOR_(rowCnt, rowIdx) {
+							const auto chunkEntity = ev[rowIdx];
+							if (!chunkEntity.pair() && chunkEntity.id() > header.savedLastCoreComponentId &&
+									chunkEntity.id() <= header.currLastCoreComponentId)
+								continue;
+							auto* pDesc = reinterpret_cast<EntityDesc*>(pChunk->comp_ptr_mut(compIdx, rowIdx));
+							pDesc->name = nullptr;
+							pDesc->name_len = 0;
+							pDesc->alias = nullptr;
+							pDesc->alias_len = 0;
+						}
+					}
+				}
 			}
 
 			//! Serializes the non-core component layout required to interpret chunk payloads.
@@ -81239,17 +81660,18 @@ namespace gaia {
 				return true;
 			}
 
-			//! Resolves the archetype and chunk indices load() stored in a loaded record's pointers.
+			//! Resolves the target archetype and chunk location for a loaded entity or pair record.
 			//! A record saved without a location belongs to a deleted entity, whose deletion is queued again.
 			//! \param ec Loaded record.
-			//! \param entity Entity or pair the record belongs to.
+			//! \param loc Deferred location descriptor recorded during stream parsing.
 			//! \param savedArchetypes Mapping from serialized archetype list index to target world archetype.
 			//! \return True when the encoded archetype, chunk, and row indices are valid.
-			bool
-			load_record_location(EntityContainer& ec, Entity entity, const cnt::map<uint32_t, Archetype*>& savedArchetypes) {
-				const auto archetypeIdx = (uint32_t)((uintptr_t)ec.pArchetype); // Decode the archetype idx
-				const auto chunkIdx = (uint32_t)((uintptr_t)ec.pChunk); // Decode the chunk idx
-				if (archetypeIdx == (uint32_t)BadIndex) {
+			bool apply_loaded_record_location(
+					EntityContainer& ec, const LoadedRecordLocation& loc,
+					const cnt::map<uint32_t, SavedArchetypeEntry>& savedArchetypes) {
+				ec.flags &= (EntityContainerFlagsType)(~(EntityContainerFlagsType)EntityContainerFlags::Load);
+				const Entity entity = loc.pairEntity != EntityBad ? loc.pairEntity : EntityContainer::handle(ec);
+				if (loc.archetypeIdx == (uint32_t)BadIndex) {
 					ec.pArchetype = nullptr;
 					ec.pChunk = nullptr;
 					ec.pEntity = nullptr;
@@ -81257,13 +81679,17 @@ namespace gaia {
 					return true;
 				}
 
-				const auto it = savedArchetypes.find(archetypeIdx);
+				const auto it = savedArchetypes.find(loc.archetypeIdx);
 				if (it == savedArchetypes.end())
 					return false;
-				auto* pArchetype = it->second;
-				if (pArchetype == nullptr || chunkIdx >= (uint32_t)pArchetype->chunks().size())
+				const auto& entry = it->second;
+				if (entry.preservedMerge)
+					return true;
+
+				auto* pArchetype = entry.pArchetype;
+				if (pArchetype == nullptr || loc.chunkIdx >= (uint32_t)pArchetype->chunks().size())
 					return false;
-				auto* pChunk = pArchetype->chunks()[chunkIdx];
+				auto* pChunk = pArchetype->chunks()[loc.chunkIdx];
 				if (pChunk == nullptr || ec.row >= pChunk->size())
 					return false;
 
@@ -81319,9 +81745,10 @@ namespace gaia {
 					};
 
 					const auto recEntities = (uint32_t)m_recs.entities.size();
-					const auto newEntities = recEntities - lastCoreComponentId;
+					const auto firstUserEntityId = lastCoreComponentId + 1;
+					const auto newEntities = recEntities > firstUserEntityId ? recEntities - firstUserEntityId : 0;
 					s.save(newEntities);
-					GAIA_FOR2(lastCoreComponentId, recEntities) {
+					GAIA_FOR2(firstUserEntityId, recEntities) {
 						const bool isAlive = m_recs.entities.has(i);
 						s.save(isAlive);
 						if (isAlive)
@@ -81369,6 +81796,8 @@ namespace gaia {
 							s.save(e);
 
 						pArchetype->save(s);
+						const bool reqDel = pArchetype->is_req_del();
+						s.save(reqDel);
 					}
 
 					s.save(m_worldVersion);
@@ -81417,20 +81846,29 @@ namespace gaia {
 					s.save((uint32_t)m_nameToEntity.size());
 					for (const auto& pair: m_nameToEntity) {
 						s.save(pair.second);
-						const bool isOwnedStr = pair.first.owned();
-						s.save(isOwnedStr);
 
-						// For owner string we copy the entire string into the buffer
-						if (isOwnedStr) {
+						uint8_t nameStorageKind = 0; // non-owned user pointer (name_raw)
+						if (pair.first.owned()) {
+							nameStorageKind = 1;
+						} else if (pair.second.comp()) {
+							if (const auto* pItem = comp_cache().find(pair.second); pItem != nullptr) {
+								const auto symbol = pItem->symbol_name();
+								if (pair.first.str() == symbol.data() && pair.first.len() == symbol.size())
+									nameStorageKind = 2;
+							}
+						}
+						s.save(nameStorageKind);
+
+						// Owned strings copy their raw bytes into the stream.
+						if (nameStorageKind == 1) {
 							const auto* str = pair.first.str();
 							const uint32_t len = pair.first.len();
 							s.save(len);
-							s.save_raw(str, len, ser::serialization_type_id::c8);
+							if (len > 0)
+								s.save_raw(str, len, ser::serialization_type_id::c8);
 						}
-						// Non-owned strings will only store the pointer.
-						// However, if it is a component, we do not store anything at all because we can reconstruct
-						// the name from our component cache.
-						else if (!pair.second.comp()) {
+						// User non-owned strings (name_raw), even on component entities, preserve pointer + length.
+						else if (nameStorageKind == 0) {
 							const auto* str = pair.first.str();
 							const uint32_t len = pair.first.len();
 							s.save(len);
@@ -81613,10 +82051,18 @@ namespace gaia {
 					s.fail();
 					return false;
 				}
+				LoadWorldHeader header;
+				header.version = version;
+				header.savedLastCoreComponentId = lastCoreComponentId;
+				header.currLastCoreComponentId = currLastCoreComponentId;
+
 				if (version >= 6 && !validate_component_layout(s, lastCoreComponentId, currLastCoreComponentId)) {
 					s.fail();
 					return false;
 				}
+
+				// Validation succeeded. Clear stale user state before deserializing records and archetypes.
+				reset_state_for_load(header);
 
 				auto remainingBytes = [&]() -> uint64_t {
 					if (!s.has_bytes())
@@ -81645,6 +82091,7 @@ namespace gaia {
 							ec.pEntity = nullptr;
 						}
 					}
+					reset_stale_entity_descs(header);
 					return false;
 				};
 
@@ -81657,9 +82104,12 @@ namespace gaia {
 					return detail::remap_loaded_entity_id(id, lastCoreComponentId, currLastCoreComponentId);
 				};
 
+				cnt::darray<LoadedRecordLocation> loadedLocations;
+
 				// Entities
 				{
-					auto loadEntityContainer = [&](EntityContainer& ec) -> bool {
+					auto loadEntityPayload = [&](LoadedEntityRecordPayload& payload) -> bool {
+						auto& ec = payload.ec;
 						s.load(ec.idx);
 						s.load(ec.dataRaw);
 						s.load(ec.row);
@@ -81686,14 +82136,11 @@ namespace gaia {
 						if (!s.failed() && ec.unused != 0)
 							return false;
 #endif
-						// Store the archetype idx inside the pointer. We will decode this once archetypes are created.
-						uint32_t archetypeIdx = 0;
-						s.load(archetypeIdx);
-						ec.pArchetype = (Archetype*)((uintptr_t)archetypeIdx);
-						// Store the chunk idx inside the pointer. We will decode this once chunks are created.
-						uint32_t chunkIdx = 0;
-						s.load(chunkIdx);
-						ec.pChunk = (Chunk*)((uintptr_t)chunkIdx);
+						s.load(payload.archetypeIdx);
+						s.load(payload.chunkIdx);
+						ec.pArchetype = nullptr;
+						ec.pChunk = nullptr;
+						ec.pEntity = nullptr;
 						return !s.failed();
 					};
 
@@ -81702,6 +82149,8 @@ namespace gaia {
 					if (s.failed() || (s.has_bytes() && (uint64_t)newEntities > remainingBytes()))
 						return failLoad();
 
+					loadedLocations.reserve(newEntities);
+					const uint32_t baseSavedEntityId = version >= 7 ? (lastCoreComponentId + 1) : lastCoreComponentId;
 					GAIA_FOR(newEntities) {
 						bool isAlive = false;
 						s.load(isAlive);
@@ -81709,10 +82158,22 @@ namespace gaia {
 							return failLoad();
 
 						if (isAlive) {
-							EntityContainer ec{};
-							if (!loadEntityContainer(ec))
+							LoadedEntityRecordPayload payload{};
+							if (!loadEntityPayload(payload))
 								return failLoad();
-							m_recs.entities.add_live(GAIA_MOV(ec));
+							if (version < 7 && payload.ec.idx <= lastCoreComponentId) {
+								auto& coreEc = m_recs.entities[payload.ec.idx];
+								coreEc.flags = (EntityContainerFlagsType)(payload.ec.flags &
+																													(~(EntityContainerFlagsType)EntityContainerFlags::Load));
+								continue;
+							}
+							const uint32_t slot = payload.ec.idx;
+							m_recs.entities.add_live(GAIA_MOV(payload.ec));
+							LoadedRecordLocation loc;
+							loc.archetypeIdx = payload.archetypeIdx;
+							loc.chunkIdx = payload.chunkIdx;
+							loc.recordSlot = slot;
+							loadedLocations.push_back(loc);
 						} else {
 							Identifier id = IdentifierBad;
 							uint32_t nextFreeIdx = Entity::IdMask;
@@ -81724,9 +82185,10 @@ namespace gaia {
 							auto entity = Entity(id);
 							entity = detail::remap_loaded_entity(entity, lastCoreComponentId, currLastCoreComponentId);
 							nextFreeIdx = remapLoadedEntityId(nextFreeIdx);
-							if (entity.id() != remapLoadedEntityId(lastCoreComponentId + i))
+							if (entity.id() != remapLoadedEntityId(baseSavedEntityId + i))
 								return failLoad();
-							m_recs.entities.add_free(entity, nextFreeIdx);
+							if (entity.id() > currLastCoreComponentId)
+								m_recs.entities.add_free(entity, nextFreeIdx);
 						}
 					}
 
@@ -81736,9 +82198,10 @@ namespace gaia {
 						return failLoad();
 
 					GAIA_FOR(pairsCnt) {
-						EntityContainer ec{};
-						if (!loadEntityContainer(ec))
+						LoadedEntityRecordPayload payload{};
+						if (!loadEntityPayload(payload))
 							return failLoad();
+						auto& ec = payload.ec;
 						if (ec.idx >= m_recs.entities.size() || ec.data.gen >= m_recs.entities.size())
 							return failLoad();
 
@@ -81748,6 +82211,11 @@ namespace gaia {
 						const bool added = m_recs.pair_record_try_add(pair, GAIA_MOV(ec));
 						if (!added)
 							return failLoad();
+						LoadedRecordLocation loc;
+						loc.archetypeIdx = payload.archetypeIdx;
+						loc.chunkIdx = payload.chunkIdx;
+						loc.pairEntity = pair;
+						loadedLocations.push_back(loc);
 					}
 
 					s.load(m_recs.entities.m_nextFreeIdx);
@@ -81757,7 +82225,7 @@ namespace gaia {
 						return failLoad();
 				}
 
-				cnt::map<uint32_t, Archetype*> savedArchetypes;
+				cnt::map<uint32_t, SavedArchetypeEntry> savedArchetypes;
 
 				// World
 				{
@@ -81795,18 +82263,74 @@ namespace gaia {
 							pArchetype = create_archetype({&ids[0], idsSize});
 							pArchetype->set_hashes({hashLookup});
 
-							// No need to do anything with the archetype graph. It will build itself naturally.
-							// pArchetype->build_graph_edges(pArchetypeRight, entity);
-
 							// Register the archetype in the world
 							reg_archetype(pArchetype);
 						}
 
-						// Load archetype data
+						const bool preserveMerge = currLastCoreComponentId > lastCoreComponentId && !pArchetype->empty();
 						uint32_t savedListIdx = BadIndex;
-						if (!pArchetype->load(s, savedListIdx))
+						const bool archLoaded = preserveMerge ? load_archetype_preserving_core(*pArchetype, s, header, savedListIdx)
+																									: pArchetype->load(s, savedListIdx);
+						if (!archLoaded)
 							return failLoad();
-						savedArchetypes[savedListIdx] = pArchetype;
+
+						SavedArchetypeEntry mapEntry;
+						mapEntry.pArchetype = pArchetype;
+						mapEntry.preservedMerge = preserveMerge;
+						savedArchetypes[savedListIdx] = mapEntry;
+
+						if (!preserveMerge) {
+							for (auto* pChunk: pArchetype->chunks()) {
+								const auto ev = pChunk->entity_view();
+								const uint16_t rowCnt = (uint16_t)ev.size();
+								GAIA_FOR_(rowCnt, rowIdx) {
+									const Entity chunkEntity = ev[rowIdx];
+									if (chunkEntity.pair() || chunkEntity.id() > lastCoreComponentId)
+										continue;
+									auto& coreEc = m_recs.entities[chunkEntity.id()];
+									if (coreEc.pArchetype != nullptr && coreEc.pArchetype != pArchetype && coreEc.pChunk != nullptr) {
+										auto* pOldArchetype = coreEc.pArchetype;
+										auto* pOldChunk = coreEc.pChunk;
+										pOldArchetype->remove_entity_raw(*pOldChunk, coreEc.row, m_recs);
+										if (pOldChunk->empty())
+											pOldArchetype->del(pOldChunk);
+									}
+									coreEc.flags &= (EntityContainerFlagsType)(~(EntityContainerFlagsType)EntityContainerFlags::Load);
+									coreEc.pArchetype = pArchetype;
+									coreEc.pChunk = pChunk;
+									coreEc.row = (uint16_t)rowIdx;
+									coreEc.pEntity = &ev[rowIdx];
+									coreEc.data.dis = pChunk->enabled((uint16_t)rowIdx) ? 0 : 1;
+								}
+							}
+						}
+
+						if (version >= 7) {
+							bool reqDel = false;
+							s.load(reqDel);
+							if (s.failed())
+								return failLoad();
+							if (reqDel) {
+								pArchetype->req_del();
+								update_version(m_archetypeDeleteVersion);
+								m_reqArchetypesToDel.insert(ArchetypeLookupKey(pArchetype->lookup_hash(), pArchetype));
+								if (pArchetype->max_lifespan() == 0) {
+									pArchetype->set_max_lifespan(1);
+									try_enqueue_archetype_for_deletion(*pArchetype);
+								} else if (pArchetype->empty()) {
+									try_enqueue_archetype_for_deletion(*pArchetype);
+								}
+							}
+						}
+
+						if (!m_hasRequiresPolicy) {
+							for (const auto archEntity: pArchetype->ids_view()) {
+								if (archEntity.pair() && archEntity.id() == Requires.id()) {
+									m_hasRequiresPolicy = true;
+									break;
+								}
+							}
+						}
 					}
 
 					s.load(m_worldVersion);
@@ -81814,44 +82338,36 @@ namespace gaia {
 						return failLoad();
 				}
 
-				if (version >= 5 && !load_sparse_component_stores(s))
-					return failLoad();
-
-				// Update entity records.
-				// We previously encoded the archetype id into refCnt.
-				// Now we need to convert it back to the pointer.
-				{
-					for (auto& ec: m_recs.entities) {
-						if ((ec.flags & EntityContainerFlags::Load) == 0)
-							continue;
-						ec.flags &= (EntityContainerFlagsType)(~(
-								EntityContainerFlagsType)EntityContainerFlags::Load); // Clear the load flag
-
-						if (!load_record_location(ec, EntityContainer::handle(ec), savedArchetypes))
+				// Resolve entity and pair record locations before loading sparse stores so any failure
+				// never leaves integer-cast indices or Load flags inside m_recs.
+				for (const auto& loc: loadedLocations) {
+					if (loc.pairEntity != EntityBad) {
+						auto* pEc = m_recs.pair_record_find(loc.pairEntity);
+						if (pEc == nullptr || !apply_loaded_record_location(*pEc, loc, savedArchetypes))
 							return failLoad();
-					}
-
-					for (auto it = m_recs.pair_record_begin(); it != m_recs.pair_record_end(); ++it) {
-						auto& pair = *it;
-						auto& ec = pair.second;
-
-						// Core pairs remain in-world during load and were not serialized into the stream.
-						if ((ec.flags & EntityContainerFlags::Load) == 0)
-							continue;
-
-						ec.flags &= (EntityContainerFlagsType)(~(
-								EntityContainerFlagsType)EntityContainerFlags::Load); // Clear the load flag
-
-						if (!load_record_location(ec, pair.first.entity(), savedArchetypes))
+					} else {
+						if (loc.recordSlot >= m_recs.entities.size() ||
+								!apply_loaded_record_location(m_recs.entities[loc.recordSlot], loc, savedArchetypes))
 							return failLoad();
 					}
 				}
 
+				// Rebuild pair lookup and global policy flags across all stored entities and pairs.
 				m_pairLookup.clear();
-				for (auto it = m_recs.pair_record_begin(); it != m_recs.pair_record_end(); ++it)
-					add_pair_lookup_from_record(it->first.entity());
+				for (auto it = m_recs.pair_record_begin(); it != m_recs.pair_record_end(); ++it) {
+					const Entity pairEntity = it->first.entity();
+					add_pair_lookup_from_record(pairEntity);
+					if (pairEntity.id() == Requires.id())
+						m_hasRequiresPolicy = true;
+				}
 
 				for (const auto& ec: m_recs.entities) {
+					if ((ec.flags & EntityContainerFlags::HasCantCombine) != 0)
+						m_hasCantCombinePolicy = true;
+					if ((ec.flags & (EntityContainerFlags::OnDeleteTarget_Delete | EntityContainerFlags::OnDeleteTarget_Remove |
+													 EntityContainerFlags::OnDeleteTarget_Error)) != 0) {
+						m_hasOnDeleteTargetPolicy = true;
+					}
 					if (ec.idx >= m_recs.entities.size() || m_recs.entities.handle(ec.idx) != EntityContainer::handle(ec))
 						return failLoad();
 					// Deleted entities waiting for their record to be freed have no storage
@@ -81867,6 +82383,16 @@ namespace gaia {
 						auto comp = pItem->comp;
 						comp.data.id = pItem->entity.id();
 						sync_component_record(pItem->entity, comp);
+					}
+				}
+
+				if (version >= 5 && !load_sparse_component_stores(s))
+					return failLoad();
+				for (const auto& sparseEntry: m_sparseComponentsByComp) {
+					const auto compEntity = sparseEntry.first.entity();
+					if (compEntity.pair() && compEntity.id() == Requires.id()) {
+						m_hasRequiresPolicy = true;
+						break;
 					}
 				}
 
@@ -81892,6 +82418,8 @@ namespace gaia {
 
 						assign_pair(Pair(relation, target), *m_pEntityArchetype);
 						nonfragmenting_relation_set(source, relation, target);
+						if (relation == Requires)
+							m_hasRequiresPolicy = true;
 					}
 				}
 
@@ -81900,7 +82428,8 @@ namespace gaia {
 
 				// Entity names
 				{
-					m_nameToEntity = {};
+					bool seenEntityDescName = false;
+					bool seenComponentName = false;
 					cnt::darray_ext<char, ComponentCacheItem::MaxNameLength> nameBuf;
 					uint32_t cnt = 0;
 					s.load(cnt);
@@ -81912,6 +82441,10 @@ namespace gaia {
 						s.load(entity);
 						if (s.failed() || entity.pair() || entity.id() >= m_recs.entities.size())
 							return failLoad();
+						if (entity == GAIA_ID(EntityDesc))
+							seenEntityDescName = true;
+						else if (entity == GAIA_ID(Component))
+							seenComponentName = true;
 
 						const auto& ec = m_recs.entities[entity.id()];
 						if (ec.pChunk == nullptr || ec.row >= ec.pChunk->size())
@@ -81922,63 +82455,90 @@ namespace gaia {
 						auto* pDesc = reinterpret_cast<EntityDesc*>(ec.pChunk->comp_ptr_mut(compIdx, ec.row));
 						GAIA_ASSERT(core::check_alignment(pDesc));
 
-						bool isOwned = false;
-						s.load(isOwned);
-						if (s.failed())
-							return failLoad();
-
-						if (!isOwned) {
-							if (entity.comp()) {
-								// Make components point back to their component cache record because if we save the world and load
-								// it back in runtime, EntityDesc would still point to the old pointers to component names.
-								const auto& ci = comp_cache().get(entity);
-								const auto symbol = ci.symbol_name();
-								pDesc->name = symbol.data();
-								// Length should still be the same. Only the pointer has changed.
-								if (pDesc->name_len != symbol.size())
-									return failLoad();
-								m_nameToEntity.try_emplace(EntityNameLookupKey(pDesc->name, pDesc->name_len, 0), entity);
-							} else {
-								uint32_t len = 0;
-								s.load(len);
-								uint64_t ptr_val = 0;
-								s.load_raw(&ptr_val, sizeof(ptr_val), ser::serialization_type_id::u64);
-								if (s.failed())
-									return failLoad();
-
-								// Simply point to whereever the original pointer pointed to
-								pDesc->name = (const char*)ptr_val;
-								pDesc->name_len = len;
-								m_nameToEntity.try_emplace(EntityNameLookupKey(pDesc->name, pDesc->name_len, 0), entity);
-							}
-
-							continue;
+						uint8_t nameStorageKind = 0;
+						if (version >= 7) {
+							s.load(nameStorageKind);
+							if (s.failed() || nameStorageKind > 2)
+								return failLoad();
+						} else {
+							bool isOwned = false;
+							s.load(isOwned);
+							if (s.failed())
+								return failLoad();
+							nameStorageKind = isOwned ? 1 : (entity.comp() ? 2 : 0);
 						}
 
-						uint32_t len = 0;
-						s.load(len);
-						if (s.failed())
-							return failLoad();
+						auto eraseDefaultCoreName = [&](Entity namedEntity) {
+							if (namedEntity.pair() || namedEntity.id() > currLastCoreComponentId)
+								return;
+							if (const auto* pItem = comp_cache().find(namedEntity); pItem != nullptr) {
+								const auto sym = pItem->symbol_name();
+								const auto itDef = m_nameToEntity.find(EntityNameLookupKey(sym.data(), sym.size(), 0));
+								if (itDef != m_nameToEntity.end() && itDef->second == namedEntity && !itDef->first.owned())
+									m_nameToEntity.erase(itDef);
+							}
+						};
 
-						util::str_view entityStr;
-						if (!read_serialized_string(s, len, nameBuf, entityStr))
-							return failLoad();
+						if (nameStorageKind == 2) {
+							const auto& ci = comp_cache().get(entity);
+							const auto symbol = ci.symbol_name();
+							pDesc->name = symbol.data();
+							if (version >= 7 && pDesc->name_len != symbol.size())
+								return failLoad();
+							pDesc->name_len = symbol.size();
+							m_nameToEntity.try_emplace(EntityNameLookupKey(pDesc->name, pDesc->name_len, 0), entity);
+						} else if (nameStorageKind == 0) {
+							uint32_t len = 0;
+							s.load(len);
+							uint64_t ptr_val = 0;
+							s.load_raw(&ptr_val, sizeof(ptr_val), ser::serialization_type_id::u64);
+							if (s.failed())
+								return failLoad();
 
-						// Make sure EntityDesc does not point anywhere right now.
-						{
+							eraseDefaultCoreName(entity);
+							pDesc->name = (const char*)ptr_val;
+							pDesc->name_len = len;
+							m_nameToEntity.try_emplace(EntityNameLookupKey(pDesc->name, pDesc->name_len, 0), entity);
+						} else {
+							uint32_t len = 0;
+							s.load(len);
+							if (s.failed())
+								return failLoad();
+
+							eraseDefaultCoreName(entity);
+							util::str_view entityStr;
+							if (!read_serialized_string(s, len, nameBuf, entityStr))
+								return failLoad();
+
 							pDesc->name = nullptr;
 							pDesc->name_len = 0;
+							if (len > 0)
+								name(entity, entityStr.data(), entityStr.size());
 						}
-
-						// Name the entity using an owned string
-						if (len > 0)
-							name(entity, entityStr.data(), entityStr.size());
 					}
+
+					auto refreshCoreSymDesc = [&](Entity coreCompEntity) {
+						const auto& coreEc = m_recs.entities[coreCompEntity.id()];
+						if (coreEc.pChunk == nullptr || coreEc.row >= coreEc.pChunk->size())
+							return;
+						const auto compIdx = core::get_index(coreEc.pChunk->ids_view(), GAIA_ID(EntityDesc));
+						if (compIdx == BadIndex)
+							return;
+						auto* pDesc = reinterpret_cast<EntityDesc*>(coreEc.pChunk->comp_ptr_mut(compIdx, coreEc.row));
+						if (pDesc->name == nullptr)
+							return;
+						const auto sym = comp_cache().get(coreCompEntity).symbol_name();
+						pDesc->name = sym.data();
+						pDesc->name_len = sym.size();
+					};
+					if (!seenEntityDescName)
+						refreshCoreSymDesc(GAIA_ID(EntityDesc));
+					if (!seenComponentName)
+						refreshCoreSymDesc(GAIA_ID(Component));
 				}
 
 				// Entity aliases
 				{
-					m_aliasToEntity = {};
 					for (auto& ec: m_recs.entities) {
 						const auto entity = EntityContainer::handle(ec);
 						// Deleted entities waiting for their record to be freed have no storage
@@ -82805,7 +83365,8 @@ namespace gaia {
 
 				// Make sure hashes were set already
 				GAIA_ASSERT(
-						(m_archetypesById.empty() || pArchetype == m_pRootArchetype) || (pArchetype->lookup_hash().hash != 0));
+						m_archetypesById.empty() || pArchetype == m_pRootArchetype ||
+						pArchetype->lookup_hash().hash == calc_lookup_hash(pArchetype->ids_view()).hash);
 
 				// Make sure the archetype was registered already
 				GAIA_ASSERT(pArchetype->list_idx() != BadIndex);

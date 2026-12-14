@@ -511,6 +511,20 @@ namespace gaia {
 				}
 			}
 
+			//! Invalidates every live cached query so its matches and sort order rebuild on next use.
+			void invalidate_all() {
+				if (m_queryArr.empty())
+					return;
+
+				m_syncDirty = true;
+				for (auto& info: m_queryArr) {
+					if (info.refs() == 0)
+						continue;
+					info.invalidate(QueryInfo::InvalidationKind::All);
+				}
+				invalidate_sorted_queries();
+			}
+
 			//! Reconciles the reverse archetype index for \a queryInfo with its current result archetypes.
 			//! \param queryInfo QueryInfo whose tracked archetypes must match its cache.
 			void sync_archetype_cache(QueryInfo& queryInfo) {

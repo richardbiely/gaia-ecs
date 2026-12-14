@@ -532,6 +532,19 @@ namespace gaia {
 				}
 			}
 
+			//! Allocates and initializes a chunk matching this archetype's shape.
+			//! \param chunkIdx Chunk index assigned to the new chunk.
+			//! \return Newly created chunk.
+			GAIA_NODISCARD Chunk* create_chunk(uint32_t chunkIdx) const {
+				auto* pChunk = Chunk::create(
+						m_world, m_cc, chunkIdx, //
+						m_shape.properties.capacity, m_shape.properties.cntEntities, //
+						m_shape.properties.chunkDataBytes, //
+						m_worldVersion, m_shape.dataOffsets, m_shape.ids, m_shape.compItems, m_shape.compOffs);
+				pChunk->set_base_index(m_pBaseIndex);
+				return pChunk;
+			}
+
 			//! Deserializes the archetype, recreating missing chunks from the shape description
 			//! without overwriting this archetype's target world list index.
 			//! \param s serializer to read from.
@@ -575,12 +588,7 @@ namespace gaia {
 					auto* pChunk = m_storage.chunks[chunkIdx];
 					// If the chunk doesn't exist it means it's not a part of the initial setup.
 					if (pChunk == nullptr) {
-						pChunk = Chunk::create(
-								m_world, m_cc, chunkIdx, //
-								m_shape.properties.capacity, m_shape.properties.cntEntities, //
-								m_shape.properties.chunkDataBytes, //
-								m_worldVersion, m_shape.dataOffsets, m_shape.ids, m_shape.compItems, m_shape.compOffs);
-						pChunk->set_base_index(m_pBaseIndex);
+						pChunk = create_chunk(chunkIdx);
 						m_storage.chunks[chunkIdx] = pChunk;
 					}
 
@@ -811,12 +819,7 @@ namespace gaia {
 				GAIA_ASSERT(chunkCnt < UINT32_MAX);
 
 				// No free space found anywhere. Let's create a new chunk.
-				auto* pChunk = Chunk::create(
-						m_world, m_cc, chunkCnt, //
-						m_shape.properties.capacity, m_shape.properties.cntEntities, //
-						m_shape.properties.chunkDataBytes, //
-						m_worldVersion, m_shape.dataOffsets, m_shape.ids, m_shape.compItems, m_shape.compOffs);
-				pChunk->set_base_index(m_pBaseIndex);
+				auto* pChunk = create_chunk(chunkCnt);
 
 				m_storage.firstFreeChunkIdx = m_storage.chunks.size();
 				m_storage.chunks.push_back(pChunk);

@@ -595,6 +595,34 @@ namespace gaia {
 				return true;
 			}
 
+			//! Source chunk and row reference used when moving a single row across chunks.
+			struct ChunkRowRef {
+				Chunk* pChunk = nullptr;
+				uint16_t row = 0;
+			};
+
+			//! Move-constructs all table-stored component columns from \a src into \a dstRow.
+			//! \param src Source chunk and row.
+			//! \param dstRow Destination row inside this chunk.
+			void move_row_from(const ChunkRowRef& src, uint16_t dstRow) {
+				GAIA_ASSERT(src.pChunk != nullptr);
+				GAIA_ASSERT(src.row < src.pChunk->size());
+				GAIA_ASSERT(dstRow < m_header.capacity);
+
+				auto dstRecs = comp_rec_view();
+				auto srcRecs = src.pChunk->comp_rec_view();
+				GAIA_ASSERT(dstRecs.size() == srcRecs.size());
+
+				GAIA_FOR(m_header.cntEntities) {
+					const auto& dstRec = dstRecs[i];
+					if (!component_uses_table_storage(dstRec.comp) || dstRec.pItem == nullptr)
+						continue;
+
+					dstRec.pItem->ctor_move(
+							dstRec.pData, srcRecs[i].pData, dstRow, src.row, m_header.capacity, src.pChunk->capacity());
+				}
+			}
+
 			//! Remove the last entity from a chunk.
 			//! If as a result the chunk becomes empty it is scheduled for deletion.
 			void remove_last_entity() {

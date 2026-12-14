@@ -6155,3 +6155,408 @@ TEST_CASE("Serialization - streaming serializer with null data()") {
 	CHECK(wld.get("StreamingAlias") == eNamed);
 	CHECK(wld.get(RawStaticName) == eRaw);
 }
+
+namespace {
+	struct LoadRequiresBase {
+		uint32_t baseVal = 0;
+	};
+
+	struct LoadRequiresDerived {
+		uint32_t derivedVal = 0;
+	};
+
+	struct LoadShortNamedComp {
+		uint32_t v = 0;
+	};
+
+	struct LoadOwnedNamedComp {
+		uint32_t v = 0;
+	};
+
+	struct LoadForwardCompatComp {
+		uint32_t payload = 0;
+	};
+} // namespace
+
+TEST_CASE("Serialization - World::load state restoration, custom component names, core boundary, and sparse failure") {
+	SUBCASE("Requires policy is restored across load") {
+		ser::bin_stream buf;
+		{
+			ecs::World in;
+			const auto baseComp = in.add<LoadRequiresBase>().entity;
+			const auto derivedComp = in.add<LoadRequiresDerived>().entity;
+			in.add(derivedComp, ecs::Pair(ecs::Requires, baseComp));
+
+			in.set_serializer(buf);
+			in.save();
+		}
+
+		TestWorld twld;
+		(void)wld.add<LoadRequiresBase>();
+		(void)wld.add<LoadRequiresDerived>();
+		CHECK(wld.load(buf));
+
+		const auto e = wld.add();
+		wld.add<LoadRequiresDerived>(e, {42});
+		CHECK(wld.has<LoadRequiresDerived>(e));
+		CHECK(wld.has<LoadRequiresBase>(e));
+
+		wld.del<LoadRequiresBase>(e);
+		CHECK(wld.has<LoadRequiresBase>(e));
+
+		wld.del<LoadRequiresDerived>(e);
+		wld.del<LoadRequiresBase>(e);
+		CHECK_FALSE(wld.has<LoadRequiresBase>(e));
+	}
+
+	SUBCASE("pending m_reqArchetypesToDel survives save before update without zombie rows") {
+		ser::bin_stream buf;
+		ecs::Entity parent = ecs::EntityBad;
+		ecs::Entity child = ecs::EntityBad;
+		{
+			ecs::World in;
+			(void)in.add<Position>();
+			parent = in.add();
+			child = in.add();
+			in.add<Position>(child, {7.f, 8.f, 9.f});
+			in.add(child, ecs::Pair(ecs::ChildOf, parent));
+			in.del(parent);
+			in.set_serializer(buf);
+			in.save();
+		}
+
+		TestWorld twld;
+		(void)wld.add<Position>();
+		CHECK(wld.load(buf));
+
+		CHECK_FALSE(wld.valid(parent));
+		CHECK_FALSE(wld.valid(child));
+		CHECK(wld.query().all<Position>().count() == 0);
+
+		twld.update();
+		CHECK_FALSE(wld.valid(parent));
+		CHECK_FALSE(wld.valid(child));
+
+		uint32_t iteratedRows = 0;
+		wld.query().all<Position>().each([&](ecs::Entity) {
+			++iteratedRows;
+		});
+		CHECK(iteratedRows == 0);
+	}
+
+	SUBCASE("component entity renamed via name_raw and owned name survives save/load") {
+		static constexpr char LongRawCompName[] = "MuchLongerCustomComponentNameThanDefaultSymbol";
+		ser::bin_stream buf;
+		ecs::Entity shortCompEnt = ecs::EntityBad;
+		ecs::Entity ownedCompEnt = ecs::EntityBad;
+		{
+			ecs::World in;
+			shortCompEnt = in.add<LoadShortNamedComp>().entity;
+			ownedCompEnt = in.add<LoadOwnedNamedComp>().entity;
+			in.name_raw(shortCompEnt, LongRawCompName);
+			in.name(ownedCompEnt, "OwnedCustomComponentName");
+
+			in.set_serializer(buf);
+			in.save();
+		}
+
+		TestWorld twld;
+		(void)wld.add<LoadShortNamedComp>();
+		(void)wld.add<LoadOwnedNamedComp>();
+		CHECK(wld.load(buf));
+
+		CHECK(wld.name(shortCompEnt) == util::str_view(LongRawCompName));
+		CHECK(wld.get(LongRawCompName) == shortCompEnt);
+		CHECK(wld.name(ownedCompEnt) == util::str_view("OwnedCustomComponentName"));
+		CHECK(wld.get("OwnedCustomComponentName") == ownedCompEnt);
+
+		ser::bin_stream buf2;
+		wld.set_serializer(buf2);
+		wld.save();
+
+		TestWorld twld2;
+		(void)twld2.m_w.add<LoadShortNamedComp>();
+		(void)twld2.m_w.add<LoadOwnedNamedComp>();
+		CHECK(twld2.m_w.load(buf2));
+		CHECK(twld2.m_w.get(LongRawCompName) == shortCompEnt);
+		CHECK(twld2.m_w.get("OwnedCustomComponentName") == ownedCompEnt);
+	}
+
+	SUBCASE("empty world snapshot starts newEntities at lastCoreComponentId + 1") {
+		ser::bin_stream buf;
+		{
+			ecs::World emptyWorld;
+			emptyWorld.set_serializer(buf);
+			emptyWorld.save();
+		}
+
+		buf.seek(0);
+		uint32_t version = 0;
+		uint32_t lastCoreId = 0;
+		uint32_t compCnt = 0;
+		uint32_t newEntities = 999;
+		ser::load(buf, version);
+		ser::load(buf, lastCoreId);
+		ser::load(buf, compCnt);
+		ser::load(buf, newEntities);
+		CHECK(version == 7);
+		CHECK(lastCoreId == ecs::GAIA_ID(LastCoreComponent).id());
+		CHECK(compCnt == 0);
+		CHECK(newEntities == 0);
+	}
+
+	SUBCASE("load frees pre-existing owned names and aliases without requiring cleanup") {
+		ser::bin_stream buf;
+		ecs::Entity savedEntity = ecs::EntityBad;
+		{
+			ecs::World in;
+			savedEntity = in.add();
+			in.name(savedEntity, "FreshLoadedName");
+			in.alias(savedEntity, "FreshLoadedAlias");
+			in.set_serializer(buf);
+			in.save();
+		}
+
+		TestWorld twld;
+		GAIA_FOR(16) {
+			auto stale = wld.add();
+			char nameTmp[64];
+			char aliasTmp[64];
+			std::snprintf(nameTmp, sizeof(nameTmp), "StaleOwnedName_%u", i);
+			std::snprintf(aliasTmp, sizeof(aliasTmp), "StaleOwnedAlias_%u", i);
+			wld.name(stale, nameTmp);
+			wld.alias(stale, aliasTmp);
+		}
+		CHECK(wld.load(buf));
+		CHECK(wld.get("StaleOwnedName_0") == ecs::EntityBad);
+		CHECK(wld.get("StaleOwnedAlias_0") == ecs::EntityBad);
+		CHECK(wld.get("FreshLoadedName") == savedEntity);
+		CHECK(wld.get("FreshLoadedAlias") == savedEntity);
+		twld.update();
+	}
+
+	SUBCASE("forward-compatible load preserves newer core entities and names inside shared core archetypes") {
+		const uint32_t currLastCoreId = ecs::GAIA_ID(LastCoreComponent).id();
+		CHECK(currLastCoreId >= 2);
+		if (currLastCoreId < 2)
+			return;
+		const uint32_t savedLastCoreId = currLastCoreId - 2;
+
+		TestWorld twld;
+		const auto& compItem = wld.add<LoadForwardCompatComp>();
+		const auto compSymbol = compItem.symbol_name();
+
+		const ecs::Entity oldCompEntity(savedLastCoreId + 1, 0, false, false);
+		ecs::Component oldComp = compItem.comp;
+		oldComp.data.id = oldCompEntity.id();
+		const ecs::Entity oldUserEntity(savedLastCoreId + 2, 0, true, false);
+
+		ser::bin_stream fwdBuf;
+		auto s = ser::make_serializer(fwdBuf);
+		s.save((uint32_t)7);
+		s.save(savedLastCoreId);
+
+		s.save((uint32_t)1);
+		s.save(oldCompEntity.val);
+		s.save(oldComp.val);
+		s.save(compSymbol.size());
+		s.save_raw(compSymbol.data(), compSymbol.size(), ser::serialization_type_id::c8);
+
+		s.save((uint32_t)2);
+		{
+			ecs::EntityContainer ec{};
+			ec.idx = oldCompEntity.id();
+			ec.data.gen = oldCompEntity.gen();
+			ec.data.ent = 0;
+			ec.data.pair = 0;
+			ec.row = 0;
+			s.save(true);
+			s.save(ec.idx);
+			s.save(ec.dataRaw);
+			s.save(ec.row);
+			s.save(ec.flags);
+#if GAIA_USE_SAFE_ENTITY
+			s.save((uint32_t)1);
+#else
+			s.save((uint32_t)0);
+#endif
+			s.save((uint32_t)0);
+			s.save((uint32_t)0);
+		}
+		{
+			ecs::EntityContainer ec{};
+			ec.idx = oldUserEntity.id();
+			ec.data.gen = oldUserEntity.gen();
+			ec.data.ent = 1;
+			ec.data.pair = 0;
+			ec.row = 0;
+			s.save(true);
+			s.save(ec.idx);
+			s.save(ec.dataRaw);
+			s.save(ec.row);
+			s.save(ec.flags);
+#if GAIA_USE_SAFE_ENTITY
+			s.save((uint32_t)1);
+#else
+			s.save((uint32_t)0);
+#endif
+			s.save((uint32_t)1);
+			s.save((uint32_t)0);
+		}
+
+		// Init core pairs are preserved automatically; no user pairs in this snapshot.
+		s.save((uint32_t)0);
+		s.save(ecs::Entity::IdMask);
+		s.save((uint32_t)0);
+
+		s.save((uint32_t)2);
+		{
+			const auto* pCompArch = wld.fetch(ecs::GAIA_ID(Component)).pArchetype;
+			CHECK(pCompArch != nullptr);
+			if (pCompArch == nullptr)
+				return;
+			const auto compArchIds = pCompArch->ids_view();
+			s.save((uint32_t)compArchIds.size());
+			for (auto id: compArchIds)
+				s.save(id);
+			s.save((uint32_t)0);
+			s.save((uint32_t)0);
+			s.save((uint32_t)1);
+			s.save((uint32_t)0);
+			s.save((uint16_t)1);
+			s.save((uint16_t)1);
+			s.save((uint16_t)0);
+			s.save((uint16_t)0);
+			s.save(oldCompEntity);
+			ecs::EntityDesc savedDesc{};
+			savedDesc.name = compSymbol.data();
+			savedDesc.name_len = compSymbol.size();
+			wld.comp_cache().get(ecs::GAIA_ID(EntityDesc)).save(s, &savedDesc, 0, 1, 1);
+			wld.comp_cache().get(ecs::GAIA_ID(Component)).save(s, &oldComp, 0, 1, 1);
+			s.save(false);
+		}
+		{
+			s.save((uint32_t)1);
+			s.save(oldCompEntity);
+			s.save((uint32_t)0);
+			s.save((uint32_t)1);
+			s.save((uint32_t)1);
+			s.save((uint32_t)0);
+			s.save((uint16_t)1);
+			s.save((uint16_t)1);
+			s.save((uint16_t)0);
+			s.save((uint16_t)0);
+			s.save(oldUserEntity);
+			LoadForwardCompatComp savedVal{777};
+			compItem.save(s, &savedVal, 0, 1, 1);
+			s.save(false);
+		}
+
+		s.save((uint32_t)1);
+		s.save((uint32_t)0);
+		s.save((uint32_t)0);
+
+		s.save((uint32_t)1);
+		s.save(oldCompEntity);
+		s.save((uint8_t)2);
+
+		s.save((uint32_t)0);
+
+		CHECK(wld.load(fwdBuf));
+
+		const ecs::Entity expectedUserEntity(currLastCoreId + 2, 0, true, false);
+		CHECK(wld.valid(ecs::F64));
+		CHECK(wld.valid(ecs::Inheritable));
+		CHECK(wld.get("gaia::ecs::F64") == ecs::F64);
+		CHECK(wld.get("gaia::ecs::S8") == ecs::S8);
+		CHECK(wld.valid(expectedUserEntity));
+		CHECK(wld.has<LoadForwardCompatComp>(expectedUserEntity));
+		CHECK(wld.get<LoadForwardCompatComp>(expectedUserEntity).payload == 777);
+		CHECK(wld.get(compSymbol.data()) == compItem.entity);
+		twld.update();
+	}
+
+	SUBCASE("sparse store load failure leaves no integer-cast pointers or Load flags in records") {
+		const uint32_t lastCoreId = ecs::GAIA_ID(LastCoreComponent).id();
+		const ecs::Entity userEntity(lastCoreId + 1, 0, true, false);
+
+		ser::bin_stream badSparseBuf;
+		auto s = ser::make_serializer(badSparseBuf);
+		s.save((uint32_t)5);
+		s.save(lastCoreId);
+
+		s.save((uint32_t)2);
+		{
+			ecs::EntityContainer ec{};
+			ec.idx = lastCoreId;
+			ec.data.gen = 0;
+			ec.data.ent = 0;
+			ec.data.pair = 0;
+			ec.row = 0;
+			s.save(true);
+			s.save(ec.idx);
+			s.save(ec.dataRaw);
+			s.save(ec.row);
+			s.save(ec.flags);
+#if GAIA_USE_SAFE_ENTITY
+			s.save((uint32_t)1);
+#else
+			s.save((uint32_t)0);
+#endif
+			s.save((uint32_t)0);
+			s.save((uint32_t)0);
+		}
+		{
+			ecs::EntityContainer ec{};
+			ec.idx = userEntity.id();
+			ec.data.gen = userEntity.gen();
+			ec.data.ent = 1;
+			ec.data.pair = 0;
+			ec.row = 0;
+			s.save(true);
+			s.save(ec.idx);
+			s.save(ec.dataRaw);
+			s.save(ec.row);
+			s.save(ec.flags);
+#if GAIA_USE_SAFE_ENTITY
+			s.save((uint32_t)1);
+#else
+			s.save((uint32_t)0);
+#endif
+			s.save((uint32_t)0);
+			s.save((uint32_t)0);
+		}
+
+		s.save((uint32_t)0);
+		s.save(ecs::Entity::IdMask);
+		s.save((uint32_t)0);
+
+		s.save((uint32_t)1);
+		s.save((uint32_t)0);
+		s.save((uint32_t)0);
+		s.save((uint32_t)0);
+		s.save((uint32_t)1);
+		s.save((uint32_t)0);
+		s.save((uint16_t)1);
+		s.save((uint16_t)1);
+		s.save((uint16_t)0);
+		s.save((uint16_t)0);
+		s.save(userEntity);
+		s.save((uint32_t)1);
+
+		s.save((uint32_t)1);
+		s.save(ecs::Entity(lastCoreId + 99, 0, false, false));
+		s.save((uint32_t)0);
+
+		TestWorld twld;
+		CHECK_FALSE(wld.load(badSparseBuf));
+
+		CHECK(wld.valid(userEntity));
+		const auto& ec = wld.fetch(userEntity);
+		CHECK(ec.pArchetype != nullptr);
+		CHECK(ec.pChunk != nullptr);
+		CHECK(ec.pEntity != nullptr);
+		CHECK((ec.flags & ecs::EntityContainerFlags::Load) == 0);
+		twld.update();
+	}
+}
