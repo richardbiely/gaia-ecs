@@ -5924,3 +5924,44 @@ TEST_CASE("Serialization - World::load rebuilds pair lookup for fragmenting and 
 	}
 	CHECK(wld.relations(tgt1) == nullptr);
 }
+
+TEST_CASE("Serialization - World::save_to preserves user-created core-to-core pairs") {
+	ser::bin_stream buf;
+	ecs::Entity e1 = ecs::EntityBad;
+	ecs::Entity e2 = ecs::EntityBad;
+
+	{
+		ecs::World in;
+		e1 = in.add();
+		e2 = in.add();
+		in.add(e1, ecs::Pair(ecs::ChildOf, ecs::Prefab));
+		in.add(e2, ecs::Pair(ecs::DependsOn, ecs::Prefab));
+
+		in.set_serializer(buf);
+		in.save();
+	}
+
+	TestWorld twld;
+	CHECK(wld.load(buf));
+
+	const auto childOfPrefab = ecs::Pair(ecs::ChildOf, ecs::Prefab);
+	const auto dependsOnPrefab = ecs::Pair(ecs::DependsOn, ecs::Prefab);
+
+	CHECK(wld.valid(childOfPrefab));
+	CHECK(wld.valid(dependsOnPrefab));
+	CHECK(wld.has(e1, childOfPrefab));
+	CHECK(wld.has(e2, dependsOnPrefab));
+	CHECK(wld.fetch(childOfPrefab).pArchetype != nullptr);
+	CHECK(wld.fetch(dependsOnPrefab).pArchetype != nullptr);
+
+	const auto* pPrefabRels = wld.relations(ecs::Prefab);
+	CHECK(pPrefabRels != nullptr);
+	if (pPrefabRels != nullptr) {
+		CHECK(pPrefabRels->contains(ecs::EntityLookupKey(ecs::ChildOf)));
+		CHECK(pPrefabRels->contains(ecs::EntityLookupKey(ecs::DependsOn)));
+	}
+
+	wld.del(e1, childOfPrefab);
+	CHECK_FALSE(wld.has(e1, childOfPrefab));
+	twld.update();
+}

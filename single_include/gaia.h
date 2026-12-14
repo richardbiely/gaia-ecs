@@ -81296,12 +81296,14 @@ namespace gaia {
 						}
 					}
 
+					auto isInitCorePair = [](Entity pairEntity) {
+						return pairEntity == Pair(OnDelete, Error) || pairEntity == Pair(OnDeleteTarget, Delete);
+					};
 					{
 						uint32_t pairsCnt = 0;
 						for (auto it = m_recs.pair_record_begin(); it != m_recs.pair_record_end(); ++it) {
-							const auto& pair = *it;
-							// Skip core pairs
-							if (pair.first.entity().id() < lastCoreComponentId && pair.first.entity().gen() < lastCoreComponentId)
+							// Skip only pairs created automatically by World::init().
+							if (isInitCorePair(it->first.entity()))
 								continue;
 
 							++pairsCnt;
@@ -81310,12 +81312,11 @@ namespace gaia {
 					}
 					{
 						for (auto it = m_recs.pair_record_begin(); it != m_recs.pair_record_end(); ++it) {
-							const auto& pair = *it;
-							// Skip core pairs
-							if (pair.first.entity().id() < lastCoreComponentId && pair.first.entity().gen() < lastCoreComponentId)
+							// Skip only pairs created automatically by World::init().
+							if (isInitCorePair(it->first.entity()))
 								continue;
 
-							saveEntityContainer(pair.second);
+							saveEntityContainer(it->second);
 						}
 					}
 
