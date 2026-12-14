@@ -535,21 +535,28 @@ namespace gaia {
 				//! \return Save callback for the component payload type.
 				static constexpr auto func_save() {
 					return [](ser::serializer& s, const void* pSrc, uint32_t from, uint32_t to, uint32_t cap) {
-						const auto* pComponent = (const U*)pSrc;
-
-#if GAIA_ASSERT_ENABLED
-						// Check if save and load match. Testing with one item is enough.
-						s.check(*pComponent);
-#endif
+						if (from >= to)
+							return;
 
 						if constexpr (mem::is_soa_layout_v<U>) {
 							auto view = mem::auto_view_policy_get<U>{std::span{(const uint8_t*)pSrc, cap}};
+#if GAIA_ASSERT_ENABLED
+							// Check if save and load match using the first serialized SoA element without aliasing columnar storage.
+							{
+								auto valCheck = view[from];
+								s.check(valCheck);
+							}
+#endif
 							GAIA_FOR2(from, to) {
 								auto val = view[i];
 								s.save(val);
 							}
 						} else {
-							pComponent += from;
+							const auto* pComponent = (const U*)pSrc + from;
+#if GAIA_ASSERT_ENABLED
+							// Check if save and load match using the first serialized row.
+							s.check(*pComponent);
+#endif
 							GAIA_FOR2(from, to) {
 								s.save(*pComponent);
 								++pComponent;
@@ -562,17 +569,24 @@ namespace gaia {
 				//! \return Load callback for the component payload type.
 				static constexpr auto func_load() {
 					return [](ser::serializer& s, void* pDst, uint32_t from, uint32_t to, uint32_t cap) {
+						if (from >= to || s.failed())
+							return;
+
 						if constexpr (mem::is_soa_layout_v<U>) {
 							auto view = mem::auto_view_policy_set<U>{std::span{(uint8_t*)pDst, cap}};
 							GAIA_FOR2(from, to) {
-								U val;
+								U val{};
 								s.load(val);
+								if (s.failed())
+									return;
 								view[i] = val;
 							}
 						} else {
 							auto* pComponent = (U*)pDst + from;
 							GAIA_FOR2(from, to) {
 								s.load(*pComponent);
+								if (s.failed())
+									return;
 								++pComponent;
 							}
 						}

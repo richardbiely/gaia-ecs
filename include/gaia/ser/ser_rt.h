@@ -7,6 +7,7 @@
 
 #include "gaia/core/utility.h"
 #include "gaia/ser/impl/ser_dispatch.h"
+#include "gaia/ser/ser_buffer_binary.h"
 #include "gaia/ser/ser_common.h"
 
 namespace gaia {
@@ -25,6 +26,8 @@ namespace gaia {
 		using bytes_fn = uint32_t (*)(const void*);
 		//! Type-erased callback that moves the cursor.
 		using seek_fn = void (*)(void*, uint32_t);
+		//! Type-erased callback that resizes buffered byte count.
+		using resize_fn = void (*)(void*, uint32_t);
 		//! Type-erased callback that queries sticky failure state.
 		using failed_fn = bool (*)(const void*);
 		//! Type-erased callback that marks a backend as failed.
@@ -48,6 +51,8 @@ namespace gaia {
 			bytes_fn bytes = nullptr;
 			//! Cursor-movement callback.
 			seek_fn seek = nullptr;
+			//! Optional resize callback.
+			resize_fn resize = nullptr;
 			//! Optional sticky failure query callback.
 			failed_fn failed = nullptr;
 			//! Optional failure-marking callback.
@@ -94,6 +99,11 @@ namespace gaia {
 			struct has_seek_fn: std::false_type {};
 			template <typename T>
 			struct has_seek_fn<T, std::void_t<decltype(std::declval<T&>().seek(uint32_t{}))>>: std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_resize_fn: std::false_type {};
+			template <typename T>
+			struct has_resize_fn<T, std::void_t<decltype(std::declval<T&>().resize(uint32_t{}))>>: std::true_type {};
 
 			template <typename T, typename = void>
 			struct has_failed_fn: std::false_type {};
@@ -177,15 +187,32 @@ namespace gaia {
 				// Make sure that we write just as many bytes as we read.
 				// If positions are the same there is a good chance that save and load match.
 				const auto pos0 = tell();
-				save(arg);
-				const auto pos1 = tell();
-				seek(pos0);
-				load(tmp);
-				const auto pos2 = tell();
-				GAIA_ASSERT(pos2 == pos1);
+				const auto bytes0 = bytes();
+				if (m_ctx.resize != nullptr && pos0 >= bytes0) {
+					save(arg);
+					const auto pos1 = tell();
+					seek(pos0);
+					load(tmp);
+					const auto pos2 = tell();
+					GAIA_ASSERT(!failed());
+					GAIA_ASSERT(pos2 == pos1);
 
-				// Return back to the original position in the buffer.
-				seek(pos0);
+					// Return back to the original cursor and byte count so unused check bytes do not leak.
+					seek(pos0);
+					resize(bytes0);
+					return;
+				}
+
+				// Fall back to an isolated scratch buffer when the backend cannot shrink or has unread trailing bytes.
+				ser_buffer_binary scratch;
+				auto scratchSer = serializer::bind(scratch);
+				scratchSer.save(arg);
+				const auto pos1 = scratchSer.tell();
+				scratchSer.seek(0);
+				scratchSer.load(tmp);
+				const auto pos2 = scratchSer.tell();
+				GAIA_ASSERT(!scratchSer.failed());
+				GAIA_ASSERT(pos2 == pos1);
 			}
 #endif
 
@@ -270,6 +297,13 @@ namespace gaia {
 				m_ctx.seek(m_ctx.user, pos);
 			}
 
+			//! Resizes buffered bytes when supported by the bound backend.
+			//! \param size New byte size.
+			void resize(uint32_t size) {
+				if (m_ctx.resize != nullptr)
+					m_ctx.resize(m_ctx.user, size);
+			}
+
 			//! Creates a callback context bound to a concrete backend.
 			//! \tparam TSerializer Backend type.
 			//! \param obj Backend instance that must outlive the context.
@@ -322,6 +356,13 @@ namespace gaia {
 					auto& s = *reinterpret_cast<TSerializer*>(ctx);
 					s.seek(pos);
 				};
+
+				if constexpr (detail::has_resize_fn<TSerializer>::value) {
+					ctx.resize = [](void* ctx, uint32_t size) {
+						auto& s = *reinterpret_cast<TSerializer*>(ctx);
+						s.resize(size);
+					};
+				}
 
 				if constexpr (detail::has_failed_fn<TSerializer>::value) {
 					ctx.failed = [](const void* ctx) {

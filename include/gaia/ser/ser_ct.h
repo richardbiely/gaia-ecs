@@ -13,6 +13,7 @@
 
 #include "gaia/core/utility.h"
 #include "gaia/ser/impl/ser_dispatch.h"
+#include "gaia/ser/ser_buffer_binary.h"
 #include "gaia/ser/ser_common.h"
 
 namespace gaia {
@@ -36,21 +37,43 @@ namespace gaia {
 			}
 
 #if GAIA_ASSERT_ENABLED
+			template <typename T, typename = void>
+			struct has_bytes_and_resize: std::false_type {};
+			template <typename T>
+			struct has_bytes_and_resize<
+					T, std::void_t<decltype(std::declval<const T&>().bytes()), decltype(std::declval<T&>().resize(uint32_t{}))>>:
+					std::true_type {};
+
 			template <typename Writer, typename T>
 			void check_one(Writer& s, const T& arg) {
 				T tmp{};
 
 				// Make sure that we write just as many bytes as we read.
 				// If the positions are the same there is a good chance that save and load match.
-				const auto pos0 = s.tell();
-				save_one(s, arg);
-				const auto pos1 = s.tell();
-				s.seek(pos0);
-				load_one(s, tmp);
-				GAIA_ASSERT(s.tell() == pos1);
+				if constexpr (has_bytes_and_resize<Writer>::value) {
+					const auto pos0 = s.tell();
+					const auto bytes0 = (uint32_t)s.bytes();
+					if (pos0 >= bytes0) {
+						save_one(s, arg);
+						const auto pos1 = s.tell();
+						s.seek(pos0);
+						load_one(s, tmp);
+						GAIA_ASSERT(s.tell() == pos1);
 
-				// Return back to the original position in the buffer.
-				s.seek(pos0);
+						// Return back to the original cursor and byte count so check bytes do not leak.
+						s.seek(pos0);
+						s.resize(bytes0);
+						return;
+					}
+				}
+
+				ser_buffer_binary scratch;
+				save_one(scratch, arg);
+				const auto pos1 = scratch.tell();
+				scratch.seek(0);
+				load_one(scratch, tmp);
+				GAIA_ASSERT(!scratch.failed());
+				GAIA_ASSERT(scratch.tell() == pos1);
 			}
 #endif
 

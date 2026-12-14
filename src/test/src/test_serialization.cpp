@@ -4714,3 +4714,117 @@ TEST_CASE("Serialization - BUG-070 unchecked binary bounds and ser_dispatch") {
 		}
 	}
 }
+
+struct Bug071DynVec {
+	cnt::darray<uint32_t> values;
+};
+
+TEST_CASE("Serialization - BUG-071 func_save check leak and SoA offset safety") {
+	SUBCASE("World::save_json row 1 $raw does not include trailing bytes from row 0") {
+		ecs::World w;
+		const auto e0 = w.add();
+		const auto e1 = w.add();
+		w.add<Bug071DynVec>(e0);
+		w.add<Bug071DynVec>(e1);
+
+		{
+			auto mut0 = w.set<Bug071DynVec>(e0);
+			GAIA_FOR(10) mut0.values.push_back(100U + i);
+		}
+		{
+			auto mut1 = w.set<Bug071DynVec>(e1);
+			mut1.values.push_back(42U);
+		}
+
+		ser::ser_json writer;
+		CHECK(w.save_json(writer, ser::JsonSaveFlags::RawFallback));
+		const auto& json = writer.str();
+
+		// Find both Bug071DynVec "$raw":[...] payloads specifically (other archetype entities like ComponentDesc also emit $raw).
+		constexpr util::str_view rawKeyPrefix("\"Bug071DynVec\":{\"$raw\":[");
+		uint32_t firstPos = json.find(rawKeyPrefix);
+		CHECK(firstPos != BadIndex);
+		uint32_t secondPos = firstPos != BadIndex ? json.find(rawKeyPrefix, firstPos + 1U) : BadIndex;
+		CHECK(secondPos != BadIndex);
+
+		auto decodeRaw = [&](uint32_t rawKeyPos) -> Bug071DynVec {
+			Bug071DynVec out{};
+			if (rawKeyPos == BadIndex)
+				return out;
+			const uint32_t arrStart = json.find('[', rawKeyPos);
+			CHECK(arrStart != BadIndex);
+			const uint32_t arrEnd = arrStart != BadIndex ? json.find(']', arrStart) : BadIndex;
+			CHECK(arrEnd != BadIndex);
+			if (arrStart == BadIndex || arrEnd == BadIndex)
+				return out;
+			ser::ser_buffer_binary raw;
+			ser::ser_json r(json.data() + arrStart, arrEnd - arrStart + 1U);
+			CHECK(ser::detail::parse_json_byte_array(r, raw));
+			raw.seek(0);
+			ser::load(raw, out);
+			CHECK_FALSE(raw.failed());
+			return out;
+		};
+
+		const auto v0 = decodeRaw(firstPos);
+		const auto v1 = decodeRaw(secondPos);
+		CHECK((v0.values.size() == 10U || v1.values.size() == 10U));
+		CHECK((v0.values.size() == 1U || v1.values.size() == 1U));
+
+		// Check exact byte lengths of the two "$raw" arrays: 4 + 40 = 44 bytes and 4 + 4 = 8 bytes.
+		auto countBytes = [&](uint32_t rawKeyPos) -> uint32_t {
+			if (rawKeyPos == BadIndex)
+				return 0U;
+			const uint32_t arrStart = json.find('[', rawKeyPos);
+			const uint32_t arrEnd = arrStart != BadIndex ? json.find(']', arrStart) : BadIndex;
+			if (arrStart == BadIndex || arrEnd == BadIndex)
+				return 0U;
+			ser::ser_buffer_binary raw;
+			ser::ser_json r(json.data() + arrStart, arrEnd - arrStart + 1U);
+			CHECK(ser::detail::parse_json_byte_array(r, raw));
+			return raw.bytes();
+		};
+		const uint32_t len0 = countBytes(firstPos);
+		const uint32_t len1 = countBytes(secondPos);
+		CHECK(((len0 == 44U && len1 == 8U) || (len0 == 8U && len1 == 44U)));
+	}
+
+	SUBCASE("serializer::check and SoA func_save starting at row > 0 leave no trailing bytes") {
+		ser::ser_buffer_binary buf;
+		auto s = ser::make_serializer(buf);
+		s.save((uint32_t)123U);
+		CHECK(buf.tell() == 4U);
+		CHECK(buf.bytes() == 4U);
+#if GAIA_ASSERT_ENABLED
+		Bug071DynVec big{};
+		GAIA_FOR(8) big.values.push_back(i);
+		s.check(big);
+		CHECK(buf.tell() == 4U);
+		CHECK(buf.bytes() == 4U);
+#endif
+
+		ecs::World w;
+		const auto& soaItem = w.add<PositionSoA>();
+		const auto e0 = w.add();
+		const auto e1 = w.add();
+		w.add<PositionSoA>(e0, {1.0f, 2.0f, 3.0f});
+		w.add<PositionSoA>(e1, {4.0f, 5.0f, 6.0f});
+		const auto& ec1 = w.fetch(e1);
+		const auto compIdx = core::get_index(ec1.pChunk->ids_view(), soaItem.entity);
+		CHECK(compIdx != BadIndex);
+		if (compIdx != BadIndex) {
+			const auto& rec = ec1.pChunk->comp_rec_view()[compIdx];
+
+			ser::ser_buffer_binary row1Raw;
+			auto row1Ser = ser::make_serializer(row1Raw);
+			soaItem.save(row1Ser, rec.pData, ec1.row, ec1.row + 1U, ec1.pChunk->capacity());
+			PositionSoA out{};
+			row1Raw.seek(0);
+			ser::load(row1Raw, out);
+			CHECK_FALSE(row1Raw.failed());
+			CHECK(out.x == doctest::Approx(4.0f));
+			CHECK(out.y == doctest::Approx(5.0f));
+			CHECK(out.z == doctest::Approx(6.0f));
+		}
+	}
+}

@@ -15497,6 +15497,223 @@ namespace gaia {
 	} // namespace ser
 } // namespace gaia
 
+	#include <cstring>
+	#include <type_traits>
+
+namespace gaia {
+	namespace ser {
+		enum class serialization_type_id : uint8_t;
+
+		namespace detail {
+			//! \cond INTERNAL
+			static constexpr uint32_t SerializationBufferCapacityIncreaseSize = 128U;
+
+			template <typename DataContainer>
+			//! In-memory binary read/write stream used by compile-time and runtime serializers.
+			class ser_buffer_binary_impl {
+			protected:
+				//! Smallest capacity step. Capacity is rounded up to a multiple of it and grows geometrically beyond it.
+				static constexpr uint32_t CapacityIncreaseSize = SerializationBufferCapacityIncreaseSize;
+
+				//! Buffer holding raw data
+				DataContainer m_data;
+				//! Current position in the buffer
+				uint32_t m_dataPos = 0;
+				//! Sticky read/bounds failure flag
+				bool m_failed = false;
+
+			public:
+				void reset() {
+					m_dataPos = 0;
+					m_failed = false;
+					m_data.clear();
+				}
+
+				//! Returns true if a read or capacity overflow error occurred since the last reset/clear_error.
+				GAIA_NODISCARD bool failed() const {
+					return m_failed;
+				}
+
+				//! Marks the buffer stream as failed.
+				void fail() {
+					m_failed = true;
+				}
+
+				//! Clears the sticky failure state without modifying buffered bytes or cursor.
+				void clear_error() {
+					m_failed = false;
+				}
+
+				//! Returns the number of bytes written in the buffer
+				GAIA_NODISCARD uint32_t bytes() const {
+					return (uint32_t)m_data.size();
+				}
+
+				//! Returns true if there is no data written in the buffer
+				GAIA_NODISCARD bool empty() const {
+					return m_data.empty();
+				}
+
+				//! Returns the pointer to the data in the buffer
+				GAIA_NODISCARD const auto* data() const {
+					return m_data.data();
+				}
+
+				//! Makes sure there is enough capacity in our data container to hold another \a size bytes of data.
+				//! Once the capacity is outgrown, it grows by half again, or to the next multiple of
+				//! CapacityIncreaseSize above the required size when that is larger. Writing N bytes in small
+				//! pieces therefore relocates the buffer O(log N) times.
+				//! \param size Minimum number of bytes that must fit after the current position.
+				void reserve(uint32_t size) {
+					const auto nextSize64 = (uint64_t)m_dataPos + size;
+					constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
+					if (nextSize64 > MaxBytes) {
+						m_failed = true;
+						return;
+					}
+
+					const auto nextSize = (uint32_t)nextSize64;
+					const auto cap = (uint32_t)m_data.capacity();
+					if (nextSize <= cap)
+						return;
+
+					const auto minCap64 =
+							(uint64_t)((nextSize / CapacityIncreaseSize) * CapacityIncreaseSize) + CapacityIncreaseSize;
+					const auto clampedMinCap = minCap64 > MaxBytes ? (uint32_t)MaxBytes : (uint32_t)minCap64;
+					m_data.reserve(cnt::detail::resize_capacity(cnt::ResizePolicy::Scale, cap, clampedMinCap));
+				}
+
+				//! Resizes the internal buffer to \a size bytes.
+				//! \param size Position in the buffer to move to.
+				void resize(uint32_t size) {
+					m_data.resize(size);
+				}
+
+				//! Changes the current position in the buffer.
+				//! \param pos Position in the buffer to move to.
+				void seek(uint32_t pos) {
+					m_dataPos = pos;
+				}
+
+				//! Advances \a size bytes from the current buffer position.
+				//! \param size Number of bytes to skip
+				void skip(uint32_t size) {
+					const auto nextPos64 = (uint64_t)m_dataPos + size;
+					constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
+					if (nextPos64 > MaxBytes) {
+						m_failed = true;
+						return;
+					}
+					m_dataPos = (uint32_t)nextPos64;
+				}
+
+				//! Returns the current position in the buffer
+				GAIA_NODISCARD uint32_t tell() const {
+					return m_dataPos;
+				}
+
+				//! Writes \a value to the buffer
+				//! \param value Value to store
+				template <typename T>
+				void save(T&& value) {
+					reserve((uint32_t)sizeof(T));
+					if (m_failed)
+						return;
+
+					const auto cnt = m_dataPos + (uint32_t)sizeof(T);
+					if (cnt > m_data.size())
+						m_data.resize(cnt);
+					mem::unaligned_ref<T> mem((void*)&m_data[m_dataPos]);
+					mem = GAIA_FWD(value);
+
+					m_dataPos += (uint32_t)sizeof(T);
+				}
+
+				//! Writes \a size bytes of data starting at the address \a pSrc to the buffer
+				//! \param pSrc Pointer to serialized data
+				//! \param size Size of serialized data in bytes
+				//! \param id Type of serialized data
+				void save_raw(const void* pSrc, uint32_t size, [[maybe_unused]] ser::serialization_type_id id) {
+					if (size == 0)
+						return;
+
+					reserve(size);
+					if (m_failed)
+						return;
+
+					// Copy "size" bytes of raw data starting at pSrc
+					const auto cnt = m_dataPos + size;
+					if (cnt > m_data.size())
+						m_data.resize(cnt);
+					memcpy((void*)&m_data[m_dataPos], pSrc, size);
+
+					m_dataPos += size;
+				}
+
+				//! Loads \a value from the buffer
+				//! \param[out] value Value to load
+				template <typename T>
+				void load(T& value) {
+					const auto totalBytes = bytes();
+					if (m_failed || m_dataPos > totalBytes || (uint64_t)sizeof(T) > (uint64_t)(totalBytes - m_dataPos)) {
+						m_failed = true;
+						if constexpr (std::is_default_constructible_v<T> && std::is_assignable_v<T&, T>)
+							value = T{};
+						else if constexpr (std::is_trivially_copyable_v<T>)
+							memset(&value, 0, sizeof(T));
+						return;
+					}
+
+					const auto& cdata = std::as_const(m_data);
+					value = mem::unaligned_ref<T>((void*)&cdata[m_dataPos]);
+
+					m_dataPos += (uint32_t)sizeof(T);
+				}
+
+				//! Loads \a size bytes of data from the buffer and writes it to the address \a pDst
+				//! \param[out] pDst Pointer to where deserialized data is written
+				//! \param size Size of serialized data in bytes
+				//! \param id Type of serialized data
+				void load_raw(void* pDst, uint32_t size, [[maybe_unused]] ser::serialization_type_id id) {
+					if (m_failed) {
+						if (pDst != nullptr && size > 0)
+							memset(pDst, 0, size);
+						return;
+					}
+					if (size == 0)
+						return;
+
+					const auto totalBytes = bytes();
+					if (pDst == nullptr || m_dataPos > totalBytes || size > totalBytes - m_dataPos) {
+						m_failed = true;
+						if (pDst != nullptr)
+							memset(pDst, 0, size);
+						return;
+					}
+
+					const auto& cdata = std::as_const(m_data);
+					memmove(pDst, (const void*)&cdata[m_dataPos], size);
+
+					m_dataPos += size;
+				}
+			};
+			//! \endcond
+		} // namespace detail
+
+		//! Storage used by ser_buffer_binary. The first SerializationBufferCapacityIncreaseSize bytes live inline.
+		using ser_buffer_binary_storage = gaia::cnt::darray_ext<uint8_t, detail::SerializationBufferCapacityIncreaseSize>;
+		//! Dynamic storage used by ser_buffer_binary_dyn.
+		using ser_buffer_binary_storage_dyn = gaia::cnt::darray<uint8_t>;
+
+		//! Minimal in-memory binary serializer.
+		//! It stores raw bytes only (no schema, versioning, or type metadata).
+		//! Small buffers stay in inline storage, larger ones grow geometrically on the heap.
+		class ser_buffer_binary: public detail::ser_buffer_binary_impl<ser_buffer_binary_storage> {};
+		//! Same API as ser_buffer_binary, but backed by fully dynamic storage.
+		class ser_buffer_binary_dyn: public detail::ser_buffer_binary_impl<ser_buffer_binary_storage_dyn> {};
+	} // namespace ser
+} // namespace gaia
+
 namespace gaia {
 	namespace ser {
 		namespace detail {
@@ -15518,21 +15735,43 @@ namespace gaia {
 			}
 
 	#if GAIA_ASSERT_ENABLED
+			template <typename T, typename = void>
+			struct has_bytes_and_resize: std::false_type {};
+			template <typename T>
+			struct has_bytes_and_resize<
+					T, std::void_t<decltype(std::declval<const T&>().bytes()), decltype(std::declval<T&>().resize(uint32_t{}))>>:
+					std::true_type {};
+
 			template <typename Writer, typename T>
 			void check_one(Writer& s, const T& arg) {
 				T tmp{};
 
 				// Make sure that we write just as many bytes as we read.
 				// If the positions are the same there is a good chance that save and load match.
-				const auto pos0 = s.tell();
-				save_one(s, arg);
-				const auto pos1 = s.tell();
-				s.seek(pos0);
-				load_one(s, tmp);
-				GAIA_ASSERT(s.tell() == pos1);
+				if constexpr (has_bytes_and_resize<Writer>::value) {
+					const auto pos0 = s.tell();
+					const auto bytes0 = (uint32_t)s.bytes();
+					if (pos0 >= bytes0) {
+						save_one(s, arg);
+						const auto pos1 = s.tell();
+						s.seek(pos0);
+						load_one(s, tmp);
+						GAIA_ASSERT(s.tell() == pos1);
 
-				// Return back to the original position in the buffer.
-				s.seek(pos0);
+						// Return back to the original cursor and byte count so check bytes do not leak.
+						s.seek(pos0);
+						s.resize(bytes0);
+						return;
+					}
+				}
+
+				ser_buffer_binary scratch;
+				save_one(scratch, arg);
+				const auto pos1 = scratch.tell();
+				scratch.seek(0);
+				load_one(scratch, tmp);
+				GAIA_ASSERT(!scratch.failed());
+				GAIA_ASSERT(scratch.tell() == pos1);
 			}
 	#endif
 
@@ -26098,223 +26337,6 @@ namespace gaia {
 
 #include <cstring>
 #include <type_traits>
-
-namespace gaia {
-	namespace ser {
-		enum class serialization_type_id : uint8_t;
-
-		namespace detail {
-			//! \cond INTERNAL
-			static constexpr uint32_t SerializationBufferCapacityIncreaseSize = 128U;
-
-			template <typename DataContainer>
-			//! In-memory binary read/write stream used by compile-time and runtime serializers.
-			class ser_buffer_binary_impl {
-			protected:
-				//! Smallest capacity step. Capacity is rounded up to a multiple of it and grows geometrically beyond it.
-				static constexpr uint32_t CapacityIncreaseSize = SerializationBufferCapacityIncreaseSize;
-
-				//! Buffer holding raw data
-				DataContainer m_data;
-				//! Current position in the buffer
-				uint32_t m_dataPos = 0;
-				//! Sticky read/bounds failure flag
-				bool m_failed = false;
-
-			public:
-				void reset() {
-					m_dataPos = 0;
-					m_failed = false;
-					m_data.clear();
-				}
-
-				//! Returns true if a read or capacity overflow error occurred since the last reset/clear_error.
-				GAIA_NODISCARD bool failed() const {
-					return m_failed;
-				}
-
-				//! Marks the buffer stream as failed.
-				void fail() {
-					m_failed = true;
-				}
-
-				//! Clears the sticky failure state without modifying buffered bytes or cursor.
-				void clear_error() {
-					m_failed = false;
-				}
-
-				//! Returns the number of bytes written in the buffer
-				GAIA_NODISCARD uint32_t bytes() const {
-					return (uint32_t)m_data.size();
-				}
-
-				//! Returns true if there is no data written in the buffer
-				GAIA_NODISCARD bool empty() const {
-					return m_data.empty();
-				}
-
-				//! Returns the pointer to the data in the buffer
-				GAIA_NODISCARD const auto* data() const {
-					return m_data.data();
-				}
-
-				//! Makes sure there is enough capacity in our data container to hold another \a size bytes of data.
-				//! Once the capacity is outgrown, it grows by half again, or to the next multiple of
-				//! CapacityIncreaseSize above the required size when that is larger. Writing N bytes in small
-				//! pieces therefore relocates the buffer O(log N) times.
-				//! \param size Minimum number of bytes that must fit after the current position.
-				void reserve(uint32_t size) {
-					const auto nextSize64 = (uint64_t)m_dataPos + size;
-					constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
-					if (nextSize64 > MaxBytes) {
-						m_failed = true;
-						return;
-					}
-
-					const auto nextSize = (uint32_t)nextSize64;
-					const auto cap = (uint32_t)m_data.capacity();
-					if (nextSize <= cap)
-						return;
-
-					const auto minCap64 =
-							(uint64_t)((nextSize / CapacityIncreaseSize) * CapacityIncreaseSize) + CapacityIncreaseSize;
-					const auto clampedMinCap = minCap64 > MaxBytes ? (uint32_t)MaxBytes : (uint32_t)minCap64;
-					m_data.reserve(cnt::detail::resize_capacity(cnt::ResizePolicy::Scale, cap, clampedMinCap));
-				}
-
-				//! Resizes the internal buffer to \a size bytes.
-				//! \param size Position in the buffer to move to.
-				void resize(uint32_t size) {
-					m_data.resize(size);
-				}
-
-				//! Changes the current position in the buffer.
-				//! \param pos Position in the buffer to move to.
-				void seek(uint32_t pos) {
-					m_dataPos = pos;
-				}
-
-				//! Advances \a size bytes from the current buffer position.
-				//! \param size Number of bytes to skip
-				void skip(uint32_t size) {
-					const auto nextPos64 = (uint64_t)m_dataPos + size;
-					constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
-					if (nextPos64 > MaxBytes) {
-						m_failed = true;
-						return;
-					}
-					m_dataPos = (uint32_t)nextPos64;
-				}
-
-				//! Returns the current position in the buffer
-				GAIA_NODISCARD uint32_t tell() const {
-					return m_dataPos;
-				}
-
-				//! Writes \a value to the buffer
-				//! \param value Value to store
-				template <typename T>
-				void save(T&& value) {
-					reserve((uint32_t)sizeof(T));
-					if (m_failed)
-						return;
-
-					const auto cnt = m_dataPos + (uint32_t)sizeof(T);
-					if (cnt > m_data.size())
-						m_data.resize(cnt);
-					mem::unaligned_ref<T> mem((void*)&m_data[m_dataPos]);
-					mem = GAIA_FWD(value);
-
-					m_dataPos += (uint32_t)sizeof(T);
-				}
-
-				//! Writes \a size bytes of data starting at the address \a pSrc to the buffer
-				//! \param pSrc Pointer to serialized data
-				//! \param size Size of serialized data in bytes
-				//! \param id Type of serialized data
-				void save_raw(const void* pSrc, uint32_t size, [[maybe_unused]] ser::serialization_type_id id) {
-					if (size == 0)
-						return;
-
-					reserve(size);
-					if (m_failed)
-						return;
-
-					// Copy "size" bytes of raw data starting at pSrc
-					const auto cnt = m_dataPos + size;
-					if (cnt > m_data.size())
-						m_data.resize(cnt);
-					memcpy((void*)&m_data[m_dataPos], pSrc, size);
-
-					m_dataPos += size;
-				}
-
-				//! Loads \a value from the buffer
-				//! \param[out] value Value to load
-				template <typename T>
-				void load(T& value) {
-					const auto totalBytes = bytes();
-					if (m_failed || m_dataPos > totalBytes || (uint64_t)sizeof(T) > (uint64_t)(totalBytes - m_dataPos)) {
-						m_failed = true;
-						if constexpr (std::is_default_constructible_v<T> && std::is_assignable_v<T&, T>)
-							value = T{};
-						else if constexpr (std::is_trivially_copyable_v<T>)
-							memset(&value, 0, sizeof(T));
-						return;
-					}
-
-					const auto& cdata = std::as_const(m_data);
-					value = mem::unaligned_ref<T>((void*)&cdata[m_dataPos]);
-
-					m_dataPos += (uint32_t)sizeof(T);
-				}
-
-				//! Loads \a size bytes of data from the buffer and writes it to the address \a pDst
-				//! \param[out] pDst Pointer to where deserialized data is written
-				//! \param size Size of serialized data in bytes
-				//! \param id Type of serialized data
-				void load_raw(void* pDst, uint32_t size, [[maybe_unused]] ser::serialization_type_id id) {
-					if (m_failed) {
-						if (pDst != nullptr && size > 0)
-							memset(pDst, 0, size);
-						return;
-					}
-					if (size == 0)
-						return;
-
-					const auto totalBytes = bytes();
-					if (pDst == nullptr || m_dataPos > totalBytes || size > totalBytes - m_dataPos) {
-						m_failed = true;
-						if (pDst != nullptr)
-							memset(pDst, 0, size);
-						return;
-					}
-
-					const auto& cdata = std::as_const(m_data);
-					memmove(pDst, (const void*)&cdata[m_dataPos], size);
-
-					m_dataPos += size;
-				}
-			};
-			//! \endcond
-		} // namespace detail
-
-		//! Storage used by ser_buffer_binary. The first SerializationBufferCapacityIncreaseSize bytes live inline.
-		using ser_buffer_binary_storage = gaia::cnt::darray_ext<uint8_t, detail::SerializationBufferCapacityIncreaseSize>;
-		//! Dynamic storage used by ser_buffer_binary_dyn.
-		using ser_buffer_binary_storage_dyn = gaia::cnt::darray<uint8_t>;
-
-		//! Minimal in-memory binary serializer.
-		//! It stores raw bytes only (no schema, versioning, or type metadata).
-		//! Small buffers stay in inline storage, larger ones grow geometrically on the heap.
-		class ser_buffer_binary: public detail::ser_buffer_binary_impl<ser_buffer_binary_storage> {};
-		//! Same API as ser_buffer_binary, but backed by fully dynamic storage.
-		class ser_buffer_binary_dyn: public detail::ser_buffer_binary_impl<ser_buffer_binary_storage_dyn> {};
-	} // namespace ser
-} // namespace gaia
-
-#include <cstring>
-#include <type_traits>
 #include <utility>
 
 namespace gaia {
@@ -26333,6 +26355,8 @@ namespace gaia {
 		using bytes_fn = uint32_t (*)(const void*);
 		//! Type-erased callback that moves the cursor.
 		using seek_fn = void (*)(void*, uint32_t);
+		//! Type-erased callback that resizes buffered byte count.
+		using resize_fn = void (*)(void*, uint32_t);
 		//! Type-erased callback that queries sticky failure state.
 		using failed_fn = bool (*)(const void*);
 		//! Type-erased callback that marks a backend as failed.
@@ -26356,6 +26380,8 @@ namespace gaia {
 			bytes_fn bytes = nullptr;
 			//! Cursor-movement callback.
 			seek_fn seek = nullptr;
+			//! Optional resize callback.
+			resize_fn resize = nullptr;
 			//! Optional sticky failure query callback.
 			failed_fn failed = nullptr;
 			//! Optional failure-marking callback.
@@ -26402,6 +26428,11 @@ namespace gaia {
 			struct has_seek_fn: std::false_type {};
 			template <typename T>
 			struct has_seek_fn<T, std::void_t<decltype(std::declval<T&>().seek(uint32_t{}))>>: std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_resize_fn: std::false_type {};
+			template <typename T>
+			struct has_resize_fn<T, std::void_t<decltype(std::declval<T&>().resize(uint32_t{}))>>: std::true_type {};
 
 			template <typename T, typename = void>
 			struct has_failed_fn: std::false_type {};
@@ -26485,15 +26516,32 @@ namespace gaia {
 				// Make sure that we write just as many bytes as we read.
 				// If positions are the same there is a good chance that save and load match.
 				const auto pos0 = tell();
-				save(arg);
-				const auto pos1 = tell();
-				seek(pos0);
-				load(tmp);
-				const auto pos2 = tell();
-				GAIA_ASSERT(pos2 == pos1);
+				const auto bytes0 = bytes();
+				if (m_ctx.resize != nullptr && pos0 >= bytes0) {
+					save(arg);
+					const auto pos1 = tell();
+					seek(pos0);
+					load(tmp);
+					const auto pos2 = tell();
+					GAIA_ASSERT(!failed());
+					GAIA_ASSERT(pos2 == pos1);
 
-				// Return back to the original position in the buffer.
-				seek(pos0);
+					// Return back to the original cursor and byte count so unused check bytes do not leak.
+					seek(pos0);
+					resize(bytes0);
+					return;
+				}
+
+				// Fall back to an isolated scratch buffer when the backend cannot shrink or has unread trailing bytes.
+				ser_buffer_binary scratch;
+				auto scratchSer = serializer::bind(scratch);
+				scratchSer.save(arg);
+				const auto pos1 = scratchSer.tell();
+				scratchSer.seek(0);
+				scratchSer.load(tmp);
+				const auto pos2 = scratchSer.tell();
+				GAIA_ASSERT(!scratchSer.failed());
+				GAIA_ASSERT(pos2 == pos1);
 			}
 #endif
 
@@ -26578,6 +26626,13 @@ namespace gaia {
 				m_ctx.seek(m_ctx.user, pos);
 			}
 
+			//! Resizes buffered bytes when supported by the bound backend.
+			//! \param size New byte size.
+			void resize(uint32_t size) {
+				if (m_ctx.resize != nullptr)
+					m_ctx.resize(m_ctx.user, size);
+			}
+
 			//! Creates a callback context bound to a concrete backend.
 			//! \tparam TSerializer Backend type.
 			//! \param obj Backend instance that must outlive the context.
@@ -26630,6 +26685,13 @@ namespace gaia {
 					auto& s = *reinterpret_cast<TSerializer*>(ctx);
 					s.seek(pos);
 				};
+
+				if constexpr (detail::has_resize_fn<TSerializer>::value) {
+					ctx.resize = [](void* ctx, uint32_t size) {
+						auto& s = *reinterpret_cast<TSerializer*>(ctx);
+						s.resize(size);
+					};
+				}
 
 				if constexpr (detail::has_failed_fn<TSerializer>::value) {
 					ctx.failed = [](const void* ctx) {
@@ -26771,6 +26833,11 @@ namespace gaia {
 			//! Moves stream cursor to an absolute byte position.
 			void seek(uint32_t pos) {
 				m_buffer.seek(pos);
+			}
+
+			//! Resizes underlying buffered byte count.
+			void resize(uint32_t size) {
+				m_buffer.resize(size);
 			}
 
 			//! Returns true when a read/alignment bounds error occurred since last reset.
@@ -35443,21 +35510,28 @@ namespace gaia {
 				//! \return Save callback for the component payload type.
 				static constexpr auto func_save() {
 					return [](ser::serializer& s, const void* pSrc, uint32_t from, uint32_t to, uint32_t cap) {
-						const auto* pComponent = (const U*)pSrc;
-
-#if GAIA_ASSERT_ENABLED
-						// Check if save and load match. Testing with one item is enough.
-						s.check(*pComponent);
-#endif
+						if (from >= to)
+							return;
 
 						if constexpr (mem::is_soa_layout_v<U>) {
 							auto view = mem::auto_view_policy_get<U>{std::span{(const uint8_t*)pSrc, cap}};
+#if GAIA_ASSERT_ENABLED
+							// Check if save and load match using the first serialized SoA element without aliasing columnar storage.
+							{
+								auto valCheck = view[from];
+								s.check(valCheck);
+							}
+#endif
 							GAIA_FOR2(from, to) {
 								auto val = view[i];
 								s.save(val);
 							}
 						} else {
-							pComponent += from;
+							const auto* pComponent = (const U*)pSrc + from;
+#if GAIA_ASSERT_ENABLED
+							// Check if save and load match using the first serialized row.
+							s.check(*pComponent);
+#endif
 							GAIA_FOR2(from, to) {
 								s.save(*pComponent);
 								++pComponent;
@@ -35470,17 +35544,24 @@ namespace gaia {
 				//! \return Load callback for the component payload type.
 				static constexpr auto func_load() {
 					return [](ser::serializer& s, void* pDst, uint32_t from, uint32_t to, uint32_t cap) {
+						if (from >= to || s.failed())
+							return;
+
 						if constexpr (mem::is_soa_layout_v<U>) {
 							auto view = mem::auto_view_policy_set<U>{std::span{(uint8_t*)pDst, cap}};
 							GAIA_FOR2(from, to) {
-								U val;
+								U val{};
 								s.load(val);
+								if (s.failed())
+									return;
 								view[i] = val;
 							}
 						} else {
 							auto* pComponent = (U*)pDst + from;
 							GAIA_FOR2(from, to) {
 								s.load(*pComponent);
+								if (s.failed())
+									return;
 								++pComponent;
 							}
 						}

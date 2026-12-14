@@ -104,6 +104,11 @@ namespace gaia {
 				m_buffer.seek(pos);
 			}
 
+			//! Resizes underlying buffered byte count.
+			void resize(uint32_t size) {
+				m_buffer.resize(size);
+			}
+
 			//! Returns true when a read/alignment bounds error occurred since last reset.
 			GAIA_NODISCARD bool failed() const {
 				return m_buffer.failed();
