@@ -15,6 +15,7 @@ void register_systems(ecs::World& world, Game& game) {
 	const auto phaseInput = world.add();
 	const auto phaseSim = world.add();
 	const auto phaseView = world.add();
+	game.phaseView = phaseView;
 	world.name(phaseInput, "Input");
 	world.name(phaseSim, "Simulation");
 	world.name(phaseView, "View");
@@ -40,6 +41,7 @@ void register_systems(ecs::World& world, Game& game) {
 													const char key = gw.pendingKey;
 													gw.playerActed = false;
 													gw.pendingShot = false;
+													gw.pendingDescent = false;
 													vel[i] = {0, 0};
 
 													if (key == KEY_QUIT) {
@@ -154,7 +156,7 @@ void register_systems(ecs::World& world, Game& game) {
 			world.system().name("StairsSystem").phase(phaseSim).ctx(&game).all<Turn>().on_each([](ecs::Iter& it) {
 				auto& gw = game_of(it);
 				if (gw.playerActed)
-					gw.TryDescend();
+					gw.QueueDescent();
 			});
 	world.add(sysMove.entity(), {ecs::DependsOn, sysStairs.entity()});
 
@@ -310,7 +312,8 @@ void register_systems(ecs::World& world, Game& game) {
 												}
 											});
 	world.add(sysHp.entity(), {ecs::DependsOn, sysDeath.entity()});
-	world.add(sysStairs.entity(), {ecs::DependsOn, sysDeath.entity()});
+	world.add(sysMove.entity(), {ecs::DependsOn, sysDeath.entity()});
+	world.add(sysDeath.entity(), {ecs::DependsOn, sysStairs.entity()});
 
 	auto sysClear =
 			world.system().name("ClearMapSystem").phase(phaseView).ctx(&game).all<Turn>().on_each([](ecs::Iter& it) {

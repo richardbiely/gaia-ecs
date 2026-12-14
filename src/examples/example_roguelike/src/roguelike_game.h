@@ -71,6 +71,8 @@ struct Game {
 	gaia::ecs::Entity modPhases = gaia::ecs::EntityBad;
 	//! Current floor root. Contents are `ChildOf` this entity.
 	gaia::ecs::Entity floorRoot = gaia::ecs::EntityBad;
+	//! View phase entity used to refresh rendering and HUD after a deferred descent.
+	gaia::ecs::Entity phaseView = gaia::ecs::EntityBad;
 
 	//! Living enemies on the current floor. Recounted with `World::is`.
 	uint32_t enemyCount = 0;
@@ -90,6 +92,8 @@ struct Game {
 	char pendingKey = 0;
 	//! True when the player spent the turn moving, waiting, or shooting.
 	bool playerActed = false;
+	//! Descent request queued during `World::update()` and applied once unlocked.
+	bool pendingDescent = false;
 	//! Arrow request assembled by the application before the system update.
 	bool pendingShot = false;
 	//! Spawn cell for the pending arrow.
@@ -138,8 +142,12 @@ struct Game {
 	//! \param v Velocity written by the AI system.
 	void ChasePlayer(const Position& p, Velocity& v);
 
-	//! Walks onto stairs to the next floor, or marks escape after `MaxFloors`.
-	void TryDescend();
+	//! Queues floor descent when a living player acts onto stairs.
+	void QueueDescent();
+
+	//! Applies a queued floor descent outside `World::update()`, if any.
+	//! \return True when a descent or escape occurred.
+	bool ApplyQueuedDescent();
 
 	//! Counts living monsters via `World::is` and floor bodies via `ChildOf`.
 	void RecountCensus();
@@ -174,6 +182,9 @@ private:
 	//! \param occupant Entity already occupying the destination.
 	//! \return True when this pair may share or cross the cell.
 	bool ShotPasses(gaia::ecs::Entity mover, gaia::ecs::Entity occupant) const;
+	//! True when a living player is standing on the current floor's stairs and has not escaped.
+	//! \return True when floor descent is valid.
+	bool CanDescend() const;
 };
 
 //! Recovers the `Game` stored with `SystemBuilder::ctx`.

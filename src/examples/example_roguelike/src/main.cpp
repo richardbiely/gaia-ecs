@@ -167,23 +167,8 @@ int run_smoke(Game& game, ecs::Entity foe) {
 	return 0;
 }
 
-//! Builds prefabs, registers systems, and runs one idle turn.
-//! \param world Empty Gaia world.
-//! \param game Game bound to `world`.
-void start_scripted(ecs::World& world, Game& game) {
-	game.quiet = true;
-	game.color = false;
-	game.CreatePrefabs();
-	auto turn = world.add();
-	world.add<Turn>(turn);
-	register_systems(world, game);
-	game.StartRun();
-	game.pendingKey = 0;
-	world.update();
-}
-
-//! Applies one recognized input and advances the world once.
-//! Projectile instantiation happens here, before the locked system update.
+//! Applies one recognized input, advances the world once, and applies any queued floor descent.
+//! Projectile instantiation happens before `World::update`; floor descent is applied after it once unlocked.
 //! \param world World that owns the systems.
 //! \param game Game receiving `pendingKey`.
 void update_game(ecs::World& world, Game& game) {
@@ -200,6 +185,24 @@ void update_game(ecs::World& world, Game& game) {
 	}
 
 	world.update();
+
+	if (game.ApplyQueuedDescent() && world.valid(game.phaseView))
+		world.systems_run(game.phaseView);
+}
+
+//! Builds prefabs, registers systems, and runs one idle turn.
+//! \param world Empty Gaia world.
+//! \param game Game bound to `world`.
+void start_scripted(ecs::World& world, Game& game) {
+	game.quiet = true;
+	game.color = false;
+	game.CreatePrefabs();
+	auto turn = world.add();
+	world.add<Turn>(turn);
+	register_systems(world, game);
+	game.StartRun();
+	game.pendingKey = 0;
+	update_game(world, game);
 }
 
 //! Feeds one key and advances the game.
@@ -333,34 +336,6 @@ int run_shot_smoke() {
 		ecs::World world;
 		Game game(world);
 		start_scripted(world, game);
-		ecs::Entity sample = ecs::EntityBad;
-		world.uquery().all<Position>().all<Health>().each([&](ecs::Iter& it) {
-			auto ve = it.view<ecs::Entity>();
-			GAIA_EACH(it) {
-				if (sample == ecs::EntityBad && world.is(ve[i], game.prefabGoblin))
-					sample = ve[i];
-			}
-		});
-		const auto oldFloor = game.floorRoot;
-		if (sample == ecs::EntityBad || oldFloor == ecs::EntityBad) {
-			printf("smoke-shot: no floor contents to wipe\n");
-			return 1;
-		}
-		game.GenerateFloor(2);
-		if (game.world.valid(oldFloor) || game.world.valid(sample)) {
-			printf("smoke-shot: floor wipe left old entities\n");
-			return 1;
-		}
-		if (!game.world.valid(game.player) || game.world.has(game.player, ecs::Pair(ecs::ChildOf, game.floorRoot))) {
-			printf("smoke-shot: player did not survive the descent\n");
-			return 1;
-		}
-	}
-
-	{
-		ecs::World world;
-		Game game(world);
-		start_scripted(world, game);
 		const Position enemyPos{game.dungeon.spawn.x + 1, game.dungeon.spawn.y};
 		const Position poisonPos{game.dungeon.spawn.x + 2, game.dungeon.spawn.y};
 		const Position playerPos{game.dungeon.spawn.x + 3, game.dungeon.spawn.y};
@@ -381,6 +356,123 @@ int run_shot_smoke() {
 	}
 
 	printf("smoke-shot: ok\n");
+	return 0;
+}
+
+//! Steps onto stairs through `World::update()` and verifies deferred descent, escape, and death-on-stairs.
+//! \return 0 on success. 1 when an invariant failed.
+int run_stairs_smoke() {
+	{
+		ecs::World world;
+		Game game(world);
+		start_scripted(world, game);
+		ecs::Entity sample = ecs::EntityBad;
+		world.uquery().all<Position>().all<Health>().each([&](ecs::Iter& it) {
+			auto ve = it.view<ecs::Entity>();
+			GAIA_EACH(it) {
+				if (sample == ecs::EntityBad && world.is(ve[i], game.prefabGoblin))
+					sample = ve[i];
+			}
+		});
+		const auto oldFloor = game.floorRoot;
+		if (sample == ecs::EntityBad || oldFloor == ecs::EntityBad) {
+			printf("smoke-stairs: no floor contents to wipe\n");
+			return 1;
+		}
+
+		const Position preStairs{game.dungeon.stairs.x + 1, game.dungeon.stairs.y};
+		if (!game.dungeon.IsWalkable(preStairs.x, preStairs.y)) {
+			printf("smoke-stairs: no walkable cell east of stairs\n");
+			return 1;
+		}
+
+		game.world.set<Position>(game.player) = preStairs;
+		tap(world, game, KEY_LEFT);
+
+		if (game.floor != 2 || game.escaped || game.pendingDescent) {
+			printf("smoke-stairs: expected floor 2 after stepping onto stairs, got %u\n", game.floor);
+			return 1;
+		}
+		if (game.floorRoot == oldFloor || !game.world.valid(game.floorRoot) || game.world.valid(oldFloor) ||
+				game.world.valid(sample)) {
+			printf("smoke-stairs: floor wipe left old entities\n");
+			return 1;
+		}
+		if (!game.world.valid(game.player) || !game.playerAlive ||
+				game.world.has(game.player, ecs::Pair(ecs::ChildOf, game.floorRoot))) {
+			printf("smoke-stairs: player did not survive the descent\n");
+			return 1;
+		}
+		const auto p = game.world.get<Position>(game.player);
+		if (p.x != game.dungeon.spawn.x || p.y != game.dungeon.spawn.y) {
+			printf(
+					"smoke-stairs: expected player at spawn %d,%d got %d,%d\n", game.dungeon.spawn.x, game.dungeon.spawn.y, p.x,
+					p.y);
+			return 1;
+		}
+		if (game.enemyCount < 4 || game.floorBodies == 0) {
+			printf(
+					"smoke-stairs: post-descent census was not updated (foes %u, bodies %u)\n", game.enemyCount,
+					game.floorBodies);
+			return 1;
+		}
+
+		tap(world, game, KEY_WAIT);
+		if (game.floor != 2 || !game.playerAlive || game.escaped) {
+			printf("smoke-stairs: post-descent turn on floor 2 failed\n");
+			return 1;
+		}
+	}
+
+	{
+		ecs::World world;
+		Game game(world);
+		start_scripted(world, game);
+		for (uint32_t expectedFloor = 2; expectedFloor <= MaxFloors; ++expectedFloor) {
+			const Position preStairs{game.dungeon.stairs.x + 1, game.dungeon.stairs.y};
+			if (!game.dungeon.IsWalkable(preStairs.x, preStairs.y)) {
+				printf("smoke-stairs: no walkable cell east of stairs on floor %u\n", game.floor);
+				return 1;
+			}
+			game.world.set<Position>(game.player) = preStairs;
+			tap(world, game, KEY_LEFT);
+			if (game.floor != expectedFloor || game.escaped || game.terminate) {
+				printf("smoke-stairs: failed descending to floor %u\n", expectedFloor);
+				return 1;
+			}
+		}
+
+		const Position preStairs{game.dungeon.stairs.x + 1, game.dungeon.stairs.y};
+		game.world.set<Position>(game.player) = preStairs;
+		tap(world, game, KEY_LEFT);
+		if (!game.escaped || !game.terminate || game.pendingDescent || game.floor != MaxFloors ||
+				!log_has(game, "climb out")) {
+			printf("smoke-stairs: stepping onto stairs on floor %u did not escape cleanly\n", MaxFloors);
+			return 1;
+		}
+	}
+
+	{
+		ecs::World world;
+		Game game(world);
+		start_scripted(world, game);
+		const Position foePos{game.dungeon.stairs.x + 1, game.dungeon.stairs.y};
+		if (!game.dungeon.IsWalkable(foePos.x, foePos.y)) {
+			printf("smoke-stairs: no walkable cell east of stairs for death check\n");
+			return 1;
+		}
+		game.world.set<Position>(game.player) = game.dungeon.stairs;
+		game.world.set<Health>(game.player) = {1, 100};
+		(void)game.SpawnFrom(game.prefabGoblin, foePos);
+		tap(world, game, KEY_WAIT);
+		if (game.playerAlive || game.world.valid(game.player) || game.floor != 1 || game.escaped || game.pendingDescent ||
+				!game.terminate) {
+			printf("smoke-stairs: dying while acting on stairs should not descend\n");
+			return 1;
+		}
+	}
+
+	printf("smoke-stairs: ok\n");
 	return 0;
 }
 
@@ -454,7 +546,10 @@ int main(int argc, char** argv) {
 		const int melee = run_smoke(game, smokeFoe);
 		if (melee != 0)
 			return melee;
-		return run_shot_smoke();
+		const int shot = run_shot_smoke();
+		if (shot != 0)
+			return shot;
+		return run_stairs_smoke();
 	}
 
 	return 0;

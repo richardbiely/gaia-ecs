@@ -56,8 +56,11 @@ application boundary ---- instantiate projectiles before update
      v
 World::update()
   Input phase      player intent -> enemy AI -> occupancy
-  Simulation phase facing -> collision -> movement -> combat -> death
+  Simulation phase facing -> collision -> movement -> combat -> death -> queue stairs
   View phase       terrain -> sprites -> FOV -> terminal HUD
+     |
+     v
+application boundary ---- apply queued floor descent & refresh view
      |
      v
 terminal output
@@ -139,7 +142,7 @@ Descending deletes the old floor root. Gaia-ECS recursively removes its owned co
 Three phase entities define the frame:
 
 1. **Input** — interpret player intent, run enemy AI, rebuild occupancy.
-2. **Simulation** — update facing, resolve movement, apply collisions, descend stairs, process combat and pickups, clamp health, and delete dead entities.
+2. **Simulation** — update facing, resolve movement, apply collisions, process combat and pickups, clamp health, delete dead entities, and queue stair descent.
 3. **View** — copy terrain, stamp sprites, compute FOV, draw the map, and print the HUD and game state.
 
 Gaia uses the same relationship model for ordering:
@@ -159,10 +162,11 @@ Health clamp and death systems use `.changed<Health>()`, so they react to writes
 
 ## Safe structural changes
 
-Gaia locks the world while systems iterate. The example respects that boundary in two ways:
+Gaia locks the world while systems iterate. The example respects that boundary in three ways:
 
 - Death and pickup systems use `Iter::cmd_buffer_st().del(...)`. Deletion is applied safely after the active system iteration.
 - Shooting instantiates the arrow at the application boundary before `World::update()`. The projectile then participates in the same occupancy, collision, movement, damage, and rendering pipeline as every other body.
+- `StairsSystem` queues floor descent during the locked simulation phase, and the application boundary applies `GenerateFloor` and refreshes the view phase once `World::update()` unlocks.
 
 Each accepted command performs exactly one world update. Enemies act once, existing projectiles advance once, and invalid keys do not advance the simulation.
 
@@ -210,6 +214,6 @@ The split keeps platform code, ECS systems, dense algorithms, and rendering inde
 - pickup ownership
 - point-blank and ranged projectile damage
 - projectile collision, repeated shooting, and invalid-input turn behavior
-- floor replacement, hierarchy cleanup, and player survival
+- floor replacement through `World::update()`, hierarchy cleanup, escape on `MaxFloors`, and death-on-stairs handling
 
 The CMake test registers this mode as `gaia_example_roguelike_smoke`, making the example executable as documentation and continuously testable as application code.

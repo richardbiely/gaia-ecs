@@ -191,6 +191,7 @@ void Game::WipeFloorEntities() {
 	floorRoot = gaia::ecs::EntityBad;
 	enemyCount = 0;
 	floorBodies = 0;
+	pendingDescent = false;
 	occupancy.Clear();
 	colliding.clear();
 }
@@ -272,6 +273,7 @@ void Game::SpawnFloorPopulation() {
 }
 
 void Game::GenerateFloor(uint32_t nextFloor) {
+	GAIA_ASSERT(!world.locked());
 	if (nextFloor > MaxFloors) {
 		escaped = true;
 		log_msg("You climb out of the dungeon. Score %u.", score);
@@ -473,11 +475,25 @@ void Game::ChasePlayer(const Position& p, Velocity& v) {
 	}
 }
 
-void Game::TryDescend() {
-	if (!playerAlive || !world.valid(player))
-		return;
+bool Game::CanDescend() const {
+	if (escaped || !playerAlive || !world.valid(player))
+		return false;
 	const auto p = world.get<Position>(player);
-	if (!dungeon.InBounds(p.x, p.y) || dungeon.At(p.x, p.y) != TILE_STAIRS)
-		return;
+	return dungeon.InBounds(p.x, p.y) && dungeon.At(p.x, p.y) == TILE_STAIRS;
+}
+
+void Game::QueueDescent() {
+	if (CanDescend())
+		pendingDescent = true;
+}
+
+bool Game::ApplyQueuedDescent() {
+	if (!pendingDescent)
+		return false;
+	pendingDescent = false;
+	GAIA_ASSERT(!world.locked());
+	if (!CanDescend())
+		return false;
 	GenerateFloor(floor + 1);
+	return true;
 }
