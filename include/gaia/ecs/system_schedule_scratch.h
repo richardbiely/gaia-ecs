@@ -105,6 +105,8 @@ namespace gaia {
 				cnt::darray<uint8_t> states;
 				//! Visit states for the final topological pass.
 				cnt::darray<uint8_t> visited;
+				//! True while an active systems_run() frame owns this scratch instance.
+				bool inUse = false;
 			};
 
 			//! Context used while collecting system scheduling keys.

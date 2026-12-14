@@ -17934,6 +17934,55 @@ namespace gaia {
 				order_system_schedule_items(world, scratch.items, scratch);
 				run_system_schedule(world, scratch.items);
 			}
+
+			//! RAII ownership guard marking a SystemScheduleScratch instance active on the stack.
+			struct SystemScheduleScratchGuard {
+				SystemScheduleScratch& scratch;
+
+				//! Marks \a target as in use for the enclosing systems_run() frame.
+				//! \param target Scratch storage owned by the active run.
+				explicit SystemScheduleScratchGuard(SystemScheduleScratch& target) noexcept: scratch(target) {
+					scratch.inUse = true;
+				}
+
+				SystemScheduleScratchGuard(const SystemScheduleScratchGuard&) = delete;
+				SystemScheduleScratchGuard& operator=(const SystemScheduleScratchGuard&) = delete;
+
+				~SystemScheduleScratchGuard() {
+					scratch.inUse = false;
+				}
+			};
+
+			//! Runs a nested systems_run() invocation with isolated stack-local schedule scratch.
+			//! \tparam CollectFn Callable populating the supplied item array.
+			//! \param world World executing the nested schedule.
+			//! \param collectFn Collector receiving the temporary item array.
+			template <typename CollectFn>
+			GAIA_NOINLINE inline void run_system_schedule_reentrant(World& world, CollectFn&& collectFn) {
+				SystemScheduleScratch reentrantScratch;
+				SystemScheduleScratchGuard guard(reentrantScratch);
+				collectFn(reentrantScratch.items);
+				order_and_run_system_schedule(world, reentrantScratch);
+			}
+
+			//! Executes a systems_run() pass using \a primaryScratch or an isolated fallback when re-entered.
+			//! \tparam CollectFn Callable populating the supplied item array.
+			//! \param world World executing the system schedule.
+			//! \param primaryScratch World-owned reusable scratch storage.
+			//! \param collectFn Collector receiving the active item array.
+			template <typename CollectFn>
+			inline void run_with_system_schedule_scratch(
+					World& world, SystemScheduleScratch& primaryScratch, CollectFn&& collectFn) {
+				if GAIA_UNLIKELY (primaryScratch.inUse) {
+					run_system_schedule_reentrant(world, GAIA_FWD(collectFn));
+					return;
+				}
+
+				SystemScheduleScratchGuard guard(primaryScratch);
+				primaryScratch.items.clear();
+				collectFn(primaryScratch.items);
+				order_and_run_system_schedule(world, primaryScratch);
+			}
 		} // namespace detail
 
 		inline void World::systems_init() {
@@ -17944,14 +17993,13 @@ namespace gaia {
 			if GAIA_UNLIKELY (tearing_down())
 				return;
 
-			auto& items = m_systemScheduleScratch.items;
-			items.clear();
-
-			detail::SystemCollectCtx collectCtx{};
-			collectCtx.pWorld = this;
-			collectCtx.pItems = &items;
-			m_systemsQuery.each_entity_enabled(&collectCtx, detail::collect_system_schedule_item_erased);
-			detail::order_and_run_system_schedule(*this, m_systemScheduleScratch);
+			detail::run_with_system_schedule_scratch(
+					*this, m_systemScheduleScratch, [&](cnt::darray<detail::SystemScheduleItem>& items) {
+						detail::SystemCollectCtx collectCtx{};
+						collectCtx.pWorld = this;
+						collectCtx.pItems = &items;
+						m_systemsQuery.each_entity_enabled(&collectCtx, detail::collect_system_schedule_item_erased);
+					});
 		}
 
 		inline void World::systems_run(Entity phase) {
@@ -17965,10 +18013,10 @@ namespace gaia {
 			if (!enabled_hierarchy(phase, ChildOf))
 				return;
 
-			auto& items = m_systemScheduleScratch.items;
-			items.clear();
-			detail::collect_phase_system_schedule_items(*this, phase, items);
-			detail::order_and_run_system_schedule(*this, m_systemScheduleScratch);
+			detail::run_with_system_schedule_scratch(
+					*this, m_systemScheduleScratch, [&](cnt::darray<detail::SystemScheduleItem>& items) {
+						detail::collect_phase_system_schedule_items(*this, phase, items);
+					});
 		}
 
 		inline void World::systems_done() {

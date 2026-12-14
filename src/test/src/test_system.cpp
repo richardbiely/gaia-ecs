@@ -1884,6 +1884,161 @@ TEST_CASE("System - systems_run(phase) collects a system added after a warm run"
 	}
 }
 
+TEST_CASE("System - reentrant systems_run preserves outer schedule across nested phases and OnSet") {
+	struct OuterTickTag {};
+	struct SubTickTag {};
+	struct DeepTickTag {};
+	struct ReentrantWriteComp {
+		uint32_t v = 0;
+	};
+
+	// Case 1: systems_run(outerPhase) triggers a larger systems_run(subPhase) which nestedly triggers
+	// systems_run(deepPhase), plus a second-pass systems_run() across global systems.
+	{
+		cnt::darr<uint32_t> trace;
+		TestWorld twld;
+
+		const auto e = wld.add();
+		wld.add<Position>(e, {0, 0, 0});
+
+		const auto outerPhase = wld.add();
+		const auto subPhase = wld.add();
+		const auto deepPhase = wld.add();
+		// Keep phases in deterministic top-level order for the global systems_run() check below.
+		wld.add(outerPhase, {ecs::DependsOn, subPhase});
+		wld.add(subPhase, {ecs::DependsOn, deepPhase});
+
+		constexpr uint32_t OuterCount = 6;
+		constexpr uint32_t SubCount = 24;
+		constexpr uint32_t DeepCount = 3;
+
+		cnt::darr<ecs::Entity> deepSystems;
+		for (uint32_t i = 0; i < DeepCount; ++i) {
+			auto sys = wld.system().phase(deepPhase).all<Position>().on_each([&trace, i](Position) {
+				trace.push_back(200U + i);
+			});
+			if (!deepSystems.empty())
+				wld.add(deepSystems.back(), {ecs::DependsOn, sys.entity()});
+			deepSystems.push_back(sys.entity());
+		}
+
+		cnt::darr<ecs::Entity> subSystems;
+		for (uint32_t i = 0; i < SubCount; ++i) {
+			auto sys = wld.system().phase(subPhase).all<Position>().on_each([&, i](Position) {
+				trace.push_back(100U + i);
+				if (i == 11U)
+					wld.systems_run(deepPhase);
+			});
+			if (!subSystems.empty())
+				wld.add(subSystems.back(), {ecs::DependsOn, sys.entity()});
+			subSystems.push_back(sys.entity());
+		}
+
+		cnt::darr<ecs::Entity> outerSystems;
+		for (uint32_t i = 0; i < OuterCount; ++i) {
+			auto sys = wld.system().phase(outerPhase).all<Position>().on_each([&, i](Position) {
+				trace.push_back(i);
+				if (i == 2U)
+					wld.systems_run(subPhase);
+			});
+			if (!outerSystems.empty())
+				wld.add(outerSystems.back(), {ecs::DependsOn, sys.entity()});
+			outerSystems.push_back(sys.entity());
+		}
+
+		wld.systems_run(outerPhase);
+
+		cnt::darr<uint32_t> expected;
+		for (uint32_t i = 0; i < 3U; ++i)
+			expected.push_back(i);
+		for (uint32_t i = 0; i < 12U; ++i)
+			expected.push_back(100U + i);
+		for (uint32_t i = 0; i < DeepCount; ++i)
+			expected.push_back(200U + i);
+		for (uint32_t i = 12U; i < SubCount; ++i)
+			expected.push_back(100U + i);
+		for (uint32_t i = 3U; i < OuterCount; ++i)
+			expected.push_back(i);
+
+		CHECK(trace.size() == expected.size());
+		const uint32_t minCnt = core::get_min((uint32_t)trace.size(), (uint32_t)expected.size());
+		for (uint32_t i = 0; i < minCnt; ++i)
+			CHECK(trace[i] == expected[i]);
+
+		// Now verify no-arg systems_run() re-entrantly invoking systems_run(subPhase) still finishes every
+		// outer system cleanly in order without skipping or reallocating its schedule list.
+		trace.clear();
+		wld.systems_run();
+
+		// outerPhase (runs subPhase once) -> subPhase (runs deepPhase once) -> deepPhase
+		cnt::darr<uint32_t> expectedGlobal = expected;
+		for (uint32_t i = 0; i < 12U; ++i)
+			expectedGlobal.push_back(100U + i);
+		for (uint32_t i = 0; i < DeepCount; ++i)
+			expectedGlobal.push_back(200U + i);
+		for (uint32_t i = 12U; i < SubCount; ++i)
+			expectedGlobal.push_back(100U + i);
+		for (uint32_t i = 0; i < DeepCount; ++i)
+			expectedGlobal.push_back(200U + i);
+
+		CHECK(trace.size() == expectedGlobal.size());
+		const uint32_t minGlobal = core::get_min((uint32_t)trace.size(), (uint32_t)expectedGlobal.size());
+		for (uint32_t i = 0; i < minGlobal; ++i)
+			CHECK(trace[i] == expectedGlobal[i]);
+	}
+
+	// Case 2: Re-entrant systems_run(subPhase) fired from an OnSet observer when a parallel batch commits.
+	{
+		TestWorld twld;
+		cnt::darr<uint32_t> trace;
+
+		const auto target = wld.add();
+		wld.add<ReentrantWriteComp>(target, {0U});
+		wld.add<OuterTickTag>(target);
+		wld.add<SubTickTag>(target);
+
+		const auto outerPhase = wld.add();
+		const auto subPhase = wld.add();
+
+		wld.observer().event(ecs::ObserverEvent::OnSet).all<ReentrantWriteComp>().on_each([&](const ReentrantWriteComp& c) {
+			trace.push_back(50U + c.v);
+			wld.systems_run(subPhase);
+		});
+
+		for (uint32_t i = 0; i < 6; ++i) {
+			wld.system().phase(subPhase).all<SubTickTag>().on_each([&trace, i](ecs::Entity) {
+				trace.push_back(100U + i);
+			});
+		}
+
+		auto parSys = wld.system()
+											.phase(outerPhase)
+											.all<ReentrantWriteComp&>()
+											.mode(ecs::QueryExecType::Parallel)
+											.on_each([](ReentrantWriteComp& c) {
+												++c.v;
+											});
+		auto postSys = wld.system()
+											 .phase(outerPhase)
+											 .all<OuterTickTag>()
+											 .on_each([&](ecs::Entity) {
+												 trace.push_back(999U);
+											 });
+		wld.add(parSys.entity(), {ecs::DependsOn, postSys.entity()});
+
+		wld.systems_run(outerPhase);
+
+		// Parallel batch commits -> OnSet observer runs subPhase (6 systems) -> outer loop finishes postSys.
+		CHECK(trace.size() == 8U);
+		if (trace.size() == 8U) {
+			CHECK(trace[0] == 51U);
+			for (uint32_t i = 0; i < 6U; ++i)
+				CHECK(trace[1U + i] == 100U + i);
+			CHECK(trace[7] == 999U);
+		}
+	}
+}
+
 TEST_CASE("System - shrinking a large schedule clears stale scratch rows") {
 	cnt::darr<uint32_t> order;
 	cnt::darr<ecs::Entity> systems;
