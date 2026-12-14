@@ -12,6 +12,95 @@ namespace {
 	struct ReductionVelocity {
 		float x, y, z;
 	};
+
+	//! Components used to test canonical query sorting across 9-12 terms.
+	struct QuerySortMaskComp0 {
+		uint32_t value = 0;
+	};
+	struct QuerySortMaskComp1 {
+		uint32_t value = 0;
+	};
+	struct QuerySortMaskComp2 {
+		uint32_t value = 0;
+	};
+	struct QuerySortMaskComp3 {
+		uint32_t value = 0;
+	};
+	struct QuerySortMaskComp4 {
+		uint32_t value = 0;
+	};
+	struct QuerySortMaskComp5 {
+		uint32_t value = 0;
+	};
+	struct QuerySortMaskComp6 {
+		uint32_t value = 0;
+	};
+	struct QuerySortMaskComp7 {
+		uint32_t value = 0;
+	};
+	struct QuerySortMaskComp8 {
+		uint32_t value = 0;
+	};
+	struct QuerySortMaskComp9 {
+		uint32_t value = 0;
+	};
+	struct QuerySortMaskComp10 {
+		uint32_t value = 0;
+	};
+	struct QuerySortMaskComp11 {
+		uint32_t value = 0;
+	};
+
+	//! Computes expected readWriteMask from the compiled sorted terms array.
+	//! \param ctxData Compiled query data after canonical sorting.
+	//! \return Bitmask with bit i set iff terms[i] requests write access.
+	uint16_t expected_read_write_mask(const ecs::QueryCtx::Data& ctxData) {
+		uint16_t mask = 0;
+		const auto terms = ctxData.terms_view();
+		GAIA_FOR((uint32_t)terms.size()) {
+			if (terms[i].access == ecs::QueryAccess::Write)
+				mask |= (uint16_t)(1U << i);
+		}
+		return mask;
+	}
+
+	//! Computes expected semantic-Is masks from the compiled sorted terms array.
+	//! \param world Parent world owning the entities.
+	//! \param ctxData Compiled query data after canonical sorting.
+	//! \param outMask0 Expected bitmask for non-pair ids and pair relations.
+	//! \param outMask1 Expected bitmask for pair targets.
+	void expected_as_masks(
+			const ecs::World& world, const ecs::QueryCtx::Data& ctxData, uint32_t& outMask0, uint32_t& outMask1) {
+		outMask0 = 0;
+		outMask1 = 0;
+		const auto terms = ctxData.terms_view();
+		GAIA_FOR((uint32_t)terms.size()) {
+			const auto& term = terms[i];
+			const auto id = term.id;
+			const bool isDirectIsTerm = term.src == ecs::EntityBad && term.entTrav == ecs::EntityBad &&
+																	!ecs::term_has_variables(term) && term.matchKind != ecs::QueryMatchKind::Direct &&
+																	id.pair() && id.id() == ecs::Is.id() && !ecs::is_wildcard(id.gen()) &&
+																	!ecs::is_variable((ecs::EntityId)id.gen());
+			if (isDirectIsTerm)
+				continue;
+
+			const bool allowSemanticIs =
+					!(term.matchKind == ecs::QueryMatchKind::Direct && id.pair() && id.id() == ecs::Is.id() &&
+						!ecs::is_wildcard(id.gen()));
+			if (!allowSemanticIs)
+				continue;
+
+			if (!id.pair()) {
+				if (ecs::is_base(world, id))
+					outMask0 |= (1U << i);
+			} else {
+				if (!ecs::is_wildcard(id.id()) && ecs::is_base(world, ecs::pair_rel(world, id)))
+					outMask0 |= (1U << i);
+				if (!ecs::is_wildcard(id.gen()) && ecs::is_base(world, ecs::pair_tgt(world, id)))
+					outMask1 |= (1U << i);
+			}
+		}
+	}
 } // namespace
 
 TEST_CASE("Query - empty storage is copyable") {
@@ -6137,5 +6226,481 @@ TEST_CASE("Query - Iter auto view accessors") {
 		CHECK(p1.x == doctest::Approx(86.0f));
 		CHECK(p1.y == doctest::Approx(15.0f));
 		CHECK(p1.z == doctest::Approx(7.0f));
+	}
+}
+
+TEST_CASE("Query - 9 to 12 term canonical sort preserves readWriteMask") {
+	auto run_case = [](bool useCached) {
+		TestWorld twld;
+
+		const ecs::Entity compIds[ecs::MAX_ITEMS_IN_QUERY] = {
+				wld.add<QuerySortMaskComp0>().entity,	 wld.add<QuerySortMaskComp1>().entity,
+				wld.add<QuerySortMaskComp2>().entity,	 wld.add<QuerySortMaskComp3>().entity,
+				wld.add<QuerySortMaskComp4>().entity,	 wld.add<QuerySortMaskComp5>().entity,
+				wld.add<QuerySortMaskComp6>().entity,	 wld.add<QuerySortMaskComp7>().entity,
+				wld.add<QuerySortMaskComp8>().entity,	 wld.add<QuerySortMaskComp9>().entity,
+				wld.add<QuerySortMaskComp10>().entity, wld.add<QuerySortMaskComp11>().entity};
+
+		// Verify component ids are strictly ordered so reverse authoring triggers cross-byte swaps.
+		GAIA_FOR(ecs::MAX_ITEMS_IN_QUERY - 1) {
+			CHECK(compIds[i] < compIds[i + 1]);
+		}
+
+		const auto entity = wld.add();
+		wld.add<QuerySortMaskComp0>(entity, {1});
+		wld.add<QuerySortMaskComp1>(entity, {2});
+		wld.add<QuerySortMaskComp2>(entity, {3});
+		wld.add<QuerySortMaskComp3>(entity, {4});
+		wld.add<QuerySortMaskComp4>(entity, {5});
+		wld.add<QuerySortMaskComp5>(entity, {6});
+		wld.add<QuerySortMaskComp6>(entity, {7});
+		wld.add<QuerySortMaskComp7>(entity, {8});
+		wld.add<QuerySortMaskComp8>(entity, {9});
+		wld.add<QuerySortMaskComp9>(entity, {10});
+		wld.add<QuerySortMaskComp10>(entity, {11});
+		wld.add<QuerySortMaskComp11>(entity, {12});
+
+		// 12-term typed query authored in reverse id order with writes on both <8 and >=8 sorted slots.
+		{
+			auto q = useCached ? wld.query() : wld.uquery();
+			q.all<QuerySortMaskComp11&>()
+					.all<QuerySortMaskComp10>()
+					.all<QuerySortMaskComp9&>()
+					.all<QuerySortMaskComp8>()
+					.all<QuerySortMaskComp7>()
+					.all<QuerySortMaskComp6>()
+					.all<QuerySortMaskComp5&>()
+					.all<QuerySortMaskComp4>()
+					.all<QuerySortMaskComp3>()
+					.all<QuerySortMaskComp2>()
+					.all<QuerySortMaskComp1>()
+					.all<QuerySortMaskComp0&>();
+
+			auto& qi = q.fetch();
+			const auto& ctxData = qi.ctx().data;
+			CHECK(ctxData.idsCnt == 12);
+
+			GAIA_FOR(12U) {
+				CHECK(ctxData.ids[i] == compIds[i]);
+			}
+
+			const uint16_t expectedMask = (1U << 0) | (1U << 5) | (1U << 9) | (1U << 11);
+			CHECK(ctxData.readWriteMask == expectedMask);
+			CHECK(ctxData.readWriteMask == expected_read_write_mask(ctxData));
+
+			CHECK(qi.has_all<QuerySortMaskComp0&>());
+			CHECK_FALSE(qi.has_all<QuerySortMaskComp0>());
+			CHECK(qi.has_all<QuerySortMaskComp5&>());
+			CHECK_FALSE(qi.has_all<QuerySortMaskComp5>());
+			CHECK(qi.has_all<QuerySortMaskComp8>());
+			CHECK_FALSE(qi.has_all<QuerySortMaskComp8&>());
+			CHECK(qi.has_all<QuerySortMaskComp9&>());
+			CHECK_FALSE(qi.has_all<QuerySortMaskComp9>());
+			CHECK(qi.has_all<QuerySortMaskComp10>());
+			CHECK_FALSE(qi.has_all<QuerySortMaskComp10&>());
+			CHECK(qi.has_all<QuerySortMaskComp11&>());
+			CHECK_FALSE(qi.has_all<QuerySortMaskComp11>());
+
+			uint32_t matched = 0;
+			q.each([&](ecs::Iter& it) {
+				auto v0 = it.view_mut<QuerySortMaskComp0>();
+				auto v11 = it.view_mut<QuerySortMaskComp11>();
+				GAIA_EACH(it) {
+					v0[i].value += 100;
+					v11[i].value += 200;
+					++matched;
+				}
+			});
+			CHECK(matched == 1);
+			CHECK(wld.get<QuerySortMaskComp0>(entity).value == 101);
+			CHECK(wld.get<QuerySortMaskComp11>(entity).value == 212);
+		}
+
+		// High-bit-only write authored at index 0 and sorted to indices 8..11 across 9..12 terms.
+		for (uint32_t termCount = 9; termCount <= ecs::MAX_ITEMS_IN_QUERY; ++termCount) {
+			CAPTURE(termCount);
+			auto q = useCached ? wld.query() : wld.uquery();
+			for (uint32_t idx = termCount; idx-- > 0;) {
+				ecs::QueryTermOptions opts;
+				if (idx == termCount - 1)
+					opts.write();
+				q.all(compIds[idx], opts);
+			}
+
+			auto& qi = q.fetch();
+			const auto& ctxData = qi.ctx().data;
+			CHECK(ctxData.idsCnt == termCount);
+			CHECK(ctxData.readWriteMask == (uint16_t)(1U << (termCount - 1)));
+			CHECK(ctxData.readWriteMask == expected_read_write_mask(ctxData));
+			CHECK(q.count() == 1);
+		}
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}
+
+TEST_CASE("Query - 9 to 12 term canonical sort preserves as_mask_0 and as_mask_1") {
+	auto run_case = [](bool useCached) {
+		SUBCASE("Semantic Pair(All, base) as_mask_1 sorted from low index to bit 8..11") {
+			for (uint32_t termCount = 9; termCount <= ecs::MAX_ITEMS_IN_QUERY; ++termCount) {
+				CAPTURE(termCount);
+				TestWorld twld;
+
+				ecs::Entity tags[ecs::MAX_ITEMS_IN_QUERY]{};
+				GAIA_FOR(termCount - 1) {
+					tags[i] = wld.add();
+				}
+
+				const auto base = wld.add();
+				const auto derived = wld.add();
+				wld.as(derived, base);
+
+				const auto plain = wld.add();
+				const auto matched = wld.add();
+				GAIA_FOR(termCount - 1) {
+					wld.add(matched, tags[i]);
+				}
+				wld.add(matched, derived);
+				wld.as(matched, plain);
+
+				// Author Pair(All, base) at bit 0 before non-pair tags so canonical sort moves it to bit termCount - 1 (>= 8).
+				auto q = useCached ? wld.query() : wld.uquery();
+				q.all(ecs::Pair(ecs::All, base));
+				for (uint32_t i = termCount - 1; i-- > 0;) {
+					q.all(tags[i]);
+				}
+
+				auto& qi = q.fetch();
+				const auto& ctxData = qi.ctx().data;
+				uint32_t expected0 = 0;
+				uint32_t expected1 = 0;
+				expected_as_masks(wld, ctxData, expected0, expected1);
+
+				CHECK(ctxData.idsCnt == termCount);
+				CHECK(ctxData.ids[termCount - 1] == (ecs::Entity)ecs::Pair(ecs::All, base));
+				CHECK(ctxData.as_mask_0 == 0U);
+				CHECK(ctxData.as_mask_1 == (1U << (termCount - 1)));
+				CHECK(ctxData.as_mask_0 == expected0);
+				CHECK(ctxData.as_mask_1 == expected1);
+				CHECK(qi.direct_create_archetype_match_uses_is());
+				CHECK(q.count() == 1);
+				expect_exact_entities(q, {matched});
+			}
+		}
+
+		SUBCASE("Single-entity is_base term sorted from low index to bit 8..11") {
+			for (uint32_t termCount = 9; termCount <= ecs::MAX_ITEMS_IN_QUERY; ++termCount) {
+				CAPTURE(termCount);
+				TestWorld twld;
+
+				ecs::Entity tags[ecs::MAX_ITEMS_IN_QUERY]{};
+				GAIA_FOR(termCount - 1) {
+					tags[i] = wld.add();
+				}
+
+				const auto base = wld.add();
+				const auto derived = wld.add();
+				wld.as(derived, base);
+				CHECK(tags[termCount - 2] < base);
+
+				const auto matched = wld.add();
+				GAIA_FOR(termCount - 1) {
+					wld.add(matched, tags[i]);
+				}
+				wld.add(matched, base);
+
+				// Author base at bit 0 before lower-id tags so canonical sort moves base to bit termCount - 1 (>= 8).
+				auto q = useCached ? wld.query() : wld.uquery();
+				q.all(base);
+				for (uint32_t i = termCount - 1; i-- > 0;) {
+					q.all(tags[i]);
+				}
+
+				auto& qi = q.fetch();
+				const auto& ctxData = qi.ctx().data;
+				uint32_t expected0 = 0;
+				uint32_t expected1 = 0;
+				expected_as_masks(wld, ctxData, expected0, expected1);
+
+				CHECK(ctxData.idsCnt == termCount);
+				CHECK(ctxData.ids[termCount - 1] == base);
+				CHECK(ctxData.as_mask_0 == (1U << (termCount - 1)));
+				CHECK(ctxData.as_mask_1 == 0U);
+				CHECK(ctxData.as_mask_0 == expected0);
+				CHECK(ctxData.as_mask_1 == expected1);
+				CHECK(qi.direct_create_archetype_match_uses_is());
+				CHECK(q.count() == 1);
+				expect_exact_entities(q, {matched});
+			}
+		}
+
+		SUBCASE("Pair as_mask_0 and as_mask_1 sorted across low and high bits") {
+			TestWorld twld;
+
+			const auto baseRel = wld.add();
+			const auto derivedRel = wld.add();
+			wld.as(derivedRel, baseRel);
+
+			const auto baseTgt = wld.add();
+			const auto derivedTgt = wld.add();
+			wld.as(derivedTgt, baseTgt);
+
+			const auto plainRel = wld.add();
+
+			ecs::Entity tags[ecs::MAX_ITEMS_IN_QUERY]{};
+			GAIA_FOR(11U) {
+				tags[i] = wld.add();
+			}
+
+			// Pair(baseRel, baseTgt) authored at index 0 sorts to index 11 because pair entities sort after non-pairs.
+			{
+				const auto pairTerm = (ecs::Entity)ecs::Pair(baseRel, baseTgt);
+				const auto matched = wld.add();
+				GAIA_FOR(11U) {
+					wld.add(matched, tags[i]);
+				}
+				wld.add(matched, ecs::Pair(baseRel, baseTgt));
+
+				auto q = useCached ? wld.query() : wld.uquery();
+				q.all(pairTerm);
+				for (uint32_t i = 11U; i-- > 0;) {
+					q.all(tags[i]);
+				}
+
+				auto& qi = q.fetch();
+				const auto& ctxData = qi.ctx().data;
+				uint32_t expected0 = 0;
+				uint32_t expected1 = 0;
+				expected_as_masks(wld, ctxData, expected0, expected1);
+
+				CHECK(ctxData.idsCnt == 12);
+				CHECK(ctxData.ids[11] == pairTerm);
+				CHECK(ctxData.as_mask_0 == (1U << 11));
+				CHECK(ctxData.as_mask_1 == (1U << 11));
+				CHECK(ctxData.as_mask_0 == expected0);
+				CHECK(ctxData.as_mask_1 == expected1);
+				CHECK(q.count() == 1);
+				expect_exact_entities(q, {matched});
+			}
+
+			// Pair(plainRel, baseTgt) authored at index 0 sorts to index 11, exercising as_mask_1 alone.
+			{
+				const auto pairTerm = (ecs::Entity)ecs::Pair(plainRel, baseTgt);
+				const auto matched = wld.add();
+				GAIA_FOR(11U) {
+					wld.add(matched, tags[i]);
+				}
+				wld.add(matched, ecs::Pair(plainRel, baseTgt));
+
+				auto q = useCached ? wld.query() : wld.uquery();
+				q.all(pairTerm);
+				for (uint32_t i = 11U; i-- > 0;) {
+					q.all(tags[i]);
+				}
+
+				auto& qi = q.fetch();
+				const auto& ctxData = qi.ctx().data;
+				uint32_t expected0 = 0;
+				uint32_t expected1 = 0;
+				expected_as_masks(wld, ctxData, expected0, expected1);
+
+				CHECK(ctxData.idsCnt == 12);
+				CHECK(ctxData.ids[11] == pairTerm);
+				CHECK(ctxData.as_mask_0 == 0U);
+				CHECK(ctxData.as_mask_1 == (1U << 11));
+				CHECK(ctxData.as_mask_0 == expected0);
+				CHECK(ctxData.as_mask_1 == expected1);
+				CHECK(q.count() == 1);
+				expect_exact_entities(q, {matched});
+			}
+
+			// Pair(baseRel, baseTgt) and is(baseTgt) authored at index 11 sort down to index 0 (high -> low bit swap).
+			{
+				ecs::Entity highTargets[11]{};
+				ecs::Entity highPairs[11]{};
+				GAIA_FOR(11U) {
+					highTargets[i] = wld.add();
+					highPairs[i] = (ecs::Entity)ecs::Pair(plainRel, highTargets[i]);
+				}
+				const auto lowPair = (ecs::Entity)ecs::Pair(baseRel, baseTgt);
+				CHECK(lowPair < highPairs[0]);
+
+				const auto matched = wld.add();
+				GAIA_FOR(11U) {
+					wld.add(matched, ecs::Pair(plainRel, highTargets[i]));
+				}
+				wld.add(matched, ecs::Pair(baseRel, baseTgt));
+
+				auto q = useCached ? wld.query() : wld.uquery();
+				for (uint32_t i = 11U; i-- > 0;) {
+					q.all(highPairs[i]);
+				}
+				q.all(lowPair);
+
+				auto& qi = q.fetch();
+				const auto& ctxData = qi.ctx().data;
+				uint32_t expected0 = 0;
+				uint32_t expected1 = 0;
+				expected_as_masks(wld, ctxData, expected0, expected1);
+
+				CHECK(ctxData.idsCnt == 12);
+				CHECK(ctxData.ids[0] == lowPair);
+				CHECK(ctxData.as_mask_0 == 0x0001U);
+				CHECK(ctxData.as_mask_1 == 0x0001U);
+				CHECK(ctxData.as_mask_0 == expected0);
+				CHECK(ctxData.as_mask_1 == expected1);
+				CHECK(q.count() == 1);
+				expect_exact_entities(q, {matched});
+			}
+
+			{
+				ecs::Entity highTargets[11]{};
+				ecs::Entity highPairs[11]{};
+				GAIA_FOR(11U) {
+					highTargets[i] = wld.add();
+					highPairs[i] = (ecs::Entity)ecs::Pair(plainRel, highTargets[i]);
+				}
+				const auto isPair = (ecs::Entity)ecs::Pair(ecs::Is, baseTgt);
+				CHECK(isPair < highPairs[0]);
+
+				const auto matched = wld.add();
+				GAIA_FOR(11U) {
+					wld.add(matched, ecs::Pair(plainRel, highTargets[i]));
+				}
+				wld.as(matched, derivedTgt);
+
+				auto q = useCached ? wld.query() : wld.uquery();
+				for (uint32_t i = 11U; i-- > 0;) {
+					q.all(highPairs[i]);
+				}
+				q.is(baseTgt);
+
+				auto& qi = q.fetch();
+				const auto& ctxData = qi.ctx().data;
+				uint32_t expected0 = 0;
+				uint32_t expected1 = 0;
+				expected_as_masks(wld, ctxData, expected0, expected1);
+
+				CHECK(ctxData.idsCnt == 12);
+				CHECK(ctxData.ids[0] == isPair);
+				CHECK(ctxData.as_mask_0 == 0U);
+				CHECK(ctxData.as_mask_1 == 0U);
+				CHECK(ctxData.as_mask_0 == expected0);
+				CHECK(ctxData.as_mask_1 == expected1);
+				CHECK(q.count() == 1);
+				expect_exact_entities(q, {matched});
+			}
+
+			// Pair(All, baseTgt) authored at index 11 sorts down to index 0, moving as_mask_1 from bit 11 to bit 0.
+			{
+				ecs::Entity highTargets[11]{};
+				ecs::Entity highPairs[11]{};
+				GAIA_FOR(11U) {
+					highTargets[i] = wld.add();
+					highPairs[i] = (ecs::Entity)ecs::Pair(plainRel, highTargets[i]);
+				}
+				const auto wildcardPair = (ecs::Entity)ecs::Pair(ecs::All, baseTgt);
+				CHECK(wildcardPair < highPairs[0]);
+
+				const auto matched = wld.add();
+				GAIA_FOR(11U) {
+					wld.add(matched, ecs::Pair(plainRel, highTargets[i]));
+				}
+				wld.add(matched, ecs::Pair(plainRel, baseTgt));
+
+				auto q = useCached ? wld.query() : wld.uquery();
+				for (uint32_t i = 11U; i-- > 0;) {
+					q.all(highPairs[i]);
+				}
+				q.all(wildcardPair);
+
+				auto& qi = q.fetch();
+				const auto& ctxData = qi.ctx().data;
+				uint32_t expected0 = 0;
+				uint32_t expected1 = 0;
+				expected_as_masks(wld, ctxData, expected0, expected1);
+
+				CHECK(ctxData.idsCnt == 12);
+				CHECK(ctxData.ids[0] == wildcardPair);
+				CHECK(ctxData.as_mask_0 == 0U);
+				CHECK(ctxData.as_mask_1 == 0x0001U);
+				CHECK(ctxData.as_mask_0 == expected0);
+				CHECK(ctxData.as_mask_1 == expected1);
+				CHECK(q.count() == 1);
+				expect_exact_entities(q, {matched});
+			}
+
+			// Mixed as_mask_0 and as_mask_1 bits across slots 0..11, including swaps within >= 8.
+			{
+				const auto relHigh = wld.add();
+				const auto derivedRelHigh = wld.add();
+				wld.as(derivedRelHigh, relHigh);
+
+				const auto tgtA = wld.add();
+				const auto tgtB = wld.add();
+				const auto derivedTgtB = wld.add();
+				wld.as(derivedTgtB, tgtB);
+				const auto tgtC = wld.add();
+				const auto tgtD = wld.add();
+				const auto derivedTgtD = wld.add();
+				wld.as(derivedTgtD, tgtD);
+
+				const auto pair8 = (ecs::Entity)ecs::Pair(baseRel, tgtA);
+				const auto pair9 = (ecs::Entity)ecs::Pair(plainRel, tgtB);
+				const auto pair10 = (ecs::Entity)ecs::Pair(relHigh, tgtC);
+				const auto pair11 = (ecs::Entity)ecs::Pair(plainRel, tgtD);
+
+				// Ensure pairs sort after tags[0..7] and in ascending order across slots 8..11.
+				CHECK(tags[7] < pair8);
+				CHECK(pair8 < pair9);
+				CHECK(pair9 < pair10);
+				CHECK(pair10 < pair11);
+
+				const auto matched = wld.add();
+				GAIA_FOR(8U) {
+					wld.add(matched, tags[i]);
+				}
+				wld.add(matched, ecs::Pair(baseRel, tgtA));
+				wld.add(matched, ecs::Pair(plainRel, tgtB));
+				wld.add(matched, ecs::Pair(relHigh, tgtC));
+				wld.add(matched, ecs::Pair(plainRel, tgtD));
+
+				auto q = useCached ? wld.query() : wld.uquery();
+				q.all(pair11).all(pair10).all(pair9).all(pair8);
+				for (uint32_t i = 8U; i-- > 0;) {
+					q.all(tags[i]);
+				}
+
+				auto& qi = q.fetch();
+				const auto& ctxData = qi.ctx().data;
+				uint32_t expected0 = 0;
+				uint32_t expected1 = 0;
+				expected_as_masks(wld, ctxData, expected0, expected1);
+
+				CHECK(ctxData.idsCnt == 12);
+				CHECK(ctxData.ids[8] == pair8);
+				CHECK(ctxData.ids[9] == pair9);
+				CHECK(ctxData.ids[10] == pair10);
+				CHECK(ctxData.ids[11] == pair11);
+				CHECK(ctxData.as_mask_0 == ((1U << 8) | (1U << 10)));
+				CHECK(ctxData.as_mask_1 == ((1U << 9) | (1U << 11)));
+				CHECK(ctxData.as_mask_0 == expected0);
+				CHECK(ctxData.as_mask_1 == expected1);
+				CHECK(q.count() == 1);
+				expect_exact_entities(q, {matched});
+			}
+		}
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
 	}
 }

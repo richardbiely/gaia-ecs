@@ -438,6 +438,117 @@ TEST_CASE("bit_view") {
 	CHECK(mask == 0b00010001);
 }
 
+namespace {
+	//! Computes the expected result of swapping bits \a left and \a right in \a value.
+	//! \tparam T Integral mask type.
+	//! \param value Input mask.
+	//! \param left First bit index.
+	//! \param right Second bit index.
+	//! \return Copy of \a value with bits \a left and \a right swapped.
+	template <typename T>
+	T expected_swap_bits(T value, uint32_t left, uint32_t right) {
+		using U = std::make_unsigned_t<T>;
+		const U raw = static_cast<U>(value);
+		const U bitLeft = (raw >> left) & U(1);
+		const U bitRight = (raw >> right) & U(1);
+		U cleared = raw & ~(U(1) << left) & ~(U(1) << right);
+		cleared |= (bitLeft << right) | (bitRight << left);
+		return static_cast<T>(cleared);
+	}
+
+	//! Exhaustively checks core::swap_bits across all bit-pair combinations for \tparam T.
+	//! \tparam T Integral mask type.
+	template <typename T>
+	void check_swap_bits_all_pairs(const T* patterns, uint32_t patternCount) {
+		constexpr uint32_t BitCount = uint32_t(sizeof(T) * 8U);
+		GAIA_FOR(patternCount) {
+			const T initial = patterns[i];
+			GAIA_FOR_(BitCount, left) {
+				GAIA_FOR_(BitCount, right) {
+					T actual = initial;
+					core::swap_bits(actual, left, right);
+					const T expected = expected_swap_bits(initial, left, right);
+					CHECK(actual == expected);
+
+					// Swapping the same bit pair a second time must restore the original mask.
+					core::swap_bits(actual, left, right);
+					CHECK(actual == initial);
+				}
+			}
+		}
+	}
+} // namespace
+
+TEST_CASE("swap_bits") {
+	{
+		const uint8_t patterns[] = {0x00u, 0x01u, 0x80u, 0x81u, 0xA5u, 0xFFu};
+		check_swap_bits_all_pairs(patterns, (uint32_t)(sizeof(patterns) / sizeof(patterns[0])));
+	}
+
+	{
+		uint16_t mask = uint16_t(1u << 9);
+		core::swap_bits(mask, 0, 9);
+		CHECK(mask == 0x0001u);
+
+		core::swap_bits(mask, 0, 9);
+		CHECK(mask == uint16_t(1u << 9));
+
+		uint16_t highMask = 0x8000u;
+		core::swap_bits(highMask, 8, 15);
+		CHECK(highMask == 0x0100u);
+
+		const uint16_t patterns[] = {0x0000u, 0x0001u, 0x0200u, 0x8001u, 0xA55Au, 0xFFFFu};
+		check_swap_bits_all_pairs(patterns, (uint32_t)(sizeof(patterns) / sizeof(patterns[0])));
+	}
+
+	{
+		uint32_t mask = 0x80000000u;
+		core::swap_bits(mask, 0, 31);
+		CHECK(mask == 0x00000001u);
+
+		core::swap_bits(mask, 31, 0);
+		CHECK(mask == 0x80000000u);
+
+		const uint32_t patterns[] = {0x00000000u, 0x00000001u, 0x00010200u, 0x80000001u, 0xA55AA55Au, 0xFFFFFFFFu};
+		check_swap_bits_all_pairs(patterns, (uint32_t)(sizeof(patterns) / sizeof(patterns[0])));
+	}
+
+	{
+		uint64_t mask = 0x8000000000000000ULL;
+		core::swap_bits(mask, 0, 63);
+		CHECK(mask == 0x0000000000000001ULL);
+
+		core::swap_bits(mask, 63, 0);
+		CHECK(mask == 0x8000000000000000ULL);
+
+		uint64_t highMask = uint64_t(1) << 40;
+		core::swap_bits(highMask, 5, 40);
+		CHECK(highMask == (uint64_t(1) << 5));
+
+		uint64_t upperPair = uint64_t(1) << 32;
+		core::swap_bits(upperPair, 32, 63);
+		CHECK(upperPair == (uint64_t(1) << 63));
+
+		const uint64_t patterns[] = {0x0000000000000000ULL, 0x0000000000000001ULL, 0x0000010000000000ULL,
+																 0x8000000000000001ULL, 0xA55AA55AA55AA55AULL, 0xFFFFFFFFFFFFFFFFULL};
+		check_swap_bits_all_pairs(patterns, (uint32_t)(sizeof(patterns) / sizeof(patterns[0])));
+	}
+
+	{
+		const int8_t s8[] = {int8_t(0), int8_t(1), int8_t(-128), int8_t(-86)};
+		check_swap_bits_all_pairs(s8, (uint32_t)(sizeof(s8) / sizeof(s8[0])));
+
+		const int16_t s16[] = {int16_t(0), int16_t(1), int16_t(-32768), int16_t(-21846)};
+		check_swap_bits_all_pairs(s16, (uint32_t)(sizeof(s16) / sizeof(s16[0])));
+
+		const int32_t s32[] = {0, 1, INT32_MIN, int32_t(0xA55AA55Au)};
+		check_swap_bits_all_pairs(s32, (uint32_t)(sizeof(s32) / sizeof(s32[0])));
+
+		const int64_t s64[] = {0, 1, INT64_MIN, int64_t(0xA55AA55AA55AA55AULL)};
+		check_swap_bits_all_pairs(s64, (uint32_t)(sizeof(s64) / sizeof(s64[0])));
+	}
+}
+
 TEST_CASE("trim") {
 	{
 		util::str_view str = "  \t\n  Gaia-ECS  \t\n  ";

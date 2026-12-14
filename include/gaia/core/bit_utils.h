@@ -2,6 +2,7 @@
 #include "gaia/config/config.h"
 
 #include <cstdint>
+#include <type_traits>
 
 #include "gaia/core/span.h"
 
@@ -70,16 +71,29 @@ namespace gaia {
 		//! \param right Position of the second bit.
 		//! \return No value. Mask is modified in place.
 		template <typename T>
-		inline auto swap_bits(T& mask, uint32_t left, uint32_t right) {
-			// Swap the bits in the read-write mask
-			const uint32_t b0 = (mask >> left) & 1U;
-			const uint32_t b1 = (mask >> right) & 1U;
-			// XOR the two bits
-			const uint32_t bxor = b0 ^ b1;
-			// Put the XOR bits back to their original positions
-			const uint32_t m = (bxor << left) | (bxor << right);
-			// XOR mask with the original one effectively swapping the bits
-			mask = mask ^ (uint8_t)m;
+		inline void swap_bits(T& mask, uint32_t left, uint32_t right) noexcept {
+			if constexpr (std::is_integral_v<T>) {
+				static_assert(!std::is_same_v<std::remove_cv_t<T>, bool>, "swap_bits does not support bool");
+
+				using UnsignedMask = std::make_unsigned_t<T>;
+				using WorkMask = std::conditional_t<(sizeof(UnsignedMask) < sizeof(uint32_t)), uint32_t, UnsignedMask>;
+
+				GAIA_ASSERT(left < sizeof(UnsignedMask) * 8U);
+				GAIA_ASSERT(right < sizeof(UnsignedMask) * 8U);
+
+				const WorkMask value = static_cast<WorkMask>(static_cast<UnsignedMask>(mask));
+				const WorkMask b0 = (value >> left) & WorkMask(1);
+				const WorkMask b1 = (value >> right) & WorkMask(1);
+				const WorkMask bxor = b0 ^ b1;
+				const WorkMask m = (bxor << left) | (bxor << right);
+				mask = static_cast<T>(static_cast<UnsignedMask>(value ^ m));
+			} else {
+				const T b0 = (mask >> left) & T(1);
+				const T b1 = (mask >> right) & T(1);
+				const T bxor = b0 ^ b1;
+				const T m = (bxor << left) | (bxor << right);
+				mask = mask ^ m;
+			}
 		}
 	} // namespace core
 } // namespace gaia
