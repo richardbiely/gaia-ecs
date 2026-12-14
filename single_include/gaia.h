@@ -27704,6 +27704,11 @@ namespace gaia {
 
 			template <typename TInt>
 			inline bool read_runtime_field_json_int(ser_json& reader, uint8_t* pFieldData, uint32_t size, bool& ok) {
+				if (pFieldData == nullptr || size != sizeof(TInt)) {
+					ok = false;
+					return false;
+				}
+
 				bool negative = false;
 				uint64_t magnitude = 0;
 				bool overflow = false;
@@ -27790,6 +27795,11 @@ namespace gaia {
 
 			template <typename TFloat>
 			inline bool read_runtime_field_json_float(ser_json& reader, uint8_t* pFieldData, uint32_t size, bool& ok) {
+				if (pFieldData == nullptr || size != sizeof(TFloat)) {
+					ok = false;
+					return false;
+				}
+
 				double d = 0.0;
 				if (!reader.parse_number(d))
 					return false;
@@ -27806,76 +27816,60 @@ namespace gaia {
 				return true;
 			}
 
+			template <typename T, typename WriteFn>
+			inline bool
+			write_runtime_typed_field_json(ser_json& writer, const uint8_t* pFieldData, uint32_t size, WriteFn&& writeFn) {
+				if (pFieldData == nullptr || size != sizeof(T)) {
+					writer.value_null();
+					return false;
+				}
+
+				T v{};
+				memcpy(&v, pFieldData, sizeof(T));
+				writeFn(writer, v);
+				return true;
+			}
+
 			inline bool
 			write_runtime_field_json(ser_json& writer, const uint8_t* pFieldData, serialization_type_id type, uint32_t size) {
+				auto writeInt = [](ser_json& dst, auto v) {
+					dst.value_int(v);
+				};
+				auto writeFloat = [](ser_json& dst, auto v) {
+					dst.value_float(v);
+				};
+				auto writeBool = [](ser_json& dst, bool v) {
+					dst.value_bool(v);
+				};
+
 				switch (type) {
-					case serialization_type_id::s8: {
-						int8_t v = 0;
-						memcpy(&v, pFieldData, sizeof(v));
-						writer.value_int(v);
-						return true;
-					}
-					case serialization_type_id::u8: {
-						uint8_t v = 0;
-						memcpy(&v, pFieldData, sizeof(v));
-						writer.value_int(v);
-						return true;
-					}
-					case serialization_type_id::s16: {
-						int16_t v = 0;
-						memcpy(&v, pFieldData, sizeof(v));
-						writer.value_int(v);
-						return true;
-					}
-					case serialization_type_id::u16: {
-						uint16_t v = 0;
-						memcpy(&v, pFieldData, sizeof(v));
-						writer.value_int(v);
-						return true;
-					}
-					case serialization_type_id::s32: {
-						int32_t v = 0;
-						memcpy(&v, pFieldData, sizeof(v));
-						writer.value_int(v);
-						return true;
-					}
-					case serialization_type_id::u32: {
-						uint32_t v = 0;
-						memcpy(&v, pFieldData, sizeof(v));
-						writer.value_int(v);
-						return true;
-					}
-					case serialization_type_id::s64: {
-						int64_t v = 0;
-						memcpy(&v, pFieldData, sizeof(v));
-						writer.value_int(v);
-						return true;
-					}
-					case serialization_type_id::u64: {
-						uint64_t v = 0;
-						memcpy(&v, pFieldData, sizeof(v));
-						writer.value_int(v);
-						return true;
-					}
-					case serialization_type_id::b: {
-						bool v = false;
-						memcpy(&v, pFieldData, sizeof(v));
-						writer.value_bool(v);
-						return true;
-					}
-					case serialization_type_id::f32: {
-						float v = 0.0f;
-						memcpy(&v, pFieldData, sizeof(v));
-						writer.value_float(v);
-						return true;
-					}
-					case serialization_type_id::f64: {
-						double v = 0.0;
-						memcpy(&v, pFieldData, sizeof(v));
-						writer.value_float(v);
-						return true;
-					}
+					case serialization_type_id::s8:
+						return write_runtime_typed_field_json<int8_t>(writer, pFieldData, size, writeInt);
+					case serialization_type_id::u8:
+						return write_runtime_typed_field_json<uint8_t>(writer, pFieldData, size, writeInt);
+					case serialization_type_id::s16:
+						return write_runtime_typed_field_json<int16_t>(writer, pFieldData, size, writeInt);
+					case serialization_type_id::u16:
+						return write_runtime_typed_field_json<uint16_t>(writer, pFieldData, size, writeInt);
+					case serialization_type_id::s32:
+						return write_runtime_typed_field_json<int32_t>(writer, pFieldData, size, writeInt);
+					case serialization_type_id::u32:
+						return write_runtime_typed_field_json<uint32_t>(writer, pFieldData, size, writeInt);
+					case serialization_type_id::s64:
+						return write_runtime_typed_field_json<int64_t>(writer, pFieldData, size, writeInt);
+					case serialization_type_id::u64:
+						return write_runtime_typed_field_json<uint64_t>(writer, pFieldData, size, writeInt);
+					case serialization_type_id::b:
+						return write_runtime_typed_field_json<bool>(writer, pFieldData, size, writeBool);
+					case serialization_type_id::f32:
+						return write_runtime_typed_field_json<float>(writer, pFieldData, size, writeFloat);
+					case serialization_type_id::f64:
+						return write_runtime_typed_field_json<double>(writer, pFieldData, size, writeFloat);
 					case serialization_type_id::c8: {
+						if (pFieldData == nullptr || size == 0) {
+							writer.value_null();
+							return false;
+						}
 						const auto len = (uint32_t)GAIA_STRLEN((const char*)pFieldData, size);
 						writer.value_string((const char*)pFieldData, len);
 						return true;
@@ -27925,6 +27919,10 @@ namespace gaia {
 						return read_runtime_field_json_float<double>(reader, pFieldData, size, ok);
 					}
 					case serialization_type_id::b: {
+						if (pFieldData == nullptr || size != sizeof(bool)) {
+							ok = false;
+							return false;
+						}
 						bool v = false;
 						if (!reader.parse_bool(v))
 							return false;
@@ -27935,13 +27933,14 @@ namespace gaia {
 						json_str_view str;
 						if (!reader.parse_string_view(str))
 							return false;
-						if (size == 0) {
+						if (pFieldData == nullptr || size == 0) {
 							ok = false;
-							return true;
+							return pFieldData != nullptr;
 						}
 
 						memset(pFieldData, 0, size);
-						const auto maxLen = size > 0 ? size - 1 : 0;
+						// Scalar 1-byte Char8 stores a single raw byte; multi-byte char buffers preserve a NUL terminator.
+						const auto maxLen = size == 1 ? 1U : size - 1U;
 						const auto strLen = (uint32_t)str.size();
 						const auto copyLen = strLen < maxLen ? strLen : maxLen;
 						if (strLen > maxLen)
@@ -36793,6 +36792,7 @@ namespace gaia {
 				ser::serialization_type_id type = ser::serialization_type_id::ignore;
 				if (runtimeType.typeKind == RuntimeTypeKind::Enum || runtimeType.typeKind == RuntimeTypeKind::Bitmask) {
 					GAIA_ASSERT(runtime_primitive_serialization_type(runtimeType.underlyingType, type));
+					GAIA_ASSERT(desc.size == ser::serialization_type_size(type, 0));
 					GAIA_ASSERT(runtimeType.elementType == EntityBad);
 					GAIA_ASSERT(runtimeType.elementCount == 0);
 					GAIA_ASSERT(runtimeType.opaqueAsType == EntityBad);

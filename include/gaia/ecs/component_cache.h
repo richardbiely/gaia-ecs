@@ -155,6 +155,7 @@ namespace gaia {
 				ser::serialization_type_id type = ser::serialization_type_id::ignore;
 				if (runtimeType.typeKind == RuntimeTypeKind::Enum || runtimeType.typeKind == RuntimeTypeKind::Bitmask) {
 					GAIA_ASSERT(runtime_primitive_serialization_type(runtimeType.underlyingType, type));
+					GAIA_ASSERT(desc.size == ser::serialization_type_size(type, 0));
 					GAIA_ASSERT(runtimeType.elementType == EntityBad);
 					GAIA_ASSERT(runtimeType.elementCount == 0);
 					GAIA_ASSERT(runtimeType.opaqueAsType == EntityBad);

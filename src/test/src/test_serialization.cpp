@@ -4828,3 +4828,77 @@ TEST_CASE("Serialization - BUG-071 func_save check leak and SoA offset safety") 
 		}
 	}
 }
+
+TEST_CASE("Serialization - BUG-072 Char8 scalar and typed runtime field size bounds") {
+	SUBCASE("1-byte Char8 scalar survives component_to_json and json_to_component") {
+		struct CharFieldComp {
+			char ch = '\0';
+			uint32_t tag = 0;
+		};
+		ecs::World w;
+		const ecs::RuntimeFieldInit fields[] = {
+				{util::str_view("ch"), ecs::Char8, offsetof(CharFieldComp, ch), 0},
+				{util::str_view("tag"), ecs::U32, offsetof(CharFieldComp, tag), 0}};
+		ecs::ComponentDesc desc{};
+		desc.name = util::str_view("Bug072_Scalar_Char8");
+		desc.size = (uint32_t)sizeof(CharFieldComp);
+		desc.alig = (uint32_t)alignof(CharFieldComp);
+		desc.runtimeType.fields = fields;
+		desc.runtimeType.fieldCount = 2;
+		const auto& comp = w.add(desc);
+
+		CharFieldComp in{'A', 7U};
+		bool writeOk = false;
+		const auto json = ecs::component_to_json(comp, &in, writeOk);
+		CHECK(writeOk);
+		CHECK(json.find("\"ch\":\"A\"") != BadIndex);
+
+		CharFieldComp out{'Z', 0U};
+		ser::ser_json reader(json.data(), json.size());
+		bool readOk = false;
+		CHECK(ecs::json_to_component(comp, &out, reader, readOk));
+		CHECK(readOk);
+		CHECK(out.ch == 'A');
+		CHECK(out.tag == 7U);
+
+		// Multi-character string warns and truncates to the first byte for 1-byte Char8.
+		CharFieldComp truncOut{'\0', 0U};
+		ser::ser_json truncReader("{\"ch\":\"BC\",\"tag\":1}");
+		bool truncOk = true;
+		CHECK(ecs::json_to_component(comp, &truncOut, truncReader, truncOk));
+		CHECK_FALSE(truncOk);
+		CHECK(truncOut.ch == 'B');
+	}
+
+	SUBCASE("write_runtime_field_json and read_runtime_field_json guard exact sizes") {
+		const uint8_t oneByte[1]{0x2AU};
+		auto checkShortWrite = [&](ser::serialization_type_id type, uint32_t size) {
+			ser::ser_json writer;
+			CHECK_FALSE(ser::detail::write_runtime_field_json(writer, oneByte, type, size));
+			CHECK(writer.str() == "null");
+		};
+		checkShortWrite(ser::serialization_type_id::s16, 1U);
+		checkShortWrite(ser::serialization_type_id::u32, 1U);
+		checkShortWrite(ser::serialization_type_id::u64, 1U);
+		checkShortWrite(ser::serialization_type_id::f32, 2U);
+		checkShortWrite(ser::serialization_type_id::f64, 4U);
+		checkShortWrite(ser::serialization_type_id::b, 0U);
+		checkShortWrite(ser::serialization_type_id::c8, 0U);
+
+		uint8_t smallBuf[1]{};
+		bool ok = true;
+		ser::ser_json rInt("123");
+		CHECK_FALSE(ser::detail::read_runtime_field_json(rInt, smallBuf, ser::serialization_type_id::s32, 1U, ok));
+		CHECK_FALSE(ok);
+
+		ok = true;
+		ser::ser_json rFloat("1.5");
+		CHECK_FALSE(ser::detail::read_runtime_field_json(rFloat, smallBuf, ser::serialization_type_id::f64, 4U, ok));
+		CHECK_FALSE(ok);
+
+		ok = true;
+		ser::ser_json rBool("true");
+		CHECK_FALSE(ser::detail::read_runtime_field_json(rBool, smallBuf, ser::serialization_type_id::b, 0U, ok));
+		CHECK_FALSE(ok);
+	}
+}
