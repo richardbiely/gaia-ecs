@@ -145,13 +145,9 @@ namespace gaia {
 
 			//! Compares two bit sets for inequality.
 			//! \param other Bit set to compare with.
-			//! \return True when every compared backing word differs. False otherwise.
+			//! \return True when any bit differs between the two bit sets. False otherwise.
 			GAIA_NODISCARD constexpr bool operator!=(const bitset& other) const {
-				GAIA_FOR(Items) {
-					if (m_data[i] == other.m_data[i])
-						return false;
-				}
-				return true;
+				return !operator==(other);
 			}
 
 			//! Sets all bits

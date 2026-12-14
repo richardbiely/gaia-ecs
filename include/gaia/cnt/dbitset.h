@@ -111,7 +111,8 @@ namespace gaia {
 			}
 
 			~dbitset() {
-				mem::AllocHelper::free<Allocator>((void*)m_pData);
+				if (m_pData != nullptr)
+					mem::AllocHelper::free<Allocator>((void*)m_pData);
 			}
 
 			//! Copy-constructs a bit set.
@@ -149,6 +150,9 @@ namespace gaia {
 			//! \return This bit set.
 			dbitset& operator=(dbitset&& other) noexcept {
 				GAIA_ASSERT(core::addressof(other) != this);
+
+				if (m_pData != nullptr)
+					mem::AllocHelper::free<Allocator>((void*)m_pData);
 
 				m_pData = other.m_pData;
 				m_cnt = other.m_cnt;
@@ -205,6 +209,7 @@ namespace gaia {
 				if (bitsWanted == size())
 					return;
 
+				const uint32_t prevCnt = m_cnt;
 				const uint32_t itemsOld = m_cap / BitsPerItem;
 				const uint32_t itemsNew = (bitsWanted + BitsPerItem - 1) / BitsPerItem;
 				if (itemsOld != itemsNew) {
@@ -231,6 +236,10 @@ namespace gaia {
 				}
 
 				m_cnt = bitsWanted;
+
+				// Clear bits beyond the new size so shrinking leaves no stale high bits in the final word.
+				if (m_cnt < prevCnt && has_trailing_bits())
+					m_pData[items() - 1] &= last_item_mask();
 			}
 
 			//! Returns an iterator to the first set bit.
@@ -290,8 +299,11 @@ namespace gaia {
 
 			//! Compares two bit sets for equality.
 			//! \param other Bit set to compare with.
-			//! \return True when all backing words are equal. False otherwise.
+			//! \return True when sizes and all backing words are equal. False otherwise.
 			GAIA_NODISCARD bool operator==(const dbitset& other) const {
+				if (m_cnt != other.m_cnt)
+					return false;
+
 				const uint32_t item_count = items();
 				GAIA_FOR(item_count) {
 					if (m_pData[i] != other.m_pData[i])
@@ -302,14 +314,9 @@ namespace gaia {
 
 			//! Compares two bit sets for inequality.
 			//! \param other Bit set to compare with.
-			//! \return True when every compared backing word differs. False otherwise.
+			//! \return True when sizes or any bit differs. False otherwise.
 			GAIA_NODISCARD bool operator!=(const dbitset& other) const {
-				const uint32_t item_count = items();
-				GAIA_FOR(item_count) {
-					if (m_pData[i] == other.m_pData[i])
-						return false;
-				}
-				return true;
+				return !operator==(other);
 			}
 
 			//! Sets all bits
@@ -352,7 +359,7 @@ namespace gaia {
 					GAIA_FOR(item_count - 1) m_pData[i] = ~m_pData[i];
 					m_pData[item_count - 1] = (~m_pData[item_count - 1]) & lastItemMask;
 				} else {
-					GAIA_FOR(item_count + 1) m_pData[i] = ~m_pData[i];
+					GAIA_FOR(item_count) m_pData[i] = ~m_pData[i];
 				}
 			}
 
@@ -424,6 +431,9 @@ namespace gaia {
 			//! Checks if all bits are set
 			//! \return True when every bit is set. False otherwise.
 			GAIA_NODISCARD bool all() const {
+				if GAIA_UNLIKELY (size() == 0)
+					return false;
+
 				const auto item_count = items() - 1;
 				const auto lastItemMask = last_item_mask();
 

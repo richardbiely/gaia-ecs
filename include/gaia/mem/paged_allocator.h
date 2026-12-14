@@ -415,6 +415,7 @@ namespace gaia {
 						if (pPage->empty()) {
 							GAIA_ASSERT(!m_pages.pagesFree.empty());
 							m_pages.pagesFree.unlink(pPage);
+							free_page(pPage);
 						}
 
 						try_delete_this();

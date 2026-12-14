@@ -172,6 +172,13 @@ namespace gaia {
 
 				using view_policy = mem::auto_view_policy<T>;
 				using bit_set = cnt::bitset<PageCapacity>;
+				static constexpr uint32_t DataAlignment =
+						(uint32_t)(view_policy::Alignment > 1 ? view_policy::Alignment : 1);
+				// Allocators backing mem_page (such as PagedAllocator with 16-byte blocks or malloc)
+				// do not guarantee alignment above MemoryBlockAlignment/max_align_t. Reserve slack bytes
+				// so aligned data starts at DataAlignment without overflowing AllocatedBytes and without
+				// making mem_page_data itself over-aligned.
+				static constexpr uint32_t AlignmentSlack = DataAlignment > 1 ? DataAlignment - 1 : 0;
 				static constexpr uint32_t AllocatedBytes = view_policy::get_min_byte_size(0, PageCapacity);
 
 				struct PageHeader {
@@ -184,7 +191,7 @@ namespace gaia {
 				//! Page header
 				PageHeader header;
 				//! Page data
-				mem::raw_data_holder<T, AllocatedBytes> data;
+				uint8_t data[AllocatedBytes + AlignmentSlack];
 			};
 
 			template <typename T, typename Allocator>
@@ -222,11 +229,9 @@ namespace gaia {
 					if GAIA_LIKELY (m_pData != nullptr)
 						return;
 
-					// Allocate memory for data
+					// Allocate memory for data; slot storage remains uninitialized until constructed per active item.
 					m_pData = mem::AllocHelper::alloc<PageData, Allocator>(1);
-					(void)new (m_pData) PageData{};
-					// Prepare the item data region
-					core::call_ctor_raw_n(data(), PageCapacity);
+					(void)new (m_pData) PageData;
 				}
 
 				void dtr_data_inter(uint32_t idx) noexcept {
@@ -330,36 +335,42 @@ namespace gaia {
 				// Memory is aligned so we can silence this warning
 				GAIA_CLANG_WARNING_DISABLE("-Wcast-align")
 
+				GAIA_NODISCARD uint8_t* data_bytes() noexcept {
+					return reinterpret_cast<uint8_t*>(
+							mem::align<PageData::DataAlignment>(reinterpret_cast<uintptr_t>(&m_pData->data[0])));
+				}
+
+				GAIA_NODISCARD const uint8_t* data_bytes() const noexcept {
+					return reinterpret_cast<const uint8_t*>(
+							mem::align<PageData::DataAlignment>(reinterpret_cast<uintptr_t>(&m_pData->data[0])));
+				}
+
 				GAIA_NODISCARD pointer data() noexcept {
-					return GAIA_ACC((pointer)&m_pData->data[0]);
+					return GAIA_ACC(reinterpret_cast<pointer>(data_bytes()));
 				}
 
 				GAIA_NODISCARD const_pointer data() const noexcept {
-					return GAIA_ACC((const_pointer)&m_pData->data[0]);
+					return GAIA_ACC(reinterpret_cast<const_pointer>(data_bytes()));
 				}
 
 				GAIA_NODISCARD decltype(auto) set_data(size_type pos) noexcept {
 					GAIA_ASSERT(m_pData->header.mask.test(pos));
-					return view_policy::set(
-							{GAIA_ACC((typename view_policy::TargetCastType) & m_pData->data[0]), PageCapacity}, pos);
+					return view_policy::set({GAIA_ACC((typename view_policy::TargetCastType)data_bytes()), PageCapacity}, pos);
 				}
 
 				GAIA_NODISCARD decltype(auto) operator[](size_type pos) noexcept {
 					GAIA_ASSERT(m_pData->header.mask.test(pos));
-					return view_policy::set(
-							{GAIA_ACC((typename view_policy::TargetCastType) & m_pData->data[0]), PageCapacity}, pos);
+					return view_policy::set({GAIA_ACC((typename view_policy::TargetCastType)data_bytes()), PageCapacity}, pos);
 				}
 
 				GAIA_NODISCARD decltype(auto) get_data(size_type pos) const noexcept {
 					GAIA_ASSERT(m_pData->header.mask.test(pos));
-					return view_policy::get(
-							{GAIA_ACC((typename view_policy::TargetCastType) & m_pData->data[0]), PageCapacity}, pos);
+					return view_policy::get({GAIA_ACC((typename view_policy::TargetCastType)data_bytes()), PageCapacity}, pos);
 				}
 
 				GAIA_NODISCARD decltype(auto) operator[](size_type pos) const noexcept {
 					GAIA_ASSERT(m_pData->header.mask.test(pos));
-					return view_policy::get(
-							{GAIA_ACC((typename view_policy::TargetCastType) & m_pData->data[0]), PageCapacity}, pos);
+					return view_policy::get({GAIA_ACC((typename view_policy::TargetCastType)data_bytes()), PageCapacity}, pos);
 				}
 
 				GAIA_CLANG_WARNING_POP()
@@ -395,10 +406,13 @@ namespace gaia {
 
 				template <typename... Args>
 				decltype(auto) emplace_data(uint32_t idx, Args&&... args) {
-					m_pData->header.used.set(idx);
+					m_pData->header.mask.set(idx);
 
 					if constexpr (mem::is_soa_layout_v<T>) {
-						set_data(idx) = T(GAIA_FWD(args)...);
+						if constexpr (std::is_constructible_v<T, Args...>)
+							set_data(idx) = T(GAIA_FWD(args)...);
+						else
+							set_data(idx) = T{GAIA_FWD(args)...};
 					} else {
 						auto* ptr = &set_data(idx);
 						core::call_ctor(ptr, GAIA_FWD(args)...);
@@ -455,9 +469,9 @@ namespace gaia {
 					GAIA_ASSERT(!empty());
 					const auto idx = *m_pData->header.mask.rbegin();
 					if constexpr (mem::is_soa_layout_v<T>)
-						return set_data(idx);
+						return get_data(idx);
 					else
-						return (const_reference)set_data(idx);
+						return (const_reference)get_data(idx);
 				}
 
 				static constexpr typename PageData::bit_set s_dummyBitSet{};
@@ -1121,6 +1135,7 @@ namespace gaia {
 				m_itemCnt = other.m_itemCnt;
 
 				other.m_pages = {};
+				other.m_itemCnt = 0;
 			}
 
 			//! Move-assigns a storage.
@@ -1133,6 +1148,7 @@ namespace gaia {
 				m_itemCnt = other.m_itemCnt;
 
 				other.m_pages = {};
+				other.m_itemCnt = 0;
 
 				return *this;
 			}
@@ -1151,7 +1167,7 @@ namespace gaia {
 				const auto pid = size_type(id >> ToPageIndex);
 				const auto did = size_type(id & PageMask);
 				auto& page = m_pages[pid];
-				return view_policy::set({(typename view_policy::TargetCastType)page.data(), PageCapacity}, did);
+				return view_policy::set({(typename view_policy::TargetCastType)page.data_bytes(), PageCapacity}, did);
 			}
 
 			//! Accesses an element by identifier.
@@ -1162,7 +1178,7 @@ namespace gaia {
 				const auto pid = size_type(id >> ToPageIndex);
 				const auto did = size_type(id & PageMask);
 				auto& page = m_pages[pid];
-				return view_policy::get({(typename view_policy::TargetCastType)page.data(), PageCapacity}, did);
+				return view_policy::get({(typename view_policy::TargetCastType)page.data_bytes(), PageCapacity}, did);
 			}
 
 			GAIA_CLANG_WARNING_POP()
@@ -1305,84 +1321,84 @@ namespace gaia {
 			//! Returns an iterator to the first stored element.
 			//! \return Mutable iterator to the first element.
 			GAIA_NODISCARD auto begin() noexcept {
-				GAIA_ASSERT(!empty());
+				if (empty())
+					return end();
 				return iterator(m_pages.data(), m_pages.data() + m_pages.size());
 			}
 
 			//! Returns an iterator to the first stored element.
 			//! \return Read-only iterator to the first element.
 			GAIA_NODISCARD auto begin() const noexcept {
-				GAIA_ASSERT(!empty());
+				if (empty())
+					return cend();
 				return const_iterator(m_pages.data(), m_pages.data() + m_pages.size());
 			}
 
 			//! Returns a read-only iterator to the first stored element.
 			//! \return Read-only iterator to the first element.
 			GAIA_NODISCARD auto cbegin() const noexcept {
-				GAIA_ASSERT(!empty());
+				if (empty())
+					return cend();
 				return const_iterator(m_pages.data(), m_pages.data() + m_pages.size());
 			}
 
 			//! Returns an iterator past the last stored element.
 			//! \return Mutable end iterator.
 			GAIA_NODISCARD auto end() noexcept {
-				GAIA_ASSERT(!empty());
 				return iterator(m_pages.data() + m_pages.size());
 			}
 
 			//! Returns an iterator past the last stored element.
 			//! \return Read-only end iterator.
 			GAIA_NODISCARD auto end() const noexcept {
-				GAIA_ASSERT(!empty());
 				return const_iterator(m_pages.data() + m_pages.size());
 			}
 
 			//! Returns a read-only iterator past the last stored element.
 			//! \return Read-only end iterator.
 			GAIA_NODISCARD auto cend() const noexcept {
-				GAIA_ASSERT(!empty());
 				return const_iterator(m_pages.data() + m_pages.size());
 			}
 
 			//! Returns a reverse iterator to the last stored element.
 			//! \return Mutable reverse iterator to the last element.
 			GAIA_NODISCARD auto rbegin() noexcept {
-				GAIA_ASSERT(!empty());
+				if (empty())
+					return rend();
 				return iterator_reverse(m_pages.data() + m_pages.size() - 1, m_pages.data());
 			}
 
 			//! Returns a reverse iterator to the last stored element.
 			//! \return Read-only reverse iterator to the last element.
 			GAIA_NODISCARD auto rbegin() const noexcept {
-				GAIA_ASSERT(!empty());
+				if (empty())
+					return crend();
 				return const_iterator_reverse(m_pages.data() + m_pages.size() - 1, m_pages.data());
 			}
 
 			//! Returns a read-only reverse iterator to the last stored element.
 			//! \return Read-only reverse iterator to the last element.
 			GAIA_NODISCARD auto crbegin() const noexcept {
-				GAIA_ASSERT(!empty());
+				if (empty())
+					return crend();
 				return const_iterator_reverse(m_pages.data() + m_pages.size() - 1, m_pages.data());
 			}
 
 			//! Returns a reverse iterator before the first stored element.
 			//! \return Mutable reverse end iterator.
 			GAIA_NODISCARD auto rend() noexcept {
-				GAIA_ASSERT(!empty());
 				return iterator_reverse(m_pages.data());
 			}
 
 			//! Returns a reverse iterator before the first stored element.
 			//! \return Read-only reverse end iterator.
 			GAIA_NODISCARD auto rend() const noexcept {
-				GAIA_ASSERT(!empty());
 				return const_iterator_reverse(m_pages.data());
 			}
 
 			//! Returns a read-only reverse iterator before the first stored element.
 			//! \return Read-only reverse end iterator.
 			GAIA_NODISCARD auto crend() const noexcept {
-				GAIA_ASSERT(!empty());
 				return const_iterator_reverse(m_pages.data());
 			}
 
@@ -1390,7 +1406,23 @@ namespace gaia {
 			//! \param other Storage to compare with.
 			//! \return True if both storages contain equal elements.
 			GAIA_NODISCARD bool operator==(const page_storage& other) const noexcept {
-				return m_pages == other.m_pages;
+				if (m_itemCnt != other.m_itemCnt)
+					return false;
+				if (m_itemCnt == 0)
+					return true;
+
+				const auto minPages = core::get_min(m_pages.size(), other.m_pages.size());
+				GAIA_FOR(minPages) {
+					const auto& p0 = m_pages[i];
+					const auto& p1 = other.m_pages[i];
+					if (p0.empty() != p1.empty())
+						return false;
+					if (p0.empty())
+						continue;
+					if (!(p0 == p1))
+						return false;
+				}
+				return true;
 			}
 
 			//! Checks whether two storages differ.

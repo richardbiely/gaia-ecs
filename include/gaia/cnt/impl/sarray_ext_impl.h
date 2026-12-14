@@ -127,8 +127,8 @@ namespace gaia {
 			constexpr sarr_ext(sarr_ext&& other) noexcept: m_cnt(other.m_cnt) {
 				GAIA_ASSERT(core::addressof(other) != this);
 
-				core::call_ctor_raw_n(data(), extent);
-				mem::move_elements<T, false>(m_data, other.m_data, other.size(), 0, extent, other.extent);
+				mem::move_ctor_elements<T>(m_data, other.m_data, other.size());
+				core::call_dtor_n(other.data(), other.size());
 
 				other.m_cnt = size_type(0);
 			}
@@ -161,11 +161,11 @@ namespace gaia {
 			constexpr sarr_ext& operator=(sarr_ext&& other) noexcept {
 				GAIA_ASSERT(core::addressof(other) != this);
 
-				resize(other.m_cnt);
-				mem::move_elements<T, false>(
-						GAIA_ACC((uint8_t*)&m_data[0]), GAIA_ACC((uint8_t*)&other.m_data[0]), other.size(), 0, extent,
-						other.extent);
+				core::call_dtor_n(data(), m_cnt);
+				mem::move_ctor_elements<T>(m_data, other.m_data, other.size());
+				core::call_dtor_n(other.data(), other.size());
 
+				m_cnt = other.m_cnt;
 				other.m_cnt = size_type(0);
 
 				return *this;
@@ -395,6 +395,11 @@ namespace gaia {
 			//! \param count Number of elements.
 			//! \param value Value assigned to each new element.
 			constexpr void resize(size_type count, const_reference value) noexcept {
+				if (count <= m_cnt) {
+					resize(count);
+					return;
+				}
+
 				const auto oldCount = m_cnt;
 				resize(count);
 

@@ -180,7 +180,7 @@ namespace gaia {
 			//! Returns true if the list is empty. False otherwise.
 			//! \return True when the list has no nodes. False otherwise.
 			GAIA_NODISCARD bool empty() const {
-				GAIA_ASSERT(count == 0);
+				GAIA_ASSERT((count == 0) == (first == nullptr));
 				return first == nullptr;
 			}
 

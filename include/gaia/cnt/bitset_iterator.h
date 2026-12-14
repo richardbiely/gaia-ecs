@@ -23,10 +23,15 @@ namespace gaia {
 			value_type m_pos = 0;
 
 			GAIA_NODISCARD size_type item(uint32_t wordIdx) const noexcept {
-				if constexpr (IsInverse)
-					return ~m_bitset->data(wordIdx);
-				else
+				if constexpr (IsInverse) {
+					size_type val = ~m_bitset->data(wordIdx);
+					const uint32_t rem = m_bitset->size() % TBitset::BitsPerItem;
+					if (rem != 0 && wordIdx + 1 == m_bitset->items())
+						val &= (size_type(1) << rem) - 1;
+					return val;
+				} else {
 					return m_bitset->data(wordIdx);
+				}
 			}
 
 			GAIA_NODISCARD bool check_bit(uint32_t pos) const noexcept {

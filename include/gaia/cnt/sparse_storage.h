@@ -743,7 +743,7 @@ namespace gaia {
 								continue;
 
 							// Copy construct data
-							add_data(i, other.set_data(i));
+							add_data(i, other.get_data(i));
 						}
 
 						m_cnt = other.m_cnt;
@@ -951,10 +951,14 @@ namespace gaia {
 				GAIA_NODISCARD bool operator==(const sparse_page& other) const {
 					if (m_cnt != other.m_cnt)
 						return false;
-					const size_type n = size();
-					for (size_type i = 0; i < n; ++i)
-						if (!(get_data(i) == other[i]))
+					if (m_cnt == 0)
+						return true;
+					for (uint32_t i = 0; i < PageCapacity; ++i) {
+						if (m_pSparse[i] != other.m_pSparse[i])
 							return false;
+						if (m_pSparse[i] != detail::InvalidDenseId && !(get_data(i) == other.get_data(i)))
+							return false;
+					}
 					return true;
 				}
 
@@ -1019,6 +1023,8 @@ namespace gaia {
 					if (other.m_pSparse == nullptr) {
 						invalidate();
 					} else {
+						ensure();
+
 						for (uint32_t i = 0; i < PageCapacity; ++i) {
 							// Copy indices
 							m_pSparse[i] = other.m_pSparse[i];
@@ -1195,10 +1201,12 @@ namespace gaia {
 				GAIA_NODISCARD bool operator==(const sparse_page& other) const {
 					if (m_cnt != other.m_cnt)
 						return false;
-					const size_type n = size();
-					for (size_type i = 0; i < n; ++i)
-						if (!(get_id(i) == other.get_id(i)))
+					if (m_cnt == 0)
+						return true;
+					for (uint32_t i = 0; i < PageCapacity; ++i) {
+						if (m_pSparse[i] != other.m_pSparse[i])
 							return false;
+					}
 					return true;
 				}
 
@@ -1575,7 +1583,7 @@ namespace gaia {
 					const auto did = uint32_t(sid & page_mask);
 
 					const auto& item0 = m_pages[pid].get_data(did);
-					const auto& item1 = m_pages[pid].get_data(did);
+					const auto& item1 = other.m_pages[pid].get_data(did);
 
 					if (!(item0 == item1))
 						return false;
@@ -1774,6 +1782,7 @@ namespace gaia {
 				auto& pagePrev = m_pages[pidPrev];
 				pagePrev.set_id(didPrev) = id;
 				page.set_id(did) = detail::InvalidDenseId;
+				page.del_id(did);
 				m_dense[id] = sidPrev;
 				m_dense.resize(m_cnt - 1);
 
@@ -1801,41 +1810,17 @@ namespace gaia {
 			}
 
 			//! Returns the first registered sparse identifier.
-			//! \return Reference representing the first identifier.
-			GAIA_NODISCARD decltype(auto) front() noexcept {
+			//! \return First registered sparse identifier.
+			GAIA_NODISCARD sparse_id front() const noexcept {
 				GAIA_ASSERT(!empty());
-				return (reference)*begin();
-			}
-
-			//! Returns the first registered sparse identifier.
-			//! \return Constant reference representing the first identifier.
-			GAIA_NODISCARD decltype(auto) front() const noexcept {
-				GAIA_ASSERT(!empty());
-				return (const_reference)*begin();
+				return *begin();
 			}
 
 			//! Returns the last registered sparse identifier.
-			//! \return Reference representing the last identifier.
-			GAIA_NODISCARD decltype(auto) back() noexcept {
+			//! \return Last registered sparse identifier.
+			GAIA_NODISCARD sparse_id back() const noexcept {
 				GAIA_ASSERT(!empty());
-
-				const auto sid = m_dense[m_cnt - 1];
-				const auto pid = uint32_t(sid >> to_page_index);
-				const auto did = uint32_t(sid & page_mask);
-
-				return (reference)m_pages[pid].set_id(did);
-			}
-
-			//! Returns the last registered sparse identifier.
-			//! \return Constant reference representing the last identifier.
-			GAIA_NODISCARD decltype(auto) back() const noexcept {
-				GAIA_ASSERT(!empty());
-
-				const auto sid = m_dense[m_cnt - 1];
-				const auto pid = uint32_t(sid >> to_page_index);
-				const auto did = uint32_t(sid & page_mask);
-
-				return (const_reference)m_pages[pid].get_id(did);
+				return m_dense[m_cnt - 1];
 			}
 
 			//! Returns an iterator to the first sparse identifier.

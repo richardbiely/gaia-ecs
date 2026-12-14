@@ -7708,7 +7708,7 @@ namespace gaia {
 			//! Returns true if the list is empty. False otherwise.
 			//! \return True when the list has no nodes. False otherwise.
 			GAIA_NODISCARD bool empty() const {
-				GAIA_ASSERT(count == 0);
+				GAIA_ASSERT((count == 0) == (first == nullptr));
 				return first == nullptr;
 			}
 
@@ -10159,10 +10159,15 @@ namespace gaia {
 			value_type m_pos = 0;
 
 			GAIA_NODISCARD size_type item(uint32_t wordIdx) const noexcept {
-				if constexpr (IsInverse)
-					return ~m_bitset->data(wordIdx);
-				else
+				if constexpr (IsInverse) {
+					size_type val = ~m_bitset->data(wordIdx);
+					const uint32_t rem = m_bitset->size() % TBitset::BitsPerItem;
+					if (rem != 0 && wordIdx + 1 == m_bitset->items())
+						val &= (size_type(1) << rem) - 1;
+					return val;
+				} else {
 					return m_bitset->data(wordIdx);
+				}
 			}
 
 			GAIA_NODISCARD bool check_bit(uint32_t pos) const noexcept {
@@ -10512,13 +10517,9 @@ namespace gaia {
 
 			//! Compares two bit sets for inequality.
 			//! \param other Bit set to compare with.
-			//! \return True when every compared backing word differs. False otherwise.
+			//! \return True when any bit differs between the two bit sets. False otherwise.
 			GAIA_NODISCARD constexpr bool operator!=(const bitset& other) const {
-				GAIA_FOR(Items) {
-					if (m_data[i] == other.m_data[i])
-						return false;
-				}
-				return true;
+				return !operator==(other);
 			}
 
 			//! Sets all bits
@@ -13167,7 +13168,8 @@ namespace gaia {
 			}
 
 			~dbitset() {
-				mem::AllocHelper::free<Allocator>((void*)m_pData);
+				if (m_pData != nullptr)
+					mem::AllocHelper::free<Allocator>((void*)m_pData);
 			}
 
 			//! Copy-constructs a bit set.
@@ -13205,6 +13207,9 @@ namespace gaia {
 			//! \return This bit set.
 			dbitset& operator=(dbitset&& other) noexcept {
 				GAIA_ASSERT(core::addressof(other) != this);
+
+				if (m_pData != nullptr)
+					mem::AllocHelper::free<Allocator>((void*)m_pData);
 
 				m_pData = other.m_pData;
 				m_cnt = other.m_cnt;
@@ -13261,6 +13266,7 @@ namespace gaia {
 				if (bitsWanted == size())
 					return;
 
+				const uint32_t prevCnt = m_cnt;
 				const uint32_t itemsOld = m_cap / BitsPerItem;
 				const uint32_t itemsNew = (bitsWanted + BitsPerItem - 1) / BitsPerItem;
 				if (itemsOld != itemsNew) {
@@ -13287,6 +13293,10 @@ namespace gaia {
 				}
 
 				m_cnt = bitsWanted;
+
+				// Clear bits beyond the new size so shrinking leaves no stale high bits in the final word.
+				if (m_cnt < prevCnt && has_trailing_bits())
+					m_pData[items() - 1] &= last_item_mask();
 			}
 
 			//! Returns an iterator to the first set bit.
@@ -13346,8 +13356,11 @@ namespace gaia {
 
 			//! Compares two bit sets for equality.
 			//! \param other Bit set to compare with.
-			//! \return True when all backing words are equal. False otherwise.
+			//! \return True when sizes and all backing words are equal. False otherwise.
 			GAIA_NODISCARD bool operator==(const dbitset& other) const {
+				if (m_cnt != other.m_cnt)
+					return false;
+
 				const uint32_t item_count = items();
 				GAIA_FOR(item_count) {
 					if (m_pData[i] != other.m_pData[i])
@@ -13358,14 +13371,9 @@ namespace gaia {
 
 			//! Compares two bit sets for inequality.
 			//! \param other Bit set to compare with.
-			//! \return True when every compared backing word differs. False otherwise.
+			//! \return True when sizes or any bit differs. False otherwise.
 			GAIA_NODISCARD bool operator!=(const dbitset& other) const {
-				const uint32_t item_count = items();
-				GAIA_FOR(item_count) {
-					if (m_pData[i] == other.m_pData[i])
-						return false;
-				}
-				return true;
+				return !operator==(other);
 			}
 
 			//! Sets all bits
@@ -13408,7 +13416,7 @@ namespace gaia {
 					GAIA_FOR(item_count - 1) m_pData[i] = ~m_pData[i];
 					m_pData[item_count - 1] = (~m_pData[item_count - 1]) & lastItemMask;
 				} else {
-					GAIA_FOR(item_count + 1) m_pData[i] = ~m_pData[i];
+					GAIA_FOR(item_count) m_pData[i] = ~m_pData[i];
 				}
 			}
 
@@ -13480,6 +13488,9 @@ namespace gaia {
 			//! Checks if all bits are set
 			//! \return True when every bit is set. False otherwise.
 			GAIA_NODISCARD bool all() const {
+				if GAIA_UNLIKELY (size() == 0)
+					return false;
+
 				const auto item_count = items() - 1;
 				const auto lastItemMask = last_item_mask();
 
@@ -18313,6 +18324,7 @@ namespace gaia {
 						if (pPage->empty()) {
 							GAIA_ASSERT(!m_pages.pagesFree.empty());
 							m_pages.pagesFree.unlink(pPage);
+							free_page(pPage);
 						}
 
 						try_delete_this();
@@ -18570,6 +18582,12 @@ namespace gaia {
 
 				using view_policy = mem::auto_view_policy<T>;
 				using bit_set = cnt::bitset<PageCapacity>;
+				static constexpr uint32_t DataAlignment = (uint32_t)(view_policy::Alignment > 1 ? view_policy::Alignment : 1);
+				// Allocators backing mem_page (such as PagedAllocator with 16-byte blocks or malloc)
+				// do not guarantee alignment above MemoryBlockAlignment/max_align_t. Reserve slack bytes
+				// so aligned data starts at DataAlignment without overflowing AllocatedBytes and without
+				// making mem_page_data itself over-aligned.
+				static constexpr uint32_t AlignmentSlack = DataAlignment > 1 ? DataAlignment - 1 : 0;
 				static constexpr uint32_t AllocatedBytes = view_policy::get_min_byte_size(0, PageCapacity);
 
 				struct PageHeader {
@@ -18582,7 +18600,7 @@ namespace gaia {
 				//! Page header
 				PageHeader header;
 				//! Page data
-				mem::raw_data_holder<T, AllocatedBytes> data;
+				uint8_t data[AllocatedBytes + AlignmentSlack];
 			};
 
 			template <typename T, typename Allocator>
@@ -18620,11 +18638,9 @@ namespace gaia {
 					if GAIA_LIKELY (m_pData != nullptr)
 						return;
 
-					// Allocate memory for data
+					// Allocate memory for data; slot storage remains uninitialized until constructed per active item.
 					m_pData = mem::AllocHelper::alloc<PageData, Allocator>(1);
-					(void)new (m_pData) PageData{};
-					// Prepare the item data region
-					core::call_ctor_raw_n(data(), PageCapacity);
+					(void)new (m_pData) PageData;
 				}
 
 				void dtr_data_inter(uint32_t idx) noexcept {
@@ -18728,36 +18744,42 @@ namespace gaia {
 				// Memory is aligned so we can silence this warning
 				GAIA_CLANG_WARNING_DISABLE("-Wcast-align")
 
+				GAIA_NODISCARD uint8_t* data_bytes() noexcept {
+					return reinterpret_cast<uint8_t*>(
+							mem::align<PageData::DataAlignment>(reinterpret_cast<uintptr_t>(&m_pData->data[0])));
+				}
+
+				GAIA_NODISCARD const uint8_t* data_bytes() const noexcept {
+					return reinterpret_cast<const uint8_t*>(
+							mem::align<PageData::DataAlignment>(reinterpret_cast<uintptr_t>(&m_pData->data[0])));
+				}
+
 				GAIA_NODISCARD pointer data() noexcept {
-					return GAIA_ACC((pointer)&m_pData->data[0]);
+					return GAIA_ACC(reinterpret_cast<pointer>(data_bytes()));
 				}
 
 				GAIA_NODISCARD const_pointer data() const noexcept {
-					return GAIA_ACC((const_pointer)&m_pData->data[0]);
+					return GAIA_ACC(reinterpret_cast<const_pointer>(data_bytes()));
 				}
 
 				GAIA_NODISCARD decltype(auto) set_data(size_type pos) noexcept {
 					GAIA_ASSERT(m_pData->header.mask.test(pos));
-					return view_policy::set(
-							{GAIA_ACC((typename view_policy::TargetCastType) & m_pData->data[0]), PageCapacity}, pos);
+					return view_policy::set({GAIA_ACC((typename view_policy::TargetCastType)data_bytes()), PageCapacity}, pos);
 				}
 
 				GAIA_NODISCARD decltype(auto) operator[](size_type pos) noexcept {
 					GAIA_ASSERT(m_pData->header.mask.test(pos));
-					return view_policy::set(
-							{GAIA_ACC((typename view_policy::TargetCastType) & m_pData->data[0]), PageCapacity}, pos);
+					return view_policy::set({GAIA_ACC((typename view_policy::TargetCastType)data_bytes()), PageCapacity}, pos);
 				}
 
 				GAIA_NODISCARD decltype(auto) get_data(size_type pos) const noexcept {
 					GAIA_ASSERT(m_pData->header.mask.test(pos));
-					return view_policy::get(
-							{GAIA_ACC((typename view_policy::TargetCastType) & m_pData->data[0]), PageCapacity}, pos);
+					return view_policy::get({GAIA_ACC((typename view_policy::TargetCastType)data_bytes()), PageCapacity}, pos);
 				}
 
 				GAIA_NODISCARD decltype(auto) operator[](size_type pos) const noexcept {
 					GAIA_ASSERT(m_pData->header.mask.test(pos));
-					return view_policy::get(
-							{GAIA_ACC((typename view_policy::TargetCastType) & m_pData->data[0]), PageCapacity}, pos);
+					return view_policy::get({GAIA_ACC((typename view_policy::TargetCastType)data_bytes()), PageCapacity}, pos);
 				}
 
 				GAIA_CLANG_WARNING_POP()
@@ -18793,10 +18815,13 @@ namespace gaia {
 
 				template <typename... Args>
 				decltype(auto) emplace_data(uint32_t idx, Args&&... args) {
-					m_pData->header.used.set(idx);
+					m_pData->header.mask.set(idx);
 
 					if constexpr (mem::is_soa_layout_v<T>) {
-						set_data(idx) = T(GAIA_FWD(args)...);
+						if constexpr (std::is_constructible_v<T, Args...>)
+							set_data(idx) = T(GAIA_FWD(args)...);
+						else
+							set_data(idx) = T{GAIA_FWD(args)...};
 					} else {
 						auto* ptr = &set_data(idx);
 						core::call_ctor(ptr, GAIA_FWD(args)...);
@@ -18853,9 +18878,9 @@ namespace gaia {
 					GAIA_ASSERT(!empty());
 					const auto idx = *m_pData->header.mask.rbegin();
 					if constexpr (mem::is_soa_layout_v<T>)
-						return set_data(idx);
+						return get_data(idx);
 					else
-						return (const_reference)set_data(idx);
+						return (const_reference)get_data(idx);
 				}
 
 				static constexpr typename PageData::bit_set s_dummyBitSet{};
@@ -19518,6 +19543,7 @@ namespace gaia {
 				m_itemCnt = other.m_itemCnt;
 
 				other.m_pages = {};
+				other.m_itemCnt = 0;
 			}
 
 			//! Move-assigns a storage.
@@ -19530,6 +19556,7 @@ namespace gaia {
 				m_itemCnt = other.m_itemCnt;
 
 				other.m_pages = {};
+				other.m_itemCnt = 0;
 
 				return *this;
 			}
@@ -19548,7 +19575,7 @@ namespace gaia {
 				const auto pid = size_type(id >> ToPageIndex);
 				const auto did = size_type(id & PageMask);
 				auto& page = m_pages[pid];
-				return view_policy::set({(typename view_policy::TargetCastType)page.data(), PageCapacity}, did);
+				return view_policy::set({(typename view_policy::TargetCastType)page.data_bytes(), PageCapacity}, did);
 			}
 
 			//! Accesses an element by identifier.
@@ -19559,7 +19586,7 @@ namespace gaia {
 				const auto pid = size_type(id >> ToPageIndex);
 				const auto did = size_type(id & PageMask);
 				auto& page = m_pages[pid];
-				return view_policy::get({(typename view_policy::TargetCastType)page.data(), PageCapacity}, did);
+				return view_policy::get({(typename view_policy::TargetCastType)page.data_bytes(), PageCapacity}, did);
 			}
 
 			GAIA_CLANG_WARNING_POP()
@@ -19702,84 +19729,84 @@ namespace gaia {
 			//! Returns an iterator to the first stored element.
 			//! \return Mutable iterator to the first element.
 			GAIA_NODISCARD auto begin() noexcept {
-				GAIA_ASSERT(!empty());
+				if (empty())
+					return end();
 				return iterator(m_pages.data(), m_pages.data() + m_pages.size());
 			}
 
 			//! Returns an iterator to the first stored element.
 			//! \return Read-only iterator to the first element.
 			GAIA_NODISCARD auto begin() const noexcept {
-				GAIA_ASSERT(!empty());
+				if (empty())
+					return cend();
 				return const_iterator(m_pages.data(), m_pages.data() + m_pages.size());
 			}
 
 			//! Returns a read-only iterator to the first stored element.
 			//! \return Read-only iterator to the first element.
 			GAIA_NODISCARD auto cbegin() const noexcept {
-				GAIA_ASSERT(!empty());
+				if (empty())
+					return cend();
 				return const_iterator(m_pages.data(), m_pages.data() + m_pages.size());
 			}
 
 			//! Returns an iterator past the last stored element.
 			//! \return Mutable end iterator.
 			GAIA_NODISCARD auto end() noexcept {
-				GAIA_ASSERT(!empty());
 				return iterator(m_pages.data() + m_pages.size());
 			}
 
 			//! Returns an iterator past the last stored element.
 			//! \return Read-only end iterator.
 			GAIA_NODISCARD auto end() const noexcept {
-				GAIA_ASSERT(!empty());
 				return const_iterator(m_pages.data() + m_pages.size());
 			}
 
 			//! Returns a read-only iterator past the last stored element.
 			//! \return Read-only end iterator.
 			GAIA_NODISCARD auto cend() const noexcept {
-				GAIA_ASSERT(!empty());
 				return const_iterator(m_pages.data() + m_pages.size());
 			}
 
 			//! Returns a reverse iterator to the last stored element.
 			//! \return Mutable reverse iterator to the last element.
 			GAIA_NODISCARD auto rbegin() noexcept {
-				GAIA_ASSERT(!empty());
+				if (empty())
+					return rend();
 				return iterator_reverse(m_pages.data() + m_pages.size() - 1, m_pages.data());
 			}
 
 			//! Returns a reverse iterator to the last stored element.
 			//! \return Read-only reverse iterator to the last element.
 			GAIA_NODISCARD auto rbegin() const noexcept {
-				GAIA_ASSERT(!empty());
+				if (empty())
+					return crend();
 				return const_iterator_reverse(m_pages.data() + m_pages.size() - 1, m_pages.data());
 			}
 
 			//! Returns a read-only reverse iterator to the last stored element.
 			//! \return Read-only reverse iterator to the last element.
 			GAIA_NODISCARD auto crbegin() const noexcept {
-				GAIA_ASSERT(!empty());
+				if (empty())
+					return crend();
 				return const_iterator_reverse(m_pages.data() + m_pages.size() - 1, m_pages.data());
 			}
 
 			//! Returns a reverse iterator before the first stored element.
 			//! \return Mutable reverse end iterator.
 			GAIA_NODISCARD auto rend() noexcept {
-				GAIA_ASSERT(!empty());
 				return iterator_reverse(m_pages.data());
 			}
 
 			//! Returns a reverse iterator before the first stored element.
 			//! \return Read-only reverse end iterator.
 			GAIA_NODISCARD auto rend() const noexcept {
-				GAIA_ASSERT(!empty());
 				return const_iterator_reverse(m_pages.data());
 			}
 
 			//! Returns a read-only reverse iterator before the first stored element.
 			//! \return Read-only reverse end iterator.
 			GAIA_NODISCARD auto crend() const noexcept {
-				GAIA_ASSERT(!empty());
 				return const_iterator_reverse(m_pages.data());
 			}
 
@@ -19787,7 +19814,23 @@ namespace gaia {
 			//! \param other Storage to compare with.
 			//! \return True if both storages contain equal elements.
 			GAIA_NODISCARD bool operator==(const page_storage& other) const noexcept {
-				return m_pages == other.m_pages;
+				if (m_itemCnt != other.m_itemCnt)
+					return false;
+				if (m_itemCnt == 0)
+					return true;
+
+				const auto minPages = core::get_min(m_pages.size(), other.m_pages.size());
+				GAIA_FOR(minPages) {
+					const auto& p0 = m_pages[i];
+					const auto& p1 = other.m_pages[i];
+					if (p0.empty() != p1.empty())
+						return false;
+					if (p0.empty())
+						continue;
+					if (!(p0 == p1))
+						return false;
+				}
+				return true;
 			}
 
 			//! Checks whether two storages differ.
@@ -19920,8 +19963,8 @@ namespace gaia {
 			constexpr sarr_ext(sarr_ext&& other) noexcept: m_cnt(other.m_cnt) {
 				GAIA_ASSERT(core::addressof(other) != this);
 
-				core::call_ctor_raw_n(data(), extent);
-				mem::move_elements<T, false>(m_data, other.m_data, other.size(), 0, extent, other.extent);
+				mem::move_ctor_elements<T>(m_data, other.m_data, other.size());
+				core::call_dtor_n(other.data(), other.size());
 
 				other.m_cnt = size_type(0);
 			}
@@ -19954,11 +19997,11 @@ namespace gaia {
 			constexpr sarr_ext& operator=(sarr_ext&& other) noexcept {
 				GAIA_ASSERT(core::addressof(other) != this);
 
-				resize(other.m_cnt);
-				mem::move_elements<T, false>(
-						GAIA_ACC((uint8_t*)&m_data[0]), GAIA_ACC((uint8_t*)&other.m_data[0]), other.size(), 0, extent,
-						other.extent);
+				core::call_dtor_n(data(), m_cnt);
+				mem::move_ctor_elements<T>(m_data, other.m_data, other.size());
+				core::call_dtor_n(other.data(), other.size());
 
+				m_cnt = other.m_cnt;
 				other.m_cnt = size_type(0);
 
 				return *this;
@@ -20188,6 +20231,11 @@ namespace gaia {
 			//! \param count Number of elements.
 			//! \param value Value assigned to each new element.
 			constexpr void resize(size_type count, const_reference value) noexcept {
+				if (count <= m_cnt) {
+					resize(count);
+					return;
+				}
+
 				const auto oldCount = m_cnt;
 				resize(count);
 
@@ -22507,7 +22555,7 @@ namespace gaia {
 								continue;
 
 							// Copy construct data
-							add_data(i, other.set_data(i));
+							add_data(i, other.get_data(i));
 						}
 
 						m_cnt = other.m_cnt;
@@ -22715,10 +22763,14 @@ namespace gaia {
 				GAIA_NODISCARD bool operator==(const sparse_page& other) const {
 					if (m_cnt != other.m_cnt)
 						return false;
-					const size_type n = size();
-					for (size_type i = 0; i < n; ++i)
-						if (!(get_data(i) == other[i]))
+					if (m_cnt == 0)
+						return true;
+					for (uint32_t i = 0; i < PageCapacity; ++i) {
+						if (m_pSparse[i] != other.m_pSparse[i])
 							return false;
+						if (m_pSparse[i] != detail::InvalidDenseId && !(get_data(i) == other.get_data(i)))
+							return false;
+					}
 					return true;
 				}
 
@@ -22783,6 +22835,8 @@ namespace gaia {
 					if (other.m_pSparse == nullptr) {
 						invalidate();
 					} else {
+						ensure();
+
 						for (uint32_t i = 0; i < PageCapacity; ++i) {
 							// Copy indices
 							m_pSparse[i] = other.m_pSparse[i];
@@ -22959,10 +23013,12 @@ namespace gaia {
 				GAIA_NODISCARD bool operator==(const sparse_page& other) const {
 					if (m_cnt != other.m_cnt)
 						return false;
-					const size_type n = size();
-					for (size_type i = 0; i < n; ++i)
-						if (!(get_id(i) == other.get_id(i)))
+					if (m_cnt == 0)
+						return true;
+					for (uint32_t i = 0; i < PageCapacity; ++i) {
+						if (m_pSparse[i] != other.m_pSparse[i])
 							return false;
+					}
 					return true;
 				}
 
@@ -23339,7 +23395,7 @@ namespace gaia {
 					const auto did = uint32_t(sid & page_mask);
 
 					const auto& item0 = m_pages[pid].get_data(did);
-					const auto& item1 = m_pages[pid].get_data(did);
+					const auto& item1 = other.m_pages[pid].get_data(did);
 
 					if (!(item0 == item1))
 						return false;
@@ -23538,6 +23594,7 @@ namespace gaia {
 				auto& pagePrev = m_pages[pidPrev];
 				pagePrev.set_id(didPrev) = id;
 				page.set_id(did) = detail::InvalidDenseId;
+				page.del_id(did);
 				m_dense[id] = sidPrev;
 				m_dense.resize(m_cnt - 1);
 
@@ -23565,41 +23622,17 @@ namespace gaia {
 			}
 
 			//! Returns the first registered sparse identifier.
-			//! \return Reference representing the first identifier.
-			GAIA_NODISCARD decltype(auto) front() noexcept {
+			//! \return First registered sparse identifier.
+			GAIA_NODISCARD sparse_id front() const noexcept {
 				GAIA_ASSERT(!empty());
-				return (reference)*begin();
-			}
-
-			//! Returns the first registered sparse identifier.
-			//! \return Constant reference representing the first identifier.
-			GAIA_NODISCARD decltype(auto) front() const noexcept {
-				GAIA_ASSERT(!empty());
-				return (const_reference)*begin();
+				return *begin();
 			}
 
 			//! Returns the last registered sparse identifier.
-			//! \return Reference representing the last identifier.
-			GAIA_NODISCARD decltype(auto) back() noexcept {
+			//! \return Last registered sparse identifier.
+			GAIA_NODISCARD sparse_id back() const noexcept {
 				GAIA_ASSERT(!empty());
-
-				const auto sid = m_dense[m_cnt - 1];
-				const auto pid = uint32_t(sid >> to_page_index);
-				const auto did = uint32_t(sid & page_mask);
-
-				return (reference)m_pages[pid].set_id(did);
-			}
-
-			//! Returns the last registered sparse identifier.
-			//! \return Constant reference representing the last identifier.
-			GAIA_NODISCARD decltype(auto) back() const noexcept {
-				GAIA_ASSERT(!empty());
-
-				const auto sid = m_dense[m_cnt - 1];
-				const auto pid = uint32_t(sid >> to_page_index);
-				const auto did = uint32_t(sid & page_mask);
-
-				return (const_reference)m_pages[pid].get_id(did);
+				return m_dense[m_cnt - 1];
 			}
 
 			//! Returns an iterator to the first sparse identifier.
