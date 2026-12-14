@@ -5965,3 +5965,107 @@ TEST_CASE("Serialization - World::save_to preserves user-created core-to-core pa
 	CHECK_FALSE(wld.has(e1, childOfPrefab));
 	twld.update();
 }
+
+namespace {
+	struct ReorderCompA {
+		uint32_t a = 0;
+	};
+
+	struct ReorderCompB {
+		uint32_t b = 0;
+	};
+
+	struct ReorderCompC {
+		uint32_t c = 0;
+	};
+} // namespace
+
+TEST_CASE("Serialization - World::load remaps saved archetype indices when creation order differs") {
+	auto registerComponents = [](ecs::World& w) {
+		(void)w.add<ReorderCompA>();
+		(void)w.add<ReorderCompB>();
+		(void)w.add<ReorderCompC>();
+	};
+
+	ser::bin_stream buf;
+	ecs::Entity eA = ecs::EntityBad;
+	ecs::Entity eAB = ecs::EntityBad;
+	ecs::Entity eABC = ecs::EntityBad;
+	ecs::Entity eC = ecs::EntityBad;
+
+	{
+		ecs::World in;
+		registerComponents(in);
+
+		eA = in.add();
+		in.add<ReorderCompA>(eA, {10});
+
+		eAB = in.add();
+		in.add<ReorderCompA>(eAB, {20});
+		in.add<ReorderCompB>(eAB, {21});
+
+		eABC = in.add();
+		in.add<ReorderCompA>(eABC, {30});
+		in.add<ReorderCompB>(eABC, {31});
+		in.add<ReorderCompC>(eABC, {32});
+
+		eC = in.add();
+		in.add<ReorderCompC>(eC, {40});
+
+		in.set_serializer(buf);
+		in.save();
+	}
+
+	TestWorld twld;
+	registerComponents(wld);
+
+	// Pre-create archetypes in a different order before calling load().
+	{
+		wld.set_default_max_lifespan(0);
+		auto d1 = wld.add();
+		wld.add<ReorderCompC>(d1, {901});
+		auto d2 = wld.add();
+		wld.add<ReorderCompB>(d2, {902});
+		wld.add<ReorderCompC>(d2, {903});
+		auto d3 = wld.add();
+		wld.add<ReorderCompA>(d3, {904});
+		wld.add<ReorderCompC>(d3, {905});
+		auto d4 = wld.add();
+		wld.add<ReorderCompA>(d4, {906});
+		wld.add<ReorderCompB>(d4, {907});
+		wld.add<ReorderCompC>(d4, {908});
+		auto d5 = wld.add();
+		wld.add<ReorderCompA>(d5, {909});
+		wld.del(d1);
+		wld.del(d2);
+		wld.del(d3);
+		wld.del(d4);
+		wld.del(d5);
+		twld.update();
+	}
+
+	CHECK(wld.load(buf));
+
+	CHECK(wld.valid(eA));
+	CHECK(wld.valid(eAB));
+	CHECK(wld.valid(eABC));
+	CHECK(wld.valid(eC));
+	CHECK(wld.get<ReorderCompA>(eA).a == 10);
+	CHECK(wld.get<ReorderCompA>(eAB).a == 20);
+	CHECK(wld.get<ReorderCompB>(eAB).b == 21);
+	CHECK(wld.get<ReorderCompA>(eABC).a == 30);
+	CHECK(wld.get<ReorderCompB>(eABC).b == 31);
+	CHECK(wld.get<ReorderCompC>(eABC).c == 32);
+	CHECK(wld.get<ReorderCompC>(eC).c == 40);
+
+	CHECK(wld.query().all<ReorderCompA>().count() == 3);
+	CHECK(wld.query().all<ReorderCompB>().count() == 2);
+	CHECK(wld.query().all<ReorderCompC>().count() == 2);
+
+	wld.add<ReorderCompB>(eC, {41});
+	CHECK(wld.get<ReorderCompB>(eC).b == 41);
+	wld.del(eAB);
+	twld.update();
+	CHECK_FALSE(wld.valid(eAB));
+	CHECK(wld.query().all<ReorderCompA>().count() == 2);
+}

@@ -532,12 +532,15 @@ namespace gaia {
 				}
 			}
 
-			//! Deserializes the archetype, recreating missing chunks from the shape description.
+			//! Deserializes the archetype, recreating missing chunks from the shape description
+			//! without overwriting this archetype's target world list index.
 			//! \param s serializer to read from.
+			//! \param[out] outSavedListIdx Receives the serialized archetype list index read from \a s.
 			//! \return True when all chunks loaded cleanly within bounds.
-			bool load(ser::serializer& s) {
+			bool load(ser::serializer& s, uint32_t& outSavedListIdx) {
+				outSavedListIdx = BadIndex;
 				s.load(m_storage.firstFreeChunkIdx);
-				s.load(m_runtime.listIdx);
+				s.load(outSavedListIdx);
 
 				uint32_t chunkCnt = 0;
 				s.load(chunkCnt);
@@ -588,6 +591,14 @@ namespace gaia {
 				if (m_storage.firstFreeChunkIdx > m_storage.chunks.size())
 					m_storage.firstFreeChunkIdx = (uint32_t)m_storage.chunks.size();
 				return true;
+			}
+
+			//! Deserializes the archetype, recreating missing chunks from the shape description.
+			//! \param s serializer to read from.
+			//! \return True when all chunks loaded cleanly within bounds.
+			bool load(ser::serializer& s) {
+				uint32_t savedListIdx = BadIndex;
+				return load(s, savedListIdx);
 			}
 
 			//! Sets the archetype index in the world list of active archetypes.

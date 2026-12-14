@@ -40849,12 +40849,15 @@ namespace gaia {
 				}
 			}
 
-			//! Deserializes the archetype, recreating missing chunks from the shape description.
+			//! Deserializes the archetype, recreating missing chunks from the shape description
+			//! without overwriting this archetype's target world list index.
 			//! \param s serializer to read from.
+			//! \param[out] outSavedListIdx Receives the serialized archetype list index read from \a s.
 			//! \return True when all chunks loaded cleanly within bounds.
-			bool load(ser::serializer& s) {
+			bool load(ser::serializer& s, uint32_t& outSavedListIdx) {
+				outSavedListIdx = BadIndex;
 				s.load(m_storage.firstFreeChunkIdx);
-				s.load(m_runtime.listIdx);
+				s.load(outSavedListIdx);
 
 				uint32_t chunkCnt = 0;
 				s.load(chunkCnt);
@@ -40905,6 +40908,14 @@ namespace gaia {
 				if (m_storage.firstFreeChunkIdx > m_storage.chunks.size())
 					m_storage.firstFreeChunkIdx = (uint32_t)m_storage.chunks.size();
 				return true;
+			}
+
+			//! Deserializes the archetype, recreating missing chunks from the shape description.
+			//! \param s serializer to read from.
+			//! \return True when all chunks loaded cleanly within bounds.
+			bool load(ser::serializer& s) {
+				uint32_t savedListIdx = BadIndex;
+				return load(s, savedListIdx);
 			}
 
 			//! Sets the archetype index in the world list of active archetypes.
@@ -81210,8 +81221,10 @@ namespace gaia {
 			//! A record saved without a location belongs to a deleted entity, whose deletion is queued again.
 			//! \param ec Loaded record.
 			//! \param entity Entity or pair the record belongs to.
+			//! \param savedArchetypes Mapping from serialized archetype list index to target world archetype.
 			//! \return True when the encoded archetype, chunk, and row indices are valid.
-			bool load_record_location(EntityContainer& ec, Entity entity) {
+			bool
+			load_record_location(EntityContainer& ec, Entity entity, const cnt::map<uint32_t, Archetype*>& savedArchetypes) {
 				const auto archetypeIdx = (uint32_t)((uintptr_t)ec.pArchetype); // Decode the archetype idx
 				const auto chunkIdx = (uint32_t)((uintptr_t)ec.pChunk); // Decode the chunk idx
 				if (archetypeIdx == (uint32_t)BadIndex) {
@@ -81222,9 +81235,10 @@ namespace gaia {
 					return true;
 				}
 
-				if (archetypeIdx >= (uint32_t)m_archetypes.size())
+				const auto it = savedArchetypes.find(archetypeIdx);
+				if (it == savedArchetypes.end())
 					return false;
-				auto* pArchetype = m_archetypes[archetypeIdx];
+				auto* pArchetype = it->second;
 				if (pArchetype == nullptr || chunkIdx >= (uint32_t)pArchetype->chunks().size())
 					return false;
 				auto* pChunk = pArchetype->chunks()[chunkIdx];
@@ -81721,6 +81735,8 @@ namespace gaia {
 						return failLoad();
 				}
 
+				cnt::map<uint32_t, Archetype*> savedArchetypes;
+
 				// World
 				{
 					uint32_t archetypesSize = 0;
@@ -81728,7 +81744,7 @@ namespace gaia {
 					if (s.failed() || (s.has_bytes() && (uint64_t)archetypesSize > remainingBytes() / sizeof(uint32_t)))
 						return failLoad();
 
-					m_archetypes.reserve(archetypesSize);
+					m_archetypes.reserve(m_archetypes.size() + archetypesSize);
 					GAIA_FOR(archetypesSize) {
 						uint32_t idsSize = 0;
 						s.load(idsSize);
@@ -81765,8 +81781,10 @@ namespace gaia {
 						}
 
 						// Load archetype data
-						if (!pArchetype->load(s))
+						uint32_t savedListIdx = BadIndex;
+						if (!pArchetype->load(s, savedListIdx))
 							return failLoad();
+						savedArchetypes[savedListIdx] = pArchetype;
 					}
 
 					s.load(m_worldVersion);
@@ -81787,7 +81805,7 @@ namespace gaia {
 						ec.flags &= (EntityContainerFlagsType)(~(
 								EntityContainerFlagsType)EntityContainerFlags::Load); // Clear the load flag
 
-						if (!load_record_location(ec, EntityContainer::handle(ec)))
+						if (!load_record_location(ec, EntityContainer::handle(ec), savedArchetypes))
 							return failLoad();
 					}
 
@@ -81802,7 +81820,7 @@ namespace gaia {
 						ec.flags &= (EntityContainerFlagsType)(~(
 								EntityContainerFlagsType)EntityContainerFlags::Load); // Clear the load flag
 
-						if (!load_record_location(ec, pair.first.entity()))
+						if (!load_record_location(ec, pair.first.entity(), savedArchetypes))
 							return failLoad();
 					}
 				}
