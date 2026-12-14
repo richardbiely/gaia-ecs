@@ -625,8 +625,8 @@ TEST_CASE("Component cache - runtime registration") {
 		bool jsonOk = false;
 		const auto json = ecs::component_to_json(opaqueType, &handle, jsonOk);
 		CHECK(jsonOk);
-		CHECK(strstr(json.data(), "\"x\":1") != nullptr);
-		CHECK(strstr(json.data(), "\"z\":42") != nullptr);
+		CHECK(json.find("\"x\":1") != BadIndex);
+		CHECK(json.find("\"z\":42") != BadIndex);
 
 		RuntimeOpaqueHandle loadedHandle{1};
 		ser::ser_json reader("{\"x\":7,\"y\":8,\"z\":9}");
@@ -806,9 +806,9 @@ TEST_CASE("Component cache - runtime registration") {
 		bool jsonOk = false;
 		const auto json = ecs::component_to_json(containerType, &header, jsonOk);
 		CHECK(jsonOk);
-		CHECK(strstr(json.data(), "\"points\"") != nullptr);
-		CHECK(strstr(json.data(), "42") != nullptr);
-		CHECK(strstr(json.data(), "5") != nullptr);
+		CHECK(json.find("\"points\"") != BadIndex);
+		CHECK(json.find("42") != BadIndex);
+		CHECK(json.find("5") != BadIndex);
 
 		uint8_t loadedElements[RuntimePayloadSize * 3]{};
 		RuntimeVectorHeader loadedHeader{0, 3, loadedElements};
