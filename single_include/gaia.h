@@ -15325,8 +15325,90 @@ namespace gaia {
 					static_assert(!sizeof(U), "Type is not supported for serialization, yet");
 			}
 
+			template <typename T, typename = void>
+			struct has_func_max_size: std::false_type {};
+			template <typename T>
+			struct has_func_max_size<T, std::void_t<decltype(std::declval<const T&>().max_size())>>: std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_serializer_failed: std::false_type {};
+			template <typename T>
+			struct has_serializer_failed<T, std::void_t<decltype(static_cast<bool>(std::declval<const T&>().failed()))>>:
+					std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_serializer_fail: std::false_type {};
+			template <typename T>
+			struct has_serializer_fail<T, std::void_t<decltype(std::declval<T&>().fail())>>: std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_serializer_bytes: std::false_type {};
+			template <typename T>
+			struct has_serializer_bytes<T, std::void_t<decltype(std::declval<const T&>().bytes())>>: std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_serializer_tell: std::false_type {};
+			template <typename T>
+			struct has_serializer_tell<T, std::void_t<decltype(std::declval<const T&>().tell())>>: std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_serializer_has_bytes: std::false_type {};
+			template <typename T>
+			struct has_serializer_has_bytes<
+					T, std::void_t<decltype(static_cast<bool>(std::declval<const T&>().has_bytes()))>>: std::true_type {};
+
+			template <typename Serializer>
+			GAIA_NODISCARD inline bool serializer_failed(const Serializer& s) {
+				if constexpr (has_serializer_failed<Serializer>::value)
+					return s.failed();
+				else
+					return false;
+			}
+
+			template <typename Serializer>
+			inline void serializer_fail(Serializer& s) {
+				if constexpr (has_serializer_fail<Serializer>::value)
+					s.fail();
+			}
+
+			template <typename Serializer>
+			GAIA_NODISCARD inline bool serializer_has_remaining(const Serializer& s, uint64_t& outRemaining) {
+				if constexpr (has_serializer_bytes<Serializer>::value && has_serializer_tell<Serializer>::value) {
+					if constexpr (has_serializer_has_bytes<Serializer>::value) {
+						if (!s.has_bytes()) {
+							outRemaining = 0;
+							return false;
+						}
+					}
+					const auto total = (uint64_t)s.bytes();
+					const auto pos = (uint64_t)s.tell();
+					outRemaining = pos <= total ? total - pos : 0ULL;
+					return true;
+				} else {
+					(void)s;
+					outRemaining = 0;
+					return false;
+				}
+			}
+
+			template <typename Serializer, typename T>
+			constexpr uint32_t min_serialized_size() {
+				using U = core::raw_t<T>;
+				if constexpr (has_func_load<U, Serializer&>::value || has_tag_load<Serializer, U>::value)
+					return 0U;
+				else if constexpr (is_trivially_serializable<U>::value)
+					return std::is_empty_v<U> ? 0U : (uint32_t)sizeof(U);
+				else if constexpr (core::has_size_begin_end<U>::value)
+					return (uint32_t)sizeof(decltype(std::declval<const U&>().size()));
+				else
+					return 0U;
+			}
+
 			template <typename Serializer, typename T, typename LoadTrivial>
 			void load_dispatch(Serializer& s, T& arg, LoadTrivial&& loadTrivial) {
+				if (serializer_failed(s))
+					return;
+
 				using U = core::raw_t<T>;
 
 				// Custom load() has precedence
@@ -15342,7 +15424,29 @@ namespace gaia {
 				// Types which have size(), begin() and end() member functions
 				else if constexpr (core::has_size_begin_end<U>::value) {
 					auto size = arg.size();
+					using SizeType = decltype(size);
+					size = SizeType{};
 					loadTrivial(s, size);
+					if (serializer_failed(s))
+						return;
+
+					const auto requestedSize = (uint64_t)size;
+					if constexpr (has_func_max_size<U>::value) {
+						if (requestedSize > (uint64_t)arg.max_size()) {
+							serializer_fail(s);
+							return;
+						}
+					}
+
+					using elem_type = core::raw_t<decltype(*std::declval<U&>().begin())>;
+					constexpr uint32_t minElemBytes = min_serialized_size<Serializer, elem_type>();
+					if constexpr (minElemBytes > 0) {
+						uint64_t remaining = 0;
+						if (serializer_has_remaining(s, remaining) && requestedSize > remaining / minElemBytes) {
+							serializer_fail(s);
+							return;
+						}
+					}
 
 					if constexpr (has_func_resize<U, size_t>::value) {
 						// If resize is present, use it
@@ -15357,15 +15461,24 @@ namespace gaia {
 						uint32_t i = 0;
 						for (auto e: arg) {
 							load_dispatch(s, e, loadTrivial);
+							if (serializer_failed(s))
+								return;
 							arg[i] = GAIA_MOV(e);
 							++i;
 						}
 					} else {
+						if (requestedSize > (uint64_t)arg.size()) {
+							serializer_fail(s);
+							return;
+						}
+
 						// With no resize present, write directly into memory
 						GAIA_FOR(size) {
 							using arg_type = typename std::remove_pointer<decltype(arg.data())>::type;
-							arg_type val;
+							arg_type val{};
 							load_dispatch(s, val, loadTrivial);
+							if (serializer_failed(s))
+								return;
 							arg[i] = val;
 						}
 					}
@@ -17393,25 +17506,41 @@ namespace robin_hood {
 			}
 
 			template <typename Serializer>
+			static auto serializer_has_failed_impl(const Serializer& s, int) -> decltype(static_cast<bool>(s.failed())) {
+				return s.failed();
+			}
+
+			template <typename Serializer>
+			static bool serializer_has_failed_impl(const Serializer&, ...) {
+				return false;
+			}
+
+			template <typename Serializer>
 			void load(Serializer& s) {
 				// Clear old data
 				clear();
 
 				uint32_t cnt = 0;
 				s.load(cnt);
+				if (serializer_has_failed_impl(s, 0))
+					return;
 
 				if constexpr (is_map) {
 					for (uint32_t i = 0; i < cnt; ++i) {
-						typename Table::key_type key;
-						typename Table::mapped_type value;
+						typename Table::key_type key{};
+						typename Table::mapped_type value{};
 						::gaia::ser::load(s, key);
 						::gaia::ser::load(s, value);
+						if (serializer_has_failed_impl(s, 0))
+							return;
 						insert({key, value});
 					}
 				} else {
 					for (uint32_t i = 0; i < cnt; ++i) {
-						typename Table::key_type key;
+						typename Table::key_type key{};
 						::gaia::ser::load(s, key);
+						if (serializer_has_failed_impl(s, 0))
+							return;
 						insert(key);
 					}
 				}
@@ -25965,6 +26094,9 @@ namespace gaia {
 	} // namespace util
 } // namespace gaia
 
+#include <cstring>
+
+#include <cstring>
 #include <type_traits>
 
 namespace gaia {
@@ -25986,11 +26118,29 @@ namespace gaia {
 				DataContainer m_data;
 				//! Current position in the buffer
 				uint32_t m_dataPos = 0;
+				//! Sticky read/bounds failure flag
+				bool m_failed = false;
 
 			public:
 				void reset() {
 					m_dataPos = 0;
+					m_failed = false;
 					m_data.clear();
+				}
+
+				//! Returns true if a read or capacity overflow error occurred since the last reset/clear_error.
+				GAIA_NODISCARD bool failed() const {
+					return m_failed;
+				}
+
+				//! Marks the buffer stream as failed.
+				void fail() {
+					m_failed = true;
+				}
+
+				//! Clears the sticky failure state without modifying buffered bytes or cursor.
+				void clear_error() {
+					m_failed = false;
 				}
 
 				//! Returns the number of bytes written in the buffer
@@ -26014,13 +26164,22 @@ namespace gaia {
 				//! pieces therefore relocates the buffer O(log N) times.
 				//! \param size Minimum number of bytes that must fit after the current position.
 				void reserve(uint32_t size) {
-					const auto nextSize = m_dataPos + size;
+					const auto nextSize64 = (uint64_t)m_dataPos + size;
+					constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
+					if (nextSize64 > MaxBytes) {
+						m_failed = true;
+						return;
+					}
+
+					const auto nextSize = (uint32_t)nextSize64;
 					const auto cap = (uint32_t)m_data.capacity();
 					if (nextSize <= cap)
 						return;
 
-					const auto minCap = ((nextSize / CapacityIncreaseSize) * CapacityIncreaseSize) + CapacityIncreaseSize;
-					m_data.reserve(cnt::detail::resize_capacity(cnt::ResizePolicy::Scale, cap, minCap));
+					const auto minCap64 =
+							(uint64_t)((nextSize / CapacityIncreaseSize) * CapacityIncreaseSize) + CapacityIncreaseSize;
+					const auto clampedMinCap = minCap64 > MaxBytes ? (uint32_t)MaxBytes : (uint32_t)minCap64;
+					m_data.reserve(cnt::detail::resize_capacity(cnt::ResizePolicy::Scale, cap, clampedMinCap));
 				}
 
 				//! Resizes the internal buffer to \a size bytes.
@@ -26038,7 +26197,13 @@ namespace gaia {
 				//! Advances \a size bytes from the current buffer position.
 				//! \param size Number of bytes to skip
 				void skip(uint32_t size) {
-					m_dataPos += size;
+					const auto nextPos64 = (uint64_t)m_dataPos + size;
+					constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
+					if (nextPos64 > MaxBytes) {
+						m_failed = true;
+						return;
+					}
+					m_dataPos = (uint32_t)nextPos64;
 				}
 
 				//! Returns the current position in the buffer
@@ -26051,6 +26216,8 @@ namespace gaia {
 				template <typename T>
 				void save(T&& value) {
 					reserve((uint32_t)sizeof(T));
+					if (m_failed)
+						return;
 
 					const auto cnt = m_dataPos + (uint32_t)sizeof(T);
 					if (cnt > m_data.size())
@@ -26070,6 +26237,8 @@ namespace gaia {
 						return;
 
 					reserve(size);
+					if (m_failed)
+						return;
 
 					// Copy "size" bytes of raw data starting at pSrc
 					const auto cnt = m_dataPos + size;
@@ -26084,7 +26253,15 @@ namespace gaia {
 				//! \param[out] value Value to load
 				template <typename T>
 				void load(T& value) {
-					GAIA_ASSERT(m_dataPos + (uint32_t)sizeof(T) <= bytes());
+					const auto totalBytes = bytes();
+					if (m_failed || m_dataPos > totalBytes || (uint64_t)sizeof(T) > (uint64_t)(totalBytes - m_dataPos)) {
+						m_failed = true;
+						if constexpr (std::is_default_constructible_v<T> && std::is_assignable_v<T&, T>)
+							value = T{};
+						else if constexpr (std::is_trivially_copyable_v<T>)
+							memset(&value, 0, sizeof(T));
+						return;
+					}
 
 					const auto& cdata = std::as_const(m_data);
 					value = mem::unaligned_ref<T>((void*)&cdata[m_dataPos]);
@@ -26097,10 +26274,21 @@ namespace gaia {
 				//! \param size Size of serialized data in bytes
 				//! \param id Type of serialized data
 				void load_raw(void* pDst, uint32_t size, [[maybe_unused]] ser::serialization_type_id id) {
+					if (m_failed) {
+						if (pDst != nullptr && size > 0)
+							memset(pDst, 0, size);
+						return;
+					}
 					if (size == 0)
 						return;
 
-					GAIA_ASSERT(m_dataPos + size <= bytes());
+					const auto totalBytes = bytes();
+					if (pDst == nullptr || m_dataPos > totalBytes || size > totalBytes - m_dataPos) {
+						m_failed = true;
+						if (pDst != nullptr)
+							memset(pDst, 0, size);
+						return;
+					}
 
 					const auto& cdata = std::as_const(m_data);
 					memmove(pDst, (const void*)&cdata[m_dataPos], size);
@@ -26125,6 +26313,7 @@ namespace gaia {
 	} // namespace ser
 } // namespace gaia
 
+#include <cstring>
 #include <type_traits>
 #include <utility>
 
@@ -26144,6 +26333,10 @@ namespace gaia {
 		using bytes_fn = uint32_t (*)(const void*);
 		//! Type-erased callback that moves the cursor.
 		using seek_fn = void (*)(void*, uint32_t);
+		//! Type-erased callback that queries sticky failure state.
+		using failed_fn = bool (*)(const void*);
+		//! Type-erased callback that marks a backend as failed.
+		using fail_fn = void (*)(void*);
 
 		//! Opaque runtime serializer context passed around as a single object.
 		struct serializer_ctx {
@@ -26163,6 +26356,10 @@ namespace gaia {
 			bytes_fn bytes = nullptr;
 			//! Cursor-movement callback.
 			seek_fn seek = nullptr;
+			//! Optional sticky failure query callback.
+			failed_fn failed = nullptr;
+			//! Optional failure-marking callback.
+			fail_fn fail = nullptr;
 		};
 
 		namespace detail {
@@ -26205,6 +26402,17 @@ namespace gaia {
 			struct has_seek_fn: std::false_type {};
 			template <typename T>
 			struct has_seek_fn<T, std::void_t<decltype(std::declval<T&>().seek(uint32_t{}))>>: std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_failed_fn: std::false_type {};
+			template <typename T>
+			struct has_failed_fn<T, std::void_t<decltype(static_cast<bool>(std::declval<const T&>().failed()))>>:
+					std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_fail_fn: std::false_type {};
+			template <typename T>
+			struct has_fail_fn<T, std::void_t<decltype(std::declval<T&>().fail())>>: std::true_type {};
 		} // namespace detail
 
 		//! Runtime serializer type-erased handle.
@@ -26214,12 +26422,31 @@ namespace gaia {
 		struct serializer {
 			//! Bound backend context and callback table.
 			serializer_ctx m_ctx{};
+			//! Sticky failure flag tracking deserialization or bounds errors.
+			bool m_failed = false;
 
 			serializer() = default;
 
 			//! Creates a serializer from an existing callback context.
 			//! \param ctx Backend context to copy.
 			explicit serializer(const serializer_ctx& ctx): m_ctx(ctx) {}
+
+			//! Returns true when the serializer or its bound backend has recorded a failure.
+			GAIA_NODISCARD bool failed() const {
+				return m_failed || (m_ctx.failed != nullptr && m_ctx.failed(m_ctx.user));
+			}
+
+			//! Marks the serializer and its bound backend as failed.
+			void fail() {
+				m_failed = true;
+				if (m_ctx.fail != nullptr)
+					m_ctx.fail(m_ctx.user);
+			}
+
+			//! Returns true when the bound backend reports total buffered byte size via bytes().
+			GAIA_NODISCARD bool has_bytes() const {
+				return m_ctx.bytes != nullptr;
+			}
 
 			//! Checks whether mandatory backend callbacks are bound.
 			//! \return True when save, load, tell, and seek are available.
@@ -26293,6 +26520,8 @@ namespace gaia {
 			void save_raw(const void* src, uint32_t size, serialization_type_id id) {
 				GAIA_ASSERT(m_ctx.save_raw != nullptr);
 				m_ctx.save_raw(m_ctx.user, src, size, id);
+				if (m_ctx.failed != nullptr && m_ctx.failed(m_ctx.user))
+					m_failed = true;
 			}
 
 			//! Reads raw bytes through the bound backend.
@@ -26301,7 +26530,14 @@ namespace gaia {
 			//! \param id Serialization representation.
 			void load_raw(void* src, uint32_t size, serialization_type_id id) {
 				GAIA_ASSERT(m_ctx.load_raw != nullptr);
+				if (failed()) {
+					if (src != nullptr && size > 0)
+						memset(src, 0, size);
+					return;
+				}
 				m_ctx.load_raw(m_ctx.user, src, size, id);
+				if (m_ctx.failed != nullptr && m_ctx.failed(m_ctx.user))
+					m_failed = true;
 			}
 
 			//! Returns the backend data pointer when exposed.
@@ -26314,6 +26550,7 @@ namespace gaia {
 
 			//! Resets the backend when supported.
 			void reset() {
+				m_failed = false;
 				if (m_ctx.reset == nullptr)
 					return;
 				m_ctx.reset(m_ctx.user);
@@ -26394,6 +26631,20 @@ namespace gaia {
 					s.seek(pos);
 				};
 
+				if constexpr (detail::has_failed_fn<TSerializer>::value) {
+					ctx.failed = [](const void* ctx) {
+						const auto& s = *reinterpret_cast<const TSerializer*>(ctx);
+						return (bool)s.failed();
+					};
+				}
+
+				if constexpr (detail::has_fail_fn<TSerializer>::value) {
+					ctx.fail = [](void* ctx) {
+						auto& s = *reinterpret_cast<TSerializer*>(ctx);
+						s.fail();
+					};
+				}
+
 				return ctx;
 			}
 
@@ -26432,25 +26683,68 @@ namespace gaia {
 		class bin_stream {
 			ser_buffer_binary m_buffer;
 
-			//! Makes sure data is aligned
-			void align(uint32_t size, serialization_type_id id) {
+			//! Makes sure write cursor is aligned and buffer has enough capacity
+			void align_write(uint32_t size, serialization_type_id id) {
 				const auto pos = m_buffer.tell();
-				const auto posAligned = mem::align(pos, serialization_type_size(id, size));
-				const auto offset = posAligned - pos;
-				m_buffer.reserve(offset + size);
-				m_buffer.skip(offset);
+				const auto alignBytes = serialization_type_size(id, size);
+				const auto posAligned64 = mem::align((uint64_t)pos, (uint64_t)alignBytes);
+				constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
+				if (posAligned64 > MaxBytes) {
+					m_buffer.fail();
+					return;
+				}
+				const auto offset = (uint32_t)(posAligned64 - pos);
+				const auto needed = (uint64_t)offset + size;
+				if (needed > MaxBytes) {
+					m_buffer.fail();
+					return;
+				}
+				m_buffer.reserve((uint32_t)needed);
+				if (!m_buffer.failed())
+					m_buffer.skip(offset);
+			}
+
+			//! Validates read alignment and remaining bytes before advancing cursor
+			bool align_read(uint32_t size, serialization_type_id id) {
+				if (m_buffer.failed())
+					return false;
+
+				const auto pos = m_buffer.tell();
+				const auto totalBytes = m_buffer.bytes();
+				if (pos > totalBytes) {
+					m_buffer.fail();
+					return false;
+				}
+
+				const auto alignBytes = serialization_type_size(id, size);
+				const auto posAligned64 = mem::align((uint64_t)pos, (uint64_t)alignBytes);
+				if (posAligned64 > totalBytes || size > totalBytes - posAligned64) {
+					m_buffer.fail();
+					return false;
+				}
+
+				const auto offset = (uint32_t)(posAligned64 - pos);
+				if (offset > 0)
+					m_buffer.skip(offset);
+				return true;
 			}
 
 		public:
 			//! Writes raw bytes with type-aware alignment.
 			void save_raw(const void* src, uint32_t size, serialization_type_id id) {
-				align(size, id);
+				align_write(size, id);
+				if (m_buffer.failed())
+					return;
 				m_buffer.save_raw((const char*)src, size, id);
 			}
 
 			//! Reads raw bytes with type-aware alignment.
 			void load_raw(void* src, uint32_t size, serialization_type_id id) {
-				align(size, id);
+				if (!align_read(size, id)) {
+					if (src != nullptr && size > 0)
+						memset(src, 0, size);
+					return;
+				}
 				m_buffer.load_raw((char*)src, size, id);
 			}
 
@@ -26477,6 +26771,21 @@ namespace gaia {
 			//! Moves stream cursor to an absolute byte position.
 			void seek(uint32_t pos) {
 				m_buffer.seek(pos);
+			}
+
+			//! Returns true when a read/alignment bounds error occurred since last reset.
+			GAIA_NODISCARD bool failed() const {
+				return m_buffer.failed();
+			}
+
+			//! Marks stream as failed.
+			void fail() {
+				m_buffer.fail();
+			}
+
+			//! Clears the sticky failure state.
+			void clear_error() {
+				m_buffer.clear_error();
 			}
 
 			//! Convenience typed save routed through serializer traversal.
@@ -38255,11 +38564,21 @@ namespace gaia {
 
 			//! Deserializes chunk contents, restoring entity ids and component data.
 			//! \param s serializer to read from.
-			void load(ser::serializer& s) {
+			//! \return True when the chunk payload is well-formed and loaded cleanly.
+			bool load(ser::serializer& s) {
 				uint16_t prevCount = m_header.count;
 				s.load(m_header.count);
+				if (s.failed()) {
+					m_header.count = prevCount;
+					return false;
+				}
+				if (m_header.count > m_header.capacity) {
+					m_header.count = prevCount;
+					s.fail();
+					return false;
+				}
 				if (m_header.count == 0)
-					return;
+					return true;
 
 				s.load(m_header.countEnabled);
 
@@ -38267,6 +38586,10 @@ namespace gaia {
 				uint16_t lifespanCountdown = 0;
 				s.load(dead);
 				s.load(lifespanCountdown);
+				if (s.failed() || m_header.countEnabled > m_header.count) {
+					s.fail();
+					return false;
+				}
 				m_header.dead = dead != 0;
 				m_header.lifespanCountdown = lifespanCountdown;
 
@@ -38278,6 +38601,8 @@ namespace gaia {
 					GAIA_FOR(cnt) {
 						Entity e;
 						s.load(e);
+						if (s.failed())
+							return false;
 						entity_view_mut()[i] = e;
 					}
 				}
@@ -38291,8 +38616,11 @@ namespace gaia {
 							continue;
 
 						rec.pItem->load(s, rec.pData, 0, cnt, cap);
+						if (s.failed())
+							return false;
 					}
 				}
+				return true;
 			}
 
 			//! Remove the last entity from a chunk.
@@ -40250,17 +40578,36 @@ namespace gaia {
 
 			//! Deserializes the archetype, recreating missing chunks from the shape description.
 			//! \param s serializer to read from.
-			void load(ser::serializer& s) {
+			//! \return True when all chunks loaded cleanly within bounds.
+			bool load(ser::serializer& s) {
 				s.load(m_storage.firstFreeChunkIdx);
 				s.load(m_runtime.listIdx);
 
 				uint32_t chunkCnt = 0;
 				s.load(chunkCnt);
-				m_storage.chunks.resize(chunkCnt, nullptr);
+				if (s.failed())
+					return false;
+
+				if (s.has_bytes()) {
+					const auto totalBytes = (uint64_t)s.bytes();
+					const auto pos = (uint64_t)s.tell();
+					const auto remaining = pos <= totalBytes ? totalBytes - pos : 0ULL;
+					if ((uint64_t)chunkCnt > remaining / sizeof(uint32_t)) {
+						s.fail();
+						return false;
+					}
+				}
+
+				if (chunkCnt > (uint32_t)m_storage.chunks.size())
+					m_storage.chunks.resize(chunkCnt, nullptr);
 
 				GAIA_FOR(chunkCnt) {
 					uint32_t chunkIdx = 0;
 					s.load(chunkIdx);
+					if (s.failed() || chunkIdx >= chunkCnt || chunkIdx >= (uint32_t)m_storage.chunks.size()) {
+						s.fail();
+						return false;
+					}
 
 					auto* pChunk = m_storage.chunks[chunkIdx];
 					// If the chunk doesn't exist it means it's not a part of the initial setup.
@@ -40275,8 +40622,10 @@ namespace gaia {
 					}
 
 					pChunk->set_idx(chunkIdx);
-					pChunk->load(s);
+					if (!pChunk->load(s))
+						return false;
 				}
+				return true;
 			}
 
 			//! Sets the archetype index in the world list of active archetypes.
@@ -80270,6 +80619,8 @@ namespace gaia {
 					ser::serializer& s, uint32_t savedLastCoreComponentId, uint32_t currLastCoreComponentId) const {
 				uint32_t savedComponentCnt = 0;
 				s.load(savedComponentCnt);
+				if (s.failed())
+					return false;
 
 				uint32_t currentComponentCnt = 0;
 				for (const auto* pItem: m_compCache.m_items) {
@@ -80290,9 +80641,25 @@ namespace gaia {
 					s.load(savedEntityValue);
 					s.load(savedComponentValue);
 					s.load(symbolLen);
+					if (s.failed())
+						return false;
 
-					const auto* pSymbol = (const char*)(s.data() + s.tell());
-					s.seek(s.tell() + symbolLen);
+					constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
+					const auto pos = (uint64_t)s.tell();
+					if (pos + symbolLen > MaxBytes)
+						return false;
+					if (symbolLen > 0) {
+						if (s.data() == nullptr)
+							return false;
+						if (s.has_bytes()) {
+							const auto totalBytes = (uint64_t)s.bytes();
+							if (pos > totalBytes || (uint64_t)symbolLen > totalBytes - pos)
+								return false;
+						}
+					}
+
+					const auto* pSymbol = symbolLen == 0 ? "" : (const char*)(s.data() + s.tell());
+					s.seek((uint32_t)(pos + symbolLen));
 					const util::str_view symbol(pSymbol, symbolLen);
 					const auto* pItem = comp_cache().symbol(symbol);
 					if (pItem == nullptr) {
@@ -80367,13 +80734,26 @@ namespace gaia {
 			//! \param s Source serializer.
 			//! \return True when every serialized sparse component has registered metadata.
 			bool load_sparse_component_stores(ser::serializer& s) {
+				auto remainingBytes = [&]() -> uint64_t {
+					if (!s.has_bytes())
+						return (uint64_t)uint32_t(-1);
+					const auto total = (uint64_t)s.bytes();
+					const auto pos = (uint64_t)s.tell();
+					return pos <= total ? total - pos : 0ULL;
+				};
+
 				uint32_t componentCnt = 0;
 				s.load(componentCnt);
+				if (s.failed() || (s.has_bytes() && (uint64_t)componentCnt > remainingBytes() / sizeof(uint32_t)))
+					return false;
+
 				GAIA_FOR(componentCnt) {
 					Entity component;
 					uint32_t ownerCnt = 0;
 					s.load(component);
 					s.load(ownerCnt);
+					if (s.failed() || (s.has_bytes() && (uint64_t)ownerCnt > remainingBytes() / sizeof(Identifier)))
+						return false;
 
 					const auto* pItem =
 							component.pair() ? comp_cache().find_pair_payload(component) : comp_cache().find(component);
@@ -80387,12 +80767,19 @@ namespace gaia {
 					GAIA_FOR_(ownerCnt, ownerIdx) {
 						Entity owner;
 						s.load(owner);
+						if (s.failed() || owner == EntityBad ||
+								(owner.pair() ? !m_recs.pair_record_contains(owner) : owner.id() >= m_recs.entities.size()))
+							return false;
+
 						auto* pData = store.func_add(store.pStore, owner);
 						if (pItem->comp.size() == 0)
 							continue;
 
-						GAIA_ASSERT(pData != nullptr);
+						if (pData == nullptr)
+							return false;
 						pItem->load(s, pData, 0, 1, 1);
+						if (s.failed())
+							return false;
 					}
 				}
 				return true;
@@ -80402,7 +80789,8 @@ namespace gaia {
 			//! A record saved without a location belongs to a deleted entity, whose deletion is queued again.
 			//! \param ec Loaded record.
 			//! \param entity Entity or pair the record belongs to.
-			void load_record_location(EntityContainer& ec, Entity entity) {
+			//! \return True when the encoded archetype, chunk, and row indices are valid.
+			bool load_record_location(EntityContainer& ec, Entity entity) {
 				const auto archetypeIdx = (uint32_t)((uintptr_t)ec.pArchetype); // Decode the archetype idx
 				const auto chunkIdx = (uint32_t)((uintptr_t)ec.pChunk); // Decode the chunk idx
 				if (archetypeIdx == (uint32_t)BadIndex) {
@@ -80410,12 +80798,22 @@ namespace gaia {
 					ec.pChunk = nullptr;
 					ec.pEntity = nullptr;
 					m_reqEntitiesToDel.insert(EntityLookupKey(entity));
-					return;
+					return true;
 				}
 
-				ec.pArchetype = m_archetypes[archetypeIdx];
-				ec.pChunk = ec.pArchetype->chunks()[chunkIdx];
-				ec.pEntity = &ec.pChunk->entity_view()[ec.row];
+				if (archetypeIdx >= (uint32_t)m_archetypes.size())
+					return false;
+				auto* pArchetype = m_archetypes[archetypeIdx];
+				if (pArchetype == nullptr || chunkIdx >= (uint32_t)pArchetype->chunks().size())
+					return false;
+				auto* pChunk = pArchetype->chunks()[chunkIdx];
+				if (pChunk == nullptr || ec.row >= pChunk->size())
+					return false;
+
+				ec.pArchetype = pArchetype;
+				ec.pChunk = pChunk;
+				ec.pEntity = &pChunk->entity_view()[ec.row];
+				return true;
 			}
 
 			//! Serializes the complete world into an initialized serializer.
@@ -80726,6 +81124,8 @@ namespace gaia {
 			bool load(ser::serializer inputSerializer = {}) {
 				auto s = inputSerializer.valid() ? inputSerializer : m_serializer;
 				GAIA_ASSERT(s.valid());
+				if (!s.valid())
+					return false;
 
 				// Move back to the beginning of the stream
 				s.seek(0);
@@ -80733,14 +81133,17 @@ namespace gaia {
 				// Snapshot format version.
 				uint32_t version = 0;
 				s.load(version);
-				if (version < 2 || version > WorldSerializerVersion) {
+				if (s.failed() || version < 2 || version > WorldSerializerVersion) {
 					GAIA_LOG_E("Unsupported world version %u. Expected 2..%u.", version, WorldSerializerVersion);
+					s.fail();
 					return false;
 				}
 
 				// Store the index of the last core component. As they change, we will have to modify entity ids accordingly.
 				uint32_t lastCoreComponentId = 0;
 				s.load(lastCoreComponentId);
+				if (s.failed())
+					return false;
 
 				// Append-only core ids are handled via load-time entity remapping.
 				// Snapshots from a runtime with a larger core-id boundary are not supported.
@@ -80749,10 +81152,44 @@ namespace gaia {
 					GAIA_LOG_E(
 							"Unsupported world core boundary %u. Current runtime supports up to %u.", lastCoreComponentId,
 							currLastCoreComponentId);
+					s.fail();
 					return false;
 				}
-				if (version >= 6 && !validate_component_layout(s, lastCoreComponentId, currLastCoreComponentId))
+				if (version >= 6 && !validate_component_layout(s, lastCoreComponentId, currLastCoreComponentId)) {
+					s.fail();
 					return false;
+				}
+
+				auto remainingBytes = [&]() -> uint64_t {
+					if (!s.has_bytes())
+						return (uint64_t)uint32_t(-1);
+					const auto total = (uint64_t)s.bytes();
+					const auto pos = (uint64_t)s.tell();
+					return pos <= total ? total - pos : 0ULL;
+				};
+
+				auto failLoad = [&]() {
+					s.fail();
+					for (auto& ec: m_recs.entities) {
+						if ((ec.flags & EntityContainerFlags::Load) != 0) {
+							ec.flags &= (EntityContainerFlagsType)(~(EntityContainerFlagsType)EntityContainerFlags::Load);
+							ec.pArchetype = nullptr;
+							ec.pChunk = nullptr;
+							ec.pEntity = nullptr;
+						}
+					}
+					for (auto it = m_recs.pair_record_begin(); it != m_recs.pair_record_end(); ++it) {
+						auto& ec = it->second;
+						if ((ec.flags & EntityContainerFlags::Load) != 0) {
+							ec.flags &= (EntityContainerFlagsType)(~(EntityContainerFlagsType)EntityContainerFlags::Load);
+							ec.pArchetype = nullptr;
+							ec.pChunk = nullptr;
+							ec.pEntity = nullptr;
+						}
+					}
+					return false;
+				};
+
 				// Install the append-only core-id remap for nested Entity::load() calls.
 				// This keeps the serializer API unchanged, at the cost of relying on
 				// scoped thread-local state instead of explicit serializer-local context.
@@ -80764,11 +81201,14 @@ namespace gaia {
 
 				// Entities
 				{
-					auto loadEntityContainer = [&](EntityContainer& ec) {
+					auto loadEntityContainer = [&](EntityContainer& ec) -> bool {
 						s.load(ec.idx);
 						s.load(ec.dataRaw);
 						s.load(ec.row);
 						s.load(ec.flags);
+						if (s.failed())
+							return false;
+
 						if ((ec.flags & EntityContainerFlags::HasCantCombine) != 0)
 							m_hasCantCombinePolicy = true;
 						if ((ec.flags & (EntityContainerFlags::OnDeleteTarget_Delete | EntityContainerFlags::OnDeleteTarget_Remove |
@@ -80785,10 +81225,8 @@ namespace gaia {
 						s.load(ec.refCnt);
 #else
 						s.load(ec.unused);
-						// if this value is different from zero, it means we are trying to load data
-						// that was previously saved with GAIA_USE_SAFE_ENTITY. It's probably not a good idea
-						// because if your program used reference counting it probably won't work correctly.
-						GAIA_ASSERT(ec.unused == 0);
+						if (!s.failed() && ec.unused != 0)
+							return false;
 #endif
 						// Store the archetype idx inside the pointer. We will decode this once archetypes are created.
 						uint32_t archetypeIdx = 0;
@@ -80798,58 +81236,94 @@ namespace gaia {
 						uint32_t chunkIdx = 0;
 						s.load(chunkIdx);
 						ec.pChunk = (Chunk*)((uintptr_t)chunkIdx);
+						return !s.failed();
 					};
 
 					uint32_t newEntities = 0;
 					s.load(newEntities);
+					if (s.failed() || (s.has_bytes() && (uint64_t)newEntities > remainingBytes()))
+						return failLoad();
+
 					GAIA_FOR(newEntities) {
 						bool isAlive = false;
 						s.load(isAlive);
+						if (s.failed())
+							return failLoad();
+
 						if (isAlive) {
 							EntityContainer ec{};
-							loadEntityContainer(ec);
+							if (!loadEntityContainer(ec))
+								return failLoad();
 							m_recs.entities.add_live(GAIA_MOV(ec));
 						} else {
 							Identifier id = IdentifierBad;
 							uint32_t nextFreeIdx = Entity::IdMask;
 							s.load(id);
 							s.load(nextFreeIdx);
+							if (s.failed())
+								return failLoad();
+
 							auto entity = Entity(id);
 							entity = detail::remap_loaded_entity(entity, lastCoreComponentId, currLastCoreComponentId);
 							nextFreeIdx = remapLoadedEntityId(nextFreeIdx);
-							GAIA_ASSERT(entity.id() == remapLoadedEntityId(lastCoreComponentId + i));
+							if (entity.id() != remapLoadedEntityId(lastCoreComponentId + i))
+								return failLoad();
 							m_recs.entities.add_free(entity, nextFreeIdx);
 						}
 					}
 
 					uint32_t pairsCnt = 0;
 					s.load(pairsCnt);
+					if (s.failed() || (s.has_bytes() && (uint64_t)pairsCnt > remainingBytes() / sizeof(uint32_t)))
+						return failLoad();
+
 					GAIA_FOR(pairsCnt) {
 						EntityContainer ec{};
-						loadEntityContainer(ec);
+						if (!loadEntityContainer(ec))
+							return failLoad();
+						if (ec.idx >= m_recs.entities.size() || ec.data.gen >= m_recs.entities.size())
+							return failLoad();
+
 						// Pair record containers identify their chunk row as an entity. Rebuild the canonical
 						// pair key from its live endpoints so the lookup key keeps the entity bit clear.
 						const Entity pair = Pair(m_recs.entities.handle(ec.idx), m_recs.entities.handle(ec.data.gen));
-						[[maybe_unused]] const bool added = m_recs.pair_record_try_add(pair, GAIA_MOV(ec));
-						GAIA_ASSERT(added);
+						const bool added = m_recs.pair_record_try_add(pair, GAIA_MOV(ec));
+						if (!added)
+							return failLoad();
 					}
 
 					s.load(m_recs.entities.m_nextFreeIdx);
 					m_recs.entities.m_nextFreeIdx = remapLoadedEntityId(m_recs.entities.m_nextFreeIdx);
 					s.load(m_recs.entities.m_freeItems);
+					if (s.failed())
+						return failLoad();
 				}
 
 				// World
 				{
 					uint32_t archetypesSize = 0;
 					s.load(archetypesSize);
+					if (s.failed() || (s.has_bytes() && (uint64_t)archetypesSize > remainingBytes() / sizeof(uint32_t)))
+						return failLoad();
+
 					m_archetypes.reserve(archetypesSize);
 					GAIA_FOR(archetypesSize) {
 						uint32_t idsSize = 0;
 						s.load(idsSize);
+						if (s.failed() || idsSize > ChunkHeader::MAX_COMPONENTS)
+							return failLoad();
+
 						Entity ids[ChunkHeader::MAX_COMPONENTS];
 						GAIA_FOR_(idsSize, j) {
 							s.load(ids[j]);
+							if (s.failed() || ids[j] == EntityBad)
+								return failLoad();
+							if (ids[j].pair()) {
+								if (!m_recs.pair_record_contains(ids[j]))
+									return failLoad();
+							} else if (ids[j].id() >= m_recs.entities.size()) {
+								return failLoad();
+							}
 						}
 
 						// Calculate the lookup hash
@@ -80869,14 +81343,17 @@ namespace gaia {
 						}
 
 						// Load archetype data
-						pArchetype->load(s);
+						if (!pArchetype->load(s))
+							return failLoad();
 					}
 
 					s.load(m_worldVersion);
+					if (s.failed())
+						return failLoad();
 				}
 
 				if (version >= 5 && !load_sparse_component_stores(s))
-					return false;
+					return failLoad();
 
 				// Update entity records.
 				// We previously encoded the archetype id into refCnt.
@@ -80888,7 +81365,8 @@ namespace gaia {
 						ec.flags &= (EntityContainerFlagsType)(~(
 								EntityContainerFlagsType)EntityContainerFlags::Load); // Clear the load flag
 
-						load_record_location(ec, EntityContainer::handle(ec));
+						if (!load_record_location(ec, EntityContainer::handle(ec)))
+							return failLoad();
 					}
 
 					for (auto it = m_recs.pair_record_begin(); it != m_recs.pair_record_end(); ++it) {
@@ -80899,12 +81377,22 @@ namespace gaia {
 						if ((ec.flags & EntityContainerFlags::Load) == 0)
 							continue;
 
-						GAIA_ASSERT((ec.flags & EntityContainerFlags::Load) != 0);
 						ec.flags &= (EntityContainerFlagsType)(~(
 								EntityContainerFlagsType)EntityContainerFlags::Load); // Clear the load flag
 
-						load_record_location(ec, pair.first.entity());
+						if (!load_record_location(ec, pair.first.entity()))
+							return failLoad();
 					}
+				}
+
+				for (const auto& ec: m_recs.entities) {
+					if (ec.idx >= m_recs.entities.size() || m_recs.entities.handle(ec.idx) != EntityContainer::handle(ec))
+						return failLoad();
+					// Deleted entities waiting for their record to be freed have no storage
+					if ((ec.flags & EntityContainerFlags::DeleteRequested) != 0)
+						continue;
+					if (ec.pArchetype == nullptr || ec.pChunk == nullptr || ec.pEntity == nullptr)
+						return failLoad();
 				}
 
 				if (version < WorldSerializerVersion) {
@@ -80919,6 +81407,9 @@ namespace gaia {
 				if (version >= 4) {
 					uint32_t edgeCnt = 0;
 					s.load(edgeCnt);
+					if (s.failed() || (s.has_bytes() && (uint64_t)edgeCnt > remainingBytes() / sizeof(Identifier)))
+						return failLoad();
+
 					GAIA_FOR(edgeCnt) {
 						Entity source;
 						Entity relation;
@@ -80926,6 +81417,8 @@ namespace gaia {
 						s.load(source);
 						s.load(relation);
 						s.load(target);
+						if (s.failed())
+							return failLoad();
 
 						if (!valid(source) || !valid(relation) || !valid(target) ||
 								!relation_uses_non_fragmenting_storage(relation))
@@ -80939,35 +81432,34 @@ namespace gaia {
 				relink_loaded_is_relations();
 				rebuild_loaded_component_bases();
 
-#if GAIA_ASSERT_ENABLED
-				for (const auto& ec: m_recs.entities) {
-					GAIA_ASSERT(ec.idx < m_recs.entities.size());
-					GAIA_ASSERT(m_recs.entities.handle(ec.idx) == EntityContainer::handle(ec));
-					// Deleted entities waiting for their record to be freed have no storage
-					if ((ec.flags & EntityContainerFlags::DeleteRequested) != 0)
-						continue;
-					GAIA_ASSERT(ec.pArchetype != nullptr);
-					GAIA_ASSERT(ec.pChunk != nullptr);
-					GAIA_ASSERT(ec.pEntity != nullptr);
-				}
-#endif
 				// Entity names
 				{
 					m_nameToEntity = {};
 					uint32_t cnt = 0;
 					s.load(cnt);
+					if (s.failed() || (s.has_bytes() && (uint64_t)cnt > remainingBytes() / sizeof(Identifier)))
+						return failLoad();
+
 					GAIA_FOR(cnt) {
 						Entity entity;
 						s.load(entity);
-						// entity.data.gen = 0; // Reset generation to zero
+						if (s.failed() || entity.pair() || entity.id() >= m_recs.entities.size())
+							return failLoad();
 
-						const auto& ec = fetch(entity);
+						const auto& ec = m_recs.entities[entity.id()];
+						if (ec.pChunk == nullptr || ec.row >= ec.pChunk->size())
+							return failLoad();
 						const auto compIdx = core::get_index(ec.pChunk->ids_view(), GAIA_ID(EntityDesc));
+						if (compIdx == BadIndex)
+							return failLoad();
 						auto* pDesc = reinterpret_cast<EntityDesc*>(ec.pChunk->comp_ptr_mut(compIdx, ec.row));
 						GAIA_ASSERT(core::check_alignment(pDesc));
 
 						bool isOwned = false;
 						s.load(isOwned);
+						if (s.failed())
+							return failLoad();
+
 						if (!isOwned) {
 							if (entity.comp()) {
 								// Make components point back to their component cache record because if we save the world and load
@@ -80976,13 +81468,16 @@ namespace gaia {
 								const auto symbol = ci.symbol_name();
 								pDesc->name = symbol.data();
 								// Length should still be the same. Only the pointer has changed.
-								GAIA_ASSERT(pDesc->name_len == symbol.size());
+								if (pDesc->name_len != symbol.size())
+									return failLoad();
 								m_nameToEntity.try_emplace(EntityNameLookupKey(pDesc->name, pDesc->name_len, 0), entity);
 							} else {
 								uint32_t len = 0;
 								s.load(len);
 								uint64_t ptr_val = 0;
 								s.load_raw(&ptr_val, sizeof(ptr_val), ser::serialization_type_id::u64);
+								if (s.failed())
+									return failLoad();
 
 								// Simply point to whereever the original pointer pointed to
 								pDesc->name = (const char*)ptr_val;
@@ -80995,10 +81490,19 @@ namespace gaia {
 
 						uint32_t len = 0;
 						s.load(len);
+						if (s.failed())
+							return failLoad();
+
+						constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
+						const auto pos = (uint64_t)s.tell();
+						if (pos + len > MaxBytes)
+							return failLoad();
+						if (len > 0 && (s.data() == nullptr || (s.has_bytes() && (uint64_t)len > remainingBytes())))
+							return failLoad();
 
 						// Get a pointer to where the string begins and seek to the end of the string
-						const char* entityStr = (const char*)(s.data() + s.tell());
-						s.seek(s.tell() + len);
+						const char* entityStr = len == 0 ? "" : (const char*)(s.data() + s.tell());
+						s.seek((uint32_t)(pos + len));
 
 						// Make sure EntityDesc does not point anywhere right now.
 						{
@@ -81032,21 +81536,39 @@ namespace gaia {
 
 					uint32_t cnt = 0;
 					s.load(cnt);
+					if (s.failed() || (s.has_bytes() && (uint64_t)cnt > remainingBytes() / sizeof(Identifier)))
+						return failLoad();
+
 					GAIA_FOR(cnt) {
 						Entity entity;
 						s.load(entity);
+						if (s.failed() || entity.pair() || entity.id() >= m_recs.entities.size())
+							return failLoad();
 
-						const auto& ec = fetch(entity);
+						const auto& ec = m_recs.entities[entity.id()];
+						if (ec.pChunk == nullptr || ec.row >= ec.pChunk->size())
+							return failLoad();
 						const auto compIdx = core::get_index(ec.pChunk->ids_view(), GAIA_ID(EntityDesc));
+						if (compIdx == BadIndex)
+							return failLoad();
 						auto* pDesc = reinterpret_cast<EntityDesc*>(ec.pChunk->comp_ptr_mut(compIdx, ec.row));
 						GAIA_ASSERT(core::check_alignment(pDesc));
 
 						uint32_t len = 0;
 						s.load(len);
+						if (s.failed())
+							return failLoad();
+
+						constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
+						const auto pos = (uint64_t)s.tell();
+						if (pos + len > MaxBytes)
+							return failLoad();
+						if (len > 0 && (s.data() == nullptr || (s.has_bytes() && (uint64_t)len > remainingBytes())))
+							return failLoad();
 
 						// Get a pointer to where the string begins and seek to the end of the string
-						const char* aliasStr = (const char*)(s.data() + s.tell());
-						s.seek(s.tell() + len);
+						const char* aliasStr = len == 0 ? "" : (const char*)(s.data() + s.tell());
+						s.seek((uint32_t)(pos + len));
 
 						pDesc->alias = nullptr;
 						pDesc->alias_len = 0;
@@ -81054,7 +81576,7 @@ namespace gaia {
 					}
 				}
 
-				return true;
+				return !s.failed();
 			}
 
 			//! Loads a world state from a serializer-compatible stream wrapper.
@@ -90701,6 +91223,12 @@ namespace gaia {
 				auto s = ser::make_serializer(rawPayload);
 				s.seek(0);
 				item.load(s, pBase, 0, 1, 1);
+				if (s.failed()) {
+					detail::fail_runtime_json(
+							diagnostics, ser::JsonDiagReason::InvalidJson,
+							detail::make_runtime_json_child_path(componentPath, "$raw"), "$raw payload is truncated or invalid.");
+					return false;
+				}
 			}
 
 			if (!rawFound && !fieldFound)
@@ -91072,8 +91600,13 @@ namespace gaia {
 				}
 			}
 
-			if (hasBinarySnapshot)
-				return load(binarySnapshot);
+			if (hasBinarySnapshot) {
+				if (!load(binarySnapshot)) {
+					error(ser::JsonDiagReason::InvalidJson, "$.binary", "Binary world snapshot is invalid or incompatible.");
+					return false;
+				}
+				return true;
+			}
 
 			// Fallback: semantic world JSON parser.
 			ser::ser_json jp(json, dataLen);

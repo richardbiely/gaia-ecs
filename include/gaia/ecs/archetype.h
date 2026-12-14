@@ -495,17 +495,36 @@ namespace gaia {
 
 			//! Deserializes the archetype, recreating missing chunks from the shape description.
 			//! \param s serializer to read from.
-			void load(ser::serializer& s) {
+			//! \return True when all chunks loaded cleanly within bounds.
+			bool load(ser::serializer& s) {
 				s.load(m_storage.firstFreeChunkIdx);
 				s.load(m_runtime.listIdx);
 
 				uint32_t chunkCnt = 0;
 				s.load(chunkCnt);
-				m_storage.chunks.resize(chunkCnt, nullptr);
+				if (s.failed())
+					return false;
+
+				if (s.has_bytes()) {
+					const auto totalBytes = (uint64_t)s.bytes();
+					const auto pos = (uint64_t)s.tell();
+					const auto remaining = pos <= totalBytes ? totalBytes - pos : 0ULL;
+					if ((uint64_t)chunkCnt > remaining / sizeof(uint32_t)) {
+						s.fail();
+						return false;
+					}
+				}
+
+				if (chunkCnt > (uint32_t)m_storage.chunks.size())
+					m_storage.chunks.resize(chunkCnt, nullptr);
 
 				GAIA_FOR(chunkCnt) {
 					uint32_t chunkIdx = 0;
 					s.load(chunkIdx);
+					if (s.failed() || chunkIdx >= chunkCnt || chunkIdx >= (uint32_t)m_storage.chunks.size()) {
+						s.fail();
+						return false;
+					}
 
 					auto* pChunk = m_storage.chunks[chunkIdx];
 					// If the chunk doesn't exist it means it's not a part of the initial setup.
@@ -520,8 +539,10 @@ namespace gaia {
 					}
 
 					pChunk->set_idx(chunkIdx);
-					pChunk->load(s);
+					if (!pChunk->load(s))
+						return false;
 				}
+				return true;
 			}
 
 			//! Sets the archetype index in the world list of active archetypes.

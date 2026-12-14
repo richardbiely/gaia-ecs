@@ -1950,25 +1950,41 @@ namespace robin_hood {
 			}
 
 			template <typename Serializer>
+			static auto serializer_has_failed_impl(const Serializer& s, int) -> decltype(static_cast<bool>(s.failed())) {
+				return s.failed();
+			}
+
+			template <typename Serializer>
+			static bool serializer_has_failed_impl(const Serializer&, ...) {
+				return false;
+			}
+
+			template <typename Serializer>
 			void load(Serializer& s) {
 				// Clear old data
 				clear();
 
 				uint32_t cnt = 0;
 				s.load(cnt);
+				if (serializer_has_failed_impl(s, 0))
+					return;
 
 				if constexpr (is_map) {
 					for (uint32_t i = 0; i < cnt; ++i) {
-						typename Table::key_type key;
-						typename Table::mapped_type value;
+						typename Table::key_type key{};
+						typename Table::mapped_type value{};
 						::gaia::ser::load(s, key);
 						::gaia::ser::load(s, value);
+						if (serializer_has_failed_impl(s, 0))
+							return;
 						insert({key, value});
 					}
 				} else {
 					for (uint32_t i = 0; i < cnt; ++i) {
-						typename Table::key_type key;
+						typename Table::key_type key{};
 						::gaia::ser::load(s, key);
+						if (serializer_has_failed_impl(s, 0))
+							return;
 						insert(key);
 					}
 				}

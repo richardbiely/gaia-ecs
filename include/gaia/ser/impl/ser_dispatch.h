@@ -44,8 +44,90 @@ namespace gaia {
 					static_assert(!sizeof(U), "Type is not supported for serialization, yet");
 			}
 
+			template <typename T, typename = void>
+			struct has_func_max_size: std::false_type {};
+			template <typename T>
+			struct has_func_max_size<T, std::void_t<decltype(std::declval<const T&>().max_size())>>: std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_serializer_failed: std::false_type {};
+			template <typename T>
+			struct has_serializer_failed<T, std::void_t<decltype(static_cast<bool>(std::declval<const T&>().failed()))>>:
+					std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_serializer_fail: std::false_type {};
+			template <typename T>
+			struct has_serializer_fail<T, std::void_t<decltype(std::declval<T&>().fail())>>: std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_serializer_bytes: std::false_type {};
+			template <typename T>
+			struct has_serializer_bytes<T, std::void_t<decltype(std::declval<const T&>().bytes())>>: std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_serializer_tell: std::false_type {};
+			template <typename T>
+			struct has_serializer_tell<T, std::void_t<decltype(std::declval<const T&>().tell())>>: std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_serializer_has_bytes: std::false_type {};
+			template <typename T>
+			struct has_serializer_has_bytes<
+					T, std::void_t<decltype(static_cast<bool>(std::declval<const T&>().has_bytes()))>>: std::true_type {};
+
+			template <typename Serializer>
+			GAIA_NODISCARD inline bool serializer_failed(const Serializer& s) {
+				if constexpr (has_serializer_failed<Serializer>::value)
+					return s.failed();
+				else
+					return false;
+			}
+
+			template <typename Serializer>
+			inline void serializer_fail(Serializer& s) {
+				if constexpr (has_serializer_fail<Serializer>::value)
+					s.fail();
+			}
+
+			template <typename Serializer>
+			GAIA_NODISCARD inline bool serializer_has_remaining(const Serializer& s, uint64_t& outRemaining) {
+				if constexpr (has_serializer_bytes<Serializer>::value && has_serializer_tell<Serializer>::value) {
+					if constexpr (has_serializer_has_bytes<Serializer>::value) {
+						if (!s.has_bytes()) {
+							outRemaining = 0;
+							return false;
+						}
+					}
+					const auto total = (uint64_t)s.bytes();
+					const auto pos = (uint64_t)s.tell();
+					outRemaining = pos <= total ? total - pos : 0ULL;
+					return true;
+				} else {
+					(void)s;
+					outRemaining = 0;
+					return false;
+				}
+			}
+
+			template <typename Serializer, typename T>
+			constexpr uint32_t min_serialized_size() {
+				using U = core::raw_t<T>;
+				if constexpr (has_func_load<U, Serializer&>::value || has_tag_load<Serializer, U>::value)
+					return 0U;
+				else if constexpr (is_trivially_serializable<U>::value)
+					return std::is_empty_v<U> ? 0U : (uint32_t)sizeof(U);
+				else if constexpr (core::has_size_begin_end<U>::value)
+					return (uint32_t)sizeof(decltype(std::declval<const U&>().size()));
+				else
+					return 0U;
+			}
+
 			template <typename Serializer, typename T, typename LoadTrivial>
 			void load_dispatch(Serializer& s, T& arg, LoadTrivial&& loadTrivial) {
+				if (serializer_failed(s))
+					return;
+
 				using U = core::raw_t<T>;
 
 				// Custom load() has precedence
@@ -61,7 +143,29 @@ namespace gaia {
 				// Types which have size(), begin() and end() member functions
 				else if constexpr (core::has_size_begin_end<U>::value) {
 					auto size = arg.size();
+					using SizeType = decltype(size);
+					size = SizeType{};
 					loadTrivial(s, size);
+					if (serializer_failed(s))
+						return;
+
+					const auto requestedSize = (uint64_t)size;
+					if constexpr (has_func_max_size<U>::value) {
+						if (requestedSize > (uint64_t)arg.max_size()) {
+							serializer_fail(s);
+							return;
+						}
+					}
+
+					using elem_type = core::raw_t<decltype(*std::declval<U&>().begin())>;
+					constexpr uint32_t minElemBytes = min_serialized_size<Serializer, elem_type>();
+					if constexpr (minElemBytes > 0) {
+						uint64_t remaining = 0;
+						if (serializer_has_remaining(s, remaining) && requestedSize > remaining / minElemBytes) {
+							serializer_fail(s);
+							return;
+						}
+					}
 
 					if constexpr (has_func_resize<U, size_t>::value) {
 						// If resize is present, use it
@@ -76,15 +180,24 @@ namespace gaia {
 						uint32_t i = 0;
 						for (auto e: arg) {
 							load_dispatch(s, e, loadTrivial);
+							if (serializer_failed(s))
+								return;
 							arg[i] = GAIA_MOV(e);
 							++i;
 						}
 					} else {
+						if (requestedSize > (uint64_t)arg.size()) {
+							serializer_fail(s);
+							return;
+						}
+
 						// With no resize present, write directly into memory
 						GAIA_FOR(size) {
 							using arg_type = typename std::remove_pointer<decltype(arg.data())>::type;
-							arg_type val;
+							arg_type val{};
 							load_dispatch(s, val, loadTrivial);
+							if (serializer_failed(s))
+								return;
 							arg[i] = val;
 						}
 					}

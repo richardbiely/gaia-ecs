@@ -4512,3 +4512,205 @@ TEST_CASE("Serialization - entities referenced by SafeEntity") {
 	}
 }
 #endif
+
+struct Bug070DynVec {
+	cnt::darray<uint32_t> values;
+};
+
+TEST_CASE("Serialization - BUG-070 unchecked binary bounds and ser_dispatch") {
+	SUBCASE("World::load_json rejects empty and truncated binary snapshots cleanly") {
+		ecs::World w;
+		ser::JsonDiagnostics diag;
+		CHECK_FALSE(w.load_json("{\"format\":1,\"binary\":[]}", diag));
+		CHECK(diag.hasErrors);
+		CHECK_FALSE(w.load_json("{\"format\":1,\"binary\":[]}"));
+
+		ser::ser_json saved;
+		{
+			ecs::World src;
+			(void)src.add<Position>();
+			const auto e = src.add();
+			src.add<Position>(e, {1.0f, 2.0f, 3.0f});
+			CHECK(src.save_json(saved, ser::JsonSaveFlags::Default));
+		}
+
+		// Parse saved binary array, then feed multiple truncated prefixes through JSON.
+		const auto& savedStr = saved.str();
+		const auto binKeyPos = savedStr.find("\"binary\":[");
+		CHECK(binKeyPos != BadIndex);
+		const auto arrBegin = binKeyPos != BadIndex ? savedStr.find('[', binKeyPos) : BadIndex;
+		const auto arrEnd = arrBegin != BadIndex ? savedStr.find(']', arrBegin) : BadIndex;
+		CHECK(arrBegin != BadIndex);
+		CHECK(arrEnd != BadIndex);
+
+		ser::ser_buffer_binary fullBin;
+		if (arrBegin != BadIndex && arrEnd != BadIndex) {
+			ser::ser_json arrReader(savedStr.data() + arrBegin, arrEnd - arrBegin + 1U);
+			CHECK(ser::detail::parse_json_byte_array(arrReader, fullBin));
+		}
+		CHECK(fullBin.bytes() > 8);
+
+		const uint32_t cutPoints[] = {4U, 8U, 12U, fullBin.bytes() / 2U, fullBin.bytes() > 0 ? fullBin.bytes() - 1U : 0U};
+		for (uint32_t cutLen: cutPoints) {
+			ser::ser_json payload;
+			payload.begin_object();
+			payload.key("format");
+			payload.value_int(1);
+			payload.key("binary");
+			payload.begin_array();
+			const auto* pBytes = (const uint8_t*)fullBin.data();
+			GAIA_FOR(cutLen) payload.value_int(pBytes[i]);
+			payload.end_array();
+			payload.end_object();
+
+			ecs::World dst;
+			(void)dst.add<Position>();
+			ser::JsonDiagnostics truncDiag;
+			CHECK_FALSE(dst.load_json(payload.str(), truncDiag));
+			CHECK(truncDiag.hasErrors);
+		}
+	}
+
+	SUBCASE("json_to_component fails with diagnostics on truncated $raw") {
+		ecs::World w;
+		const auto& comp = w.add<Bug070DynVec>();
+		Bug070DynVec out{};
+		ser::JsonDiagnostics diag;
+		ser::ser_json reader("{\"$raw\":[1,2]}");
+		CHECK_FALSE(ecs::json_to_component(comp, &out, reader, diag));
+		CHECK(diag.hasErrors);
+
+		bool ok = true;
+		ser::ser_json reader2("{\"$raw\":[1,2]}");
+		CHECK_FALSE(ecs::json_to_component(comp, &out, reader2, ok));
+		CHECK_FALSE(ok);
+	}
+
+	SUBCASE("World::load bounds idsSize, chunkCnt, chunkIdx, and chunk count") {
+		ser::bin_stream base;
+		uint32_t versionOffset = 0;
+		(void)versionOffset;
+		{
+			ecs::World src;
+			const auto e = src.add();
+			src.name(e, "e0");
+			src.set_serializer(base);
+			src.save();
+		}
+
+		// Corrupt idsSize directly after entities/nextFreeIdx/freeItems/archetypesSize in a crafted minimal v6 snapshot.
+		uint32_t versionHdr = 0;
+		uint32_t lastCoreId = 0;
+		{
+			ser::bin_stream probe;
+			ecs::World emptySrc;
+			emptySrc.set_serializer(probe);
+			emptySrc.save();
+			probe.seek(0);
+			probe.load_raw(&versionHdr, sizeof(versionHdr), ser::serialization_type_id::u32);
+			probe.load_raw(&lastCoreId, sizeof(lastCoreId), ser::serialization_type_id::u32);
+		}
+
+		ser::ser_buffer_binary badArch;
+		badArch.save(versionHdr);
+		badArch.save(lastCoreId);
+		badArch.save((uint32_t)0); // savedComponentCnt
+		badArch.save((uint32_t)0); // newEntities
+		badArch.save((uint32_t)0); // pairsCnt
+		badArch.save((uint32_t)0); // m_nextFreeIdx
+		cnt::darray<uint32_t> freeItems;
+		ser::save(badArch, freeItems);
+		badArch.save((uint32_t)1); // archetypesSize
+		badArch.save((uint32_t)(ecs::ChunkHeader::MAX_COMPONENTS + 1)); // invalid idsSize!
+
+		ecs::World dst;
+		auto s = ser::make_serializer(badArch);
+		CHECK_FALSE(dst.load(s));
+		CHECK(s.failed());
+
+		// Also corrupt chunkIdx >= chunkCnt for a 0-component archetype.
+		ser::ser_buffer_binary badChunk;
+		badChunk.save(versionHdr);
+		badChunk.save(lastCoreId);
+		badChunk.save((uint32_t)0); // savedComponentCnt
+		badChunk.save((uint32_t)0); // newEntities
+		badChunk.save((uint32_t)0); // pairsCnt
+		badChunk.save((uint32_t)0); // m_nextFreeIdx
+		ser::save(badChunk, freeItems);
+		badChunk.save((uint32_t)1); // archetypesSize
+		badChunk.save((uint32_t)0); // idsSize = 0
+		badChunk.save((uint32_t)0); // firstFreeChunkIdx
+		badChunk.save((uint32_t)0); // listIdx
+		badChunk.save((uint32_t)1); // chunkCnt = 1
+		badChunk.save((uint32_t)5); // out-of-range chunkIdx = 5!
+
+		ecs::World dst2;
+		auto s2 = ser::make_serializer(badChunk);
+		CHECK_FALSE(dst2.load(s2));
+		CHECK(s2.failed());
+	}
+
+	SUBCASE("ser_dispatch enforces bounds for fixed-capacity sarray, sarray_ext, and darray") {
+		// 1. cnt::sarray<uint32_t, 2> with serialized count = 10 must fail cleanly without OOB write.
+		{
+			ser::ser_buffer_binary buf;
+			cnt::sarray<uint32_t, 2> src{};
+			src[0] = 11U;
+			src[1] = 22U;
+			ser::save(buf, src);
+
+			// Overwrite the leading uint32_t size field to 10.
+			buf.seek(0);
+			buf.save((uint32_t)10U);
+			buf.seek(0);
+
+			struct Guarded {
+				cnt::sarray<uint32_t, 2> arr{};
+				uint32_t canary = 0xCAFEBABEU;
+			} guarded{};
+			auto s = ser::make_serializer(buf);
+			s.load(guarded.arr);
+			CHECK(s.failed());
+			CHECK(guarded.canary == 0xCAFEBABEU);
+		}
+
+		// 2. cnt::sarray_ext<uint32_t, 2> with serialized count = 5 must fail without asserting max_size.
+		{
+			ser::ser_buffer_binary buf;
+			cnt::sarray_ext<uint32_t, 2> src;
+			src.push_back(7U);
+			ser::save(buf, src);
+			buf.seek(0);
+			buf.save((uint32_t)5U);
+			buf.seek(0);
+
+			cnt::sarray_ext<uint32_t, 2> dst;
+			auto s = ser::make_serializer(buf);
+			s.load(dst);
+			CHECK(s.failed());
+		}
+
+		// 3. cnt::darray<uint32_t> with huge count on short buffer fails without OOM.
+		{
+			ser::ser_buffer_binary buf;
+			buf.save((uint32_t)0x7fffffffU);
+			buf.save((uint32_t)1U);
+			buf.seek(0);
+
+			cnt::darray<uint32_t> dst;
+			auto s = ser::make_serializer(buf);
+			s.load(dst);
+			CHECK(s.failed());
+			CHECK(dst.empty());
+		}
+
+		// 4. bin_stream load_raw on empty buffer fails without asserting.
+		{
+			ser::bin_stream bs;
+			uint64_t val = 99U;
+			bs.load_raw(&val, sizeof(val), ser::serialization_type_id::u64);
+			CHECK(bs.failed());
+			CHECK(val == 0U);
+		}
+	}
+}

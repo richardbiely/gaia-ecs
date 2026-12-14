@@ -1,6 +1,7 @@
 #pragma once
 #include "gaia/config/config.h"
 
+#include <cstring>
 #include <type_traits>
 #include <utility>
 
@@ -24,6 +25,10 @@ namespace gaia {
 		using bytes_fn = uint32_t (*)(const void*);
 		//! Type-erased callback that moves the cursor.
 		using seek_fn = void (*)(void*, uint32_t);
+		//! Type-erased callback that queries sticky failure state.
+		using failed_fn = bool (*)(const void*);
+		//! Type-erased callback that marks a backend as failed.
+		using fail_fn = void (*)(void*);
 
 		//! Opaque runtime serializer context passed around as a single object.
 		struct serializer_ctx {
@@ -43,6 +48,10 @@ namespace gaia {
 			bytes_fn bytes = nullptr;
 			//! Cursor-movement callback.
 			seek_fn seek = nullptr;
+			//! Optional sticky failure query callback.
+			failed_fn failed = nullptr;
+			//! Optional failure-marking callback.
+			fail_fn fail = nullptr;
 		};
 
 		namespace detail {
@@ -85,6 +94,17 @@ namespace gaia {
 			struct has_seek_fn: std::false_type {};
 			template <typename T>
 			struct has_seek_fn<T, std::void_t<decltype(std::declval<T&>().seek(uint32_t{}))>>: std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_failed_fn: std::false_type {};
+			template <typename T>
+			struct has_failed_fn<T, std::void_t<decltype(static_cast<bool>(std::declval<const T&>().failed()))>>:
+					std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_fail_fn: std::false_type {};
+			template <typename T>
+			struct has_fail_fn<T, std::void_t<decltype(std::declval<T&>().fail())>>: std::true_type {};
 		} // namespace detail
 
 		//! Runtime serializer type-erased handle.
@@ -94,12 +114,31 @@ namespace gaia {
 		struct serializer {
 			//! Bound backend context and callback table.
 			serializer_ctx m_ctx{};
+			//! Sticky failure flag tracking deserialization or bounds errors.
+			bool m_failed = false;
 
 			serializer() = default;
 
 			//! Creates a serializer from an existing callback context.
 			//! \param ctx Backend context to copy.
 			explicit serializer(const serializer_ctx& ctx): m_ctx(ctx) {}
+
+			//! Returns true when the serializer or its bound backend has recorded a failure.
+			GAIA_NODISCARD bool failed() const {
+				return m_failed || (m_ctx.failed != nullptr && m_ctx.failed(m_ctx.user));
+			}
+
+			//! Marks the serializer and its bound backend as failed.
+			void fail() {
+				m_failed = true;
+				if (m_ctx.fail != nullptr)
+					m_ctx.fail(m_ctx.user);
+			}
+
+			//! Returns true when the bound backend reports total buffered byte size via bytes().
+			GAIA_NODISCARD bool has_bytes() const {
+				return m_ctx.bytes != nullptr;
+			}
 
 			//! Checks whether mandatory backend callbacks are bound.
 			//! \return True when save, load, tell, and seek are available.
@@ -173,6 +212,8 @@ namespace gaia {
 			void save_raw(const void* src, uint32_t size, serialization_type_id id) {
 				GAIA_ASSERT(m_ctx.save_raw != nullptr);
 				m_ctx.save_raw(m_ctx.user, src, size, id);
+				if (m_ctx.failed != nullptr && m_ctx.failed(m_ctx.user))
+					m_failed = true;
 			}
 
 			//! Reads raw bytes through the bound backend.
@@ -181,7 +222,14 @@ namespace gaia {
 			//! \param id Serialization representation.
 			void load_raw(void* src, uint32_t size, serialization_type_id id) {
 				GAIA_ASSERT(m_ctx.load_raw != nullptr);
+				if (failed()) {
+					if (src != nullptr && size > 0)
+						memset(src, 0, size);
+					return;
+				}
 				m_ctx.load_raw(m_ctx.user, src, size, id);
+				if (m_ctx.failed != nullptr && m_ctx.failed(m_ctx.user))
+					m_failed = true;
 			}
 
 			//! Returns the backend data pointer when exposed.
@@ -194,6 +242,7 @@ namespace gaia {
 
 			//! Resets the backend when supported.
 			void reset() {
+				m_failed = false;
 				if (m_ctx.reset == nullptr)
 					return;
 				m_ctx.reset(m_ctx.user);
@@ -273,6 +322,20 @@ namespace gaia {
 					auto& s = *reinterpret_cast<TSerializer*>(ctx);
 					s.seek(pos);
 				};
+
+				if constexpr (detail::has_failed_fn<TSerializer>::value) {
+					ctx.failed = [](const void* ctx) {
+						const auto& s = *reinterpret_cast<const TSerializer*>(ctx);
+						return (bool)s.failed();
+					};
+				}
+
+				if constexpr (detail::has_fail_fn<TSerializer>::value) {
+					ctx.fail = [](void* ctx) {
+						auto& s = *reinterpret_cast<TSerializer*>(ctx);
+						s.fail();
+					};
+				}
 
 				return ctx;
 			}

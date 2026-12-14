@@ -1,6 +1,7 @@
 #pragma once
 #include "gaia/config/config.h"
 
+#include <cstring>
 #include <type_traits>
 
 #include "gaia/cnt/darray.h"
@@ -26,11 +27,29 @@ namespace gaia {
 				DataContainer m_data;
 				//! Current position in the buffer
 				uint32_t m_dataPos = 0;
+				//! Sticky read/bounds failure flag
+				bool m_failed = false;
 
 			public:
 				void reset() {
 					m_dataPos = 0;
+					m_failed = false;
 					m_data.clear();
+				}
+
+				//! Returns true if a read or capacity overflow error occurred since the last reset/clear_error.
+				GAIA_NODISCARD bool failed() const {
+					return m_failed;
+				}
+
+				//! Marks the buffer stream as failed.
+				void fail() {
+					m_failed = true;
+				}
+
+				//! Clears the sticky failure state without modifying buffered bytes or cursor.
+				void clear_error() {
+					m_failed = false;
 				}
 
 				//! Returns the number of bytes written in the buffer
@@ -54,13 +73,21 @@ namespace gaia {
 				//! pieces therefore relocates the buffer O(log N) times.
 				//! \param size Minimum number of bytes that must fit after the current position.
 				void reserve(uint32_t size) {
-					const auto nextSize = m_dataPos + size;
+					const auto nextSize64 = (uint64_t)m_dataPos + size;
+					constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
+					if (nextSize64 > MaxBytes) {
+						m_failed = true;
+						return;
+					}
+
+					const auto nextSize = (uint32_t)nextSize64;
 					const auto cap = (uint32_t)m_data.capacity();
 					if (nextSize <= cap)
 						return;
 
-					const auto minCap = ((nextSize / CapacityIncreaseSize) * CapacityIncreaseSize) + CapacityIncreaseSize;
-					m_data.reserve(cnt::detail::resize_capacity(cnt::ResizePolicy::Scale, cap, minCap));
+					const auto minCap64 = (uint64_t)((nextSize / CapacityIncreaseSize) * CapacityIncreaseSize) + CapacityIncreaseSize;
+					const auto clampedMinCap = minCap64 > MaxBytes ? (uint32_t)MaxBytes : (uint32_t)minCap64;
+					m_data.reserve(cnt::detail::resize_capacity(cnt::ResizePolicy::Scale, cap, clampedMinCap));
 				}
 
 				//! Resizes the internal buffer to \a size bytes.
@@ -78,7 +105,13 @@ namespace gaia {
 				//! Advances \a size bytes from the current buffer position.
 				//! \param size Number of bytes to skip
 				void skip(uint32_t size) {
-					m_dataPos += size;
+					const auto nextPos64 = (uint64_t)m_dataPos + size;
+					constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
+					if (nextPos64 > MaxBytes) {
+						m_failed = true;
+						return;
+					}
+					m_dataPos = (uint32_t)nextPos64;
 				}
 
 				//! Returns the current position in the buffer
@@ -91,6 +124,8 @@ namespace gaia {
 				template <typename T>
 				void save(T&& value) {
 					reserve((uint32_t)sizeof(T));
+					if (m_failed)
+						return;
 
 					const auto cnt = m_dataPos + (uint32_t)sizeof(T);
 					if (cnt > m_data.size())
@@ -110,6 +145,8 @@ namespace gaia {
 						return;
 
 					reserve(size);
+					if (m_failed)
+						return;
 
 					// Copy "size" bytes of raw data starting at pSrc
 					const auto cnt = m_dataPos + size;
@@ -124,7 +161,15 @@ namespace gaia {
 				//! \param[out] value Value to load
 				template <typename T>
 				void load(T& value) {
-					GAIA_ASSERT(m_dataPos + (uint32_t)sizeof(T) <= bytes());
+					const auto totalBytes = bytes();
+					if (m_failed || m_dataPos > totalBytes || (uint64_t)sizeof(T) > (uint64_t)(totalBytes - m_dataPos)) {
+						m_failed = true;
+						if constexpr (std::is_default_constructible_v<T> && std::is_assignable_v<T&, T>)
+							value = T{};
+						else if constexpr (std::is_trivially_copyable_v<T>)
+							memset(&value, 0, sizeof(T));
+						return;
+					}
 
 					const auto& cdata = std::as_const(m_data);
 					value = mem::unaligned_ref<T>((void*)&cdata[m_dataPos]);
@@ -137,10 +182,21 @@ namespace gaia {
 				//! \param size Size of serialized data in bytes
 				//! \param id Type of serialized data
 				void load_raw(void* pDst, uint32_t size, [[maybe_unused]] ser::serialization_type_id id) {
+					if (m_failed) {
+						if (pDst != nullptr && size > 0)
+							memset(pDst, 0, size);
+						return;
+					}
 					if (size == 0)
 						return;
 
-					GAIA_ASSERT(m_dataPos + size <= bytes());
+					const auto totalBytes = bytes();
+					if (pDst == nullptr || m_dataPos > totalBytes || size > totalBytes - m_dataPos) {
+						m_failed = true;
+						if (pDst != nullptr)
+							memset(pDst, 0, size);
+						return;
+					}
 
 					const auto& cdata = std::as_const(m_data);
 					memmove(pDst, (const void*)&cdata[m_dataPos], size);

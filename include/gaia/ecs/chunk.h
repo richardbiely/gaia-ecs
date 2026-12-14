@@ -518,11 +518,21 @@ namespace gaia {
 
 			//! Deserializes chunk contents, restoring entity ids and component data.
 			//! \param s serializer to read from.
-			void load(ser::serializer& s) {
+			//! \return True when the chunk payload is well-formed and loaded cleanly.
+			bool load(ser::serializer& s) {
 				uint16_t prevCount = m_header.count;
 				s.load(m_header.count);
+				if (s.failed()) {
+					m_header.count = prevCount;
+					return false;
+				}
+				if (m_header.count > m_header.capacity) {
+					m_header.count = prevCount;
+					s.fail();
+					return false;
+				}
 				if (m_header.count == 0)
-					return;
+					return true;
 
 				s.load(m_header.countEnabled);
 
@@ -530,6 +540,10 @@ namespace gaia {
 				uint16_t lifespanCountdown = 0;
 				s.load(dead);
 				s.load(lifespanCountdown);
+				if (s.failed() || m_header.countEnabled > m_header.count) {
+					s.fail();
+					return false;
+				}
 				m_header.dead = dead != 0;
 				m_header.lifespanCountdown = lifespanCountdown;
 
@@ -541,6 +555,8 @@ namespace gaia {
 					GAIA_FOR(cnt) {
 						Entity e;
 						s.load(e);
+						if (s.failed())
+							return false;
 						entity_view_mut()[i] = e;
 					}
 				}
@@ -554,8 +570,11 @@ namespace gaia {
 							continue;
 
 						rec.pItem->load(s, rec.pData, 0, cnt, cap);
+						if (s.failed())
+							return false;
 					}
 				}
+				return true;
 			}
 
 			//! Remove the last entity from a chunk.

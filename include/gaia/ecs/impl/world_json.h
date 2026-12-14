@@ -1476,6 +1476,12 @@ namespace gaia {
 				auto s = ser::make_serializer(rawPayload);
 				s.seek(0);
 				item.load(s, pBase, 0, 1, 1);
+				if (s.failed()) {
+					detail::fail_runtime_json(
+							diagnostics, ser::JsonDiagReason::InvalidJson, detail::make_runtime_json_child_path(componentPath, "$raw"),
+							"$raw payload is truncated or invalid.");
+					return false;
+				}
 			}
 
 			if (!rawFound && !fieldFound)
@@ -1847,8 +1853,13 @@ namespace gaia {
 				}
 			}
 
-			if (hasBinarySnapshot)
-				return load(binarySnapshot);
+			if (hasBinarySnapshot) {
+				if (!load(binarySnapshot)) {
+					error(ser::JsonDiagReason::InvalidJson, "$.binary", "Binary world snapshot is invalid or incompatible.");
+					return false;
+				}
+				return true;
+			}
 
 			// Fallback: semantic world JSON parser.
 			ser::ser_json jp(json, dataLen);
