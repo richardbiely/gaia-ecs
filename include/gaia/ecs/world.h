@@ -1097,6 +1097,35 @@ namespace gaia {
 				return 0;
 	#endif
 			}
+
+			//! Dispatches the conditional rem_from_entities() overload for regression tests.
+			//! \param entity Entity or pair selector to remove.
+			//! \param cond Condition pair required on matching referrers.
+			void test_rem_from_entities(Entity entity, Pair cond) {
+				rem_from_entities(entity, cond);
+			}
+
+			//! Returns whether \a derived currently has cached inheritable bases.
+			//! \param derived Derived component or tag entity.
+			//! \return True when m_componentBases tracks at least one base for \a derived.
+			GAIA_NODISCARD bool test_has_component_bases(Entity derived) const {
+				return m_componentBases.contains(EntityLookupKey(derived));
+			}
+
+			//! Returns whether \a id has any archetype lookup records.
+			//! \param id Component, tag, or pair entity.
+			//! \return True when m_entityToArchetypeMap contains \a id.
+			GAIA_NODISCARD bool test_has_archetype_lookup(Entity id) const {
+				return m_entityToArchetypeMap.contains(EntityLookupKey(id));
+			}
+
+			//! Returns the live archetype currently storing \a entity, or nullptr when absent.
+			//! \param entity Entity to inspect.
+			//! \return Archetype pointer or nullptr.
+			GAIA_NODISCARD const Archetype* test_entity_archetype(Entity entity) const {
+				const auto* pEc = try_live_record(entity);
+				return pEc != nullptr ? pEc->pArchetype : nullptr;
+			}
 #endif
 
 			//----------------------------------------------------------------------
@@ -14706,6 +14735,8 @@ namespace gaia {
 					if (targetKey.entity().id() == targetId)
 						removedTargets.push_back(targetKey);
 				}
+				if (removedTargets.empty())
+					return;
 
 				for (auto targetKey: removedTargets) {
 					invalidate_queries_for_structural_entity(EntityLookupKey(Pair{Is, targetKey.entity()}));
@@ -14724,6 +14755,7 @@ namespace gaia {
 
 				m_entityToAsTargetsTravCache = {};
 				m_entityToAsRelationsTravCache = {};
+				refresh_component_bases(source, false);
 			}
 
 			//! Visits direct sources participating in a deletion cascade.
@@ -15022,14 +15054,58 @@ namespace gaia {
 				return false;
 			}
 
-			//! Removes \a entity from anything referencing it.
-			//! \param entity Entity to remove from referring records.
-			void rem_from_entities(Entity entity) {
+			//! Unlinks live semantic `Is` relations matched by \a selector on every row of \a archetype
+			//! and refreshes affected component inheritance bases.
+			//! \param archetype Archetype whose matching `Is` pairs are being removed.
+			//! \param selector Exact or wildcard pair selector passed to rem_from_entities().
+			void unlink_matching_is_relations(Archetype& archetype, Entity selector) {
+				GAIA_ASSERT(selector.pair());
+
+				if (archetype.pairs_is() == 0)
+					return;
+
+				cnt::darray_ext<Entity, 16> removedIsTargets;
+				cnt::darray_ext<EntityId, 16> removedStaleTargetIds;
+				for (const auto id: archetype.ids_view()) {
+					if (!id.pair() || id.id() != Is.id() || !pair_matches_removal_selector(id, selector))
+						continue;
+
+					const auto target = try_get(id.gen());
+					if (target != EntityBad)
+						removedIsTargets.push_back(target);
+					else
+						removedStaleTargetIds.push_back(id.gen());
+				}
+
+				if (removedIsTargets.empty() && removedStaleTargetIds.empty())
+					return;
+
+				for (const auto* pChunk: archetype.chunks()) {
+					const auto entities = pChunk->entity_view();
+					GAIA_EACH(entities) {
+						const auto source = entities[i];
+						// Unlink every matching target before refreshing bases so multi-edge removals recompute once.
+						for (const auto target: removedIsTargets)
+							unlink_live_is_relation(source, target);
+						for (const auto targetId: removedStaleTargetIds)
+							unlink_stale_is_relations_by_target_id(source, targetId);
+						refresh_component_bases(source, false);
+					}
+				}
+			}
+
+			//! Removes \a entity from anything referencing it, optionally gated by \a pCond.
+			//! \param entity Entity or pair selector to remove from referring records.
+			//! \param pCond Optional pair condition applied to matching referrers.
+			void rem_from_entities_inter(Entity entity, const Pair* pCond) {
 				GAIA_PROF_SCOPE(World::rem_from_entities);
 
 				invalidate_pair_removal_caches(entity);
 
 				auto rem_nonfragmenting_pair = [&](Entity relation, Entity target) {
+					if (pCond != nullptr && !has(relation, *pCond))
+						return;
+
 					cnt::darray<Entity> sourcesToRem;
 					sources(relation, target, [&](Entity source) {
 						sourcesToRem.push_back(source);
@@ -15092,24 +15168,15 @@ namespace gaia {
 					if (pArchetype->is_req_del() || !archetype_has_rows(*pArchetype))
 						continue;
 
+					if (pCond != nullptr && !archetype_cond_match(*pArchetype, *pCond, entity))
+						continue;
+
 					auto* pDstArchetype = calc_dst_archetype(pArchetype, entity);
 					if (pDstArchetype == nullptr)
 						continue;
 
 					for (auto id: pArchetype->ids_view()) {
-						bool matches = false;
-						if (entity.pair()) {
-							if (entity.id() == All.id() && entity.gen() == All.id())
-								matches = id.pair();
-							else if (entity.id() == All.id())
-								matches = id.pair() && id.gen() == entity.gen();
-							else if (entity.gen() == All.id())
-								matches = id.pair() && id.id() == entity.id();
-							else
-								matches = id == entity;
-						} else
-							matches = id == entity;
-
+						const bool matches = entity.pair() ? (id.pair() && pair_matches_removal_selector(id, entity)) : (id == entity);
 						if (!matches)
 							continue;
 
@@ -15136,37 +15203,11 @@ namespace gaia {
 					if (pArchetype->is_req_del() || !archetype_has_rows(*pArchetype))
 						continue;
 
-					if (entity.pair()) {
-						cnt::darray_ext<Entity, 16> removedIsTargets;
-						for (auto id: pArchetype->ids_view()) {
-							bool matches = false;
-							if (entity.id() == All.id() && entity.gen() == All.id())
-								matches = id.pair();
-							else if (entity.id() == All.id())
-								matches = id.pair() && id.gen() == entity.gen();
-							else if (entity.gen() == All.id())
-								matches = id.pair() && id.id() == entity.id();
-							else
-								matches = id == entity;
+					if (pCond != nullptr && !archetype_cond_match(*pArchetype, *pCond, entity))
+						continue;
 
-							if (!matches || !id.pair() || id.id() != Is.id())
-								continue;
-
-							const auto target = try_get(id.gen());
-							if (target != EntityBad)
-								removedIsTargets.push_back(target);
-						}
-
-						if (!removedIsTargets.empty()) {
-							for (const auto* pChunk: pArchetype->chunks()) {
-								auto entities = pChunk->entity_view();
-								GAIA_EACH(entities) {
-									for (const auto target: removedIsTargets)
-										unlink_live_is_relation(entities[i], target);
-								}
-							}
-						}
-					}
+					if (entity.pair())
+						unlink_matching_is_relations(*pArchetype, entity);
 
 					auto* pDstArchetype = calc_dst_archetype(pArchetype, entity);
 					if (pDstArchetype != nullptr) {
@@ -15180,6 +15221,12 @@ namespace gaia {
 				m_observers.finish_diff(*this, GAIA_MOV(delDiffCtx));
 #endif
 				expire_emptied_archetypes(srcRecords);
+			}
+
+			//! Removes \a entity from anything referencing it.
+			//! \param entity Entity to remove from referring records.
+			void rem_from_entities(Entity entity) {
+				rem_from_entities_inter(entity, nullptr);
 			}
 
 			//! Gives each archetype a deleted entity's removal left without rows a lifespan of one update.
@@ -15202,138 +15249,7 @@ namespace gaia {
 			//! \param entity Entity to remove from referring records.
 			//! \param cond Additional pair condition applied to matching referrers.
 			void rem_from_entities(Entity entity, Pair cond) {
-				GAIA_PROF_SCOPE(World::rem_from_entities);
-
-				invalidate_pair_removal_caches(entity);
-
-				auto rem_nonfragmenting_pair = [&](Entity relation, Entity target) {
-					if (!has(relation, cond))
-						return;
-
-					cnt::darray<Entity> sourcesToRem;
-					sources(relation, target, [&](Entity source) {
-						sourcesToRem.push_back(source);
-					});
-
-					for (auto source: sourcesToRem)
-						del(source, Pair(relation, target));
-				};
-
-				if (entity.pair()) {
-					if (entity.id() != All.id()) {
-						const auto relation = try_get(entity.id());
-						const auto target = try_get(entity.gen());
-						if (relation != EntityBad && target != EntityBad && relation_uses_non_fragmenting_storage(relation))
-							rem_nonfragmenting_pair(relation, target);
-					} else {
-						const auto target = try_get(entity.gen());
-						if (target == EntityBad)
-							goto skip_rem_all_target_cond;
-						for (const auto& [relKey, store]: m_nonFragmentingRelationsByRel) {
-							if (store.sources(target) == nullptr)
-								continue;
-
-							rem_nonfragmenting_pair(relKey.entity(), target);
-						}
-					skip_rem_all_target_cond:;
-					}
-				} else if (relation_uses_non_fragmenting_storage(entity)) {
-					if (const auto* pTargets = targets(entity)) {
-						for (auto targetKey: *pTargets)
-							rem_nonfragmenting_pair(entity, targetKey.entity());
-					}
-				}
-
-				const auto it = m_entityToArchetypeMap.find(EntityLookupKey(entity));
-				if (it == m_entityToArchetypeMap.end())
-					return;
-
-				// Copy the reverse-index records. calc_dst_archetype can insert into
-				// m_entityToArchetypeMap and rehash, which invalidates `it`.
-				const auto srcRecords = it->second;
-
-				// Invalidate the singleton status if necessary
-				if (!entity.pair()) {
-					auto& ec = fetch(entity);
-					if ((ec.flags & EntityContainerFlags::IsSingleton) != 0) {
-						auto ids = ec.pArchetype->ids_view();
-						const auto idx = core::get_index(ids, entity);
-						if (idx != BadIndex)
-							EntityBuilder::set_flag(ec.flags, EntityContainerFlags::IsSingleton, false);
-					}
-				}
-
-#if GAIA_OBSERVERS_ENABLED
-				cnt::set<EntityLookupKey> diffTermSet;
-				cnt::darray<Entity> diffTerms;
-				cnt::darray<Entity> diffTargets;
-				for (const auto& record: srcRecords) {
-					auto* pArchetype = record.pArchetype;
-					if (pArchetype->is_req_del() || !archetype_has_rows(*pArchetype))
-						continue;
-
-					if (!archetype_cond_match(*pArchetype, cond, entity))
-						continue;
-
-					auto* pDstArchetype = calc_dst_archetype(pArchetype, entity);
-					if (pDstArchetype == nullptr)
-						continue;
-
-					for (auto id: pArchetype->ids_view()) {
-						bool matches = false;
-						if (entity.pair()) {
-							if (entity.id() == All.id() && entity.gen() == All.id())
-								matches = id.pair();
-							else if (entity.id() == All.id())
-								matches = id.pair() && id.gen() == entity.gen();
-							else if (entity.gen() == All.id())
-								matches = id.pair() && id.id() == entity.id();
-							else
-								matches = id == entity;
-						} else
-							matches = id == entity;
-
-						if (!matches)
-							continue;
-
-						if (diffTermSet.insert(EntityLookupKey(id)).second)
-							diffTerms.push_back(id);
-					}
-
-					for (const auto* pChunk: pArchetype->chunks()) {
-						const auto entities = pChunk->entity_view();
-						GAIA_EACH(entities)
-						diffTargets.push_back(entities[i]);
-					}
-				}
-				auto delDiffCtx = diffTargets.empty() || diffTerms.empty()
-															? ObserverRegistry::DiffDispatchCtx{}
-															: m_observers.prepare_diff(
-																		*this, ObserverEvent::OnDel, EntitySpan{diffTerms.data(), diffTerms.size()},
-																		EntitySpan{diffTargets.data(), diffTargets.size()});
-#endif
-
-				for (const auto& record: srcRecords) {
-					auto* pArchetype = record.pArchetype;
-					if (pArchetype->is_req_del() || !archetype_has_rows(*pArchetype))
-						continue;
-
-					// Evaluate the condition if a valid pair is given
-					if (!archetype_cond_match(*pArchetype, cond, entity))
-						continue;
-
-					auto* pDstArchetype = calc_dst_archetype(pArchetype, entity);
-					if (pDstArchetype != nullptr) {
-						if (entity.pair())
-							del_sparse_pair_payloads(*pArchetype, entity);
-						move_to_archetype(*pArchetype, *pDstArchetype);
-					}
-				}
-
-#if GAIA_OBSERVERS_ENABLED
-				m_observers.finish_diff(*this, GAIA_MOV(delDiffCtx));
-#endif
-				expire_emptied_archetypes(srcRecords);
+				rem_from_entities_inter(entity, &cond);
 			}
 
 			//! Deletes \a entity for a cleanup rule the way deleting it on its own would, with its rules and its pairs,

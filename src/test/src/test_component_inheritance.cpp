@@ -405,7 +405,12 @@ TEST_CASE("Component inheritance - removing edges and deleting bases") {
 	// Deleting the base drops it everywhere
 	wld.del(h.unit);
 	CHECK(wld.has<InhWarrior>(e));
+	CHECK_FALSE(wld.has(e, h.unit));
+	CHECK(q.count() == 0);
 	CHECK(wld.uquery().all<InhWarrior>().count() == 1);
+	wld.update();
+	CHECK_FALSE(wld.has(e, h.unit));
+	CHECK(q.count() == 0);
 }
 
 TEST_CASE("Component inheritance - snapshot round trip") {
@@ -2104,4 +2109,235 @@ TEST_CASE("Component inheritance - OnAdd observer lifecycle toggles fast path an
 	CHECK(cbDirectHp == 42);
 	CHECK(cbDiffHits == 1);
 	CHECK(cbDiffHp == 42);
+}
+
+TEST_CASE("Component inheritance - deleting base or intermediate component cleans up inherited bases") {
+	struct BaseCleanupCheck {
+		ecs::Entity entity;
+		ecs::Entity derived;
+		ecs::Entity base;
+	};
+	const auto expect_base_cleared = [](ecs::World& w, ecs::Query& qBase, BaseCleanupCheck check) {
+		CHECK_FALSE(w.has(check.entity, check.base));
+		CHECK(qBase.count() == 0);
+		if (w.valid(check.base))
+			CHECK(w.uquery().all(check.base).count() == 0);
+		CHECK_FALSE(w.test_has_component_bases(check.derived));
+		const auto* pArch = w.test_entity_archetype(check.entity);
+		CHECK(pArch != nullptr);
+		if (pArch != nullptr) {
+			CHECK(pArch->base_index() == nullptr);
+			CHECK(pArch->base_col_idx(check.base) == BadIndex);
+		}
+		CHECK_FALSE(w.test_has_archetype_lookup(check.base));
+	};
+
+	SUBCASE("deleting an Inheritable base clears bases and lookup state before and after update") {
+		TestWorld twld;
+		UnitHierarchy h(wld);
+
+		auto qUnit = wld.query().all(h.unit);
+		(void)wld.observer().event(ecs::ObserverEvent::OnAdd).all<InhUnit>().on_each([](ecs::Entity) {}).entity();
+		(void)wld.observer().event(ecs::ObserverEvent::OnDel).all<InhUnit>().on_each([](ecs::Entity) {}).entity();
+
+		const auto e = wld.add();
+		wld.add<InhWarrior>(e, {15, 25, {}});
+
+		CHECK(qUnit.count() == 1);
+		CHECK(wld.has(e, h.unit));
+		CHECK(wld.test_has_component_bases(h.warrior));
+
+		wld.del(h.unit);
+		CHECK_FALSE(wld.valid(h.unit));
+		expect_base_cleared(wld, qUnit, {e, h.warrior, h.unit});
+
+		wld.update();
+		wld.update();
+		CHECK_FALSE(wld.valid(h.unit));
+		expect_base_cleared(wld, qUnit, {e, h.warrior, h.unit});
+		CHECK(wld.has<InhWarrior>(e));
+		CHECK(wld.get<InhWarrior>(e).hp == 15);
+		CHECK(wld.get<InhWarrior>(e).rage == 25);
+	}
+
+	SUBCASE("deleting an Inheritable base when directly stored alongside derived removes it everywhere") {
+		TestWorld twld;
+		UnitHierarchy h(wld);
+
+		auto qUnit = wld.query().all(h.unit);
+		const auto both = wld.add();
+		wld.add<InhUnit>(both, {7});
+		wld.add<InhWarrior>(both, {35, 45, {}});
+		CHECK(qUnit.count() == 1);
+
+		wld.del(h.unit);
+		CHECK_FALSE(wld.valid(h.unit));
+		CHECK_FALSE(wld.has(both, h.unit));
+		CHECK(qUnit.count() == 0);
+		CHECK_FALSE(wld.test_has_component_bases(h.warrior));
+		CHECK(wld.test_entity_archetype(both)->base_index() == nullptr);
+
+		// Empty directly-stored archetype retires after its empty chunk lifespan expires.
+		GAIA_FOR(ecs::ChunkHeader::MAX_CHUNK_LIFESPAN + 3) wld.update();
+		CHECK_FALSE(wld.valid(h.unit));
+		expect_base_cleared(wld, qUnit, {both, h.warrior, h.unit});
+		CHECK(wld.has<InhWarrior>(both));
+		CHECK(wld.get<InhWarrior>(both).hp == 35);
+	}
+
+	SUBCASE("deleting an intermediate non-inheritable component clears transitive bases") {
+		TestWorld twld;
+		const auto base = add_runtime_component(wld, "Inh_DelMid_Base", 4, ecs::DataStorageType::Table, 4).entity;
+		wld.add(base, ecs::Inheritable);
+		const auto mid = add_runtime_component(wld, "Inh_DelMid_Mid", 8, ecs::DataStorageType::Table, 4).entity;
+		const auto derived = add_runtime_component(wld, "Inh_DelMid_Derived", 12, ecs::DataStorageType::Table, 4).entity;
+		wld.as(mid, base);
+		wld.as(derived, mid);
+
+		auto qBase = wld.query().all(base);
+		const auto e = wld.add();
+		wld.add(e, derived);
+		const uint32_t payload[3] = {42, 77, 99};
+		wld.acc_mut(e).set_raw(derived, payload, sizeof(payload));
+
+		CHECK(wld.has(e, base));
+		CHECK(qBase.count() == 1);
+
+		wld.del(mid);
+		CHECK_FALSE(wld.valid(mid));
+		CHECK(wld.valid(base));
+		CHECK(wld.has(e, derived));
+		expect_base_cleared(wld, qBase, {e, derived, base});
+
+		wld.update();
+		CHECK_FALSE(wld.valid(mid));
+		CHECK(wld.valid(base));
+		CHECK(wld.has(e, derived));
+		expect_base_cleared(wld, qBase, {e, derived, base});
+		const auto raw = wld.get_raw(e, derived);
+		CHECK(raw.data != nullptr);
+		if (raw.data != nullptr) {
+			CHECK(static_cast<const uint32_t*>(raw.data)[0] == 42);
+			CHECK(static_cast<const uint32_t*>(raw.data)[1] == 77);
+		}
+	}
+
+	SUBCASE("deleting an intermediate inheritable component clears itself and ancestor bases") {
+		TestWorld twld;
+		const auto grandBase = wld.add<InhUnit>().entity;
+		const auto mid = wld.add<InhNamed>().entity;
+		const auto derived = wld.add<InhElite>().entity;
+		wld.as(mid, grandBase);
+		wld.as(derived, mid);
+
+		auto qGrand = wld.query().all(grandBase);
+		auto qMid = wld.query().all(mid);
+
+		const auto e = wld.add();
+		wld.add<InhElite>(e, {11, 22, {}, 33});
+		CHECK(wld.has(e, grandBase));
+		CHECK(wld.has(e, mid));
+		CHECK(qGrand.count() == 1);
+		CHECK(qMid.count() == 1);
+
+		wld.del(mid);
+		expect_base_cleared(wld, qGrand, {e, derived, grandBase});
+		expect_base_cleared(wld, qMid, {e, derived, mid});
+
+		wld.update();
+		expect_base_cleared(wld, qGrand, {e, derived, grandBase});
+		expect_base_cleared(wld, qMid, {e, derived, mid});
+		CHECK(wld.valid(grandBase));
+		CHECK(wld.has<InhElite>(e));
+		CHECK(wld.get<InhElite>(e).rank == 33);
+	}
+
+	SUBCASE("diamond inheritance retains base until last intermediate component is removed") {
+		TestWorld twld;
+		const auto base = wld.add<InhUnit>().entity;
+		const auto mid1 = wld.add<InhNamed>().entity;
+		const auto mid2 = wld.add<InhWarrior>().entity;
+		const auto derived = wld.add<InhElite>().entity;
+		wld.as(mid1, base);
+		wld.as(mid2, base);
+		wld.as(derived, mid1);
+		wld.as(derived, mid2);
+
+		auto qBase = wld.query().all(base);
+		const auto e = wld.add();
+		wld.add<InhElite>(e, {91, 92, {}, 93});
+		CHECK(wld.has(e, base));
+		CHECK(wld.has(e, mid1));
+		CHECK(qBase.count() == 1);
+
+		wld.del(mid1);
+		wld.update();
+		CHECK_FALSE(wld.has(e, mid1));
+		CHECK(wld.has(e, base));
+		CHECK(qBase.count() == 1);
+		CHECK(wld.test_has_component_bases(derived));
+		CHECK(wld.test_entity_archetype(e)->base_col_idx(base) != BadIndex);
+
+		wld.del(mid2);
+		wld.update();
+		expect_base_cleared(wld, qBase, {e, derived, base});
+	}
+
+	SUBCASE("deleting Pair(Is, target) and conditional rem_from_entities refresh component bases") {
+		TestWorld twld;
+		const auto base = wld.add();
+		wld.add(base, ecs::Inheritable);
+		const auto mid = wld.add();
+		const auto derived = wld.add();
+		wld.as(mid, base);
+		wld.as(derived, mid);
+
+		auto qBase = wld.query().all(base);
+		const auto e = wld.add();
+		wld.add(e, derived);
+		CHECK(wld.has(e, base));
+		CHECK(qBase.count() == 1);
+
+		// Deleting Pair(Is, mid) removes the incoming edge via rem_from_entities(Pair)
+		wld.del(ecs::Pair(ecs::Is, mid));
+		wld.update();
+		expect_base_cleared(wld, qBase, {e, derived, base});
+		CHECK(wld.valid(mid));
+		CHECK(wld.valid(base));
+
+		// Conditional overload rem_from_entities(Entity, Pair) also unlinks Is and refreshes bases
+		const auto condDerived = wld.add();
+		wld.as(condDerived, mid);
+		const auto condEnt = wld.add();
+		wld.add(condEnt, condDerived);
+		CHECK(wld.has(condEnt, base));
+		CHECK(qBase.count() == 1);
+
+		const auto condTag = wld.add();
+		const auto condTarget = wld.add();
+		wld.add(ecs::Is, ecs::Pair(condTag, condTarget));
+		wld.test_rem_from_entities(ecs::Pair(ecs::All, mid), ecs::Pair(condTag, condTarget));
+		wld.del(ecs::Is, ecs::Pair(condTag, condTarget));
+
+		CHECK_FALSE(wld.is(condDerived, mid));
+		expect_base_cleared(wld, qBase, {condEnt, condDerived, base});
+
+		// OnDeleteTarget_Delete on another relation leaves Pair(Is, base) to del_pair_entities -> rem_from_entities
+		const auto relDel = wld.add();
+		wld.add(relDel, ecs::Pair(ecs::OnDeleteTarget, ecs::Delete));
+		const auto holder = wld.add();
+		wld.add(holder, ecs::Pair(relDel, base));
+
+		const auto directDerived = wld.add();
+		wld.as(directDerived, base);
+		const auto e2 = wld.add();
+		wld.add(e2, directDerived);
+		CHECK(wld.has(e2, base));
+		CHECK(qBase.count() == 1);
+
+		wld.del(base);
+		wld.update();
+		CHECK_FALSE(wld.valid(holder));
+		expect_base_cleared(wld, qBase, {e2, directDerived, base});
+	}
 }
