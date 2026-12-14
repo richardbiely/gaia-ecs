@@ -3877,6 +3877,269 @@ TEST_CASE("Relationship target/relation") {
 	CHECK(wld.relation(rabbit, salad) == eats);
 }
 
+TEST_CASE("Relationship non-adjacent pairs sharing relation or target") {
+	TestWorld twld;
+
+	SUBCASE("Interleaved relations and targets") {
+		const auto relA = wld.add();
+		const auto relB = wld.add();
+		const auto relC = wld.add();
+		const auto unrelatedRel = wld.add();
+
+		const auto t1 = wld.add();
+		const auto t2 = wld.add();
+		const auto t3 = wld.add();
+		const auto t4 = wld.add();
+		const auto t5 = wld.add();
+		const auto unrelatedTgt = wld.add();
+
+		CHECK(relA.id() < relB.id());
+		CHECK(relB.id() < relC.id());
+		CHECK(t1.id() < t2.id());
+		CHECK(t2.id() < t3.id());
+		CHECK(t3.id() < t4.id());
+		CHECK(t4.id() < t5.id());
+
+		const auto entity = wld.add();
+		wld.add(entity, {relA, t1});
+		wld.add(entity, {relB, t2});
+		wld.add(entity, {relA, t3});
+		wld.add(entity, {relC, t2});
+		wld.add(entity, {relB, t4});
+		wld.add(entity, {relA, t5});
+
+		const auto* pArch = ecs::world_entity_archetype(wld, entity);
+		CHECK(pArch != nullptr);
+		if (pArch == nullptr)
+			return;
+		CHECK(pArch->pairs() == 6);
+		CHECK(pArch->pair_matches(ecs::Pair(relA, ecs::All)) == 3);
+		CHECK(pArch->pair_matches(ecs::Pair(relB, ecs::All)) == 2);
+		CHECK(pArch->pair_matches(ecs::Pair(relC, ecs::All)) == 1);
+		CHECK(pArch->pair_matches(ecs::Pair(ecs::All, t2)) == 2);
+		CHECK(pArch->pair_matches(ecs::Pair(relA, t3)) == 1);
+		CHECK(pArch->pair_matches(ecs::Pair(relB, t3)) == 0);
+		CHECK(pArch->pair_rel_indices(unrelatedRel).empty());
+		CHECK(pArch->pair_tgt_indices(unrelatedTgt).empty());
+
+		const auto ids = pArch->ids_view();
+		const auto collectRelTargets = [&](ecs::Entity rel) {
+			cnt::darr<ecs::Entity> res;
+			for (const auto idsIdx: pArch->pair_rel_indices(rel)) {
+				const auto pair = ids[idsIdx];
+				CHECK(pair.pair());
+				CHECK(pair.id() == rel.id());
+				res.push_back(wld.get(pair.gen()));
+			}
+			return res;
+		};
+		const auto collectTgtRelations = [&](ecs::Entity tgt) {
+			cnt::darr<ecs::Entity> res;
+			for (const auto idsIdx: pArch->pair_tgt_indices(tgt)) {
+				const auto pair = ids[idsIdx];
+				CHECK(pair.pair());
+				CHECK(pair.gen() == tgt.id());
+				res.push_back(wld.get(pair.id()));
+			}
+			return res;
+		};
+
+		{
+			const auto relATargets = collectRelTargets(relA);
+			CHECK(relATargets.size() == 3);
+			if (relATargets.size() == 3) {
+				CHECK(relATargets[0] == t1);
+				CHECK(relATargets[1] == t3);
+				CHECK(relATargets[2] == t5);
+			}
+
+			const auto relBTargets = collectRelTargets(relB);
+			CHECK(relBTargets.size() == 2);
+			if (relBTargets.size() == 2) {
+				CHECK(relBTargets[0] == t2);
+				CHECK(relBTargets[1] == t4);
+			}
+
+			const auto relCTargets = collectRelTargets(relC);
+			CHECK(relCTargets.size() == 1);
+			if (relCTargets.size() == 1)
+				CHECK(relCTargets[0] == t2);
+
+			const auto t2Relations = collectTgtRelations(t2);
+			CHECK(t2Relations.size() == 2);
+			if (t2Relations.size() == 2) {
+				CHECK(t2Relations[0] == relB);
+				CHECK(t2Relations[1] == relC);
+			}
+		}
+
+		{
+			cnt::darr<ecs::Entity> targets;
+			wld.targets(entity, relA, [&](ecs::Entity target) {
+				targets.push_back(target);
+			});
+			CHECK(targets.size() == 3);
+			if (targets.size() == 3) {
+				CHECK(targets[0] == t1);
+				CHECK(targets[1] == t3);
+				CHECK(targets[2] == t5);
+			}
+			CHECK(wld.target(entity, relA) == t1);
+
+			targets.clear();
+			wld.targets_if(entity, relA, [&](ecs::Entity target) {
+				targets.push_back(target);
+				return targets.size() < 2;
+			});
+			CHECK(targets.size() == 2);
+			if (targets.size() == 2) {
+				CHECK(targets[0] == t1);
+				CHECK(targets[1] == t3);
+			}
+
+			cnt::darr<ecs::Entity> rels;
+			wld.relations(entity, t2, [&](ecs::Entity relation) {
+				rels.push_back(relation);
+			});
+			CHECK(rels.size() == 2);
+			if (rels.size() == 2) {
+				CHECK(rels[0] == relB);
+				CHECK(rels[1] == relC);
+			}
+			CHECK(wld.relation(entity, t2) == relB);
+
+			rels.clear();
+			wld.relations_if(entity, t2, [&](ecs::Entity relation) {
+				rels.push_back(relation);
+				return false;
+			});
+			CHECK(rels.size() == 1);
+			if (rels.size() == 1)
+				CHECK(rels[0] == relB);
+		}
+
+		{
+			auto qRelA = wld.query().all(ecs::Pair(relA, ecs::All));
+			auto uqRelA = wld.uquery().all(ecs::Pair(relA, ecs::All));
+			auto qT2 = wld.query().all(ecs::Pair(ecs::All, t2));
+			auto qExact = wld.query().all(ecs::Pair(relA, t5));
+			CHECK(qRelA.count() == 1);
+			CHECK(uqRelA.count() == 1);
+			CHECK(qT2.count() == 1);
+			CHECK(qExact.count() == 1);
+		}
+
+		wld.del(entity, ecs::Pair(relA, t1));
+		{
+			cnt::darr<ecs::Entity> targets;
+			wld.targets(entity, relA, [&](ecs::Entity target) {
+				targets.push_back(target);
+			});
+			CHECK(targets.size() == 2);
+			if (targets.size() == 2) {
+				CHECK(targets[0] == t3);
+				CHECK(targets[1] == t5);
+			}
+			CHECK(wld.target(entity, relA) == t3);
+		}
+	}
+
+	SUBCASE("Non-adjacent Is pairs") {
+		const auto otherRel = wld.add();
+		const auto base1 = wld.add();
+		const auto midTarget = wld.add();
+		const auto base2 = wld.add();
+		CHECK(base1.id() < midTarget.id());
+		CHECK(midTarget.id() < base2.id());
+
+		const auto entity = wld.add();
+		wld.add(entity, ecs::Pair(ecs::Is, base1));
+		wld.add(entity, ecs::Pair(otherRel, midTarget));
+		wld.add(entity, ecs::Pair(ecs::Is, base2));
+
+		const auto* pArch = ecs::world_entity_archetype(wld, entity);
+		CHECK(pArch != nullptr);
+		if (pArch == nullptr)
+			return;
+		CHECK(pArch->pairs() == 3);
+		CHECK(pArch->pairs_is() == 2);
+		CHECK(pArch->pair_matches(ecs::Pair(ecs::Is, ecs::All)) == 2);
+
+		cnt::darr<ecs::Entity> targets;
+		wld.targets(entity, ecs::Is, [&](ecs::Entity target) {
+			targets.push_back(target);
+		});
+		CHECK(targets.size() == 2);
+		if (targets.size() == 2) {
+			CHECK(targets[0] == base1);
+			CHECK(targets[1] == base2);
+		}
+		CHECK(wld.is(entity, base1));
+		CHECK(wld.is(entity, base2));
+		CHECK_FALSE(wld.is(entity, midTarget));
+
+		auto qBase2Semantic = wld.query().all(ecs::Pair(ecs::Is, base2));
+		CHECK(qBase2Semantic.count() == 2);
+		auto qBase2Direct = wld.query().is(base2, ecs::QueryTermOptions{}.direct());
+		CHECK(qBase2Direct.count() == 1);
+	}
+
+	SUBCASE("Max components interleaved pairs") {
+		const auto rel0 = wld.add();
+		const auto rel1 = wld.add();
+
+		cnt::sarr<ecs::Entity, ecs::ChunkHeader::MAX_COMPONENTS> targets;
+		GAIA_FOR(ecs::ChunkHeader::MAX_COMPONENTS) {
+			targets[i] = wld.add();
+		}
+
+		const auto entity = wld.add();
+		GAIA_FOR(ecs::ChunkHeader::MAX_COMPONENTS) {
+			wld.add(entity, ecs::Pair((i % 2 == 0) ? rel0 : rel1, targets[i]));
+		}
+
+		const auto* pArch = ecs::world_entity_archetype(wld, entity);
+		CHECK(pArch != nullptr);
+		if (pArch == nullptr)
+			return;
+		CHECK(pArch->pairs() == ecs::ChunkHeader::MAX_COMPONENTS);
+		CHECK(pArch->pair_matches(ecs::Pair(rel0, ecs::All)) == ecs::ChunkHeader::MAX_COMPONENTS / 2);
+		CHECK(pArch->pair_matches(ecs::Pair(rel1, ecs::All)) == ecs::ChunkHeader::MAX_COMPONENTS / 2);
+
+		cnt::darr<ecs::Entity> rel0Targets;
+		wld.targets(entity, rel0, [&](ecs::Entity target) {
+			rel0Targets.push_back(target);
+		});
+		CHECK(rel0Targets.size() == ecs::ChunkHeader::MAX_COMPONENTS / 2);
+		if (rel0Targets.size() == ecs::ChunkHeader::MAX_COMPONENTS / 2) {
+			GAIA_EACH(rel0Targets) {
+				CHECK(rel0Targets[i] == targets[i * 2]);
+			}
+		}
+
+		cnt::darr<ecs::Entity> rel1Targets;
+		wld.targets(entity, rel1, [&](ecs::Entity target) {
+			rel1Targets.push_back(target);
+		});
+		CHECK(rel1Targets.size() == ecs::ChunkHeader::MAX_COMPONENTS / 2);
+		if (rel1Targets.size() == ecs::ChunkHeader::MAX_COMPONENTS / 2) {
+			GAIA_EACH(rel1Targets) {
+				CHECK(rel1Targets[i] == targets[i * 2 + 1]);
+			}
+		}
+
+		GAIA_FOR(ecs::ChunkHeader::MAX_COMPONENTS) {
+			cnt::darr<ecs::Entity> rels;
+			wld.relations(entity, targets[i], [&](ecs::Entity rel) {
+				rels.push_back(rel);
+			});
+			CHECK(rels.size() == 1);
+			if (rels.size() == 1)
+				CHECK(rels[0] == ((i % 2 == 0) ? rel0 : rel1));
+		}
+	}
+}
+
 TEST_CASE("Relationship source traversal") {
 	TestWorld twld;
 
@@ -5467,6 +5730,73 @@ TEST_CASE("Query depth_order DependsOn updates after dependency rewiring") {
 	CHECK(ents[1] == depA);
 	CHECK(ents[2] == node);
 	CHECK(ents[3] == depB);
+}
+
+TEST_CASE("Query depth_order handles non-adjacent relation pairs") {
+	TestWorld twld;
+
+	const auto otherRel = wld.add();
+	const auto root = wld.add();
+	const auto otherTarget = wld.add();
+	const auto depA = wld.add();
+	const auto depB = wld.add();
+	const auto node = wld.add();
+	CHECK(root.id() < otherTarget.id());
+	CHECK(otherTarget.id() < depB.id());
+
+	wld.add(depA, ecs::Pair(ecs::DependsOn, root));
+	wld.add(depB, ecs::Pair(ecs::DependsOn, depA));
+	wld.add(node, ecs::Pair(ecs::DependsOn, root));
+	wld.add(node, ecs::Pair(otherRel, otherTarget));
+	wld.add(node, ecs::Pair(ecs::DependsOn, depB));
+
+	wld.add<Position>(root, {0, 0, 0});
+	wld.add<Position>(depA, {0, 0, 0});
+	wld.add<Position>(depB, {0, 0, 0});
+	wld.add<Position>(node, {0, 0, 0});
+
+	const auto* pNodeArch = ecs::world_entity_archetype(wld, node);
+	CHECK(pNodeArch != nullptr);
+	if (pNodeArch != nullptr) {
+		const auto nodeIds = pNodeArch->ids_view();
+		const auto depIndices = pNodeArch->pair_rel_indices(ecs::DependsOn);
+		CHECK(depIndices.size() == 2);
+		if (depIndices.size() == 2) {
+			CHECK(depIndices[0] > 0);
+			CHECK(depIndices[1] > depIndices[0] + 1);
+			CHECK(wld.get(nodeIds[depIndices[0]].gen()) == root);
+			CHECK(wld.get(nodeIds[depIndices[1]].gen()) == depB);
+		}
+	}
+
+	auto q = wld.query().all<Position>().depth_order(ecs::DependsOn);
+	cnt::darr<ecs::Entity> ents;
+	q.each([&](ecs::Entity e) {
+		ents.push_back(e);
+	});
+
+	CHECK(ents.size() == 4);
+	if (ents.size() == 4) {
+		CHECK(ents[0] == root);
+		CHECK(ents[1] == depA);
+		CHECK(ents[2] == depB);
+		CHECK(ents[3] == node);
+	}
+
+	wld.del(node, ecs::Pair(ecs::DependsOn, depB));
+
+	ents.clear();
+	q.each([&](ecs::Entity e) {
+		ents.push_back(e);
+	});
+
+	CHECK(ents.size() == 4);
+	if (ents.size() == 4) {
+		CHECK(ents[0] == root);
+		CHECK(ents[1] == depA);
+		CHECK(ents[2] == node);
+		CHECK(ents[3] == depB);
+	}
 }
 
 TEST_CASE("Traversal relation semantics are explicit") {

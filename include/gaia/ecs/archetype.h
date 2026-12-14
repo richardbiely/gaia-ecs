@@ -177,10 +177,97 @@ namespace gaia {
 				struct PairCountBucket {
 					//! Relation or target entity id the bucket counts.
 					EntityId id;
-					//! First pair index within the archetype ids array.
+					//! Starting offset within the grouped pair index buffer for this relation or target.
 					uint8_t start;
 					//! Number of pair indices belonging to this relation or target.
 					uint8_t count;
+				};
+
+				//! Input spans used to pack one grouped pair index buffer into contiguous per-bucket slices.
+				struct PairBucketFillDesc {
+					//! Indices into the archetype ids array for all pairs, in archetype id order.
+					std::span<const uint8_t> pairIdsIndices;
+					//! Bucket index recorded for each entry in \a pairIdsIndices.
+					std::span<const uint8_t> bucketIndices;
+				};
+
+				//! Contiguously grouped pair indices indexed by relation or target id.
+				struct PairBucketIndex {
+					//! Grouped pair indices into the archetype ids array.
+					uint8_t indexBuffer[ChunkHeader::MAX_COMPONENTS];
+					//! Bucket descriptors pointing to contiguous slices of indexBuffer.
+					PairCountBucket buckets[ChunkHeader::MAX_COMPONENTS];
+					//! Number of occupied buckets in buckets.
+					uint8_t bucketCnt = 0;
+
+					//! Records one pair occurrence for \a id and returns its bucket index.
+					//! \param id Relation or target entity id.
+					//! \return Bucket index assigned to \a id.
+					uint8_t record_occurrence(EntityId id) {
+						GAIA_FOR(bucketCnt) {
+							if (buckets[i].id == id) {
+								++buckets[i].count;
+								return (uint8_t)i;
+							}
+						}
+
+						GAIA_ASSERT(bucketCnt < ChunkHeader::MAX_COMPONENTS);
+						const uint8_t bucketIdx = bucketCnt++;
+						buckets[bucketIdx].id = id;
+						buckets[bucketIdx].start = 0;
+						buckets[bucketIdx].count = 1;
+						return bucketIdx;
+					}
+
+					//! Packs recorded pair indices into contiguous per-bucket slices in indexBuffer.
+					//! \param desc Pair ids indices and their assigned bucket indices.
+					void finalize(const PairBucketFillDesc& desc) {
+						GAIA_ASSERT(desc.pairIdsIndices.size() == desc.bucketIndices.size());
+
+						// Archetype ids sort by Entity::value() (target first, relation second on little-endian),
+						// so pairs sharing a relation or target can be non-adjacent. Prefix-sum the per-bucket counts
+						// and scatter in archetype id order so every bucket occupies one contiguous slice.
+						uint8_t offset = 0;
+						GAIA_FOR(bucketCnt) {
+							buckets[i].start = offset;
+							offset = (uint8_t)(offset + buckets[i].count);
+							buckets[i].count = 0;
+						}
+
+						GAIA_EACH(desc.pairIdsIndices) {
+							auto& bucket = buckets[desc.bucketIndices[i]];
+							const uint8_t pos = (uint8_t)(bucket.start + bucket.count);
+							GAIA_ASSERT(pos < ChunkHeader::MAX_COMPONENTS);
+							indexBuffer[pos] = desc.pairIdsIndices[i];
+							++bucket.count;
+						}
+					}
+
+					//! Returns the number of pairs recorded for \a id.
+					//! \param id Relation or target entity id.
+					//! \return Matching pair count.
+					GAIA_NODISCARD uint32_t pair_count(EntityId id) const {
+						GAIA_FOR(bucketCnt) {
+							if (buckets[i].id == id)
+								return buckets[i].count;
+						}
+
+						return 0;
+					}
+
+					//! Returns the contiguous slice of archetype ids indices belonging to \a id.
+					//! \param id Relation or target entity id.
+					//! \return Matching pair indices into the archetype ids array.
+					GAIA_NODISCARD std::span<const uint8_t> pair_indices(EntityId id) const {
+						GAIA_FOR(bucketCnt) {
+							if (buckets[i].id != id)
+								continue;
+
+							return {indexBuffer + buckets[i].start, buckets[i].count};
+						}
+
+						return {};
+					}
 				};
 
 				PairIndexData() noexcept {}
@@ -189,39 +276,31 @@ namespace gaia {
 				uint8_t pairIndexBuffer[ChunkHeader::MAX_COMPONENTS];
 				//! Array of indices to Is relationship pairs in ids
 				uint8_t pairsAsIndexBuffer[ChunkHeader::MAX_COMPONENTS];
-				uint8_t pairRelIndexBuffer[ChunkHeader::MAX_COMPONENTS];
-				uint8_t pairTgtIndexBuffer[ChunkHeader::MAX_COMPONENTS];
-				//! Compact per-relation pair cardinalities used by wildcard pair matching.
-				PairCountBucket pairRelCountBuffer[ChunkHeader::MAX_COMPONENTS];
-				PairCountBucket pairTgtCountBuffer[ChunkHeader::MAX_COMPONENTS];
+				//! Compact per-relation pair index buckets and contiguous index buffer.
+				PairBucketIndex relBuckets;
+				//! Compact per-target pair index buckets and contiguous index buffer.
+				PairBucketIndex tgtBuckets;
 				//! Number of relationship pairs on the archetype
 				uint8_t pairCnt = 0;
 				//! Number of Is relationship pairs on the archetype
 				uint8_t pairCntIs = 0;
-				//! Number of occupied buckets in pairRelCountBuffer
-				uint8_t pairRelCountCnt = 0;
-				//! Number of occupied buckets in pairTgtCountBuffer
-				uint8_t pairTgtCountCnt = 0;
 
 				static PairIndexData* create(EntitySpan ids) {
 					auto* pPairIndex = mem::AllocHelper::alloc<PairIndexData>("ArchetypePairIndex");
 					(void)new (pPairIndex) PairIndexData();
 
-					uint8_t pairRelIndexCnt = 0;
-					uint8_t pairTgtIndexCnt = 0;
+					uint8_t relBucketIdx[ChunkHeader::MAX_COMPONENTS];
+					uint8_t tgtBucketIdx[ChunkHeader::MAX_COMPONENTS];
 
 					GAIA_FOR(ids.size()) {
 						if (!ids[i].pair())
 							continue;
 
-						pPairIndex->pairIndexBuffer[pPairIndex->pairCnt] = (uint8_t)i;
-						++pPairIndex->pairCnt;
-						add_pair_index_bucket(
-								pPairIndex->pairRelCountBuffer, pPairIndex->pairRelCountCnt, pPairIndex->pairRelIndexBuffer,
-								pairRelIndexCnt, (EntityId)ids[i].id(), (uint8_t)i);
-						add_pair_index_bucket(
-								pPairIndex->pairTgtCountBuffer, pPairIndex->pairTgtCountCnt, pPairIndex->pairTgtIndexBuffer,
-								pairTgtIndexCnt, (EntityId)ids[i].gen(), (uint8_t)i);
+						const uint8_t pairIdx = pPairIndex->pairCnt++;
+						GAIA_ASSERT(pairIdx < ChunkHeader::MAX_COMPONENTS);
+						pPairIndex->pairIndexBuffer[pairIdx] = (uint8_t)i;
+						relBucketIdx[pairIdx] = pPairIndex->relBuckets.record_occurrence((EntityId)ids[i].id());
+						tgtBucketIdx[pairIdx] = pPairIndex->tgtBuckets.record_occurrence((EntityId)ids[i].gen());
 
 						if (ids[i].id() == Is.id())
 							pPairIndex->pairsAsIndexBuffer[pPairIndex->pairCntIs++] = (uint8_t)i;
@@ -231,6 +310,13 @@ namespace gaia {
 						destroy(pPairIndex);
 						return nullptr;
 					}
+
+					PairBucketFillDesc fillDesc;
+					fillDesc.pairIdsIndices = {pPairIndex->pairIndexBuffer, pPairIndex->pairCnt};
+					fillDesc.bucketIndices = {relBucketIdx, pPairIndex->pairCnt};
+					pPairIndex->relBuckets.finalize(fillDesc);
+					fillDesc.bucketIndices = {tgtBucketIdx, pPairIndex->pairCnt};
+					pPairIndex->tgtBuckets.finalize(fillDesc);
 
 					return pPairIndex;
 				}
@@ -243,51 +329,6 @@ namespace gaia {
 					mem::AllocHelper::free("ArchetypePairIndex", pPairIndex);
 				}
 
-				static PairCountBucket&
-				ensure_pair_index_bucket(PairCountBucket* pBuckets, uint8_t& bucketCnt, EntityId id, uint8_t start) {
-					GAIA_FOR(bucketCnt) {
-						if (pBuckets[i].id == id)
-							return pBuckets[i];
-					}
-
-					GAIA_ASSERT(bucketCnt < ChunkHeader::MAX_COMPONENTS);
-					auto& bucket = pBuckets[bucketCnt++];
-					bucket.id = id;
-					bucket.start = start;
-					bucket.count = 0;
-					return bucket;
-				}
-
-				static void add_pair_index_bucket(
-						PairCountBucket* pBuckets, uint8_t& bucketCnt, uint8_t* pIndexBuffer, uint8_t& indexCnt, EntityId id,
-						uint8_t idsIdx) {
-					auto& bucket = ensure_pair_index_bucket(pBuckets, bucketCnt, id, indexCnt);
-					GAIA_ASSERT(indexCnt < ChunkHeader::MAX_COMPONENTS);
-					pIndexBuffer[indexCnt++] = idsIdx;
-					++bucket.count;
-				}
-
-				static uint32_t pair_count_from_buckets(const PairCountBucket* pBuckets, uint8_t bucketCnt, EntityId id) {
-					GAIA_FOR(bucketCnt) {
-						if (pBuckets[i].id == id)
-							return pBuckets[i].count;
-					}
-
-					return 0;
-				}
-
-				GAIA_NODISCARD static std::span<const uint8_t> pair_indices_from_buckets(
-						const PairCountBucket* pBuckets, uint8_t bucketCnt, const uint8_t* pIndexBuffer, EntityId id) {
-					GAIA_FOR(bucketCnt) {
-						if (pBuckets[i].id != id)
-							continue;
-
-						return {pIndexBuffer + pBuckets[i].start, pBuckets[i].count};
-					}
-
-					return {};
-				}
-
 				GAIA_NODISCARD uint32_t pair_matches(EntitySpan ids, Entity pair) const {
 					GAIA_ASSERT(pair.pair());
 
@@ -295,10 +336,10 @@ namespace gaia {
 						return pairCnt;
 
 					if (pair.id() == All.id())
-						return pair_count_from_buckets(pairTgtCountBuffer, pairTgtCountCnt, (EntityId)pair.gen());
+						return tgtBuckets.pair_count((EntityId)pair.gen());
 
 					if (pair.gen() == All.id())
-						return pair_count_from_buckets(pairRelCountBuffer, pairRelCountCnt, (EntityId)pair.id());
+						return relBuckets.pair_count((EntityId)pair.id());
 
 					return core::has_if(
 										 ids,
@@ -319,13 +360,11 @@ namespace gaia {
 				}
 
 				GAIA_NODISCARD std::span<const uint8_t> pair_rel_indices(Entity relation) const {
-					return pair_indices_from_buckets(
-							pairRelCountBuffer, pairRelCountCnt, pairRelIndexBuffer, (EntityId)relation.id());
+					return relBuckets.pair_indices((EntityId)relation.id());
 				}
 
 				GAIA_NODISCARD std::span<const uint8_t> pair_tgt_indices(Entity target) const {
-					return pair_indices_from_buckets(
-							pairTgtCountBuffer, pairTgtCountCnt, pairTgtIndexBuffer, (EntityId)target.id());
+					return tgtBuckets.pair_indices((EntityId)target.id());
 				}
 			};
 
