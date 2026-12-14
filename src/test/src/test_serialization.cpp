@@ -5850,3 +5850,77 @@ TEST_CASE("Serialization - Chunk::load ctor/dtor counts and disabled entities") 
 		CHECK(TrackedPaddedSerializedItem::s_live == 0);
 	}
 }
+
+TEST_CASE("Serialization - World::load rebuilds pair lookup for fragmenting and non-fragmenting relations") {
+	ser::bin_stream buf;
+	ecs::Entity rel = ecs::EntityBad;
+	ecs::Entity nfRel = ecs::EntityBad;
+	ecs::Entity tgt1 = ecs::EntityBad;
+	ecs::Entity tgt2 = ecs::EntityBad;
+	ecs::Entity src1 = ecs::EntityBad;
+	ecs::Entity src2 = ecs::EntityBad;
+
+	{
+		ecs::World in;
+		rel = in.add();
+		nfRel = in.add();
+		in.add(nfRel, ecs::Exclusive);
+		in.add(nfRel, ecs::DontFragment);
+		tgt1 = in.add();
+		tgt2 = in.add();
+		src1 = in.add();
+		src2 = in.add();
+
+		in.add(src1, ecs::Pair(rel, tgt1));
+		in.add(src1, ecs::Pair(rel, tgt2));
+		in.add(src1, ecs::Pair(nfRel, tgt1));
+		in.add(src2, ecs::Pair(ecs::Parent, tgt2));
+
+		in.set_serializer(buf);
+		in.save();
+	}
+
+	TestWorld twld;
+	CHECK(wld.load(buf));
+
+	const auto* pRelTargets = wld.targets(rel);
+	CHECK(pRelTargets != nullptr);
+	if (pRelTargets != nullptr) {
+		CHECK(pRelTargets->size() == 2);
+		CHECK(pRelTargets->contains(ecs::EntityLookupKey(tgt1)));
+		CHECK(pRelTargets->contains(ecs::EntityLookupKey(tgt2)));
+	}
+
+	const auto* pNfTargets = wld.targets(nfRel);
+	CHECK(pNfTargets != nullptr);
+	if (pNfTargets != nullptr) {
+		CHECK(pNfTargets->size() == 1);
+		CHECK(pNfTargets->contains(ecs::EntityLookupKey(tgt1)));
+	}
+
+	const auto* pParentTargets = wld.targets(ecs::Parent);
+	CHECK(pParentTargets != nullptr);
+	if (pParentTargets != nullptr)
+		CHECK(pParentTargets->contains(ecs::EntityLookupKey(tgt2)));
+
+	const auto* pTgt1Rels = wld.relations(tgt1);
+	CHECK(pTgt1Rels != nullptr);
+	if (pTgt1Rels != nullptr) {
+		CHECK(pTgt1Rels->contains(ecs::EntityLookupKey(rel)));
+		CHECK(pTgt1Rels->contains(ecs::EntityLookupKey(nfRel)));
+	}
+
+	wld.del(tgt1);
+	twld.update();
+	CHECK_FALSE(wld.valid(tgt1));
+	CHECK_FALSE(wld.has(src1, ecs::Pair(rel, tgt1)));
+	CHECK_FALSE(wld.has(src1, ecs::Pair(nfRel, tgt1)));
+	CHECK(wld.has(src1, ecs::Pair(rel, tgt2)));
+	const auto* pRelTargetsAfter = wld.targets(rel);
+	CHECK(pRelTargetsAfter != nullptr);
+	if (pRelTargetsAfter != nullptr) {
+		CHECK(pRelTargetsAfter->size() == 1);
+		CHECK(pRelTargetsAfter->contains(ecs::EntityLookupKey(tgt2)));
+	}
+	CHECK(wld.relations(tgt1) == nullptr);
+}

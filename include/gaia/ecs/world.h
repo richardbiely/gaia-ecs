@@ -11334,6 +11334,18 @@ namespace gaia {
 			static constexpr uint32_t WorldSerializerJSONVersion = 1;
 #endif
 
+			//! Adds an existing pair entity to m_pairLookup using record handles even if endpoints are delete-requested.
+			//! \param entity Pair entity present in m_recs.
+			void add_pair_lookup_from_record(Entity entity) {
+				GAIA_ASSERT(entity.pair());
+				GAIA_ASSERT(entity.id() < m_recs.entities.size());
+				GAIA_ASSERT(entity.gen() < m_recs.entities.size());
+
+				const auto rel = m_recs.entities.handle(entity.id());
+				const auto tgt = m_recs.entities.handle(entity.gen());
+				m_pairLookup.add_pair(rel, tgt);
+			}
+
 			//! Serializes the non-core component layout required to interpret chunk payloads.
 			//! \param s Destination serializer.
 			//! \param lastCoreComponentId Last core component id stored in the snapshot header.
@@ -12133,6 +12145,10 @@ namespace gaia {
 							return failLoad();
 					}
 				}
+
+				m_pairLookup.clear();
+				for (auto it = m_recs.pair_record_begin(); it != m_recs.pair_record_end(); ++it)
+					add_pair_lookup_from_record(it->first.entity());
 
 				for (const auto& ec: m_recs.entities) {
 					if (ec.idx >= m_recs.entities.size() || m_recs.entities.handle(ec.idx) != EntityContainer::handle(ec))
