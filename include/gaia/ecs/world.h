@@ -16464,6 +16464,40 @@ namespace gaia {
 				});
 			}
 
+			//! Finds the single top-level comma separating a pair's relation and target,
+			//! ignoring commas nested inside angle brackets, parentheses, or square brackets.
+			GAIA_NODISCARD static uint32_t find_pair_separator(std::span<const char> idStr) {
+				uint32_t angleDepth = 0;
+				uint32_t parenDepth = 0;
+				uint32_t bracketDepth = 0;
+				uint32_t commaIdx = BadIndex;
+				const auto len = (uint32_t)idStr.size();
+				GAIA_FOR(len) {
+					const char ch = idStr[i];
+					if (ch == '<') {
+						++angleDepth;
+					} else if (ch == '>') {
+						if (angleDepth > 0)
+							--angleDepth;
+					} else if (ch == '(') {
+						++parenDepth;
+					} else if (ch == ')') {
+						if (parenDepth > 0)
+							--parenDepth;
+					} else if (ch == '[') {
+						++bracketDepth;
+					} else if (ch == ']') {
+						if (bracketDepth > 0)
+							--bracketDepth;
+					} else if (ch == ',' && angleDepth == 0 && parenDepth == 0 && bracketDepth == 0) {
+						if (commaIdx != BadIndex)
+							return BadIndex;
+						commaIdx = i;
+					}
+				}
+				return commaIdx;
+			}
+
 			//! Resolves a textual id expression to an entity.
 			//! Supports names, aliases, wildcard `*`, and pair expressions like `(Rel, Target)`.
 			//! \param exprRaw Expression text
@@ -16478,7 +16512,7 @@ namespace gaia {
 						return EntityBad;
 
 					const auto idStr = expr.subspan(1, expr.size() - 2);
-					const auto commaIdx = core::get_index(idStr, ',');
+					const auto commaIdx = find_pair_separator(idStr);
 					if (commaIdx == BadIndex)
 						return EntityBad;
 
@@ -16506,9 +16540,11 @@ namespace gaia {
 			//! \return Resolved entity or EntityBad on failure.
 			Entity expr_to_entity(va_list& args, std::span<const char> exprRaw) const {
 				auto expr = util::trim(exprRaw);
+				if (expr.empty())
+					return EntityBad;
 
 				if (expr[0] == '%') {
-					if (expr[1] != 'e') {
+					if (expr.size() < 2 || expr[1] != 'e') {
 						GAIA_ASSERT2(false, "Expression '%' not terminated");
 						return EntityBad;
 					}
@@ -16518,13 +16554,15 @@ namespace gaia {
 				}
 
 				if (expr[0] == '(') {
-					if (expr.back() != ')') {
+					if (expr.size() < 5 || expr.back() != ')') {
 						GAIA_ASSERT2(false, "Expression '(' not terminated");
 						return EntityBad;
 					}
 
 					const auto idStr = expr.subspan(1, expr.size() - 2);
-					const auto commaIdx = core::get_index(idStr, ',');
+					const auto commaIdx = find_pair_separator(idStr);
+					if (commaIdx == BadIndex)
+						return EntityBad;
 
 					const auto first = expr_to_entity(args, idStr.subspan(0, commaIdx));
 					if (first == EntityBad)

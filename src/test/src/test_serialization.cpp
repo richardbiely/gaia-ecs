@@ -4949,3 +4949,108 @@ TEST_CASE("Serialization - BUG-073 empty DontFragment tags and non-exclusive spa
 			CHECK(json.find(needle, first + 1U) == BadIndex);
 	}
 }
+
+template <typename A, typename B>
+struct Bug074TemplateRel {
+	int value = 0;
+};
+
+TEST_CASE("Serialization - BUG-074 JSON key order, wildcards, and multi-arg template pairs") {
+	SUBCASE("components appearing before entity preserves name and skips pair entities") {
+		ecs::World w;
+		const ecs::RuntimeFieldInit fields[] = {{util::str_view("x"), ecs::F32, 0, 0}};
+		ecs::ComponentDesc desc{};
+		desc.name = util::str_view("Bug074_Pos1");
+		desc.size = sizeof(float);
+		desc.alig = alignof(float);
+		desc.runtimeType.fields = fields;
+		desc.runtimeType.fieldCount = 1;
+		const auto& pos = w.add(desc);
+
+		constexpr ser::json_str_view doc =
+				"{"
+				"\"format\":1,"
+				"\"archetypes\":[{\"entities\":["
+				"{\"components\":{\"Bug074_Pos1\":{\"x\":9.5}},\"entity\":{\"id\":1,\"gen\":0,\"pair\":false,"
+				"\"name\":\"hero\"}},"
+				"{\"components\":{\"Bug074_Pos1\":{\"x\":4.0}},\"entity\":{\"id\":2,\"gen\":0,\"pair\":true}}"
+				"]}]"
+				"}";
+		ser::JsonDiagnostics diag;
+		CHECK(w.load_json(doc, diag));
+		CHECK_FALSE(diag.has_issues());
+
+		const auto hero = w.get("hero");
+		CHECK(hero != ecs::EntityBad);
+		if (hero != ecs::EntityBad) {
+			const auto raw = w.get_raw(hero, pos.entity);
+			CHECK(raw.valid());
+			if (raw.valid())
+				CHECK(*(const float*)raw.data == doctest::Approx(9.5f));
+		}
+		CHECK(w.query().all(pos.entity).count() == 1U);
+	}
+
+	SUBCASE("wildcard pair keys diagnose UnknownComponent instead of asserting") {
+		ecs::World w;
+		const ecs::RuntimeFieldInit fields[] = {{util::str_view("x"), ecs::F32, 0, 0}};
+		ecs::ComponentDesc desc{};
+		desc.name = util::str_view("Bug074_Rel");
+		desc.size = sizeof(float);
+		desc.alig = alignof(float);
+		desc.runtimeType.fields = fields;
+		desc.runtimeType.fieldCount = 1;
+		(void)w.add(desc);
+
+		constexpr ser::json_str_view doc =
+				"{"
+				"\"format\":1,"
+				"\"archetypes\":[{\"entities\":["
+				"{\"entity\":{\"name\":\"e\"},\"components\":{\"*\":true,\"(Bug074_Rel,*)\":{\"x\":1.0},"
+				"\"(*,Bug074_Rel)\":true,\"(*,*)\":true}}"
+				"]}]"
+				"}";
+		ser::JsonDiagnostics diag;
+		CHECK(w.load_json(doc, diag));
+		CHECK(diag.hasWarnings);
+		CHECK_FALSE(diag.hasErrors);
+		CHECK(diag.items.size() == 4U);
+		for (const auto& item: diag.items)
+			CHECK(item.reason == ser::JsonDiagReason::UnknownComponent);
+	}
+
+	SUBCASE("multi-argument template pair relation round-trips through save_json and load_json") {
+		ecs::World src;
+		const auto& rel = src.add<Bug074TemplateRel<int, float>>();
+		const auto tgt = src.add();
+		src.name(tgt, "TgtEntity");
+		const auto owner = src.add();
+		src.name(owner, "PairOwner");
+		src.add<Bug074TemplateRel<int, float>>(owner, ecs::Pair(rel.entity, tgt), {77});
+
+		// Verify name_to_entity ignores commas inside <...> in both relation and target positions.
+		const auto relSym = src.symbol(rel.entity);
+		util::str pairExpr("(");
+		pairExpr.append(relSym.data(), relSym.size());
+		pairExpr.append(",TgtEntity)");
+		CHECK(src.name_to_entity(pairExpr) == ecs::Pair(rel.entity, tgt));
+
+		ser::ser_json saved;
+		CHECK(src.save_json(saved, ser::JsonSaveFlags::RawFallback));
+
+		ecs::World dst;
+		const auto& dstRel = dst.add<Bug074TemplateRel<int, float>>();
+		const auto dstTgt = dst.add();
+		dst.name(dstTgt, "TgtEntity");
+		ser::JsonDiagnostics diag;
+		CHECK(dst.load_json(saved.str(), diag));
+		CHECK_FALSE(diag.has_issues());
+		const auto dstOwner = dst.get("PairOwner");
+		CHECK(dstOwner != ecs::EntityBad);
+		if (dstOwner != ecs::EntityBad) {
+			CHECK(dst.has(dstOwner, ecs::Pair(dstRel.entity, dstTgt)));
+			if (dst.has(dstOwner, ecs::Pair(dstRel.entity, dstTgt)))
+				CHECK(dst.get<Bug074TemplateRel<int, float>>(dstOwner, ecs::Pair(dstRel.entity, dstTgt)).value == 77);
+		}
+	}
+}

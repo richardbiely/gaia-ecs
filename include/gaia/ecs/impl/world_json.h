@@ -1896,50 +1896,66 @@ namespace gaia {
 				return loc;
 			};
 
-			auto parse_and_apply_component_value = [&](Entity entity, Entity component, const ComponentCacheItem& item,
-																								 ser::json_str_view compPath) -> bool {
-				jp.ws();
-				if (jp.eof())
+			struct ComponentApplyInput {
+				Entity entity = EntityBad;
+				Entity component = EntityBad;
+				const ComponentCacheItem& item;
+				ser::json_str_view compPath;
+				ser::ser_json& reader;
+			};
+
+			auto parse_and_apply_component_value = [&](const ComponentApplyInput& in) -> bool {
+				in.reader.ws();
+				if (in.reader.eof())
 					return false;
 
-				if (jp.parse_null()) {
+				if (in.reader.parse_null()) {
 					warn(
-							ser::JsonDiagReason::NullComponentPayload, compPath,
+							ser::JsonDiagReason::NullComponentPayload, in.compPath,
 							"Null component payload is ignored in semantic mode.");
 					return true;
 				}
 
-				if (!has_direct(entity, component)) {
-					if (gaia::ecs::component_uses_sparse_storage(item.comp)) {
-						auto& store = sparse_component_store_erased_mut(component, item);
-						(void)store.func_add(store.pStore, entity);
-						finish_sparse_component_add_inter(entity, component, sparse_storage_mode(component));
-					} else if (component.pair())
-						add(entity, Pair(pair_rel(*this, component), pair_tgt(*this, component)));
+				if (!has_direct(in.entity, in.component)) {
+					if (gaia::ecs::component_uses_sparse_storage(in.item.comp)) {
+						auto& store = sparse_component_store_erased_mut(in.component, in.item);
+						(void)store.func_add(store.pStore, in.entity);
+						finish_sparse_component_add_inter(in.entity, in.component, sparse_storage_mode(in.component));
+					} else if (in.component.pair())
+						add(in.entity, Pair(pair_rel(*this, in.component), pair_tgt(*this, in.component)));
 					else
-						add(entity, component);
+						add(in.entity, in.component);
 				}
 
-				const auto loc = locate_component_data(entity, component);
+				const auto loc = locate_component_data(in.entity, in.component);
 				if (loc.pBase == nullptr) {
 					warn(
-							ser::JsonDiagReason::MissingComponentStorage, compPath,
+							ser::JsonDiagReason::MissingComponentStorage, in.compPath,
 							"Component storage is unavailable on the target entity.");
-					return jp.skip_value();
+					return in.reader.skip_value();
 				}
 
-				auto* pRowData = loc.pBase + (uintptr_t)item.comp.size() * loc.row;
+				auto* pRowData = loc.pBase + (uintptr_t)in.item.comp.size() * loc.row;
 
-				if (!ecs::json_to_component(item, pRowData, jp, diagnostics, policy, compPath))
+				if (!ecs::json_to_component(in.item, pRowData, in.reader, diagnostics, policy, in.compPath))
 					return false;
 
 				return true;
 			};
 
-			auto parse_entity_meta = [&](bool& isPair, ser::json_str& nameOut) -> bool {
+			struct EntityParseState {
+				bool isPair = false;
+				bool hasEntityMeta = false;
+				ser::json_str entityName;
+				Entity entity = EntityBad;
+				bool created = false;
+			};
+
+			auto parse_entity_meta = [&](EntityParseState& state) -> bool {
 				if (!jp.expect('{'))
 					return false;
 
+				state.hasEntityMeta = true;
 				jp.ws();
 				if (jp.consume('}'))
 					return true;
@@ -1952,10 +1968,10 @@ namespace gaia {
 						return false;
 
 					if (key == "pair") {
-						if (!jp.parse_bool(isPair))
+						if (!jp.parse_bool(state.isPair))
 							return false;
 					} else if (key == "name") {
-						if (!jp.parse_string(nameOut))
+						if (!jp.parse_string(state.entityName))
 							return false;
 					} else {
 						if (!jp.skip_value())
@@ -1973,19 +1989,18 @@ namespace gaia {
 				return true;
 			};
 
-			auto parse_components_for_entity = [&](Entity& entity, bool& created, bool isPair,
-																						 const ser::json_str& entityName) -> bool {
-				if (!jp.expect('{'))
+			auto parse_components_for_entity = [&](ser::ser_json& reader, EntityParseState& state) -> bool {
+				if (!reader.expect('{'))
 					return false;
 
-				jp.ws();
-				if (jp.consume('}'))
+				reader.ws();
+				if (reader.consume('}'))
 					return true;
 
 				while (true) {
 					ser::json_str_view compName;
 					bool compNameFromScratch = false;
-					if (!jp.parse_string_view(compName, &compNameFromScratch))
+					if (!reader.parse_string_view(compName, &compNameFromScratch))
 						return false;
 
 					// Escaped names are temporary, so keep a copy while reading the component value.
@@ -1995,51 +2010,55 @@ namespace gaia {
 						compName = compNameStorage;
 					}
 
-					if (!jp.expect(':'))
+					if (!reader.expect(':'))
 						return false;
 
 					const auto componentName = util::str_view(compName.data(), compName.size());
 					const bool nameIsInternal = ComponentCache::is_internal_symbol(componentName);
 					const auto componentEntity = nameIsInternal ? EntityBad : name_to_entity({compName.data(), compName.size()});
+					const bool componentEntityUsable =
+							componentEntity != EntityBad && componentEntity != All && !is_wildcard(componentEntity);
 
 					const ComponentCacheItem* pItem = nullptr;
-					if (componentEntity.pair())
-						pItem = comp_cache().find_pair_payload(componentEntity);
-					else if (componentEntity != EntityBad)
-						pItem = comp_cache().find(componentEntity);
+					if (componentEntityUsable) {
+						if (componentEntity.pair())
+							pItem = comp_cache().find_pair_payload(componentEntity);
+						else
+							pItem = comp_cache().find(componentEntity);
+					}
 
 					const auto itemName = pItem != nullptr ? comp_cache().symbol_name(*pItem) : util::str_view{};
 					const bool itemIsInternal = ComponentCache::is_internal_symbol(itemName);
 					const auto relationName =
-							componentEntity.pair() ? symbol(pair_rel(*this, componentEntity)) : util::str_view{};
+							componentEntityUsable && componentEntity.pair() ? symbol(pair_rel(*this, componentEntity)) : util::str_view{};
 					const bool relationIsInternal = ComponentCache::is_internal_symbol(relationName);
 
-					if (isPair || nameIsInternal || itemIsInternal || relationIsInternal) {
-						if (!jp.skip_value())
+					if (state.isPair || nameIsInternal || itemIsInternal || relationIsInternal) {
+						if (!reader.skip_value())
 							return false;
 					} else {
 						if (pItem == nullptr) {
 							warn(
 									ser::JsonDiagReason::UnknownComponent, compName,
 									"Component is not registered in the component cache.");
-							if (!jp.skip_value())
+							if (!reader.skip_value())
 								return false;
 						} else if (pItem->comp.size() == 0) {
 							// Ignore tag-only components in semantic mode for now.
 							warn(
 									ser::JsonDiagReason::TagComponentUnsupported, compName,
 									"Tag-only component semantic JSON loading is currently unsupported.");
-							if (!jp.skip_value())
+							if (!reader.skip_value())
 								return false;
 						} else {
-							if (!created) {
-								entity = add();
-								created = true;
+							if (!state.created) {
+								state.entity = add();
+								state.created = true;
 
-								if (!entityName.empty()) {
-									const auto existing = get(entityName.data(), (uint32_t)entityName.size());
+								if (!state.entityName.empty()) {
+									const auto existing = get(state.entityName.data(), (uint32_t)state.entityName.size());
 									if (existing == EntityBad)
-										name(entity, entityName.data(), (uint32_t)entityName.size());
+										name(state.entity, state.entityName.data(), (uint32_t)state.entityName.size());
 									else
 										warn(
 												ser::JsonDiagReason::DuplicateEntityName, "entity.name",
@@ -2047,15 +2066,16 @@ namespace gaia {
 								}
 							}
 
-							if (!parse_and_apply_component_value(entity, componentEntity, *pItem, compName))
+							const ComponentApplyInput applyInput{state.entity, componentEntity, *pItem, compName, reader};
+							if (!parse_and_apply_component_value(applyInput))
 								return false;
 						}
 					}
 
-					jp.ws();
-					if (jp.consume(','))
+					reader.ws();
+					if (reader.consume(','))
 						continue;
-					if (jp.consume('}'))
+					if (reader.consume('}'))
 						break;
 					return false;
 				}
@@ -2069,10 +2089,9 @@ namespace gaia {
 					return false;
 				}
 
-				bool isPair = false;
-				ser::json_str entityName;
-				Entity entity = EntityBad;
-				bool created = false;
+				EntityParseState state{};
+				ser::json_str_view deferredComponents;
+				bool hasDeferredComponents = false;
 
 				jp.ws();
 				if (jp.consume('}'))
@@ -2086,11 +2105,33 @@ namespace gaia {
 						return false;
 
 					if (key == "entity") {
-						if (!parse_entity_meta(isPair, entityName))
+						if (!parse_entity_meta(state))
 							return false;
+						if (hasDeferredComponents) {
+							ser::ser_json deferredReader(deferredComponents.data(), deferredComponents.size());
+							if (!parse_components_for_entity(deferredReader, state))
+								return false;
+							deferredReader.ws();
+							if (!deferredReader.eof())
+								return false;
+							hasDeferredComponents = false;
+						}
 					} else if (key == "components") {
-						if (!parse_components_for_entity(entity, created, isPair, entityName))
-							return false;
+						if (state.hasEntityMeta) {
+							if (!parse_components_for_entity(jp, state))
+								return false;
+						} else {
+							// Defer parsing components until "entity" (name and isPair) has been seen or the entry ends.
+							jp.ws();
+							const char* compsBegin = jp.pos();
+							if (!jp.skip_value())
+								return false;
+							const char* compsEnd = jp.pos();
+							if (compsBegin == nullptr || compsEnd == nullptr || compsEnd < compsBegin)
+								return false;
+							deferredComponents = ser::json_str_view(compsBegin, (uint32_t)(compsEnd - compsBegin));
+							hasDeferredComponents = true;
+						}
 					} else {
 						if (!jp.skip_value())
 							return false;
@@ -2102,6 +2143,15 @@ namespace gaia {
 					if (jp.consume('}'))
 						break;
 					return false;
+				}
+
+				if (hasDeferredComponents) {
+					ser::ser_json deferredReader(deferredComponents.data(), deferredComponents.size());
+					if (!parse_components_for_entity(deferredReader, state))
+						return false;
+					deferredReader.ws();
+					if (!deferredReader.eof())
+						return false;
 				}
 
 				return true;
