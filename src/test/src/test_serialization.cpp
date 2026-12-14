@@ -5551,3 +5551,84 @@ TEST_CASE("Serialization - BUG-075 pointers, ComponentCursor adapters, vector an
 		}
 	}
 }
+
+TEST_CASE("Serialization - BUG-076 ser_json parser and writer strictness") {
+	SUBCASE("parse_string_view rejects unterminated escaped quotes and raw control bytes") {
+		ser::json_str_view view;
+		ser::ser_json unclosedEsc("\"abc\\\"");
+		CHECK_FALSE(unclosedEsc.parse_string_view(view));
+
+		const char ctrlInput[] = {'"', 'a', '\x01', 'b', '"'};
+		ser::ser_json rawCtrl(ctrlInput, (uint32_t)sizeof(ctrlInput));
+		CHECK_FALSE(rawCtrl.parse_string_view(view));
+	}
+
+	SUBCASE("key and value_string respect explicit len == 0 and nullable view") {
+		ser::ser_json w;
+		w.begin_object();
+		w.key("hello", 0U);
+		w.value_string("world", 0U);
+		w.key(util::str_view{});
+		w.value_string(util::str_view{});
+		w.key("norm");
+		w.value_string("ok");
+		w.end_object();
+		CHECK(w.str() == "{\"\":\"\",\"\":\"\",\"norm\":\"ok\"}");
+	}
+
+	SUBCASE("add_escaped escapes all ASCII control bytes 0x00..0x1F cleanly") {
+		const char raw[] = {'\b', '\f', '\n', '\r', '\t', '\x00', '\x01', '\x1f'};
+		ser::ser_json w;
+		w.value_string(raw, (uint32_t)sizeof(raw));
+		CHECK(w.str() == "\"\\b\\f\\n\\r\\t\\u0000\\u0001\\u001f\"");
+
+		ser::ser_json r(w.str().data(), w.str().size());
+		ser::json_str decoded;
+		CHECK(r.parse_string(decoded));
+		CHECK(decoded.size() == sizeof(raw));
+		if (decoded.size() == sizeof(raw))
+			CHECK(memcmp(decoded.data(), raw, sizeof(raw)) == 0);
+	}
+
+	SUBCASE("parse_number, value_float, and read_runtime_field_json enforce JSON numbers and F32 range") {
+		double num = 0.0;
+		const char* invalidNumbers[] = {"0x10", "nan", "NaN", "inf", "-inf", "+1", ".5", "01", "-01", "1.", "1e"};
+		for (const char* tok: invalidNumbers) {
+			ser::ser_json r(tok, (uint32_t)strlen(tok));
+			CHECK_FALSE(r.parse_number(num));
+		}
+
+		// World::load_json rejects non-JSON format token without UB.
+		ecs::World dst;
+		CHECK_FALSE(dst.load_json("{\"format\":nan}"));
+
+		// F32 overflow sets ok = false instead of narrowing to inf with ok = true.
+		float f32Out = 1.0f;
+		bool ok = true;
+		ser::ser_json overflowReader("1e300");
+		CHECK(ser::detail::read_runtime_field_json(
+				overflowReader, (uint8_t*)&f32Out, ser::serialization_type_id::f32, sizeof(f32Out), ok));
+		CHECK_FALSE(ok);
+		CHECK(std::isfinite(f32Out));
+
+		// value_float emits valid JSON null for non-finite values.
+		ser::ser_json fw;
+		fw.begin_array();
+		fw.value_float(std::numeric_limits<float>::quiet_NaN());
+		fw.value_float(std::numeric_limits<double>::infinity());
+		fw.value_float(-std::numeric_limits<double>::infinity());
+		fw.end_array();
+		CHECK(fw.str() == "[null,null,null]");
+	}
+
+	SUBCASE("skip_value fails cleanly beyond recursion depth cap") {
+		ser::json_str deep;
+		constexpr uint32_t Depth = 300U;
+		deep.reserve(Depth * 2U);
+		GAIA_FOR(Depth) deep.append('[');
+		GAIA_FOR(Depth) deep.append(']');
+
+		ser::ser_json r(deep.data(), deep.size());
+		CHECK_FALSE(r.skip_value());
+	}
+}

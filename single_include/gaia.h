@@ -27065,6 +27065,8 @@ namespace gaia {
 			static constexpr uint32_t MaxLiteralLength = 256u;
 			//! Longest number token parse_number accepts, including the terminating null.
 			static constexpr uint32_t MaxNumberLength = 128u;
+			//! Maximum nested container depth accepted by skip_value().
+			static constexpr uint32_t MaxSkipDepth = 256u;
 
 			enum class CtxType : uint8_t { Object, Array };
 
@@ -27117,14 +27119,21 @@ namespace gaia {
 			}
 
 			static void add_escaped(json_str& out, const char* str, uint32_t len) {
+				constexpr char HexDigits[] = "0123456789abcdef";
 				GAIA_FOR(len) {
-					const char ch = str[i];
-					switch (ch) {
+					const unsigned char uch = (unsigned char)str[i];
+					switch (uch) {
 						case '"':
 							out.append("\\\"");
 							break;
 						case '\\':
 							out.append("\\\\");
+							break;
+						case '\b':
+							out.append("\\b");
+							break;
+						case '\f':
+							out.append("\\f");
 							break;
 						case '\n':
 							out.append("\\n");
@@ -27136,7 +27145,12 @@ namespace gaia {
 							out.append("\\t");
 							break;
 						default:
-							out.append(ch);
+							if (uch < 0x20U) {
+								const char esc[6] = {'\\', 'u', '0', '0', HexDigits[(uch >> 4U) & 0x0fU], HexDigits[uch & 0x0fU]};
+								out.append(esc, 6U);
+							} else {
+								out.append((char)uch);
+							}
 							break;
 					}
 				}
@@ -27262,8 +27276,9 @@ namespace gaia {
 				m_out.append("]");
 			}
 
-			void key(const char* name, uint32_t len = 0) {
-				GAIA_ASSERT(name != nullptr);
+			//! Writes an object member key from a buffer with explicit length \a len.
+			void key(const char* name, uint32_t len) {
+				GAIA_ASSERT(name != nullptr || len == 0);
 				GAIA_ASSERT(!m_ctx.empty() && m_ctx.back().type == CtxType::Object);
 				auto& ctx = m_ctx.back();
 				GAIA_ASSERT(!ctx.needsValue);
@@ -27273,10 +27288,21 @@ namespace gaia {
 				ctx.first = false;
 				ctx.needsValue = true;
 
-				const auto l = len == 0 ? (uint32_t)GAIA_STRLEN(name, MaxImplicitKeyLength) : len;
 				m_out.append("\"");
-				add_escaped(m_out, name, l);
+				if (len > 0 && name != nullptr)
+					add_escaped(m_out, name, len);
 				m_out.append("\":");
+			}
+
+			//! Writes an object member key from a null-terminated string.
+			void key(const char* name) {
+				GAIA_ASSERT(name != nullptr);
+				key(name, (uint32_t)GAIA_STRLEN(name, MaxImplicitKeyLength));
+			}
+
+			//! Writes an object member key from a string view.
+			void key(json_str_view name) {
+				key(name.data(), (uint32_t)name.size());
 			}
 
 			void value_null() {
@@ -27306,6 +27332,10 @@ namespace gaia {
 			}
 
 			void value_float(float v) {
+				if (!std::isfinite(v)) {
+					value_null();
+					return;
+				}
 				before_value();
 				char buff[64];
 				(void)GAIA_STRFMT(buff, sizeof(buff), "%.9g", (double)v);
@@ -27313,19 +27343,35 @@ namespace gaia {
 			}
 
 			void value_float(double v) {
+				if (!std::isfinite(v)) {
+					value_null();
+					return;
+				}
 				before_value();
 				char buff[64];
 				(void)GAIA_STRFMT(buff, sizeof(buff), "%.17g", v);
 				m_out.append(buff, (uint32_t)GAIA_STRLEN(buff, (size_t)sizeof(buff)));
 			}
 
-			void value_string(const char* str, uint32_t len = 0) {
-				GAIA_ASSERT(str != nullptr);
+			//! Writes a JSON string value from a buffer with explicit length \a len.
+			void value_string(const char* str, uint32_t len) {
+				GAIA_ASSERT(str != nullptr || len == 0);
 				before_value();
-				const auto l = len == 0 ? (uint32_t)GAIA_STRLEN(str, MaxImplicitStringLength) : len;
 				m_out.append("\"");
-				add_escaped(m_out, str, l);
+				if (len > 0 && str != nullptr)
+					add_escaped(m_out, str, len);
 				m_out.append("\"");
+			}
+
+			//! Writes a JSON string value from a null-terminated string.
+			void value_string(const char* str) {
+				GAIA_ASSERT(str != nullptr);
+				value_string(str, (uint32_t)GAIA_STRLEN(str, MaxImplicitStringLength));
+			}
+
+			//! Writes a JSON string value from a string view.
+			void value_string(json_str_view str) {
+				value_string(str.data(), (uint32_t)str.size());
 			}
 
 			bool consume(char ch) {
@@ -27364,11 +27410,17 @@ namespace gaia {
 				++m_it;
 				const char* begin = m_it;
 				bool escaped = false;
+				bool closed = false;
 				m_parseScratch.clear();
 				while (m_it < m_end) {
 					const char ch = *m_it++;
-					if (ch == '"')
+					if (ch == '"') {
+						closed = true;
 						break;
+					}
+					// RFC 8259 forbids unescaped control characters (U+0000..U+001F) in strings.
+					if ((unsigned char)ch < 0x20U)
+						return false;
 
 					if (ch == '\\') {
 						if (!escaped) {
@@ -27430,7 +27482,7 @@ namespace gaia {
 						m_parseScratch.append(ch);
 				}
 
-				if (m_it <= begin || m_it > m_end || *(m_it - 1) != '"')
+				if (!closed || m_it > m_end)
 					return false;
 
 				if (escaped) {
@@ -27604,6 +27656,41 @@ namespace gaia {
 				memcpy(token, m_it, len);
 				token[len] = 0;
 
+				// Enforce RFC 8259 number syntax before std::strtod so non-JSON forms (hex, nan, inf, +1, .5) fail.
+				uint32_t pos = 0;
+				if (token[pos] == '-')
+					++pos;
+				if (pos >= len)
+					return false;
+				if (token[pos] == '0') {
+					++pos;
+					if (pos < len && token[pos] >= '0' && token[pos] <= '9')
+						return false;
+				} else if (token[pos] >= '1' && token[pos] <= '9') {
+					while (pos < len && token[pos] >= '0' && token[pos] <= '9')
+						++pos;
+				} else {
+					return false;
+				}
+				if (pos < len && token[pos] == '.') {
+					++pos;
+					if (pos >= len || token[pos] < '0' || token[pos] > '9')
+						return false;
+					while (pos < len && token[pos] >= '0' && token[pos] <= '9')
+						++pos;
+				}
+				if (pos < len && (token[pos] == 'e' || token[pos] == 'E')) {
+					++pos;
+					if (pos < len && (token[pos] == '+' || token[pos] == '-'))
+						++pos;
+					if (pos >= len || token[pos] < '0' || token[pos] > '9')
+						return false;
+					while (pos < len && token[pos] >= '0' && token[pos] <= '9')
+						++pos;
+				}
+				if (pos != len)
+					return false;
+
 				char* pEnd = nullptr;
 				const double parsed = std::strtod(token, &pEnd);
 				if (pEnd != token + len)
@@ -27630,7 +27717,10 @@ namespace gaia {
 				return parse_literal("null");
 			}
 
-			bool skip_value() {
+			bool skip_value(uint32_t depth = 0) {
+				if (depth >= MaxSkipDepth)
+					return false;
+
 				ws();
 				if (m_it == nullptr || m_end == nullptr || m_it >= m_end)
 					return false;
@@ -27647,7 +27737,7 @@ namespace gaia {
 							return false;
 						if (!expect(':'))
 							return false;
-						if (!skip_value())
+						if (!skip_value(depth + 1U))
 							return false;
 
 						ws();
@@ -27666,7 +27756,7 @@ namespace gaia {
 						return true;
 
 					while (true) {
-						if (!skip_value())
+						if (!skip_value(depth + 1U))
 							return false;
 						ws();
 						if (consume(','))
@@ -27809,6 +27899,15 @@ namespace gaia {
 					const TFloat v = (TFloat)0;
 					copy_field_bytes(pFieldData, size, v);
 					return true;
+				}
+
+				if constexpr (sizeof(TFloat) < sizeof(double)) {
+					if (d < (double)(std::numeric_limits<TFloat>::lowest)() || d > (double)(std::numeric_limits<TFloat>::max)()) {
+						ok = false;
+						const TFloat v = (TFloat)0;
+						copy_field_bytes(pFieldData, size, v);
+						return true;
+					}
 				}
 
 				const TFloat v = (TFloat)d;
@@ -27968,7 +28067,7 @@ namespace gaia {
 					double d = 0.0;
 					if (!reader.parse_number(d))
 						return false;
-					if (d < 0.0 || d > 255.0)
+					if (!std::isfinite(d) || d < 0.0 || d > 255.0)
 						return false;
 
 					const auto v = (uint32_t)d;
