@@ -5054,3 +5054,500 @@ TEST_CASE("Serialization - BUG-074 JSON key order, wildcards, and multi-arg temp
 		}
 	}
 }
+
+struct Bug075InlineItem {
+	float x = 0.0f;
+	uint32_t id = 0;
+};
+
+struct Bug075InlineContainer {
+	Bug075InlineItem items[2]{};
+};
+
+struct Bug075NamedCharContainer {
+	char label[12]{};
+	uint32_t tag = 0;
+};
+
+TEST_CASE("Serialization - BUG-075 pointers, ComponentCursor adapters, vector and opaque readers") {
+	SUBCASE("patch_comp_json and component_to_json_at traverse inline struct array and named Array<Char8, N>") {
+		ecs::World w;
+		const ecs::RuntimeFieldInit itemFields[] = {
+				{util::str_view("x"), ecs::F32, offsetof(Bug075InlineItem, x), 0},
+				{util::str_view("id"), ecs::U32, offsetof(Bug075InlineItem, id), 0}};
+		ecs::ComponentDesc itemDesc{};
+		itemDesc.name = util::str_view("Bug075_InlineItem");
+		itemDesc.size = (uint32_t)sizeof(Bug075InlineItem);
+		itemDesc.alig = (uint32_t)alignof(Bug075InlineItem);
+		itemDesc.runtimeType.fields = itemFields;
+		itemDesc.runtimeType.fieldCount = 2;
+		const auto& itemType = w.add(itemDesc);
+
+		const ecs::RuntimeFieldInit containerFields[] = {{util::str_view("items"), itemType.entity, 0, 2}};
+		ecs::ComponentDesc containerDesc{};
+		containerDesc.name = util::str_view("Bug075_InlineContainer");
+		containerDesc.size = (uint32_t)sizeof(Bug075InlineContainer);
+		containerDesc.alig = (uint32_t)alignof(Bug075InlineContainer);
+		containerDesc.runtimeType.fields = containerFields;
+		containerDesc.runtimeType.fieldCount = 1;
+		const auto& containerType = w.add(containerDesc);
+
+		const auto e = w.add();
+		Bug075InlineContainer init{{{1.0f, 10U}, {2.0f, 20U}}};
+		CHECK(w.add_raw(e, containerType.entity, &init, sizeof(init)));
+
+		ser::JsonDiagnostics diag;
+		CHECK(w.patch_comp_json(e, containerType.entity, "/items/0/x", "42.5", diag));
+		CHECK_FALSE(diag.has_issues());
+
+		const auto gotView = w.get_raw(e, containerType.entity);
+		CHECK(gotView.valid());
+		if (gotView.valid()) {
+			const auto& got = *(const Bug075InlineContainer*)gotView.data;
+			CHECK(got.items[0].x == doctest::Approx(42.5f));
+			CHECK(got.items[1].x == doctest::Approx(2.0f));
+
+			ser::ser_json readOut;
+			CHECK(ecs::component_to_json_at(containerType, &got, "/items/0/x", readOut, diag));
+			CHECK(readOut.str() == "42.5");
+		}
+
+		// Named Array<Char8, N> struct field
+		ecs::ComponentDesc charArrDesc{};
+		charArrDesc.name = util::str_view("Bug075_Char12");
+		charArrDesc.size = 12;
+		charArrDesc.alig = 1;
+		charArrDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Array;
+		charArrDesc.runtimeType.elementType = ecs::Char8;
+		charArrDesc.runtimeType.elementCount = 12;
+		charArrDesc.runtimeType.jsonEncoding = ecs::RuntimeJsonEncoding::Utf8String;
+		const auto& charArrType = w.add(charArrDesc);
+
+		const ecs::RuntimeFieldInit namedFields[] = {
+				{util::str_view("label"), charArrType.entity, offsetof(Bug075NamedCharContainer, label), 0},
+				{util::str_view("tag"), ecs::U32, offsetof(Bug075NamedCharContainer, tag), 0}};
+		ecs::ComponentDesc namedDesc{};
+		namedDesc.name = util::str_view("Bug075_NamedCharContainer");
+		namedDesc.size = (uint32_t)sizeof(Bug075NamedCharContainer);
+		namedDesc.alig = (uint32_t)alignof(Bug075NamedCharContainer);
+		namedDesc.runtimeType.fields = namedFields;
+		namedDesc.runtimeType.fieldCount = 2;
+		const auto& namedType = w.add(namedDesc);
+
+		const auto e2 = w.add();
+		Bug075NamedCharContainer c2{"init", 9U};
+		CHECK(w.add_raw(e2, namedType.entity, &c2, sizeof(c2)));
+
+		diag.clear();
+		CHECK(w.patch_comp_json(e2, namedType.entity, "/label", "\"patched\"", diag));
+		CHECK_FALSE(diag.has_issues());
+		const auto got2View = w.get_raw(e2, namedType.entity);
+		CHECK(got2View.valid());
+		if (got2View.valid()) {
+			const auto& got2 = *(const Bug075NamedCharContainer*)got2View.data;
+			CHECK(strcmp(got2.label, "patched") == 0);
+
+			ser::ser_json labelOut;
+			CHECK(ecs::component_to_json_at(namedType, &got2, "/label", labelOut, diag));
+			CHECK(labelOut.str() == "\"patched\"");
+		}
+	}
+
+	SUBCASE("ComponentCursor field_opaque depth, adapter preservation, and Opaque sequences") {
+		ecs::World w;
+		struct OpaquePair {
+			float a = 0.0f;
+			float b = 0.0f;
+		};
+		struct OpaqueProj {
+			uint32_t projectCalls = 0;
+			uint32_t commitCalls = 0;
+			OpaquePair staging{};
+		} state{};
+
+		const ecs::RuntimeFieldInit pairFields[] = {
+				{util::str_view("a"), ecs::F32, offsetof(OpaquePair, a), 0},
+				{util::str_view("b"), ecs::F32, offsetof(OpaquePair, b), 0}};
+		ecs::ComponentDesc semDesc{};
+		semDesc.name = util::str_view("Bug075_OpaqueSem");
+		semDesc.size = (uint32_t)sizeof(OpaquePair);
+		semDesc.alig = (uint32_t)alignof(OpaquePair);
+		semDesc.runtimeType.fields = pairFields;
+		semDesc.runtimeType.fieldCount = 2;
+		const auto& semType = w.add(semDesc);
+
+		ecs::RuntimeOpaqueAdapter opaqueAdapter{};
+		opaqueAdapter.ctx = &state;
+		opaqueAdapter.project = [](void* ctx, const ecs::RuntimeOpaqueScope& scope, ecs::RuntimeOpaqueValue& out) {
+			auto& st = *(OpaqueProj*)ctx;
+			++st.projectCalls;
+			st.staging = *(const OpaquePair*)scope.data;
+			out.type = ecs::EntityBad;
+			out.data = &st.staging;
+			out.mutData = scope.mutData != nullptr ? &st.staging : nullptr;
+			out.size = (uint32_t)sizeof(OpaquePair);
+			return true;
+		};
+		opaqueAdapter.commit = [](void* ctx, ecs::RuntimeOpaqueScope& scope, ecs::RuntimeOpaqueValue& val) {
+			auto& st = *(OpaqueProj*)ctx;
+			++st.commitCalls;
+			*(OpaquePair*)scope.mutData = *(const OpaquePair*)val.data;
+			return true;
+		};
+
+		ecs::ComponentDesc opqDesc{};
+		opqDesc.name = util::str_view("Bug075_OpaqueWrap");
+		opqDesc.size = (uint32_t)sizeof(OpaquePair);
+		opqDesc.alig = (uint32_t)alignof(OpaquePair);
+		opqDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Opaque;
+		opqDesc.runtimeType.opaqueAsType = semType.entity;
+		opqDesc.runtimeType.opaqueAdapter = &opaqueAdapter;
+		const auto& opqType = w.add(opqDesc);
+
+		// Vector of OpaquePair wrapped inside named Array<OpaquePair, 1> AND Vector to test nested adapters
+		struct VecStore {
+			OpaquePair data[2]{{1.0f, 2.0f}, {3.0f, 4.0f}};
+			uint32_t commitElemCalls = 0;
+		} vecState{};
+
+		ecs::RuntimeSequenceAdapter seqAdapter{};
+		seqAdapter.ctx = &vecState;
+		seqAdapter.count = [](void*, const ecs::RuntimeSequenceScope&, uint32_t& outCount) {
+			outCount = 2;
+			return true;
+		};
+		seqAdapter.element = [](void* ctx, const ecs::RuntimeSequenceScope&, uint32_t index,
+														ecs::RuntimeSequenceElement& out) {
+			auto& st = *(VecStore*)ctx;
+			if (index >= 2)
+				return false;
+			out.data = &st.data[index];
+			out.mutData = &st.data[index];
+			out.size = (uint32_t)sizeof(OpaquePair);
+			return true;
+		};
+		seqAdapter.commitElement = [](void* ctx, ecs::RuntimeSequenceScope&, ecs::RuntimeSequenceElement&) {
+			auto& st = *(VecStore*)ctx;
+			++st.commitElemCalls;
+			return true;
+		};
+
+		ecs::ComponentDesc vecDesc{};
+		vecDesc.name = util::str_view("Bug075_OpaqueVec");
+		vecDesc.size = (uint32_t)sizeof(uint8_t);
+		vecDesc.alig = 1;
+		vecDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Vector;
+		vecDesc.runtimeType.elementType = opqType.entity;
+		vecDesc.runtimeType.sequenceAdapter = &seqAdapter;
+		const auto& vecType = w.add(vecDesc);
+
+		const auto e = w.add();
+		OpaquePair rootVal{5.0f, 6.0f};
+		w.add_raw(e, opqType.entity, &rootVal, sizeof(rootVal));
+
+		// Verify field_opaque pushes exactly ONE frame (parent() once returns to root).
+		auto cur = w.cursor_mut(e, opqType.entity);
+		CHECK(cur.depth() == 0U);
+		CHECK(cur.field(util::str_view("a")));
+		CHECK(cur.depth() == 1U);
+		CHECK(cur.f32(99.0f));
+		CHECK(cur.parent());
+		CHECK(cur.depth() == 0U);
+		CHECK_FALSE(cur.parent());
+		const auto rawRoot = w.get_raw(e, opqType.entity);
+		CHECK(((const OpaquePair*)rawRoot.data)->a == doctest::Approx(99.0f));
+
+		// Vector -> elem(1) [Opaque] -> field("b") commits opaque THEN sequence element, depth 0 -> 1 -> 2.
+		const auto eVec = w.add();
+		uint8_t dummy = 0;
+		w.add_raw(eVec, vecType.entity, &dummy, sizeof(dummy));
+		auto vecCur = w.cursor_mut(eVec, vecType.entity);
+		CHECK(vecCur.elem(1U));
+		CHECK(vecCur.depth() == 1U);
+		CHECK(vecCur.field(util::str_view("b")));
+		CHECK(vecCur.depth() == 2U);
+		CHECK(vecCur.f32(77.0f));
+		CHECK(vecState.commitElemCalls == 1U);
+		CHECK(vecState.data[1].b == doctest::Approx(77.0f));
+		CHECK(vecCur.parent());
+		CHECK(vecCur.parent());
+		CHECK_FALSE(vecCur.parent());
+
+		// Named Array<float, 2> inside Vector preserves sequenceAdapter across elem()!
+		ecs::ComponentDesc arr2Desc{};
+		arr2Desc.name = util::str_view("Bug075_Arr2");
+		arr2Desc.size = (uint32_t)sizeof(float) * 2U;
+		arr2Desc.alig = (uint32_t)alignof(float);
+		arr2Desc.runtimeType.typeKind = ecs::RuntimeTypeKind::Array;
+		arr2Desc.runtimeType.elementType = ecs::F32;
+		arr2Desc.runtimeType.elementCount = 2U;
+		const auto& arr2Type = w.add(arr2Desc);
+
+		vecState.commitElemCalls = 0;
+		ecs::RuntimeSequenceAdapter arrVecAdapter{};
+		arrVecAdapter.ctx = &vecState;
+		arrVecAdapter.count = [](void*, const ecs::RuntimeSequenceScope&, uint32_t& outCount) {
+			outCount = 1;
+			return true;
+		};
+		arrVecAdapter.element = [](void* ctx, const ecs::RuntimeSequenceScope&, uint32_t index,
+															 ecs::RuntimeSequenceElement& out) {
+			auto& st = *(VecStore*)ctx;
+			if (index != 0)
+				return false;
+			out.data = &st.data[0];
+			out.mutData = &st.data[0];
+			out.size = (uint32_t)sizeof(float) * 2U;
+			return true;
+		};
+		arrVecAdapter.commitElement = [](void* ctx, ecs::RuntimeSequenceScope&, ecs::RuntimeSequenceElement&) {
+			++((VecStore*)ctx)->commitElemCalls;
+			return true;
+		};
+		ecs::ComponentDesc arrVecDesc{};
+		arrVecDesc.name = util::str_view("Bug075_ArrVec");
+		arrVecDesc.size = 1;
+		arrVecDesc.alig = 1;
+		arrVecDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Vector;
+		arrVecDesc.runtimeType.elementType = arr2Type.entity;
+		arrVecDesc.runtimeType.sequenceAdapter = &arrVecAdapter;
+		const auto& arrVecType = w.add(arrVecDesc);
+
+		const auto eArrVec = w.add();
+		w.add_raw(eArrVec, arrVecType.entity, &dummy, sizeof(dummy));
+		auto avCur = w.cursor_mut(eArrVec, arrVecType.entity);
+		CHECK(avCur.elem(0));
+		CHECK(avCur.elem(1));
+		CHECK(avCur.f32(55.0f));
+		CHECK(vecState.commitElemCalls == 1U);
+		CHECK(vecState.data[0].b == doctest::Approx(55.0f));
+
+		// Opaque projecting directly to Array supports element_type(), count(), and elem().
+		ecs::ComponentDesc opqArrDesc{};
+		opqArrDesc.name = util::str_view("Bug075_OpaqueToArray");
+		opqArrDesc.size = (uint32_t)sizeof(OpaquePair);
+		opqArrDesc.alig = (uint32_t)alignof(OpaquePair);
+		opqArrDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Opaque;
+		opqArrDesc.runtimeType.opaqueAsType = arr2Type.entity;
+		opqArrDesc.runtimeType.opaqueAdapter = &opaqueAdapter;
+		const auto& opqArrType = w.add(opqArrDesc);
+
+		const auto eOpqArr = w.add();
+		OpaquePair initArr{10.0f, 20.0f};
+		w.add_raw(eOpqArr, opqArrType.entity, &initArr, sizeof(initArr));
+		auto oaCur = w.cursor_mut(eOpqArr, opqArrType.entity);
+		CHECK(oaCur.element_type() == ecs::F32);
+		const auto oaCnt = oaCur.count();
+		CHECK(oaCnt.ok());
+		CHECK(oaCnt.value == 2U);
+		CHECK(oaCur.elem(1U));
+		CHECK(oaCur.f32(88.0f));
+		const auto rawOpqArr = w.get_raw(eOpqArr, opqArrType.entity);
+		CHECK(((const OpaquePair*)rawOpqArr.data)->b == doctest::Approx(88.0f));
+
+		// Opaque projecting directly to Vector supports element_type(), count(), elem(), write, and resize().
+		struct OpaqueVecWrap {
+			float vals[2]{1.0f, 2.0f};
+			uint32_t len = 2U;
+		};
+		struct OpaqueVecState {
+			OpaqueVecWrap projected{};
+			uint32_t commitCalls = 0U;
+		} ovState{};
+		ecs::RuntimeSequenceAdapter ovSeqAdapter{};
+		ovSeqAdapter.ctx = &ovState;
+		ovSeqAdapter.count = [](void*, const ecs::RuntimeSequenceScope& scope, uint32_t& outCount) {
+			outCount = ((const OpaqueVecWrap*)scope.data)->len;
+			return true;
+		};
+		ovSeqAdapter.element = [](void*, const ecs::RuntimeSequenceScope& scope, uint32_t index,
+															ecs::RuntimeSequenceElement& out) {
+			auto* pWrap = (OpaqueVecWrap*)scope.mutData;
+			const auto* cpWrap = (const OpaqueVecWrap*)scope.data;
+			if (cpWrap == nullptr || index >= cpWrap->len)
+				return false;
+			out.data = &cpWrap->vals[index];
+			out.mutData = pWrap != nullptr ? &pWrap->vals[index] : nullptr;
+			out.size = sizeof(float);
+			return true;
+		};
+		ovSeqAdapter.resize = [](void*, ecs::RuntimeSequenceScope& scope, uint32_t newCount) {
+			if (scope.mutData == nullptr || newCount > 2U)
+				return false;
+			((OpaqueVecWrap*)scope.mutData)->len = newCount;
+			return true;
+		};
+		ecs::ComponentDesc ovSeqDesc{};
+		ovSeqDesc.name = util::str_view("Bug075_OpaqueVecInner");
+		ovSeqDesc.size = (uint32_t)sizeof(OpaqueVecWrap);
+		ovSeqDesc.alig = (uint32_t)alignof(OpaqueVecWrap);
+		ovSeqDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Vector;
+		ovSeqDesc.runtimeType.elementType = ecs::F32;
+		ovSeqDesc.runtimeType.sequenceAdapter = &ovSeqAdapter;
+		const auto& ovSeqType = w.add(ovSeqDesc);
+
+		ecs::RuntimeOpaqueAdapter ovOpqAdapter{};
+		ovOpqAdapter.ctx = &ovState;
+		ovOpqAdapter.project = [](void* ctx, const ecs::RuntimeOpaqueScope& scope, ecs::RuntimeOpaqueValue& out) {
+			auto& st = *(OpaqueVecState*)ctx;
+			st.projected = *(const OpaqueVecWrap*)scope.data;
+			out.data = &st.projected;
+			out.mutData = scope.mutData != nullptr ? &st.projected : nullptr;
+			out.size = (uint32_t)sizeof(OpaqueVecWrap);
+			return true;
+		};
+		ovOpqAdapter.commit = [](void* ctx, ecs::RuntimeOpaqueScope& scope, ecs::RuntimeOpaqueValue& val) {
+			++((OpaqueVecState*)ctx)->commitCalls;
+			*(OpaqueVecWrap*)scope.mutData = *(const OpaqueVecWrap*)val.data;
+			return true;
+		};
+		ecs::ComponentDesc ovOpqDesc{};
+		ovOpqDesc.name = util::str_view("Bug075_OpaqueToVector");
+		ovOpqDesc.size = (uint32_t)sizeof(OpaqueVecWrap);
+		ovOpqDesc.alig = (uint32_t)alignof(OpaqueVecWrap);
+		ovOpqDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Opaque;
+		ovOpqDesc.runtimeType.opaqueAsType = ovSeqType.entity;
+		ovOpqDesc.runtimeType.opaqueAdapter = &ovOpqAdapter;
+		const auto& ovOpqType = w.add(ovOpqDesc);
+
+		const auto eOv = w.add();
+		OpaqueVecWrap initOv{};
+		w.add_raw(eOv, ovOpqType.entity, &initOv, sizeof(initOv));
+		auto ovCur = w.cursor_mut(eOv, ovOpqType.entity);
+		CHECK(ovCur.element_type() == ecs::F32);
+		CHECK(ovCur.count().value == 2U);
+		CHECK(ovCur.elem(0U));
+		CHECK(ovCur.f32(33.0f));
+		CHECK(ovState.commitCalls == 1U);
+		CHECK(ovCur.parent());
+		CHECK(ovCur.resize(1U).ok());
+		CHECK(ovState.commitCalls == 2U);
+		const auto rawOv = w.get_raw(eOv, ovOpqType.entity);
+		CHECK(((const OpaqueVecWrap*)rawOv.data)->vals[0] == doctest::Approx(33.0f));
+		CHECK(((const OpaqueVecWrap*)rawOv.data)->len == 1U);
+	}
+
+	SUBCASE("read_runtime_json_vector commits elements, consumes tail on error, and read_runtime_json_opaque isolates ok") {
+		ecs::World w;
+		struct VecHarness {
+			uint32_t items[3]{0U, 0U, 0U};
+			uint32_t count = 0;
+			uint32_t commitElemCalls = 0;
+			bool failSecondElement = false;
+		} vecH{};
+
+		ecs::RuntimeSequenceAdapter vecAdapter{};
+		vecAdapter.ctx = &vecH;
+		vecAdapter.count = [](void* ctx, const ecs::RuntimeSequenceScope&, uint32_t& outCount) {
+			outCount = ((VecHarness*)ctx)->count;
+			return true;
+		};
+		vecAdapter.resize = [](void* ctx, ecs::RuntimeSequenceScope&, uint32_t newCount) {
+			auto& h = *(VecHarness*)ctx;
+			if (newCount > 3U)
+				return false;
+			h.count = newCount;
+			return true;
+		};
+		vecAdapter.element = [](void* ctx, const ecs::RuntimeSequenceScope&, uint32_t index,
+														ecs::RuntimeSequenceElement& out) {
+			auto& h = *(VecHarness*)ctx;
+			if (h.failSecondElement && index == 1U)
+				return false;
+			if (index >= h.count)
+				return false;
+			out.data = &h.items[index];
+			out.mutData = &h.items[index];
+			out.size = sizeof(uint32_t);
+			return true;
+		};
+		vecAdapter.commitElement = [](void* ctx, ecs::RuntimeSequenceScope&, ecs::RuntimeSequenceElement&) {
+			++((VecHarness*)ctx)->commitElemCalls;
+			return true;
+		};
+
+		ecs::ComponentDesc vecDesc{};
+		vecDesc.name = util::str_view("Bug075_U32Vec");
+		vecDesc.size = sizeof(uint8_t);
+		vecDesc.alig = 1;
+		vecDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Vector;
+		vecDesc.runtimeType.elementType = ecs::U32;
+		vecDesc.runtimeType.sequenceAdapter = &vecAdapter;
+		const auto& vecType = w.add(vecDesc);
+
+		struct OpaqueBox {
+			uint32_t value = 0;
+			uint32_t commitCalls = 0;
+		};
+		ecs::RuntimeOpaqueAdapter opqAdapter{};
+		opqAdapter.project = [](void*, const ecs::RuntimeOpaqueScope& scope, ecs::RuntimeOpaqueValue& out) {
+			auto* pBox = (OpaqueBox*)scope.mutData;
+			if (pBox == nullptr)
+				return false;
+			out.data = &pBox->value;
+			out.mutData = &pBox->value;
+			out.size = sizeof(uint32_t);
+			return true;
+		};
+		opqAdapter.commit = [](void*, ecs::RuntimeOpaqueScope& scope, ecs::RuntimeOpaqueValue&) {
+			++((OpaqueBox*)scope.mutData)->commitCalls;
+			return true;
+		};
+		ecs::ComponentDesc opqDesc{};
+		opqDesc.name = util::str_view("Bug075_OpaqueU32");
+		opqDesc.size = (uint32_t)sizeof(OpaqueBox);
+		opqDesc.alig = (uint32_t)alignof(OpaqueBox);
+		opqDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Opaque;
+		opqDesc.runtimeType.opaqueAsType = ecs::U32;
+		opqDesc.runtimeType.opaqueAdapter = &opqAdapter;
+		const auto& opqType = w.add(opqDesc);
+
+		struct SiblingComp {
+			uint8_t warnByte = 0;
+			uint8_t vecDummy = 0;
+			OpaqueBox box{};
+			uint32_t tail = 0;
+		};
+		const ecs::RuntimeFieldInit rootFields[] = {
+				{util::str_view("warnByte"), ecs::U8, offsetof(SiblingComp, warnByte), 0},
+				{util::str_view("vec"), vecType.entity, offsetof(SiblingComp, vecDummy), 0},
+				{util::str_view("box"), opqType.entity, offsetof(SiblingComp, box), 0},
+				{util::str_view("tail"), ecs::U32, offsetof(SiblingComp, tail), 0}};
+		ecs::ComponentDesc rootDesc{};
+		rootDesc.name = util::str_view("Bug075_SiblingRoot");
+		rootDesc.size = (uint32_t)sizeof(SiblingComp);
+		rootDesc.alig = (uint32_t)alignof(SiblingComp);
+		rootDesc.runtimeType.fields = rootFields;
+		rootDesc.runtimeType.fieldCount = 4;
+		const auto& rootType = w.add(rootDesc);
+
+		// Case A: sibling warning + commitElement + isolated opaque commit.
+		{
+			SiblingComp dst{};
+			ser::JsonDiagnostics diag;
+			ser::ser_json r("{\"warnByte\":999,\"vec\":[10,20,30],\"box\":123,\"tail\":77}");
+			CHECK(ecs::json_to_component(rootType, &dst, r, diag));
+			CHECK(diag.hasWarnings);
+			CHECK_FALSE(diag.hasErrors);
+			CHECK(vecH.commitElemCalls == 3U);
+			CHECK(vecH.items[0] == 10U);
+			CHECK(vecH.items[2] == 30U);
+			CHECK(dst.box.value == 123U);
+			CHECK(dst.box.commitCalls == 1U);
+			CHECK(dst.tail == 77U);
+		}
+
+		// Case B: adapter->element failure mid-array still consumes array tail through ']' so tail is parsed.
+		{
+			vecH.failSecondElement = true;
+			SiblingComp dst{};
+			ser::JsonDiagnostics diag;
+			ser::ser_json r("{\"warnByte\":5,\"vec\":[1,2,3],\"box\":45,\"tail\":88}");
+			CHECK(ecs::json_to_component(rootType, &dst, r, diag));
+			CHECK(diag.hasWarnings);
+			CHECK(dst.box.value == 45U);
+			CHECK(dst.box.commitCalls == 1U);
+			CHECK(dst.tail == 88U);
+		}
+	}
+}

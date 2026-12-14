@@ -108,31 +108,37 @@ namespace gaia {
 					if (!runtime_patch_decode_token(ser::json_str_view(pointer.data() + pos, end - pos), token) || token.empty())
 						return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path contains an invalid token.");
 
-					const ComponentCacheItem* pFieldOwner = target.pType;
-					if (pFieldOwner != nullptr && pFieldOwner->typeKind == RuntimeTypeKind::Opaque)
-						pFieldOwner = cache.find(pFieldOwner->opaque_as_type());
-
-					if (pFieldOwner != nullptr && pFieldOwner->typeKind == RuntimeTypeKind::Struct) {
-						const auto* pField = pFieldOwner->field(util::str_view(token.data(), token.size()));
-						if (pField == nullptr)
-							return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path field does not exist.");
-						if (forWrite && (pField->flags & RuntimeFieldFlag_ReadOnly) != 0)
-							return fail(ser::JsonDiagReason::ReadOnlyField, "Component path field is read-only.");
-						if (forWrite && (pField->flags & RuntimeFieldFlag_Hidden) != 0)
-							return fail(ser::JsonDiagReason::HiddenField, "Component path field is hidden.");
-						if (!cursor.field(util::str_view(token.data(), token.size())))
-							return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path field cannot be traversed.");
-
-						target.pField = pField;
-						target.endsAtField = true;
-						target.pType = cache.find(pField->type);
-					} else {
+					// Inline arrays (elemCount > 1) share their inner struct/primitive type, so resolve sequence indexing first.
+					const auto seqCount = cursor.count();
+					if (seqCount.ok()) {
 						uint32_t index = 0;
 						if (!runtime_patch_parse_index(util::str_view(token.data(), token.size()), index) || !cursor.elem(index))
 							return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path sequence index is invalid.");
 
 						target.endsAtField = false;
 						target.pType = cache.find(cursor.type());
+					} else {
+						const ComponentCacheItem* pFieldOwner = target.pType;
+						if (pFieldOwner != nullptr && pFieldOwner->typeKind == RuntimeTypeKind::Opaque)
+							pFieldOwner = cache.find(pFieldOwner->opaque_as_type());
+
+						if (pFieldOwner != nullptr && pFieldOwner->typeKind == RuntimeTypeKind::Struct) {
+							const auto* pField = pFieldOwner->field(util::str_view(token.data(), token.size()));
+							if (pField == nullptr)
+								return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path field does not exist.");
+							if (forWrite && (pField->flags & RuntimeFieldFlag_ReadOnly) != 0)
+								return fail(ser::JsonDiagReason::ReadOnlyField, "Component path field is read-only.");
+							if (forWrite && (pField->flags & RuntimeFieldFlag_Hidden) != 0)
+								return fail(ser::JsonDiagReason::HiddenField, "Component path field is hidden.");
+							if (!cursor.field(util::str_view(token.data(), token.size())))
+								return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path field cannot be traversed.");
+
+							target.pField = pField;
+							target.endsAtField = true;
+							target.pType = cache.find(cursor.type());
+						} else {
+							return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path sequence index is invalid.");
+						}
 					}
 
 					pos = end + 1;

@@ -42044,7 +42044,13 @@ namespace gaia {
 			//! \return Element type of the current sequence scope, or EntityBad.
 			GAIA_NODISCARD Entity element_type() const noexcept {
 				const auto* pItem = current_item();
-				return pItem != nullptr ? pItem->element_type() : EntityBad;
+				if (pItem == nullptr)
+					return EntityBad;
+				if (pItem->typeKind == RuntimeTypeKind::Opaque && pItem->opaque_adapter() != nullptr) {
+					const auto* pSemantic = opaque_semantic_item(*pItem);
+					return pSemantic != nullptr ? pSemantic->element_type() : EntityBad;
+				}
+				return pItem->element_type();
 			}
 
 			//! Returns the current payload or field size in bytes.
@@ -42098,29 +42104,20 @@ namespace gaia {
 					result.status = CursorStatus::TypeMismatch;
 					return result;
 				}
-				if (pType->typeKind == RuntimeTypeKind::Array) {
-					result.status = CursorStatus::Ok;
-					result.value = pType->element_count();
-					return result;
-				}
-				if (pType->typeKind == RuntimeTypeKind::Vector) {
-					const auto* adapter = pType->sequence_adapter();
-					if (adapter == nullptr || adapter->count == nullptr) {
-						result.status = CursorStatus::TypeMismatch;
-						return result;
-					}
-					RuntimeSequenceScope sequence{current.type, current.data, current.mutData, current.size};
-					uint32_t value = 0;
-					if (!adapter->count(adapter->ctx, sequence, value)) {
+				if (pType->typeKind == RuntimeTypeKind::Opaque) {
+					Scope projected{};
+					if (!project_opaque_scope(*pType, projected)) {
 						result.status = CursorStatus::Invalid;
 						return result;
 					}
-					result.status = CursorStatus::Ok;
-					result.value = value;
-					return result;
+					const auto* pSemantic = m_components != nullptr ? m_components->find(projected.type) : nullptr;
+					if (pSemantic == nullptr) {
+						result.status = CursorStatus::TypeMismatch;
+						return result;
+					}
+					return count_for_scope(projected, *pSemantic);
 				}
-				result.status = CursorStatus::TypeMismatch;
-				return result;
+				return count_for_scope(current, *pType);
 			}
 
 			//! Descends into the reflected field at \a index.
@@ -42137,7 +42134,7 @@ namespace gaia {
 					return field_opaque(index);
 
 				const RuntimeFieldDesc* pField = pItem->field(index);
-				return pField != nullptr ? descend(*pField, index) : false;
+				return pField != nullptr ? descend_from(m_stack[m_depth], *pField, index) : false;
 			}
 
 			//! Descends into the reflected field named \a name.
@@ -42157,11 +42154,8 @@ namespace gaia {
 				if (pField == nullptr)
 					return false;
 
-				uint32_t index = 0;
-				const auto fieldCount = pItem->field_count();
-				while (index < fieldCount && pItem->field(index) != pField)
-					++index;
-				return index < fieldCount && descend(*pField, index);
+				const auto index = find_field_index(*pItem, pField);
+				return index < pItem->field_count() && descend_from(m_stack[m_depth], *pField, index);
 			}
 
 			//! Descends into element \a index of the current fixed inline or named array scope.
@@ -42183,76 +42177,27 @@ namespace gaia {
 					next.size = current.elemSize;
 					next.elemSize = current.elemSize;
 					next.elemCount = 1;
-					next.sequenceAdapter = current.sequenceAdapter;
-					next.sequenceDepth = current.sequenceDepth;
-					next.elementDepth = current.elementDepth;
-					next.elementToken = current.elementToken;
-					next.opaqueAdapter = current.opaqueAdapter;
-					next.opaqueDepth = current.opaqueDepth;
-					next.opaqueValueDepth = current.opaqueValueDepth;
-					next.opaqueToken = current.opaqueToken;
+					next.inherit_adapters(current);
 					next.writable = current.writable;
 					if (current.data != nullptr)
 						next.data = (const uint8_t*)current.data + (uint64_t)current.elemSize * index;
 					if (current.mutData != nullptr)
 						next.mutData = (uint8_t*)current.mutData + (uint64_t)current.elemSize * index;
 				} else {
-					const auto* pType = m_components != nullptr ? m_components->find(current.type) : nullptr;
+					const auto* pType = current_item();
 					if (pType == nullptr)
 						return false;
 
-					if (pType->typeKind == RuntimeTypeKind::Vector) {
-						const auto* adapter = pType->sequence_adapter();
-						if (adapter == nullptr || adapter->count == nullptr || adapter->element == nullptr)
+					if (pType->typeKind == RuntimeTypeKind::Opaque) {
+						Scope projected{};
+						if (!project_opaque_scope(*pType, projected))
 							return false;
-						RuntimeSequenceScope sequence{current.type, current.data, current.mutData, current.size};
-						uint32_t elemCount = 0;
-						if (!adapter->count(adapter->ctx, sequence, elemCount) || index >= elemCount)
+						const auto* pSemantic = m_components != nullptr ? m_components->find(projected.type) : nullptr;
+						if (pSemantic == nullptr)
 							return false;
-						RuntimeSequenceElement element{};
-						element.type = pType->element_type();
-						if (!adapter->element(adapter->ctx, sequence, index, element))
+						if (!elem_from_scope(projected, *pSemantic, index, next))
 							return false;
-						if (element.type == EntityBad)
-							element.type = pType->element_type();
-						if (element.type == EntityBad || element.size == 0 || element.data == nullptr)
-							return false;
-
-						next.type = element.type;
-						next.data = element.data;
-						next.mutData = element.mutData;
-						next.size = element.size;
-						next.elemSize = element.size;
-						next.elemCount = 1;
-						next.sequenceAdapter = adapter;
-						next.sequenceDepth = m_depth;
-						next.elementDepth = m_depth + 1;
-						next.elementToken = element.token;
-						next.writable = current.writable && element.mutData != nullptr;
-					} else if (pType->typeKind == RuntimeTypeKind::Array) {
-
-						const auto elemCount = pType->element_count();
-						const auto elementType = pType->element_type();
-						const auto* pElementType = m_components->find(elementType);
-						if (pElementType == nullptr || elemCount == 0 || index >= elemCount)
-							return false;
-
-						const auto elemSize = pElementType->comp.size();
-						if (elemSize == 0)
-							return false;
-						if ((uint64_t)elemSize * ((uint64_t)index + 1) > current.size)
-							return false;
-
-						next.type = elementType;
-						next.size = elemSize;
-						next.elemSize = elemSize;
-						next.elemCount = 1;
-						next.writable = current.writable;
-						if (current.data != nullptr)
-							next.data = (const uint8_t*)current.data + (uint64_t)elemSize * index;
-						if (current.mutData != nullptr)
-							next.mutData = (uint8_t*)current.mutData + (uint64_t)elemSize * index;
-					} else {
+					} else if (!elem_from_scope(current, *pType, index, next)) {
 						return false;
 					}
 				}
@@ -42267,7 +42212,36 @@ namespace gaia {
 				if (!m_valid)
 					return {CursorStatus::Invalid};
 				const auto* pType = current_item();
-				if (pType == nullptr || pType->typeKind != RuntimeTypeKind::Vector)
+				if (pType == nullptr)
+					return {CursorStatus::TypeMismatch};
+
+				if (pType->typeKind == RuntimeTypeKind::Opaque) {
+					Scope projected{};
+					if (!project_opaque_scope(*pType, projected))
+						return {CursorStatus::Invalid};
+					const auto* pSemantic = m_components != nullptr ? m_components->find(projected.type) : nullptr;
+					if (pSemantic == nullptr || pSemantic->typeKind != RuntimeTypeKind::Vector)
+						return {CursorStatus::TypeMismatch};
+					const auto* seqAdapter = pSemantic->sequence_adapter();
+					if (seqAdapter == nullptr || seqAdapter->resize == nullptr)
+						return {CursorStatus::TypeMismatch};
+					if (!projected.writable || m_world == nullptr || m_entity == EntityBad || m_rootType == EntityBad)
+						return {CursorStatus::ReadOnly};
+					RuntimeSequenceScope sequence{projected.type, projected.data, projected.mutData, projected.size};
+					if (!seqAdapter->resize(seqAdapter->ctx, sequence, count))
+						return {CursorStatus::OutOfRange};
+					if (projected.opaqueAdapter != nullptr && projected.opaqueAdapter->commit != nullptr) {
+						RuntimeOpaqueScope opaque = make_opaque_scope(m_stack[m_depth]);
+						if (!projected.opaqueAdapter->commit(projected.opaqueAdapter->ctx, opaque, projected.opaqueValue))
+							return {CursorStatus::Invalid};
+					}
+					if (!commit_current_sequence_element())
+						return {CursorStatus::Invalid};
+					world_finish_write(*m_world, m_rootType, m_entity);
+					return {CursorStatus::Ok};
+				}
+
+				if (pType->typeKind != RuntimeTypeKind::Vector)
 					return {CursorStatus::TypeMismatch};
 				const auto* adapter = pType->sequence_adapter();
 				if (adapter == nullptr || adapter->resize == nullptr)
@@ -42278,6 +42252,8 @@ namespace gaia {
 						m_stack[m_depth].type, m_stack[m_depth].data, m_stack[m_depth].mutData, m_stack[m_depth].size};
 				if (!adapter->resize(adapter->ctx, sequence, count))
 					return {CursorStatus::OutOfRange};
+				if (!commit_current_sequence_element())
+					return {CursorStatus::Invalid};
 				world_finish_write(*m_world, m_rootType, m_entity);
 				return {CursorStatus::Ok};
 			}
@@ -42601,9 +42577,18 @@ namespace gaia {
 				void* elementToken = nullptr;
 				const RuntimeOpaqueAdapter* opaqueAdapter = nullptr;
 				uint32_t opaqueDepth = 0;
-				uint32_t opaqueValueDepth = 0;
-				void* opaqueToken = nullptr;
+				RuntimeOpaqueValue opaqueValue{};
 				bool writable = false;
+
+				void inherit_adapters(const Scope& src) noexcept {
+					sequenceAdapter = src.sequenceAdapter;
+					sequenceDepth = src.sequenceDepth;
+					elementDepth = src.elementDepth;
+					elementToken = src.elementToken;
+					opaqueAdapter = src.opaqueAdapter;
+					opaqueDepth = src.opaqueDepth;
+					opaqueValue = src.opaqueValue;
+				}
 			};
 
 			World* m_world = nullptr;
@@ -42636,8 +42621,104 @@ namespace gaia {
 				return {scope.type, scope.data, scope.mutData, scope.size};
 			}
 
-			GAIA_NODISCARD RuntimeOpaqueValue make_opaque_value(const Scope& scope) const noexcept {
-				return {scope.type, scope.data, scope.mutData, scope.size, scope.opaqueToken};
+			GAIA_NODISCARD static uint32_t
+			find_field_index(const ComponentCacheItem& item, const RuntimeFieldDesc* pField) noexcept {
+				uint32_t index = 0;
+				const auto fieldCount = item.field_count();
+				while (index < fieldCount && item.field(index) != pField)
+					++index;
+				return index;
+			}
+
+			GAIA_NODISCARD CursorResult<uint32_t>
+			count_for_scope(const Scope& scope, const ComponentCacheItem& typeItem) const noexcept {
+				CursorResult<uint32_t> result{};
+				if (typeItem.typeKind == RuntimeTypeKind::Array) {
+					result.status = CursorStatus::Ok;
+					result.value = typeItem.element_count();
+					return result;
+				}
+				if (typeItem.typeKind == RuntimeTypeKind::Vector) {
+					const auto* adapter = typeItem.sequence_adapter();
+					if (adapter == nullptr || adapter->count == nullptr) {
+						result.status = CursorStatus::TypeMismatch;
+						return result;
+					}
+					RuntimeSequenceScope sequence{scope.type, scope.data, scope.mutData, scope.size};
+					uint32_t value = 0;
+					if (!adapter->count(adapter->ctx, sequence, value)) {
+						result.status = CursorStatus::Invalid;
+						return result;
+					}
+					result.status = CursorStatus::Ok;
+					result.value = value;
+					return result;
+				}
+				result.status = CursorStatus::TypeMismatch;
+				return result;
+			}
+
+			bool elem_from_scope(
+					const Scope& base, const ComponentCacheItem& typeItem, uint32_t index, Scope& next) const noexcept {
+				if (typeItem.typeKind == RuntimeTypeKind::Vector) {
+					const auto* adapter = typeItem.sequence_adapter();
+					if (adapter == nullptr || adapter->count == nullptr || adapter->element == nullptr)
+						return false;
+					RuntimeSequenceScope sequence{base.type, base.data, base.mutData, base.size};
+					uint32_t elemCount = 0;
+					if (!adapter->count(adapter->ctx, sequence, elemCount) || index >= elemCount)
+						return false;
+					RuntimeSequenceElement element{};
+					element.type = typeItem.element_type();
+					if (!adapter->element(adapter->ctx, sequence, index, element))
+						return false;
+					if (element.type == EntityBad)
+						element.type = typeItem.element_type();
+					if (element.type == EntityBad || element.size == 0 || element.data == nullptr)
+						return false;
+
+					next.type = element.type;
+					next.data = element.data;
+					next.mutData = element.mutData;
+					next.size = element.size;
+					next.elemSize = element.size;
+					next.elemCount = 1;
+					next.inherit_adapters(base);
+					next.sequenceAdapter = adapter;
+					next.sequenceDepth = m_depth;
+					next.elementDepth = m_depth + 1;
+					next.elementToken = element.token;
+					next.writable = base.writable && element.mutData != nullptr;
+					return true;
+				}
+
+				if (typeItem.typeKind == RuntimeTypeKind::Array) {
+					const auto elemCount = typeItem.element_count();
+					const auto elementType = typeItem.element_type();
+					const auto* pElementType = m_components->find(elementType);
+					if (pElementType == nullptr || elemCount == 0 || index >= elemCount)
+						return false;
+
+					const auto elemSize = pElementType->comp.size();
+					if (elemSize == 0)
+						return false;
+					if ((uint64_t)elemSize * ((uint64_t)index + 1) > base.size)
+						return false;
+
+					next.type = elementType;
+					next.size = elemSize;
+					next.elemSize = elemSize;
+					next.elemCount = 1;
+					next.inherit_adapters(base);
+					next.writable = base.writable;
+					if (base.data != nullptr)
+						next.data = (const uint8_t*)base.data + (uint64_t)elemSize * index;
+					if (base.mutData != nullptr)
+						next.mutData = (uint8_t*)base.mutData + (uint64_t)elemSize * index;
+					return true;
+				}
+
+				return false;
 			}
 
 			bool project_opaque_scope(const ComponentCacheItem& item, Scope& out) const noexcept {
@@ -42645,7 +42726,8 @@ namespace gaia {
 				const auto* pSemantic = opaque_semantic_item(item);
 				if (adapter == nullptr || adapter->project == nullptr || pSemantic == nullptr)
 					return false;
-				RuntimeOpaqueScope opaque = make_opaque_scope(m_stack[m_depth]);
+				const auto& current = m_stack[m_depth];
+				RuntimeOpaqueScope opaque = make_opaque_scope(current);
 				RuntimeOpaqueValue value{};
 				value.type = item.opaque_as_type();
 				if (!adapter->project(adapter->ctx, opaque, value))
@@ -42662,16 +42744,17 @@ namespace gaia {
 				out.size = value.size;
 				out.elemSize = value.size;
 				out.elemCount = 1;
+				// Preserve any outer sequence/adapter state alongside this opaque projection.
+				out.inherit_adapters(current);
 				out.opaqueAdapter = adapter;
 				out.opaqueDepth = m_depth;
-				out.opaqueValueDepth = m_depth + 1;
-				out.opaqueToken = value.token;
-				out.writable = m_stack[m_depth].writable && value.mutData != nullptr;
+				out.opaqueValue = value;
+				out.writable = current.writable && value.mutData != nullptr;
 				return true;
 			}
 
 			bool field_opaque(uint32_t index) noexcept {
-				if (m_depth + 2 >= MaxDepth)
+				if (m_depth + 1 >= MaxDepth)
 					return false;
 				const auto* pItem = current_item();
 				if (pItem == nullptr)
@@ -42683,16 +42766,11 @@ namespace gaia {
 				const auto* pField = pSemantic != nullptr ? pSemantic->field(index) : nullptr;
 				if (pField == nullptr)
 					return false;
-				m_stack[++m_depth] = projected;
-				if (!descend(*pField)) {
-					--m_depth;
-					return false;
-				}
-				return true;
+				return descend_from(projected, *pField, index);
 			}
 
 			bool field_opaque(util::str_view name) noexcept {
-				if (m_depth + 2 >= MaxDepth)
+				if (m_depth + 1 >= MaxDepth)
 					return false;
 				const auto* pItem = current_item();
 				if (pItem == nullptr)
@@ -42704,12 +42782,8 @@ namespace gaia {
 				const auto* pField = pSemantic != nullptr ? pSemantic->field(name) : nullptr;
 				if (pField == nullptr)
 					return false;
-				m_stack[++m_depth] = projected;
-				if (!descend(*pField)) {
-					--m_depth;
-					return false;
-				}
-				return true;
+				const auto fieldIdx = find_field_index(*pSemantic, pField);
+				return fieldIdx < pSemantic->field_count() && descend_from(projected, *pField, fieldIdx);
 			}
 
 			GAIA_NODISCARD static RuntimeSequenceScope make_sequence_scope(const Scope& scope) noexcept {
@@ -42722,24 +42796,40 @@ namespace gaia {
 
 			bool commit_current_sequence_element() noexcept {
 				const auto& current = m_stack[m_depth];
-				if (current.sequenceAdapter != nullptr && current.sequenceAdapter->commitElement != nullptr) {
-					if (current.sequenceDepth >= MaxDepth || current.elementDepth >= MaxDepth)
-						return false;
-					RuntimeSequenceScope sequence = make_sequence_scope(m_stack[current.sequenceDepth]);
-					RuntimeSequenceElement element = make_sequence_element(m_stack[current.elementDepth]);
-					if (!current.sequenceAdapter->commitElement(current.sequenceAdapter->ctx, sequence, element))
-						return false;
-				}
+				const bool hasSequenceCommit =
+						current.sequenceAdapter != nullptr && current.sequenceAdapter->commitElement != nullptr;
+				const bool hasOpaqueCommit = current.opaqueAdapter != nullptr && current.opaqueAdapter->commit != nullptr;
+				if (hasSequenceCommit && (current.sequenceDepth >= MaxDepth || current.elementDepth >= MaxDepth))
+					return false;
+				if (hasOpaqueCommit && current.opaqueDepth >= MaxDepth)
+					return false;
 
-				if (current.opaqueAdapter != nullptr && current.opaqueAdapter->commit != nullptr) {
-					if (current.opaqueDepth >= MaxDepth || current.opaqueValueDepth >= MaxDepth)
-						return false;
+				auto commitSequence = [&]() -> bool {
+					if (!hasSequenceCommit)
+						return true;
+					// When an opaque adapter directly projects to a sequence at this depth, commit against the projected scope.
+					RuntimeSequenceScope sequence =
+							(current.opaqueAdapter != nullptr && current.sequenceDepth == current.opaqueDepth)
+									? RuntimeSequenceScope{
+												current.opaqueValue.type, current.opaqueValue.data, current.opaqueValue.mutData,
+												current.opaqueValue.size}
+									: make_sequence_scope(m_stack[current.sequenceDepth]);
+					RuntimeSequenceElement element = make_sequence_element(m_stack[current.elementDepth]);
+					return current.sequenceAdapter->commitElement(current.sequenceAdapter->ctx, sequence, element);
+				};
+
+				auto commitOpaque = [&]() -> bool {
+					if (!hasOpaqueCommit)
+						return true;
 					RuntimeOpaqueScope opaque = make_opaque_scope(m_stack[current.opaqueDepth]);
-					RuntimeOpaqueValue value = make_opaque_value(m_stack[current.opaqueValueDepth]);
-					if (!current.opaqueAdapter->commit(current.opaqueAdapter->ctx, opaque, value))
-						return false;
-				}
-				return true;
+					RuntimeOpaqueValue value = current.opaqueValue;
+					return current.opaqueAdapter->commit(current.opaqueAdapter->ctx, opaque, value);
+				};
+
+				// Commit inner adapters before outer adapters when both wrap the active cursor scope.
+				if (hasSequenceCommit && hasOpaqueCommit && current.opaqueDepth > current.sequenceDepth)
+					return commitOpaque() && commitSequence();
+				return commitSequence() && commitOpaque();
 			}
 
 			GAIA_NODISCARD CursorStatus
@@ -42802,7 +42892,7 @@ namespace gaia {
 				return {CursorStatus::Ok};
 			}
 
-			bool descend(const RuntimeFieldDesc& field, uint32_t fieldIdx = UINT32_MAX) noexcept {
+			bool descend_from(const Scope& base, const RuntimeFieldDesc& field, uint32_t fieldIdx = UINT32_MAX) noexcept {
 				if (!m_valid || m_components == nullptr || m_depth + 1 >= MaxDepth)
 					return false;
 
@@ -42826,7 +42916,7 @@ namespace gaia {
 				}
 				const auto fieldSize64 = (uint64_t)elemSize * (uint64_t)elemCount;
 				const auto end = (uint64_t)field.offset + fieldSize64;
-				if (fieldSize64 > UINT32_MAX || end > m_stack[m_depth].size)
+				if (fieldSize64 > UINT32_MAX || end > base.size)
 					return false;
 
 				Scope next{};
@@ -42834,16 +42924,11 @@ namespace gaia {
 				next.size = (uint32_t)fieldSize64;
 				next.elemSize = elemSize;
 				next.elemCount = elemCount;
-				next.sequenceAdapter = m_stack[m_depth].sequenceAdapter;
-				next.sequenceDepth = m_stack[m_depth].sequenceDepth;
-				next.elementDepth = m_stack[m_depth].elementDepth;
-				next.elementToken = m_stack[m_depth].elementToken;
-				next.opaqueAdapter = m_stack[m_depth].opaqueAdapter;
-				next.opaqueDepth = m_stack[m_depth].opaqueDepth;
-				next.opaqueValueDepth = m_stack[m_depth].opaqueValueDepth;
-				next.opaqueToken = m_stack[m_depth].opaqueToken;
-				next.writable = m_stack[m_depth].writable;
-				if (m_rootSoa && m_depth == 0) {
+				next.inherit_adapters(base);
+				next.writable = base.writable;
+				const bool directSoaRoot =
+						m_rootSoa && m_depth == 0 && (base.opaqueAdapter == nullptr || base.opaqueDepth != m_depth);
+				if (directSoaRoot) {
 					if (fieldIdx == UINT32_MAX || m_readWorld == nullptr)
 						return false;
 
@@ -42860,10 +42945,10 @@ namespace gaia {
 						next.data = view.data;
 					}
 				} else {
-					if (m_stack[m_depth].data != nullptr)
-						next.data = (const uint8_t*)m_stack[m_depth].data + field.offset;
-					if (m_stack[m_depth].mutData != nullptr)
-						next.mutData = (uint8_t*)m_stack[m_depth].mutData + field.offset;
+					if (base.data != nullptr)
+						next.data = (const uint8_t*)base.data + field.offset;
+					if (base.mutData != nullptr)
+						next.mutData = (uint8_t*)base.mutData + field.offset;
 				}
 
 				m_stack[++m_depth] = next;
@@ -90927,7 +91012,13 @@ namespace gaia {
 						warn_runtime_json(
 								ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
 								"Runtime vector adapter rejected an element.");
-						return ctx.reader.skip_value();
+						if (!ctx.reader.skip_value())
+							return false;
+						for (uint32_t j = i + 1; j < elemCount; ++j) {
+							if (!ctx.reader.expect(',') || !ctx.reader.skip_value())
+								return false;
+						}
+						return ctx.reader.expect(']');
 					}
 
 					if (element.type == EntityBad)
@@ -90938,6 +91029,13 @@ namespace gaia {
 					if (!read_runtime_json_value(
 									ctx, pElementType, element.type, (uint8_t*)element.mutData, element.size, elemPath, depth + 1))
 						return false;
+
+					if (adapter->commitElement != nullptr && !adapter->commitElement(adapter->ctx, sequence, element)) {
+						ctx.ok = false;
+						warn_runtime_json(
+								ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, elemPath,
+								"Runtime vector adapter rejected element commit.");
+					}
 				}
 
 				return ctx.reader.expect(']');
@@ -90991,11 +91089,16 @@ namespace gaia {
 					return ctx.reader.skip_value();
 				}
 
+				// Isolate ok tracking so unrelated warnings in earlier sibling fields do not suppress committing this field.
+				bool opaqueOk = true;
+				RuntimeJsonReadContext opaqueCtx{ctx.pCache, ctx.reader, ctx.diagnostics, ctx.policy, opaqueOk};
 				const bool parsed = read_runtime_json_value(
-						ctx, pSemanticType, projected.type, (uint8_t*)projected.mutData, projected.size, path, depth + 1);
+						opaqueCtx, pSemanticType, projected.type, (uint8_t*)projected.mutData, projected.size, path, depth + 1);
+				if (!opaqueOk)
+					ctx.ok = false;
 
-				// The adapter may be using a temporary value. Commit it only if the whole read succeeded.
-				if (parsed && adapter->commit != nullptr && ctx.ok && !adapter->commit(adapter->ctx, opaque, projected)) {
+				// The adapter may be using a temporary value. Commit it only if this opaque value decoded without issues.
+				if (parsed && opaqueOk && adapter->commit != nullptr && !adapter->commit(adapter->ctx, opaque, projected)) {
 					ctx.ok = false;
 					warn_runtime_json(
 							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path, "Runtime opaque adapter rejected commit.");
@@ -92259,31 +92362,37 @@ namespace gaia {
 					if (!runtime_patch_decode_token(ser::json_str_view(pointer.data() + pos, end - pos), token) || token.empty())
 						return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path contains an invalid token.");
 
-					const ComponentCacheItem* pFieldOwner = target.pType;
-					if (pFieldOwner != nullptr && pFieldOwner->typeKind == RuntimeTypeKind::Opaque)
-						pFieldOwner = cache.find(pFieldOwner->opaque_as_type());
-
-					if (pFieldOwner != nullptr && pFieldOwner->typeKind == RuntimeTypeKind::Struct) {
-						const auto* pField = pFieldOwner->field(util::str_view(token.data(), token.size()));
-						if (pField == nullptr)
-							return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path field does not exist.");
-						if (forWrite && (pField->flags & RuntimeFieldFlag_ReadOnly) != 0)
-							return fail(ser::JsonDiagReason::ReadOnlyField, "Component path field is read-only.");
-						if (forWrite && (pField->flags & RuntimeFieldFlag_Hidden) != 0)
-							return fail(ser::JsonDiagReason::HiddenField, "Component path field is hidden.");
-						if (!cursor.field(util::str_view(token.data(), token.size())))
-							return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path field cannot be traversed.");
-
-						target.pField = pField;
-						target.endsAtField = true;
-						target.pType = cache.find(pField->type);
-					} else {
+					// Inline arrays (elemCount > 1) share their inner struct/primitive type, so resolve sequence indexing first.
+					const auto seqCount = cursor.count();
+					if (seqCount.ok()) {
 						uint32_t index = 0;
 						if (!runtime_patch_parse_index(util::str_view(token.data(), token.size()), index) || !cursor.elem(index))
 							return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path sequence index is invalid.");
 
 						target.endsAtField = false;
 						target.pType = cache.find(cursor.type());
+					} else {
+						const ComponentCacheItem* pFieldOwner = target.pType;
+						if (pFieldOwner != nullptr && pFieldOwner->typeKind == RuntimeTypeKind::Opaque)
+							pFieldOwner = cache.find(pFieldOwner->opaque_as_type());
+
+						if (pFieldOwner != nullptr && pFieldOwner->typeKind == RuntimeTypeKind::Struct) {
+							const auto* pField = pFieldOwner->field(util::str_view(token.data(), token.size()));
+							if (pField == nullptr)
+								return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path field does not exist.");
+							if (forWrite && (pField->flags & RuntimeFieldFlag_ReadOnly) != 0)
+								return fail(ser::JsonDiagReason::ReadOnlyField, "Component path field is read-only.");
+							if (forWrite && (pField->flags & RuntimeFieldFlag_Hidden) != 0)
+								return fail(ser::JsonDiagReason::HiddenField, "Component path field is hidden.");
+							if (!cursor.field(util::str_view(token.data(), token.size())))
+								return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path field cannot be traversed.");
+
+							target.pField = pField;
+							target.endsAtField = true;
+							target.pType = cache.find(cursor.type());
+						} else {
+							return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path sequence index is invalid.");
+						}
 					}
 
 					pos = end + 1;

@@ -1061,7 +1061,13 @@ namespace gaia {
 						warn_runtime_json(
 								ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
 								"Runtime vector adapter rejected an element.");
-						return ctx.reader.skip_value();
+						if (!ctx.reader.skip_value())
+							return false;
+						for (uint32_t j = i + 1; j < elemCount; ++j) {
+							if (!ctx.reader.expect(',') || !ctx.reader.skip_value())
+								return false;
+						}
+						return ctx.reader.expect(']');
 					}
 
 					if (element.type == EntityBad)
@@ -1072,6 +1078,13 @@ namespace gaia {
 					if (!read_runtime_json_value(
 									ctx, pElementType, element.type, (uint8_t*)element.mutData, element.size, elemPath, depth + 1))
 						return false;
+
+					if (adapter->commitElement != nullptr && !adapter->commitElement(adapter->ctx, sequence, element)) {
+						ctx.ok = false;
+						warn_runtime_json(
+								ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, elemPath,
+								"Runtime vector adapter rejected element commit.");
+					}
 				}
 
 				return ctx.reader.expect(']');
@@ -1125,11 +1138,16 @@ namespace gaia {
 					return ctx.reader.skip_value();
 				}
 
+				// Isolate ok tracking so unrelated warnings in earlier sibling fields do not suppress committing this field.
+				bool opaqueOk = true;
+				RuntimeJsonReadContext opaqueCtx{ctx.pCache, ctx.reader, ctx.diagnostics, ctx.policy, opaqueOk};
 				const bool parsed = read_runtime_json_value(
-						ctx, pSemanticType, projected.type, (uint8_t*)projected.mutData, projected.size, path, depth + 1);
+						opaqueCtx, pSemanticType, projected.type, (uint8_t*)projected.mutData, projected.size, path, depth + 1);
+				if (!opaqueOk)
+					ctx.ok = false;
 
-				// The adapter may be using a temporary value. Commit it only if the whole read succeeded.
-				if (parsed && adapter->commit != nullptr && ctx.ok && !adapter->commit(adapter->ctx, opaque, projected)) {
+				// The adapter may be using a temporary value. Commit it only if this opaque value decoded without issues.
+				if (parsed && opaqueOk && adapter->commit != nullptr && !adapter->commit(adapter->ctx, opaque, projected)) {
 					ctx.ok = false;
 					warn_runtime_json(
 							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path, "Runtime opaque adapter rejected commit.");
