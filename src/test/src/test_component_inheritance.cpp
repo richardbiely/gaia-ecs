@@ -2341,3 +2341,424 @@ TEST_CASE("Component inheritance - deleting base or intermediate component clean
 		expect_base_cleared(wld, qBase, {e2, directDerived, base});
 	}
 }
+
+TEST_CASE_TEMPLATE(
+		"Component inheritance - command buffer batch, reduction, and sorting order", CmdBuffer, ecs::CommandBufferST,
+		ecs::CommandBufferMT, ecs::CommandBufferPlainST) {
+	SUBCASE("deleting derived then adding base in batch or alone materializes direct base") {
+		for (int withBatchPeers = 0; withBatchPeers < 2; ++withBatchPeers) {
+			CAPTURE(withBatchPeers);
+			TestWorld twld;
+			UnitHierarchy h(wld);
+			CmdBuffer cb(wld);
+
+			const auto e = wld.add();
+			wld.add<InhWarrior>(e, {10, 20, {1.0, 2.0, 3.0}});
+
+			cb.template del<InhWarrior>(e);
+			cb.template add<InhUnit>(e, {99});
+			if (withBatchPeers != 0) {
+				cb.template add<Position>(e, {1.0f, 2.0f, 3.0f});
+				cb.template add<Acceleration>(e, {4.0f, 5.0f, 6.0f});
+			}
+			cb.commit();
+
+			CHECK_FALSE(wld.has<InhWarrior>(e));
+			CHECK(wld.has<InhUnit>(e));
+			CHECK(wld.has_direct(e, h.unit));
+			CHECK(wld.test_entity_archetype(e)->has_stored(h.unit));
+			CHECK(wld.get<InhUnit>(e).hp == 99);
+			if (withBatchPeers != 0) {
+				CHECK(wld.get<Position>(e).x == 1.0f);
+				CHECK(wld.get<Acceleration>(e).z == 6.0f);
+			}
+
+			// Opposite order: adding base while derived still provides it writes into derived, then delete removes both
+			const auto eReverse = wld.add();
+			wld.add<InhWarrior>(eReverse, {10, 20, {}});
+			cb.template add<InhUnit>(eReverse, {77});
+			cb.template del<InhWarrior>(eReverse);
+			if (withBatchPeers != 0) {
+				cb.template add<Position>(eReverse, {7.0f, 8.0f, 9.0f});
+				cb.template add<Acceleration>(eReverse, {1.0f, 2.0f, 3.0f});
+			}
+			cb.commit();
+
+			CHECK_FALSE(wld.has<InhWarrior>(eReverse));
+			CHECK_FALSE(wld.has<InhUnit>(eReverse));
+			if (withBatchPeers != 0)
+				CHECK(wld.get<Position>(eReverse).y == 8.0f);
+
+			// Bare add of base after deleting derived adds default-constructed direct base
+			const auto eBare = wld.add();
+			wld.add<InhWarrior>(eBare, {42, 7, {}});
+			cb.template del<InhWarrior>(eBare);
+			cb.template add<InhUnit>(eBare);
+			if (withBatchPeers != 0) {
+				cb.template add<Position>(eBare, {2.0f, 3.0f, 4.0f});
+				cb.template add<Acceleration>(eBare, {5.0f, 6.0f, 7.0f});
+			}
+			cb.commit();
+
+			CHECK_FALSE(wld.has<InhWarrior>(eBare));
+			CHECK(wld.has<InhUnit>(eBare));
+			CHECK(wld.test_entity_archetype(eBare)->has_stored(h.unit));
+		}
+	}
+
+	SUBCASE("single-component reduction preserves writes around no-op base deletes") {
+		TestWorld twld;
+		UnitHierarchy h(wld);
+		CmdBuffer cb(wld);
+
+		// Entity provides InhUnit only through InhWarrior (providedByDerived)
+		const auto e = wld.add();
+		wld.add<InhWarrior>(e, {10, 20, {1.0, 2.0, 3.0}});
+
+		cb.template set<InhUnit>(e, {77});
+		cb.template del<InhUnit>(e);
+		cb.commit();
+		CHECK(wld.has<InhWarrior>(e));
+		CHECK_FALSE(wld.test_entity_archetype(e)->has_stored(h.unit));
+		CHECK(wld.get<InhWarrior>(e).hp == 77);
+		CHECK(wld.get<InhWarrior>(e).rage == 20);
+
+		cb.template del<InhUnit>(e);
+		cb.template set<InhUnit>(e, {88});
+		cb.commit();
+		CHECK(wld.has<InhWarrior>(e));
+		CHECK(wld.get<InhWarrior>(e).hp == 88);
+		CHECK(wld.get<InhWarrior>(e).rage == 20);
+
+		cb.template del<InhUnit>(e);
+		cb.template add<InhUnit>(e, {99});
+		cb.commit();
+		CHECK(wld.has<InhWarrior>(e));
+		CHECK_FALSE(wld.test_entity_archetype(e)->has_stored(h.unit));
+		CHECK(wld.get<InhWarrior>(e).hp == 99);
+		CHECK(wld.get<InhWarrior>(e).rage == 20);
+
+		cb.template add<InhUnit>(e, {111});
+		cb.template del<InhUnit>(e);
+		cb.commit();
+		CHECK(wld.has<InhWarrior>(e));
+		CHECK(wld.get<InhWarrior>(e).hp == 111);
+		CHECK(wld.get<InhWarrior>(e).rage == 20);
+
+		// Bare re-add after no-op delete leaves derived payload intact
+		cb.template del<InhUnit>(e);
+		cb.template add<InhUnit>(e);
+		cb.commit();
+		CHECK(wld.has<InhWarrior>(e));
+		CHECK(wld.get<InhWarrior>(e).hp == 111);
+		CHECK(wld.get<InhWarrior>(e).rage == 20);
+
+		// Entity storing both direct InhUnit and InhWarrior falls back to InhWarrior after direct base delete
+		const auto both = wld.add();
+		wld.add<InhUnit>(both, {5});
+		wld.add<InhWarrior>(both, {50, 60, {}});
+		cb.template del<InhUnit>(both);
+		cb.template set<InhUnit>(both, {75});
+		cb.commit();
+		CHECK_FALSE(wld.test_entity_archetype(both)->has_stored(h.unit));
+		CHECK(wld.has<InhUnit>(both));
+		CHECK(wld.get<InhWarrior>(both).hp == 75);
+		CHECK(wld.get<InhWarrior>(both).rage == 60);
+
+		// Multi-level hierarchy single-group reduction
+		const auto named = wld.add<InhNamed>().entity;
+		const auto elite = wld.add<InhElite>().entity;
+		wld.as(named, h.unit);
+		wld.as(elite, named);
+		const auto eMulti = wld.add();
+		wld.add<InhElite>(eMulti, {11, 22, {}, 33});
+		cb.template set<InhUnit>(eMulti, {44});
+		cb.template del<InhUnit>(eMulti);
+		cb.commit();
+		CHECK(wld.get<InhElite>(eMulti).hp == 44);
+		CHECK(wld.get<InhElite>(eMulti).rage == 22);
+		CHECK(wld.get<InhElite>(eMulti).rank == 33);
+
+		cb.template del<InhUnit>(eMulti);
+		cb.template set<InhUnit>(eMulti, {55});
+		cb.commit();
+		CHECK(wld.get<InhElite>(eMulti).hp == 55);
+		CHECK(wld.get<InhElite>(eMulti).rank == 33);
+
+		// Directly stored base without any derived provider still reduces normally
+		const auto direct = wld.add();
+		wld.add<InhUnit>(direct, {10});
+		cb.template set<InhUnit>(direct, {20});
+		cb.template del<InhUnit>(direct);
+		cb.commit();
+		CHECK_FALSE(wld.has<InhUnit>(direct));
+		wld.add<InhUnit>(direct, {25});
+		cb.template del<InhUnit>(direct);
+		cb.template add<InhUnit>(direct, {30});
+		cb.commit();
+		CHECK(wld.has<InhUnit>(direct));
+		CHECK(wld.get<InhUnit>(direct).hp == 30);
+		if constexpr (!std::is_same_v<CmdBuffer, ecs::CommandBufferPlainST>) {
+			const auto absent = wld.add();
+			cb.template del<InhUnit>(absent);
+			cb.template add<InhUnit>(absent, {35});
+			cb.commit();
+			CHECK(wld.has<InhUnit>(absent));
+			CHECK(wld.get<InhUnit>(absent).hp == 35);
+		}
+	}
+
+	SUBCASE("operation sorting preserves recorded order between base and derived components") {
+		for (int forceSort = 0; forceSort < 2; ++forceSort) {
+			CAPTURE(forceSort);
+			TestWorld twld;
+			UnitHierarchy h(wld);
+			(void)wld.add<Position>();
+			(void)wld.add<Acceleration>();
+			CHECK(h.unit.id() < h.warrior.id());
+			CmdBuffer cb(wld);
+
+			const auto seed = wld.add();
+			const auto e1 = wld.add();
+			const auto e2 = wld.add();
+			const auto e3 = wld.add();
+			const auto e4 = wld.add();
+			const auto e5 = wld.add();
+			const auto eTmp = cb.add();
+
+			// add<Derived> then set<Base> (plus Position/Acceleration when forceSort != 0)
+			cb.template add<InhWarrior>(e1, {10, 20, {}});
+			if (forceSort != 0) {
+				cb.template add<Position>(e1, {1.0f, 2.0f, 3.0f});
+				cb.template add<Position>(seed, {9.0f, 9.0f, 9.0f});
+			}
+			cb.template set<InhUnit>(e1, {99});
+			if (forceSort != 0)
+				cb.template add<Acceleration>(e1, {4.0f, 5.0f, 6.0f});
+
+			// add<Derived> then add<Base> writes into derived instead of storing direct base
+			cb.template add<InhWarrior>(e2, {10, 25, {}});
+			if (forceSort != 0)
+				cb.template add<Position>(e2, {1.0f, 0.0f, 0.0f});
+			cb.template add<InhUnit>(e2, {55});
+
+			// add<Base> then add<Derived> keeps direct base separate from derived
+			cb.template add<InhUnit>(e3, {55});
+			if (forceSort != 0)
+				cb.template add<Position>(e3, {2.0f, 0.0f, 0.0f});
+			cb.template add<InhWarrior>(e3, {10, 30, {}});
+
+			// set<Derived> then set<Base> vs set<Base> then set<Derived>
+			wld.add<InhWarrior>(e4, {1, 2, {}});
+			cb.template set<InhWarrior>(e4, {10, 35, {}});
+			cb.template set<InhUnit>(e4, {88});
+
+			wld.add<InhWarrior>(e5, {1, 2, {}});
+			cb.template set<InhUnit>(e5, {77});
+			if (forceSort != 0)
+				cb.template add<Position>(e5, {3.0f, 0.0f, 0.0f});
+			cb.template set<InhWarrior>(e5, {30, 40, {}});
+
+			// Temporary entity with interleaved base/derived writes
+			cb.template add<InhWarrior>(eTmp, {12, 34, {}});
+			if (forceSort != 0)
+				cb.template add<Position>(eTmp, {4.0f, 5.0f, 6.0f});
+			cb.template set<InhUnit>(eTmp, {66});
+
+			const auto tmpId = wld.size();
+			cb.commit();
+
+			CHECK(wld.get<InhWarrior>(e1).hp == 99);
+			CHECK(wld.get<InhWarrior>(e1).rage == 20);
+			if (forceSort != 0) {
+				CHECK(wld.get<Position>(e1).x == 1.0f);
+				CHECK(wld.get<Acceleration>(e1).z == 6.0f);
+			}
+
+			CHECK_FALSE(wld.test_entity_archetype(e2)->has_stored(h.unit));
+			CHECK(wld.get<InhWarrior>(e2).hp == 55);
+			CHECK(wld.get<InhWarrior>(e2).rage == 25);
+
+			CHECK(wld.test_entity_archetype(e3)->has_stored(h.unit));
+			CHECK(wld.get<InhUnit>(e3).hp == 55);
+			CHECK(wld.get<InhWarrior>(e3).hp == 10);
+			CHECK(wld.get<InhWarrior>(e3).rage == 30);
+
+			CHECK(wld.get<InhWarrior>(e4).hp == 88);
+			CHECK(wld.get<InhWarrior>(e4).rage == 35);
+
+			CHECK(wld.get<InhWarrior>(e5).hp == 30);
+			CHECK(wld.get<InhWarrior>(e5).rage == 40);
+
+			const auto eTmpReal = wld.get(tmpId);
+			CHECK(wld.get<InhWarrior>(eTmpReal).hp == 66);
+			CHECK(wld.get<InhWarrior>(eTmpReal).rage == 34);
+		}
+	}
+
+	SUBCASE("split groups and observers preserve base and derived semantics") {
+		TestWorld twld;
+		UnitHierarchy h(wld);
+
+		uint32_t unitAdds = 0;
+		int addSeenHp = -1;
+		uint32_t unitSets = 0;
+		int setSeenHp = -1;
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<InhUnit>()
+				.on_each([&](ecs::Entity e) {
+					++unitAdds;
+					addSeenHp = wld.get<InhUnit>(e).hp;
+				})
+				.entity();
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnSet)
+				.all<InhUnit>()
+				.on_each([&](ecs::Entity e) {
+					++unitSets;
+					setSeenHp = wld.get<InhUnit>(e).hp;
+				})
+				.entity();
+
+		CmdBuffer cb(wld);
+		const auto e = wld.add();
+		cb.template add<InhWarrior>(e, {15, 25, {}});
+		cb.template set<InhUnit>(e, {85});
+		cb.template add<Position>(e, {1.0f, 2.0f, 3.0f});
+		cb.commit();
+		CHECK(unitAdds == 1);
+		CHECK(addSeenHp == 15);
+		CHECK(unitSets == 1);
+		CHECK(setSeenHp == 85);
+		CHECK(wld.get<InhWarrior>(e).hp == 85);
+		CHECK(wld.get<InhWarrior>(e).rage == 25);
+
+		// Interleaved set -> add(Derived) -> set on an existing entity does not merge across Derived
+		unitAdds = 0;
+		unitSets = 0;
+		const auto eSplit = wld.add();
+		wld.add<InhWarrior>(eSplit, {1, 2, {}});
+		unitAdds = 0;
+		unitSets = 0;
+		cb.template set<InhUnit>(eSplit, {11});
+		cb.template del<InhWarrior>(eSplit);
+		cb.template add<InhWarrior>(eSplit, {22, 33, {}});
+		cb.template set<InhUnit>(eSplit, {44});
+		cb.commit();
+		CHECK(wld.get<InhWarrior>(eSplit).hp == 44);
+		CHECK(wld.get<InhWarrior>(eSplit).rage == 33);
+		CHECK(unitSets == 2);
+		CHECK(setSeenHp == 44);
+	}
+}
+
+TEST_CASE("Component inheritance - command buffer slice preserves inheritance order") {
+	TestWorld twld;
+	UnitHierarchy h(wld);
+	ecs::CommandBufferST cb(wld);
+
+	const auto e1 = wld.add();
+	const auto e2 = wld.add();
+	wld.add<InhWarrior>(e2, {5, 6, {}});
+
+	const auto s0OpStart = cb.op_cnt();
+	const auto s0TmpStart = cb.temp_cnt();
+	cb.add<InhWarrior>(e1, {10, 20, {}});
+	cb.set<InhUnit>(e1, {99});
+	cb.add<Position>(e1, {1.0f, 2.0f, 3.0f});
+	const ecs::CommandBufferSlice s0{s0OpStart, cb.op_cnt(), s0TmpStart, cb.temp_cnt()};
+
+	const auto s1OpStart = cb.op_cnt();
+	const auto s1TmpStart = cb.temp_cnt();
+	cb.del<InhUnit>(e2);
+	cb.set<InhUnit>(e2, {88});
+	cb.del<InhWarrior>(e2);
+	cb.add<InhUnit>(e2, {44});
+	const ecs::CommandBufferSlice s1{s1OpStart, cb.op_cnt(), s1TmpStart, cb.temp_cnt()};
+
+	cb.commit_slice(s0);
+	cb.commit_slice(s1);
+	cb.clear_buffer();
+
+	CHECK(wld.get<InhWarrior>(e1).hp == 99);
+	CHECK(wld.get<InhWarrior>(e1).rage == 20);
+	CHECK(wld.get<Position>(e1).x == 1.0f);
+	CHECK_FALSE(wld.has<InhWarrior>(e2));
+	CHECK(wld.has<InhUnit>(e2));
+	CHECK(wld.test_entity_archetype(e2)->has_stored(h.unit));
+	CHECK(wld.get<InhUnit>(e2).hp == 44);
+}
+
+TEST_CASE_TEMPLATE(
+		"Component inheritance - command buffer tags, multi-level, and sibling switches", CmdBuffer, ecs::CommandBufferST,
+		ecs::CommandBufferMT, ecs::CommandBufferPlainST) {
+	TestWorld twld;
+	UnitHierarchy h(wld);
+	(void)wld.add<Position>();
+	(void)wld.add<Acceleration>();
+	CmdBuffer cb(wld);
+
+	// Tag inheritance: deleting derived tag then adding base tag (alongside batch peers) materializes base tag
+	const auto tagBase = wld.add();
+	wld.add(tagBase, ecs::Inheritable);
+	const auto tagDerived = wld.add();
+	wld.as(tagDerived, tagBase);
+
+	const auto eTag = wld.add();
+	wld.add(eTag, tagDerived);
+	cb.del(eTag, tagDerived);
+	cb.add(eTag, tagBase);
+	cb.template add<Position>(eTag, {1.0f, 2.0f, 3.0f});
+	cb.template add<Acceleration>(eTag, {4.0f, 5.0f, 6.0f});
+	cb.commit();
+	CHECK_FALSE(wld.has(eTag, tagDerived));
+	CHECK(wld.has(eTag, tagBase));
+	CHECK(wld.test_entity_archetype(eTag)->has_stored(tagBase));
+	CHECK(wld.get<Position>(eTag).x == 1.0f);
+	CHECK(wld.get<Acceleration>(eTag).z == 6.0f);
+
+	// Multi-level: del<InhElite>; add<InhNamed>; set<InhUnit>
+	const auto named = wld.add<InhNamed>().entity;
+	const auto elite = wld.add<InhElite>().entity;
+	wld.as(named, h.unit);
+	wld.as(elite, named);
+	const auto eMulti = wld.add();
+	wld.add<InhElite>(eMulti, {1, 2, {}, 3});
+	cb.template del<InhElite>(eMulti);
+	cb.template add<InhNamed>(eMulti, {77, 88, {}});
+	cb.template set<InhUnit>(eMulti, {99});
+	cb.commit();
+	CHECK_FALSE(wld.has<InhElite>(eMulti));
+	CHECK(wld.has<InhNamed>(eMulti));
+	CHECK(wld.has<InhUnit>(eMulti));
+	CHECK_FALSE(wld.test_entity_archetype(eMulti)->has_stored(h.unit));
+	CHECK(wld.get<InhNamed>(eMulti).hp == 99);
+	CHECK(wld.get<InhNamed>(eMulti).rage == 88);
+
+	// Sibling switch + base set: del<InhWarrior>; add<InhWizard>; set<InhUnit>
+	const auto eSib = wld.add();
+	wld.add<InhWarrior>(eSib, {10, 20, {}});
+	cb.template del<InhWarrior>(eSib);
+	cb.template add<InhWizard>(eSib, {2, 30});
+	cb.template set<InhUnit>(eSib, {99});
+	cb.template add<Position>(eSib, {5.0f, 6.0f, 7.0f});
+	cb.template add<Acceleration>(eSib, {8.0f, 9.0f, 10.0f});
+	cb.commit();
+	CHECK_FALSE(wld.has<InhWarrior>(eSib));
+	CHECK(wld.has<InhWizard>(eSib));
+	CHECK(wld.get<InhWizard>(eSib).hp == 99);
+	CHECK(wld.get<InhWizard>(eSib).mana == 30);
+	CHECK(wld.get<Position>(eSib).y == 6.0f);
+
+	// Base del+set mixed with two plain batch peers
+	cb.template del<InhUnit>(eSib);
+	cb.template set<InhUnit>(eSib, {123});
+	cb.template set<Position>(eSib, {11.0f, 12.0f, 13.0f});
+	cb.template set<Acceleration>(eSib, {14.0f, 15.0f, 16.0f});
+	cb.commit();
+	CHECK(wld.get<InhWizard>(eSib).hp == 123);
+	CHECK(wld.get<InhWizard>(eSib).mana == 30);
+	CHECK(wld.get<Position>(eSib).x == 11.0f);
+	CHECK(wld.get<Acceleration>(eSib).z == 16.0f);
+}

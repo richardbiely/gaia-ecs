@@ -14612,6 +14612,41 @@ namespace gaia {
 				return !term.pair() && (is_inheritable(term) || m_componentBases.contains(EntityLookupKey(term)));
 			}
 
+			//! Returns whether \a archetype contains at least one derived column supplying \a base.
+			//! Covers both bases supplied only through a derived column and bases stored directly alongside one.
+			//! Only the emptiness and pair checks are inlined, so unrelated deletes pay one branch.
+			//! \param archetype Archetype to inspect.
+			//! \param base Component id being removed or reduced.
+			//! \return True when \a archetype holds a derived column mapping to \a base.
+			GAIA_NODISCARD GAIA_FORCEINLINE bool archetype_has_derived_provider(const Archetype& archetype, Entity base) const {
+				if GAIA_LIKELY (m_componentBases.empty() || base.pair())
+					return false;
+				return archetype_has_derived_provider_inter(archetype, base);
+			}
+
+			//! Out-of-line part of archetype_has_derived_provider().
+			//! \param archetype Archetype to inspect.
+			//! \param base Component id being removed or reduced.
+			//! \return True when \a archetype holds a derived column mapping to \a base.
+			GAIA_NODISCARD GAIA_NOINLINE bool
+			archetype_has_derived_provider_inter(const Archetype& archetype, Entity base) const {
+				if (!is_inheritable(base))
+					return false;
+
+				if (archetype.base_col_idx(base) != BadIndex)
+					return true;
+
+				for (const auto id: archetype.ids_view()) {
+					if (id == base || id.pair())
+						continue;
+					const auto it = m_componentBases.find(EntityLookupKey(id));
+					if (it != m_componentBases.end() && core::has(it->second, base))
+						return true;
+				}
+
+				return false;
+			}
+
 			//! Rebuilds component inheritance after a snapshot load.
 			//! The `Inheritable` trait and the `Is` pairs come back with the stored archetypes, but the archetypes
 			//! were created before the edges were known, so their base tables are installed here.

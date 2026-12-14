@@ -753,6 +753,13 @@ namespace gaia {
 					bool canReduce = !object.pair() && object.id() > GAIA_ID(LastCoreComponent).id() &&
 													 !m_world.m_hasRequiresPolicy && !m_world.m_hasCantCombinePolicy &&
 													 !m_world.has_direct(object, Requires);
+					if (canReduce) {
+						const auto* pEc = m_world.try_live_record(target);
+						// A base supplied by a derived column ignores bare deletes and cannot drop surrounding writes.
+						if (pEc != nullptr && pEc->pArchetype != nullptr &&
+								m_world.archetype_has_derived_provider(*pEc->pArchetype, object))
+							canReduce = false;
+					}
 #if GAIA_OBSERVERS_ENABLED
 					// A derived id also notifies OnSet observers of its bases, so those block the reduction too
 					canReduce = canReduce && !m_world.m_observers.has_on_add_observers() &&
@@ -854,21 +861,20 @@ namespace gaia {
 								break;
 #endif
 						}
+						// Inheritance-related components can alias and depend on recorded operation order across ids,
+						// so replay them sequentially instead of flattening into one EntityBuilder batch.
+						if GAIA_UNLIKELY (m_world.on_set_reaches_related(object))
+							break;
 #if GAIA_OBSERVERS_ENABLED
-						// A derived id also notifies OnSet observers of its bases
-						if (m_world.m_observers.has_on_set_observers() &&
-								(m_world.m_observers.has_on_set_observers(object) || m_world.on_set_reaches_related(object)))
+						if (m_world.m_observers.has_on_set_observers() && m_world.m_observers.has_on_set_observers(object))
 							break;
 #endif
 						if (m_world.component_is_non_fragmenting(object))
 							break;
 						if (pArchetype == nullptr)
 							pArchetype = m_world.fetch(target).pArchetype;
-						Group group{object, 0, 0, pArchetype->has(object)};
-						// A base provided by a stored derived component cannot be removed on its own, so deleting it
-						// must not discard writes queued through it
-						const bool providedByDerived =
-								group.initial && pArchetype->base_index() != nullptr && !pArchetype->has_stored(object);
+						Group group{object, 0, 0, pArchetype->has_stored(object)};
+						GAIA_ASSERT(pArchetype->has(object) == group.initial);
 						const Entity key = m_ops[i].other;
 						do {
 							const Op& op = m_ops[i];
@@ -885,8 +891,7 @@ namespace gaia {
 									group.dataPos = op.off;
 									break;
 								case OpType::DEL_COMPONENT:
-									if (!providedByDerived)
-										group.mask = F_DEL;
+									group.mask = F_DEL;
 									break;
 								default:
 									break;
@@ -967,19 +972,33 @@ namespace gaia {
 					return tmp;
 				}
 
+				//! Returns the per-target sort bucket for \a op.
+				//! Bucket 0 contains ordinary non-pair operations sorted by id.
+				//! Bucket 1 contains inheritance-related component operations, kept in recorded order.
+				//! Bucket 2 contains pair operations, kept in recorded order.
+				//! \param op Operation to classify.
+				//! \return Bucket index in `[0, 2]`.
+				GAIA_NODISCARD uint8_t op_sort_bucket(const Op& op) const {
+					if (op.pairTarget != EntityBad)
+						return 2;
+					if (is_rel(op.type) && !is_tmp(op.other) && m_world.on_set_reaches_related(op.other))
+						return 1;
+					return 0;
+				}
+
 				//! Compares operation grouping buckets without considering insertion order.
 				//! \param a Left operation.
 				//! \param b Right operation.
 				//! \return True when the grouping bucket of \p a sorts before the grouping bucket of \p b.
-				GAIA_NODISCARD static bool less_op_key(const Op& a, const Op& b) {
+				GAIA_NODISCARD bool less_op_key(const Op& a, const Op& b) const {
 					if (a.target != b.target)
 						return a.target < b.target;
 
-					const bool aIsPair = a.pairTarget != EntityBad;
-					const bool bIsPair = b.pairTarget != EntityBad;
-					if (aIsPair != bIsPair)
-						return !aIsPair;
-					if (aIsPair)
+					const uint8_t bucketA = op_sort_bucket(a);
+					const uint8_t bucketB = op_sort_bucket(b);
+					if (bucketA != bucketB)
+						return bucketA < bucketB;
+					if (bucketA != 0)
 						return false;
 
 					if (a.other != b.other)
@@ -1181,7 +1200,7 @@ namespace gaia {
 					if (needsSort) {
 						GAIA_PROF_SCOPE(cmdbuf::sort);
 
-						core::sort(m_ops.begin() + opIdxStart, m_ops.begin() + opIdxEnd, [](const Op& a, const Op& b) {
+						core::sort(m_ops.begin() + opIdxStart, m_ops.begin() + opIdxEnd, [this](const Op& a, const Op& b) {
 							if (less_op_key(a, b))
 								return true;
 							if (less_op_key(b, a))
