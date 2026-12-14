@@ -6069,3 +6069,89 @@ TEST_CASE("Serialization - World::load remaps saved archetype indices when creat
 	CHECK_FALSE(wld.valid(eAB));
 	CHECK(wld.query().all<ReorderCompA>().count() == 2);
 }
+
+namespace {
+	struct StreamingOnlySerializer {
+		cnt::darray<uint8_t> storage;
+		uint32_t cursor = 0;
+
+		void reset() {
+			storage.clear();
+			cursor = 0;
+		}
+
+		uint32_t bytes() const {
+			return (uint32_t)storage.size();
+		}
+
+		uint32_t tell() const {
+			return cursor;
+		}
+
+		void seek(uint32_t pos) {
+			cursor = pos;
+		}
+
+		void save_raw(const void* pSrc, uint32_t size, ser::serialization_type_id) {
+			const auto* pBytes = (const uint8_t*)pSrc;
+			if (cursor + size > storage.size())
+				storage.resize(cursor + size);
+			if (size > 0)
+				std::memcpy(storage.data() + cursor, pBytes, size);
+			cursor += size;
+		}
+
+		void load_raw(void* pDst, uint32_t size, ser::serialization_type_id) {
+			GAIA_ASSERT(cursor + size <= storage.size());
+			if (size > 0)
+				std::memcpy(pDst, storage.data() + cursor, size);
+			cursor += size;
+		}
+	};
+} // namespace
+
+TEST_CASE("Serialization - streaming serializer with null data()") {
+	StreamingOnlySerializer stream;
+	auto bound = ser::make_serializer(stream);
+	CHECK(bound.data() == nullptr);
+
+	ecs::Entity eNamed = ecs::EntityBad;
+	ecs::Entity eRaw = ecs::EntityBad;
+	const char* RawStaticName = "StreamingRawStaticName";
+
+	{
+		ecs::World in;
+		(void)in.add<Position>();
+		(void)in.add<PositionSoA>();
+
+		eNamed = in.add();
+		in.add<Position>(eNamed, {1.5f, 2.5f, 3.5f});
+		in.name(eNamed, "StreamingOwnedEntity");
+		in.alias(eNamed, "StreamingAlias");
+
+		eRaw = in.add();
+		in.add<PositionSoA>(eRaw, {4.f, 5.f, 6.f});
+		in.name_raw(eRaw, RawStaticName);
+
+		in.set_serializer(stream);
+		in.save();
+	}
+
+	{
+		ecs::World mismatch;
+		CHECK_FALSE(mismatch.load(stream));
+	}
+
+	TestWorld twld;
+	(void)wld.add<Position>();
+	(void)wld.add<PositionSoA>();
+	CHECK(wld.load(stream));
+
+	CHECK(wld.valid(eNamed));
+	CHECK(wld.valid(eRaw));
+	CHECK(wld.get<Position>(eNamed).x == 1.5f);
+	CHECK(wld.get<PositionSoA>(eRaw).z == 6.f);
+	CHECK(wld.get("StreamingOwnedEntity") == eNamed);
+	CHECK(wld.get("StreamingAlias") == eNamed);
+	CHECK(wld.get(RawStaticName) == eRaw);
+}

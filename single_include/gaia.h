@@ -81005,6 +81005,41 @@ namespace gaia {
 			static constexpr uint32_t WorldSerializerJSONVersion = 1;
 #endif
 
+			//! Reads \a len bytes from \a s into \a dst with a trailing NUL terminator without calling data().
+			//! Validates remaining stream bounds when \a s exposes bytes() and fails if reading truncates.
+			//! \tparam InlineCap Embedded character capacity of \a dst.
+			//! \param s Source serializer.
+			//! \param len Byte length to load from \a s.
+			//! \param dst Scratch buffer reused across string loads.
+			//! \param[out] outView Receives the loaded view inside \a dst on success.
+			//! \return True when \a len bytes were read cleanly within bounds.
+			template <uint32_t InlineCap>
+			static bool read_serialized_string(
+					ser::serializer& s, uint32_t len, cnt::darray_ext<char, InlineCap>& dst, util::str_view& outView) {
+				constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
+				const auto pos = (uint64_t)s.tell();
+				if (pos + len > MaxBytes) {
+					s.fail();
+					return false;
+				}
+				if (len > 0 && s.has_bytes()) {
+					const auto totalBytes = (uint64_t)s.bytes();
+					if (pos > totalBytes || (uint64_t)len > totalBytes - pos) {
+						s.fail();
+						return false;
+					}
+				}
+				dst.resize(len + 1);
+				if (len > 0) {
+					s.load_raw(dst.data(), len, ser::serialization_type_id::c8);
+					if (s.failed())
+						return false;
+				}
+				dst[len] = '\0';
+				outView = {dst.data(), len};
+				return true;
+			}
+
 			//! Adds an existing pair entity to m_pairLookup using record handles even if endpoints are delete-requested.
 			//! \param entity Pair entity present in m_recs.
 			void add_pair_lookup_from_record(Entity entity) {
@@ -81066,6 +81101,7 @@ namespace gaia {
 					return false;
 				}
 
+				cnt::darray_ext<char, ComponentCacheItem::MaxNameLength> symbolBuf;
 				GAIA_FOR(savedComponentCnt) {
 					Identifier savedEntityValue = IdentifierBad;
 					Identifier savedComponentValue = IdentifierBad;
@@ -81076,26 +81112,12 @@ namespace gaia {
 					if (s.failed())
 						return false;
 
-					constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
-					const auto pos = (uint64_t)s.tell();
-					if (pos + symbolLen > MaxBytes)
+					util::str_view symbol;
+					if (!read_serialized_string(s, symbolLen, symbolBuf, symbol))
 						return false;
-					if (symbolLen > 0) {
-						if (s.data() == nullptr)
-							return false;
-						if (s.has_bytes()) {
-							const auto totalBytes = (uint64_t)s.bytes();
-							if (pos > totalBytes || (uint64_t)symbolLen > totalBytes - pos)
-								return false;
-						}
-					}
-
-					const auto* pSymbol = symbolLen == 0 ? "" : (const char*)(s.data() + s.tell());
-					s.seek((uint32_t)(pos + symbolLen));
-					const util::str_view symbol(pSymbol, symbolLen);
 					const auto* pItem = comp_cache().symbol(symbol);
 					if (pItem == nullptr) {
-						GAIA_LOG_E("World snapshot component '%.*s' is not registered.", (int)symbolLen, pSymbol);
+						GAIA_LOG_E("World snapshot component '%.*s' is not registered.", (int)symbolLen, symbol.data());
 						return false;
 					}
 
@@ -81110,7 +81132,7 @@ namespace gaia {
 						GAIA_LOG_E(
 								"World snapshot component layout mismatch for '%.*s'. Register components in the same order and "
 								"with the same storage layout before loading.",
-								(int)symbolLen, pSymbol);
+								(int)symbolLen, symbol.data());
 						return false;
 					}
 				}
@@ -81879,6 +81901,7 @@ namespace gaia {
 				// Entity names
 				{
 					m_nameToEntity = {};
+					cnt::darray_ext<char, ComponentCacheItem::MaxNameLength> nameBuf;
 					uint32_t cnt = 0;
 					s.load(cnt);
 					if (s.failed() || (s.has_bytes() && (uint64_t)cnt > remainingBytes() / sizeof(Identifier)))
@@ -81937,16 +81960,9 @@ namespace gaia {
 						if (s.failed())
 							return failLoad();
 
-						constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
-						const auto pos = (uint64_t)s.tell();
-						if (pos + len > MaxBytes)
+						util::str_view entityStr;
+						if (!read_serialized_string(s, len, nameBuf, entityStr))
 							return failLoad();
-						if (len > 0 && (s.data() == nullptr || (s.has_bytes() && (uint64_t)len > remainingBytes())))
-							return failLoad();
-
-						// Get a pointer to where the string begins and seek to the end of the string
-						const char* entityStr = len == 0 ? "" : (const char*)(s.data() + s.tell());
-						s.seek((uint32_t)(pos + len));
 
 						// Make sure EntityDesc does not point anywhere right now.
 						{
@@ -81955,7 +81971,8 @@ namespace gaia {
 						}
 
 						// Name the entity using an owned string
-						name(entity, entityStr, len);
+						if (len > 0)
+							name(entity, entityStr.data(), entityStr.size());
 					}
 				}
 
@@ -81978,6 +81995,7 @@ namespace gaia {
 						pDesc->alias_len = 0;
 					}
 
+					cnt::darray_ext<char, ComponentCacheItem::MaxNameLength> aliasBuf;
 					uint32_t cnt = 0;
 					s.load(cnt);
 					if (s.failed() || (s.has_bytes() && (uint64_t)cnt > remainingBytes() / sizeof(Identifier)))
@@ -82003,20 +82021,14 @@ namespace gaia {
 						if (s.failed())
 							return failLoad();
 
-						constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
-						const auto pos = (uint64_t)s.tell();
-						if (pos + len > MaxBytes)
+						util::str_view aliasStr;
+						if (!read_serialized_string(s, len, aliasBuf, aliasStr))
 							return failLoad();
-						if (len > 0 && (s.data() == nullptr || (s.has_bytes() && (uint64_t)len > remainingBytes())))
-							return failLoad();
-
-						// Get a pointer to where the string begins and seek to the end of the string
-						const char* aliasStr = len == 0 ? "" : (const char*)(s.data() + s.tell());
-						s.seek((uint32_t)(pos + len));
 
 						pDesc->alias = nullptr;
 						pDesc->alias_len = 0;
-						alias(entity, aliasStr, len);
+						if (len > 0)
+							alias(entity, aliasStr.data(), aliasStr.size());
 					}
 				}
 
