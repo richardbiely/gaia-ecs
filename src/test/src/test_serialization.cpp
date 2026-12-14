@@ -5632,3 +5632,221 @@ TEST_CASE("Serialization - BUG-076 ser_json parser and writer strictness") {
 		CHECK_FALSE(r.skip_value());
 	}
 }
+
+namespace {
+	struct TrackedPaddedSerializedItem {
+		static inline int32_t s_live = 0;
+
+		uint32_t value = 0;
+		uint8_t pad[508]{};
+
+		TrackedPaddedSerializedItem() {
+			++s_live;
+		}
+		explicit TrackedPaddedSerializedItem(uint32_t v): value(v) {
+			++s_live;
+		}
+		TrackedPaddedSerializedItem(const TrackedPaddedSerializedItem& other): value(other.value) {
+			++s_live;
+		}
+		TrackedPaddedSerializedItem(TrackedPaddedSerializedItem&& other) noexcept: value(other.value) {
+			++s_live;
+		}
+		TrackedPaddedSerializedItem& operator=(const TrackedPaddedSerializedItem& other) {
+			value = other.value;
+			return *this;
+		}
+		TrackedPaddedSerializedItem& operator=(TrackedPaddedSerializedItem&& other) noexcept {
+			value = other.value;
+			return *this;
+		}
+		~TrackedPaddedSerializedItem() {
+			--s_live;
+		}
+
+		template <typename Serializer>
+		void save(Serializer& s) const {
+			s.save(value);
+		}
+
+		template <typename Serializer>
+		void load(Serializer& s) {
+			s.load(value);
+		}
+	};
+} // namespace
+
+TEST_CASE("Serialization - Chunk::load ctor/dtor counts and disabled entities") {
+	TrackedPaddedSerializedItem::s_live = 0;
+
+	SUBCASE("direct Chunk::load into non-empty chunk handles equal, grow, shrink, and zero counts") {
+		{
+			ecs::World srcGrow;
+			ecs::World srcShrink;
+			ecs::World dst;
+
+			(void)srcGrow.add<TrackedPaddedSerializedItem>();
+			(void)srcShrink.add<TrackedPaddedSerializedItem>();
+			(void)dst.add<TrackedPaddedSerializedItem>();
+
+			constexpr uint32_t CountLarge = 80;
+			constexpr uint32_t CountSmall = 7;
+
+			ecs::Entity srcGrowEntity = ecs::EntityBad;
+			GAIA_FOR(CountLarge) {
+				auto e = srcGrow.add();
+				srcGrow.add<TrackedPaddedSerializedItem>(e, TrackedPaddedSerializedItem(100 + i));
+				srcGrowEntity = e;
+			}
+			ecs::Entity srcShrinkEntity = ecs::EntityBad;
+			GAIA_FOR(CountSmall) {
+				auto e = srcShrink.add();
+				srcShrink.add<TrackedPaddedSerializedItem>(e, TrackedPaddedSerializedItem(200 + i));
+				srcShrinkEntity = e;
+			}
+			ecs::Entity dstEntity = ecs::EntityBad;
+			GAIA_FOR(CountLarge) {
+				auto e = dst.add();
+				dst.add<TrackedPaddedSerializedItem>(e, TrackedPaddedSerializedItem(300 + i));
+				dstEntity = e;
+			}
+
+			auto* pSrcGrowChunk = srcGrow.fetch(srcGrowEntity).pChunk;
+			auto* pSrcShrinkChunk = srcShrink.fetch(srcShrinkEntity).pChunk;
+			auto* pDstChunk = dst.fetch(dstEntity).pChunk;
+			CHECK(pSrcGrowChunk != nullptr);
+			CHECK(pSrcShrinkChunk != nullptr);
+			CHECK(pDstChunk != nullptr);
+			if (pSrcGrowChunk == nullptr || pSrcShrinkChunk == nullptr || pDstChunk == nullptr)
+				return;
+
+			CHECK(pDstChunk->size() == CountLarge);
+			CHECK(pDstChunk->size() + pSrcGrowChunk->size() > pDstChunk->capacity());
+
+			const int32_t expectedBaseLive = (int32_t)(CountLarge + CountSmall + CountLarge);
+			CHECK(TrackedPaddedSerializedItem::s_live == expectedBaseLive);
+
+			ser::bin_stream bufLarge;
+			{
+				auto s = ser::make_serializer(bufLarge);
+				pSrcGrowChunk->save(s);
+			}
+			ser::bin_stream bufSmall;
+			{
+				auto s = ser::make_serializer(bufSmall);
+				pSrcShrinkChunk->save(s);
+			}
+			ser::bin_stream bufZero;
+			{
+				auto s = ser::make_serializer(bufZero);
+				s.save((uint16_t)0);
+			}
+
+			{
+				bufLarge.seek(0);
+				auto s = ser::make_serializer(bufLarge);
+				CHECK(pDstChunk->load(s));
+				CHECK(pDstChunk->size() == CountLarge);
+				CHECK(TrackedPaddedSerializedItem::s_live == expectedBaseLive);
+			}
+
+			{
+				bufSmall.seek(0);
+				auto s = ser::make_serializer(bufSmall);
+				CHECK(pDstChunk->load(s));
+				CHECK(pDstChunk->size() == CountSmall);
+				CHECK(TrackedPaddedSerializedItem::s_live == (int32_t)(CountLarge + CountSmall + CountSmall));
+			}
+
+			{
+				bufLarge.seek(0);
+				auto s = ser::make_serializer(bufLarge);
+				CHECK(pDstChunk->load(s));
+				CHECK(pDstChunk->size() == CountLarge);
+				CHECK(TrackedPaddedSerializedItem::s_live == expectedBaseLive);
+			}
+
+			{
+				bufZero.seek(0);
+				auto s = ser::make_serializer(bufZero);
+				CHECK(pDstChunk->load(s));
+				CHECK(pDstChunk->size() == 0);
+				CHECK(pDstChunk->size_enabled() == 0);
+				CHECK(pDstChunk->size_disabled() == 0);
+				CHECK(TrackedPaddedSerializedItem::s_live == (int32_t)(CountLarge + CountSmall));
+			}
+		}
+
+		CHECK(TrackedPaddedSerializedItem::s_live == 0);
+	}
+
+	SUBCASE("World::load preserves non-trivial live count and disabled entity partitions") {
+		{
+			ser::bin_stream buf;
+			ecs::Entity e0 = ecs::EntityBad;
+			ecs::Entity e1 = ecs::EntityBad;
+			ecs::Entity e2 = ecs::EntityBad;
+			{
+				ecs::World in;
+				(void)in.add<TrackedPaddedSerializedItem>();
+				e0 = in.add();
+				e1 = in.add();
+				e2 = in.add();
+				in.add<TrackedPaddedSerializedItem>(e0, TrackedPaddedSerializedItem(11));
+				in.add<TrackedPaddedSerializedItem>(e1, TrackedPaddedSerializedItem(22));
+				in.add<TrackedPaddedSerializedItem>(e2, TrackedPaddedSerializedItem(33));
+				in.enable(e0, false);
+				in.enable(e2, false);
+				CHECK_FALSE(in.enabled(e0));
+				CHECK(in.enabled(e1));
+				CHECK_FALSE(in.enabled(e2));
+
+				in.set_serializer(buf);
+				in.save();
+			}
+			CHECK(TrackedPaddedSerializedItem::s_live == 0);
+
+			TestWorld twld;
+			(void)wld.add<TrackedPaddedSerializedItem>();
+			CHECK(wld.load(buf));
+			CHECK(TrackedPaddedSerializedItem::s_live == 3);
+			CHECK(wld.valid(e0));
+			CHECK(wld.valid(e1));
+			CHECK(wld.valid(e2));
+			CHECK_FALSE(wld.enabled(e0));
+			CHECK(wld.enabled(e1));
+			CHECK_FALSE(wld.enabled(e2));
+			CHECK(wld.get<TrackedPaddedSerializedItem>(e0).value == 11);
+			CHECK(wld.get<TrackedPaddedSerializedItem>(e1).value == 22);
+			CHECK(wld.get<TrackedPaddedSerializedItem>(e2).value == 33);
+
+			uint32_t enabledCount = 0;
+			wld.query().all<TrackedPaddedSerializedItem>().each([&](ecs::Entity e, const TrackedPaddedSerializedItem& item) {
+				CHECK(e == e1);
+				CHECK(item.value == 22);
+				++enabledCount;
+			});
+			CHECK(enabledCount == 1);
+
+			uint32_t disabledCount = 0;
+			wld.query().all<TrackedPaddedSerializedItem>().each(
+					[&](ecs::Iter& it) {
+						auto ev = it.view<ecs::Entity>();
+						GAIA_EACH(it) {
+							const auto e = ev[i];
+							CHECK((e == e0 || e == e2));
+							++disabledCount;
+						}
+					},
+					ecs::Constraints::DisabledOnly);
+			CHECK(disabledCount == 2);
+
+			wld.enable(e0, true);
+			wld.enable(e1, false);
+			CHECK(wld.enabled(e0));
+			CHECK_FALSE(wld.enabled(e1));
+			CHECK(wld.query().all<TrackedPaddedSerializedItem>().count() == 1);
+		}
+		CHECK(TrackedPaddedSerializedItem::s_live == 0);
+	}
+}

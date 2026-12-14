@@ -38767,7 +38767,9 @@ namespace gaia {
 			//! \param s serializer to read from.
 			//! \return True when the chunk payload is well-formed and loaded cleanly.
 			bool load(ser::serializer& s) {
-				uint16_t prevCount = m_header.count;
+				const uint16_t prevCount = m_header.count;
+				const uint16_t prevCountEnabled = m_header.countEnabled;
+				const uint16_t prevRowFirstEnabled = m_header.rowFirstEnabledEntity;
 				s.load(m_header.count);
 				if (s.failed()) {
 					m_header.count = prevCount;
@@ -38778,8 +38780,13 @@ namespace gaia {
 					s.fail();
 					return false;
 				}
-				if (m_header.count == 0)
+				if (m_header.count == 0) {
+					m_header.countEnabled = 0;
+					m_header.rowFirstEnabledEntity = 0;
+					if (prevCount > 0)
+						call_dtors({0, prevCount});
 					return true;
+				}
 
 				s.load(m_header.countEnabled);
 
@@ -38788,9 +38795,13 @@ namespace gaia {
 				s.load(dead);
 				s.load(lifespanCountdown);
 				if (s.failed() || m_header.countEnabled > m_header.count) {
+					m_header.count = prevCount;
+					m_header.countEnabled = prevCountEnabled;
+					m_header.rowFirstEnabledEntity = prevRowFirstEnabled;
 					s.fail();
 					return false;
 				}
+				m_header.rowFirstEnabledEntity = (uint16_t)(m_header.count - m_header.countEnabled);
 				m_header.dead = dead != 0;
 				m_header.lifespanCountdown = lifespanCountdown;
 
@@ -38802,14 +38813,21 @@ namespace gaia {
 					GAIA_FOR(cnt) {
 						Entity e;
 						s.load(e);
-						if (s.failed())
+						if (s.failed()) {
+							m_header.count = prevCount;
+							m_header.countEnabled = prevCountEnabled;
+							m_header.rowFirstEnabledEntity = prevRowFirstEnabled;
 							return false;
+						}
 						entity_view_mut()[i] = e;
 					}
 				}
 
-				// Load component data. Call constructors first as necessary.
-				call_ctors(prevCount, cnt);
+				// Load component data. Construct newly occupied slots or destroy excess ones first.
+				if (cnt > prevCount)
+					call_ctors(prevCount, cnt - prevCount);
+				else if (cnt < prevCount)
+					call_dtors({cnt, prevCount - cnt});
 				{
 					for (const auto& rec: comp_rec_view()) {
 						// Skip the component if there's no size associated with it
@@ -39680,11 +39698,17 @@ namespace gaia {
 				item.func_ctor(pSrc, 1);
 			}
 
+			//! Row range describing contiguous slots inside a chunk.
+			struct RowRange {
+				uint32_t from = 0;
+				uint32_t count = 0;
+			};
+
 			//! Invokes registered constructors for component columns at a row range.
 			//! \param entIdx First entity row to construct.
 			//! \param entCnt Number of entity rows to construct.
 			void call_ctors(uint32_t entIdx, uint32_t entCnt) {
-				if (!m_header.hasAnyCustomCtor)
+				if (!m_header.hasAnyCustomCtor || entCnt == 0)
 					return;
 
 				GAIA_PROF_SCOPE(Chunk::call_ctors);
@@ -39704,12 +39728,13 @@ namespace gaia {
 				}
 			}
 
-			//! Invokes registered destructors for all custom component instances before release.
-			void call_all_dtors() {
-				if (!m_header.hasAnyCustomDtor)
+			//! Invokes registered destructors for component columns across \a range.
+			//! \param range First row and row count to destroy.
+			void call_dtors(RowRange range) {
+				if (!m_header.hasAnyCustomDtor || range.count == 0)
 					return;
 
-				GAIA_PROF_SCOPE(Chunk::call_all_dtors);
+				GAIA_PROF_SCOPE(Chunk::call_dtors);
 
 				auto recs = comp_rec_view();
 				const auto recs_cnt = recs.size();
@@ -39722,10 +39747,18 @@ namespace gaia {
 					if (pItem == nullptr || pItem->func_dtor == nullptr)
 						continue;
 
-					auto* pSrc = (void*)comp_ptr_mut(i, 0);
-					const auto cnt = m_header.count;
-					pItem->func_dtor(pSrc, cnt);
+					auto* pSrc = (void*)comp_ptr_mut(i, range.from);
+					pItem->func_dtor(pSrc, range.count);
 				}
+			}
+
+			//! Invokes registered destructors for all custom component instances before release.
+			void call_all_dtors() {
+				if (!m_header.hasAnyCustomDtor || m_header.count == 0)
+					return;
+
+				GAIA_PROF_SCOPE(Chunk::call_all_dtors);
+				call_dtors({0, m_header.count});
 			}
 
 			//----------------------------------------------------------------------
@@ -40838,8 +40871,12 @@ namespace gaia {
 					}
 				}
 
-				if (chunkCnt > (uint32_t)m_storage.chunks.size())
-					m_storage.chunks.resize(chunkCnt, nullptr);
+				const auto prevChunkCnt = (uint32_t)m_storage.chunks.size();
+				for (uint32_t i = chunkCnt; i < prevChunkCnt; ++i) {
+					if (m_storage.chunks[i] != nullptr)
+						Chunk::free(m_storage.chunks[i]);
+				}
+				m_storage.chunks.resize(chunkCnt, nullptr);
 
 				GAIA_FOR(chunkCnt) {
 					uint32_t chunkIdx = 0;
@@ -40865,6 +40902,8 @@ namespace gaia {
 					if (!pChunk->load(s))
 						return false;
 				}
+				if (m_storage.firstFreeChunkIdx > m_storage.chunks.size())
+					m_storage.firstFreeChunkIdx = (uint32_t)m_storage.chunks.size();
 				return true;
 			}
 
@@ -41045,6 +41084,10 @@ namespace gaia {
 				// index with the current chunk's index and then do the swapping.
 				m_storage.chunks.back()->set_idx(chunkIndex);
 				core::swap_erase(m_storage.chunks, chunkIndex);
+				if (m_storage.chunks.empty())
+					m_storage.firstFreeChunkIdx = 0;
+				else if (m_storage.firstFreeChunkIdx > chunkIndex)
+					m_storage.firstFreeChunkIdx = chunkIndex;
 
 				// Delete the chunk now. Otherwise, if the chunk happened to be the last
 				// one we would end up overriding released memory.

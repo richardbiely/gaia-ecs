@@ -554,8 +554,12 @@ namespace gaia {
 					}
 				}
 
-				if (chunkCnt > (uint32_t)m_storage.chunks.size())
-					m_storage.chunks.resize(chunkCnt, nullptr);
+				const auto prevChunkCnt = (uint32_t)m_storage.chunks.size();
+				for (uint32_t i = chunkCnt; i < prevChunkCnt; ++i) {
+					if (m_storage.chunks[i] != nullptr)
+						Chunk::free(m_storage.chunks[i]);
+				}
+				m_storage.chunks.resize(chunkCnt, nullptr);
 
 				GAIA_FOR(chunkCnt) {
 					uint32_t chunkIdx = 0;
@@ -581,6 +585,8 @@ namespace gaia {
 					if (!pChunk->load(s))
 						return false;
 				}
+				if (m_storage.firstFreeChunkIdx > m_storage.chunks.size())
+					m_storage.firstFreeChunkIdx = (uint32_t)m_storage.chunks.size();
 				return true;
 			}
 
@@ -761,6 +767,10 @@ namespace gaia {
 				// index with the current chunk's index and then do the swapping.
 				m_storage.chunks.back()->set_idx(chunkIndex);
 				core::swap_erase(m_storage.chunks, chunkIndex);
+				if (m_storage.chunks.empty())
+					m_storage.firstFreeChunkIdx = 0;
+				else if (m_storage.firstFreeChunkIdx > chunkIndex)
+					m_storage.firstFreeChunkIdx = chunkIndex;
 
 				// Delete the chunk now. Otherwise, if the chunk happened to be the last
 				// one we would end up overriding released memory.
