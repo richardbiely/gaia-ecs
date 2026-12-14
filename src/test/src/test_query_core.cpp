@@ -7034,3 +7034,63 @@ TEST_CASE("Query - 9 to 12 term canonical sort preserves as_mask_0 and as_mask_1
 		run_case(false);
 	}
 }
+
+TEST_CASE("Query - deleted entity and pair endpoint terms refresh safely") {
+	auto run_case = [](bool useCached) {
+		TestWorld twld;
+
+		const auto deadTag = wld.add();
+		const auto deadRel = wld.add();
+		const auto deadTgt = wld.add();
+		const auto liveRel = wld.add();
+		const auto liveTgt = wld.add();
+		const auto liveChild = wld.add();
+		wld.as(liveChild, liveTgt);
+
+		const auto e = wld.add();
+		wld.add(e, deadTag);
+		wld.add(e, ecs::Pair(deadRel, liveTgt));
+		wld.add(e, ecs::Pair(liveRel, deadTgt));
+		wld.add(e, ecs::Pair(deadRel, deadTgt));
+
+		wld.del(deadTag);
+		wld.del(deadRel);
+		wld.del(deadTgt);
+
+		struct ExpectedAsMasks {
+			uint32_t mask0 = 0U;
+			uint32_t mask1 = 0U;
+		};
+
+		auto check_empty = [&](ecs::Entity term, ExpectedAsMasks expected) {
+			auto q = useCached ? wld.query() : wld.uquery();
+			q.all(term);
+			auto& qi = q.fetch();
+			const auto& ctxData = qi.ctx().data;
+			CHECK(ctxData.as_mask_0 == expected.mask0);
+			CHECK(ctxData.as_mask_1 == expected.mask1);
+			CHECK(q.count() == 0);
+			CHECK(q.empty());
+		};
+
+		// Pending deletion (DeleteRequested)
+		check_empty(deadTag, {0U, 0U});
+		check_empty(ecs::Pair(deadRel, liveTgt), {0U, 1U});
+		check_empty(ecs::Pair(liveRel, deadTgt), {0U, 0U});
+		check_empty(ecs::Pair(deadRel, deadTgt), {0U, 0U});
+
+		// Finalized deletion after world update
+		wld.update();
+		check_empty(deadTag, {0U, 0U});
+		check_empty(ecs::Pair(deadRel, liveTgt), {0U, 1U});
+		check_empty(ecs::Pair(liveRel, deadTgt), {0U, 0U});
+		check_empty(ecs::Pair(deadRel, deadTgt), {0U, 0U});
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}

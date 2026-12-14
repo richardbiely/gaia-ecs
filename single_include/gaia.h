@@ -44886,7 +44886,7 @@ namespace gaia {
 								term.matchKind == QueryMatchKind::Direct && id.pair() && id.id() == Is.id() && !is_wildcard(id.gen()));
 						if (!id.pair()) {
 							const auto j = (uint32_t)i;
-							const auto has_as = allowSemanticIs ? (uint32_t)is_base(*w, id) : 0U;
+							const auto has_as = allowSemanticIs && valid(*w, id) ? (uint32_t)is_base(*w, id) : 0U;
 							as_mask_0 |= (has_as << j);
 						} else {
 							const bool idIsWildcard = is_wildcard(id.id());
@@ -44896,14 +44896,14 @@ namespace gaia {
 							if (!idIsWildcard) {
 								const auto j = (uint32_t)i;
 								const auto e = pair_rel(*w, id);
-								const auto has_as = allowSemanticIs ? (uint32_t)is_base(*w, e) : 0U;
+								const auto has_as = allowSemanticIs && valid(*w, e) ? (uint32_t)is_base(*w, e) : 0U;
 								as_mask_0 |= (has_as << j);
 							}
 
 							if (!isGenWildcard) {
 								const auto j = (uint32_t)i;
 								const auto e = pair_tgt(*w, id);
-								const auto has_as = allowSemanticIs ? (uint32_t)is_base(*w, e) : 0U;
+								const auto has_as = allowSemanticIs && valid(*w, e) ? (uint32_t)is_base(*w, e) : 0U;
 								as_mask_1 |= (has_as << j);
 							}
 						}
