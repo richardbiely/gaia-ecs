@@ -17894,6 +17894,24 @@ namespace gaia {
 						}
 					}
 
+					// Compile uncompiled parallel batch queries before sync_queries() so cached callbacks
+					// (including Iter& systems that defer fetch()) are registered before freezing.
+					const auto& batchHead = items[next];
+					for (uint32_t probe = next; probe < items.size(); ++probe) {
+						const auto probeEntity = items[probe].entity;
+						if (!world.valid(probeEntity) || !world.has(probeEntity, System) ||
+								!world.enabled_hierarchy(probeEntity, ChildOf))
+							continue;
+						if (probe != next && system_schedule_batch_changed(batchHead, items[probe]))
+							break;
+
+						auto probeSs = world.acc_mut(probeEntity);
+						auto& probeSys = probeSs.smut<ecs::System_>();
+						if (!system_exec_uses_scheduler(probeSys.execType) || probeSys.query.main_thread_required())
+							break;
+						(void)probeSys.query.compile();
+					}
+
 					// Prepare only independent jobs together. No worker runs while another query is being prepared.
 					// Refresh dirty cached queries on the coordinator before freezing so parallel system callbacks
 					// that iterate compiled retained queries stay read-only across workers.

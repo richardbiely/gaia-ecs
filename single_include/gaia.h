@@ -58591,6 +58591,8 @@ namespace gaia {
 						queryInfo.ensure_matches_transient(
 								*m_entityToArchetypeMap, all_archetypes_view(), *m_entityToArchetypeMapVersions, m_varBindings,
 								m_varBindingsMask);
+						if GAIA_UNLIKELY (frozen(*m_storage.world()))
+							sync_uncached_caches(queryInfo);
 						return;
 					}
 
@@ -58599,6 +58601,17 @@ namespace gaia {
 							m_varBindings, m_varBindingsMask);
 					if (!frozen(*m_storage.world()))
 						m_storage.m_pCache->sync_archetype_cache(queryInfo);
+				}
+
+				//! Finalizes private metadata caches for uncached queries before frozen read-only execution.
+				//! \param queryInfo Query info owned directly by this QueryImpl instance.
+				void sync_uncached_caches(QueryInfo& queryInfo) {
+					if (uses_query_cache_storage())
+						return;
+					queryInfo.ensure_comp_indices();
+					queryInfo.ensure_inherited_data();
+					if (queryInfo.ctx().data.groupBy != EntityBad)
+						queryInfo.ensure_group_data(true);
 				}
 
 				//! Matches the query against a single archetype.
@@ -61490,7 +61503,8 @@ namespace gaia {
 						}
 					}
 
-					if ((plan.flags & QueryPlanFlag_Filtered) == 0 && can_use_direct_entity_seed_eval(queryInfo)) {
+					if (!cacheRange.hasSelectedGroup && (plan.flags & QueryPlanFlag_Filtered) == 0 &&
+							can_use_direct_entity_seed_eval(queryInfo)) {
 						plan.mode = QueryPlanMode::EntitySeed;
 						return plan;
 					}
@@ -66232,43 +66246,38 @@ namespace gaia {
 				if (depthOrderBarrierPrunes)
 					plan.flags |= QueryPlanFlag_BarrierCache;
 
-				const bool canDirectEntitySeed = !hasFilters && can_use_direct_entity_seed_eval(queryInfo);
-				const bool canDirectChunks = !hasSortedPayload && (!hasDepthOrderBarrier || !depthOrderBarrierPrunes);
-
-				auto setDenseRange = [&]() -> bool {
-					const auto cacheRange = selected_query_cache_range(queryInfo);
-					plan.idxFrom = cacheRange.idxFrom;
-					plan.idxTo = cacheRange.idxTo;
-					if (cacheRange.hasSelectedGroup) {
-						plan.flags |= QueryPlanFlag_Grouped;
-						plan.payloadKind = ExecPayloadKind::Grouped;
-						if (!cacheRange.valid)
-							return false;
-					}
-					return plan.idxFrom < plan.idxTo;
-				};
-
-				if ((state.canUseDirectChunkEval || state.canUseSparseChunkEval) && !canDirectEntitySeed && canDirectChunks) {
-					if (!setDenseRange()) {
+				const auto cacheRange = selected_query_cache_range(queryInfo);
+				plan.idxFrom = cacheRange.idxFrom;
+				plan.idxTo = cacheRange.idxTo;
+				if (cacheRange.hasSelectedGroup) {
+					plan.flags |= QueryPlanFlag_Grouped;
+					plan.payloadKind = ExecPayloadKind::Grouped;
+					if (!cacheRange.valid) {
 						plan.mode = QueryPlanMode::Empty;
 						plan.idxFrom = 0;
 						plan.idxTo = 0;
 						return plan;
 					}
-
-					plan.mode = state.canUseSparseChunkEval ? QueryPlanMode::SparseDense : QueryPlanMode::DirectDense;
-					return plan;
 				}
+
+				const bool canDirectEntitySeed =
+						!cacheRange.hasSelectedGroup && !hasFilters && can_use_direct_entity_seed_eval(queryInfo);
+				const bool canDirectChunks = !hasSortedPayload && (!hasDepthOrderBarrier || !depthOrderBarrierPrunes);
 
 				if (canDirectEntitySeed) {
 					plan.mode = QueryPlanMode::EntitySeed;
 					return plan;
 				}
 
-				if (!setDenseRange()) {
+				if (plan.idxFrom >= plan.idxTo) {
 					plan.mode = QueryPlanMode::Empty;
 					plan.idxFrom = 0;
 					plan.idxTo = 0;
+					return plan;
+				}
+
+				if ((state.canUseDirectChunkEval || state.canUseSparseChunkEval) && canDirectChunks) {
+					plan.mode = state.canUseSparseChunkEval ? QueryPlanMode::SparseDense : QueryPlanMode::DirectDense;
 					return plan;
 				}
 
@@ -67057,6 +67066,7 @@ namespace gaia {
 
 				auto& queryInfo = fetch();
 				match_all(queryInfo);
+				sync_uncached_caches(queryInfo);
 				const auto plan = prepare_query_plan(queryInfo, Constraints::EnabledOnly);
 
 				const auto addPrepared = [&](auto callback, const TypedQueryExecState* typedState = nullptr,
@@ -67373,7 +67383,7 @@ namespace gaia {
 			inline void QueryImpl::arr_inter(QueryInfo& queryInfo, ContainerOut& outArray, Constraints constraints) {
 				using ContainerItemType = typename ContainerOut::value_type;
 				if constexpr (!UseFilters) {
-					if (can_use_direct_entity_seed_eval(queryInfo)) {
+					if (m_groupIdSet == 0 && can_use_direct_entity_seed_eval(queryInfo)) {
 						auto& world = *queryInfo.world();
 						const auto plan = direct_entity_seed_plan(world, queryInfo);
 						if (plan.preferOrSeed) {
@@ -94008,6 +94018,24 @@ namespace gaia {
 						}
 					}
 
+					// Compile uncompiled parallel batch queries before sync_queries() so cached callbacks
+					// (including Iter& systems that defer fetch()) are registered before freezing.
+					const auto& batchHead = items[next];
+					for (uint32_t probe = next; probe < items.size(); ++probe) {
+						const auto probeEntity = items[probe].entity;
+						if (!world.valid(probeEntity) || !world.has(probeEntity, System) ||
+								!world.enabled_hierarchy(probeEntity, ChildOf))
+							continue;
+						if (probe != next && system_schedule_batch_changed(batchHead, items[probe]))
+							break;
+
+						auto probeSs = world.acc_mut(probeEntity);
+						auto& probeSys = probeSs.smut<ecs::System_>();
+						if (!system_exec_uses_scheduler(probeSys.execType) || probeSys.query.main_thread_required())
+							break;
+						(void)probeSys.query.compile();
+					}
+
 					// Prepare only independent jobs together. No worker runs while another query is being prepared.
 					// Refresh dirty cached queries on the coordinator before freezing so parallel system callbacks
 					// that iterate compiled retained queries stay read-only across workers.
@@ -95366,7 +95394,7 @@ namespace gaia {
 			void record_version(uint32_t* pVersions, uint32_t compIdx, uint32_t version) {
 				GAIA_ASSERT(compIdx < ChunkHeader::MAX_COMPONENTS);
 				m_hasEffects = true;
-				if (!m_versions.empty() && m_versions.back().pVersions == pVersions)
+				if (!m_versions.empty() && m_versions.back().pVersions == pVersions && m_versions.back().version == version)
 					m_versions.back().mask |= uint32_t(1) << compIdx;
 				else
 					m_versions.push_back({pVersions, uint32_t(1) << compIdx, version});
@@ -96028,6 +96056,7 @@ namespace gaia {
 				auto& queryInfo = query.fetch();
 				m_pQueryData = &queryInfo.ctx().data;
 				query.match_all(queryInfo);
+				query.sync_uncached_caches(queryInfo);
 				const auto plan = query.prepare_query_plan(queryInfo, desc.constraints);
 				if (plan.mode == QueryImpl::QueryPlanMode::Empty) {
 					query.m_changedWorldVersion = *query.m_worldVersion;

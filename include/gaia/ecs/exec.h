@@ -171,7 +171,8 @@ namespace gaia {
 			void record_version(uint32_t* pVersions, uint32_t compIdx, uint32_t version) {
 				GAIA_ASSERT(compIdx < ChunkHeader::MAX_COMPONENTS);
 				m_hasEffects = true;
-				if (!m_versions.empty() && m_versions.back().pVersions == pVersions)
+				if (!m_versions.empty() && m_versions.back().pVersions == pVersions &&
+						m_versions.back().version == version)
 					m_versions.back().mask |= uint32_t(1) << compIdx;
 				else
 					m_versions.push_back({pVersions, uint32_t(1) << compIdx, version});
@@ -831,6 +832,7 @@ namespace gaia {
 				auto& queryInfo = query.fetch();
 				m_pQueryData = &queryInfo.ctx().data;
 				query.match_all(queryInfo);
+				query.sync_uncached_caches(queryInfo);
 				const auto plan = query.prepare_query_plan(queryInfo, desc.constraints);
 				if (plan.mode == QueryImpl::QueryPlanMode::Empty) {
 					query.m_changedWorldVersion = *query.m_worldVersion;

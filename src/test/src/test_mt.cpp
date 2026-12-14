@@ -4766,3 +4766,275 @@ TEST_CASE("ECS - Query::compile() and systems_run() sync retained queries for pa
 	}
 	CHECK(workerSum.load(std::memory_order_relaxed) == 8U);
 }
+
+#if GAIA_SYSTEMS_ENABLED
+
+TEST_CASE("Multithreading - Concurrent parallel systems commit OnSet, sorted invalidation, and CmdBufferST") {
+	struct BatchCompA {
+		uint32_t v = 0;
+	};
+	struct BatchCompB {
+		uint32_t v = 0;
+	};
+	struct BatchSortKey {
+		int32_t key = 0;
+	};
+	struct BatchSpawnedTag {};
+
+	TestWorld twld;
+	(void)wld.add<BatchSpawnedTag>();
+
+	// Create 1 chunk for BatchCompA and 20 distinct archetypes/chunks for BatchCompB + BatchSortKey
+	// so parallel systems run concurrently with unequal batch counts.
+	const auto ea = wld.add();
+	wld.add<BatchCompA>(ea, {1U});
+
+	constexpr uint32_t GroupBCount = 20;
+	cnt::darr<ecs::Entity> bEntities;
+	for (uint32_t i = 0; i < GroupBCount; ++i) {
+		const auto uniqueTag = wld.add();
+		const auto eb = wld.add();
+		wld.add<BatchCompB>(eb, {i + 1U});
+		wld.add<BatchSortKey>(eb, {(int32_t)(GroupBCount - i)});
+		wld.add(eb, uniqueTag);
+		bEntities.push_back(eb);
+	}
+
+	uint32_t onSetACnt = 0;
+	uint32_t onSetBCnt = 0;
+	wld.observer().event(ecs::ObserverEvent::OnSet).all<BatchCompA>().on_each([&](const BatchCompA&) {
+		++onSetACnt;
+	});
+	wld.observer().event(ecs::ObserverEvent::OnSet).all<BatchCompB>().on_each([&](const BatchCompB&) {
+		++onSetBCnt;
+	});
+
+	const auto sortDesc = []([[maybe_unused]] const ecs::World& world, const void* p0, const void* p1) {
+		const auto a = static_cast<const BatchSortKey*>(p0)->key;
+		const auto b = static_cast<const BatchSortKey*>(p1)->key;
+		return (a < b) ? -1 : ((a > b) ? 1 : 0);
+	};
+	auto qSorted = wld.query().all<BatchSortKey>().sort_by<BatchSortKey>(sortDesc).compile();
+
+	// Prime the sorted cache before parallel writes mutate BatchSortKey.
+	cnt::darr<int32_t> sortedBefore;
+	qSorted.each([&](const BatchSortKey& s) {
+		sortedBefore.push_back(s.key);
+	});
+	CHECK(sortedBefore.size() == GroupBCount);
+	CHECK(sortedBefore[0] == 1);
+	CHECK(sortedBefore.back() == (int32_t)GroupBCount);
+
+	// Disjoint parallel systems in the same systems_run() batch:
+	// - sysA writes BatchCompA (1 batch) + notifies OnSet<BatchCompA>
+	// - sysB writes BatchCompB (20 batches) + notifies OnSet<BatchCompB> + emits cmd_buffer_st()
+	// - sysSort inverts BatchSortKey across 20 batches so sorted query invalidation must propagate
+	wld.system()
+			.all<BatchCompA&>()
+			.mode(ecs::QueryExecType::Parallel)
+			.on_each([](BatchCompA& a) {
+				++a.v;
+			});
+	wld.system()
+			.all<BatchCompB&>()
+			.mode(ecs::QueryExecType::Parallel)
+			.on_each([](ecs::Iter& it) {
+				auto bs = it.view_mut<BatchCompB>(0);
+				auto entities = it.view<ecs::Entity>();
+				auto& cmd = it.cmd_buffer_st();
+				GAIA_FOR(it.size()) {
+					++bs[i].v;
+					cmd.add<BatchSpawnedTag>(entities[i]);
+				}
+			});
+	wld.system()
+			.all<BatchSortKey&>()
+			.mode(ecs::QueryExecType::Parallel)
+			.on_each([](BatchSortKey& s) {
+				s.key = -s.key;
+			});
+
+	wld.systems_run();
+
+	CHECK(wld.get<BatchCompA>(ea).v == 2U);
+	CHECK(onSetACnt == 1U);
+	CHECK(onSetBCnt == GroupBCount);
+	for (uint32_t i = 0; i < GroupBCount; ++i) {
+		CHECK(wld.get<BatchCompB>(bEntities[i]).v == i + 2U);
+		CHECK(wld.has<BatchSpawnedTag>(bEntities[i]));
+	}
+
+	cnt::darr<int32_t> sortedAfter;
+	qSorted.each([&](const BatchSortKey& s) {
+		sortedAfter.push_back(s.key);
+	});
+	CHECK(sortedAfter.size() == GroupBCount);
+	CHECK(sortedAfter[0] == -(int32_t)GroupBCount);
+	CHECK(sortedAfter.back() == -1);
+}
+
+struct MtNfSeedTag {
+	GAIA_STORAGE(DontFragment);
+};
+struct MtNfSeedVal {
+	GAIA_STORAGE(DontFragment);
+	uint32_t val = 0;
+};
+
+TEST_CASE("Multithreading - Parallel EntitySeed, first-run Iter grouped systems, and uquery") {
+	struct DensePos {
+		uint32_t val = 0;
+	};
+	struct SiblingWork {
+		uint32_t val = 0;
+	};
+
+	TestWorld twld;
+
+	const auto grpA = wld.add();
+	const auto grpB = wld.add();
+	const auto grpEmpty = wld.add();
+
+	constexpr uint32_t N = 12;
+	for (uint32_t i = 0; i < N; ++i) {
+		const auto e = wld.add();
+		wld.add<DensePos>(e, {i + 1U});
+		if (i < 5U) {
+			wld.child(e, grpA);
+			wld.add<MtNfSeedTag>(e);
+			wld.add<MtNfSeedVal>(e, {10U + i});
+		} else {
+			wld.child(e, grpB);
+		}
+
+		const auto es = wld.add();
+		wld.add<SiblingWork>(es, {1U});
+	}
+
+	std::atomic_uint32_t entitySeedIterSum{0};
+	std::atomic_uint32_t entitySeedTypedCnt{0};
+	std::atomic_uint32_t firstRunGroupedIterSum{0};
+	std::atomic_uint32_t emptyGroupIterCnt{0};
+	std::atomic_uint32_t emptyGroupTypedCnt{0};
+	std::atomic_uint32_t siblingWorkCnt{0};
+
+	// Sibling parallel system runs alongside EntitySeed and grouped systems in one batch.
+	wld.system()
+			.all<SiblingWork>()
+			.mode(ecs::QueryExecType::Parallel)
+			.on_each([&](SiblingWork s) {
+				siblingWorkCnt.fetch_add(s.val, std::memory_order_relaxed);
+			});
+
+	// EntitySeed via DontFragment tag + payload on both Iter& and typed callbacks.
+	wld.system()
+			.all<MtNfSeedTag>()
+			.all<MtNfSeedVal>()
+			.mode(ecs::QueryExecType::Parallel)
+			.on_each([&](ecs::Iter& it) {
+				auto vals = it.view_any<MtNfSeedVal>(1);
+				GAIA_FOR(it.size())
+					entitySeedIterSum.fetch_add(vals[i].val, std::memory_order_relaxed);
+			});
+	wld.system()
+			.all<MtNfSeedTag>()
+			.mode(ecs::QueryExecType::Parallel)
+			.on_each([&](ecs::Entity) {
+				entitySeedTypedCnt.fetch_add(1U, std::memory_order_relaxed);
+			});
+
+	// First-run Iter& grouped system WITHOUT pre-compiling: run_system_schedule() must compile before sync_queries().
+	wld.system()
+			.all<DensePos>()
+			.group_by(ecs::ChildOf)
+			.group_id(grpA)
+			.mode(ecs::QueryExecType::Parallel)
+			.on_each([&](ecs::Iter& it) {
+				auto pos = it.view<DensePos>(0);
+				GAIA_FOR(it.size())
+					firstRunGroupedIterSum.fetch_add(pos[i].val, std::memory_order_relaxed);
+			});
+
+	// Empty selected group in both Iter& and typed parallel systems must return Empty (0 matches).
+	wld.system()
+			.all<DensePos>()
+			.group_by(ecs::ChildOf)
+			.group_id(grpEmpty)
+			.mode(ecs::QueryExecType::Parallel)
+			.on_each([&](ecs::Iter& it) {
+				emptyGroupIterCnt.fetch_add(it.size(), std::memory_order_relaxed);
+			});
+	wld.system()
+			.all<DensePos>()
+			.group_by(ecs::ChildOf)
+			.group_id(grpEmpty)
+			.mode(ecs::QueryExecType::Parallel)
+			.on_each([&](const DensePos&) {
+				emptyGroupTypedCnt.fetch_add(1U, std::memory_order_relaxed);
+			});
+
+	wld.systems_run();
+
+	// 10 + 11 + 12 + 13 + 14 = 60; 1 + 2 + 3 + 4 + 5 = 15
+	CHECK(siblingWorkCnt.load(std::memory_order_relaxed) == N);
+	CHECK(entitySeedIterSum.load(std::memory_order_relaxed) == 60U);
+	CHECK(entitySeedTypedCnt.load(std::memory_order_relaxed) == 5U);
+	CHECK(firstRunGroupedIterSum.load(std::memory_order_relaxed) == 15U);
+	CHECK(emptyGroupIterCnt.load(std::memory_order_relaxed) == 0U);
+	CHECK(emptyGroupTypedCnt.load(std::memory_order_relaxed) == 0U);
+
+	// Uncached grouped query via .job() and inside frozen ExecScope via .each() / .count().
+	auto uGroupedIter = wld.uquery().all<DensePos>().group_by(ecs::ChildOf).group_id(grpA);
+	auto uGroupedTyped = wld.uquery().all<DensePos>().group_by(ecs::ChildOf).group_id(grpA);
+	auto uGroupedEmpty = wld.uquery().all<DensePos>().group_by(ecs::ChildOf).group_id(grpEmpty);
+
+	std::atomic_uint32_t uJobSum{0};
+	auto jh = uGroupedTyped.job([&](const DensePos& p) {
+		uJobSum.fetch_add(p.val, std::memory_order_relaxed);
+	});
+	jh.submit();
+	jh.wait();
+	jh.del();
+	CHECK(uJobSum.load(std::memory_order_relaxed) == 15U);
+
+	std::atomic_uint32_t uFrozenIterSum{0};
+	std::atomic_uint32_t uFrozenEmptyCnt{0};
+	{
+		ecs::ExecScope scope(wld);
+		uGroupedIter.each([&](ecs::Iter& it) {
+			auto pos = it.view<DensePos>(0);
+			GAIA_FOR(it.size())
+				uFrozenIterSum.fetch_add(pos[i].val, std::memory_order_relaxed);
+		});
+		uFrozenEmptyCnt.store(uGroupedEmpty.count(), std::memory_order_relaxed);
+		CHECK(scope.commit());
+	}
+	CHECK(uFrozenIterSum.load(std::memory_order_relaxed) == 15U);
+	CHECK(uFrozenEmptyCnt.load(std::memory_order_relaxed) == 0U);
+
+	// arr() on a grouped query respects selected group.
+	cnt::darray<ecs::Entity> arrA;
+	uGroupedTyped.arr(arrA);
+	CHECK(arrA.size() == 5U);
+}
+
+TEST_CASE("Multithreading - WorkerExecCtx::record_version does not coalesce distinct versions") {
+	TestWorld twld;
+	uint32_t versions[4]{0U, 0U, 0U, 0U};
+
+	{
+		ecs::ExecScope scope(wld);
+		auto& worker = scope.pool().worker(0);
+		worker.record_version(versions, 0U, 11U);
+		worker.record_version(versions, 1U, 22U);
+		worker.record_version(versions, 2U, 22U);
+		CHECK(scope.commit());
+	}
+
+	CHECK(versions[0] == 0U);
+	CHECK(versions[1] == 11U);
+	CHECK(versions[2] == 22U);
+	CHECK(versions[3] == 22U);
+}
+
+#endif

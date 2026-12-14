@@ -1168,6 +1168,8 @@ namespace gaia {
 						queryInfo.ensure_matches_transient(
 								*m_entityToArchetypeMap, all_archetypes_view(), *m_entityToArchetypeMapVersions, m_varBindings,
 								m_varBindingsMask);
+						if GAIA_UNLIKELY (frozen(*m_storage.world()))
+							sync_uncached_caches(queryInfo);
 						return;
 					}
 
@@ -1176,6 +1178,17 @@ namespace gaia {
 							m_varBindings, m_varBindingsMask);
 					if (!frozen(*m_storage.world()))
 						m_storage.m_pCache->sync_archetype_cache(queryInfo);
+				}
+
+				//! Finalizes private metadata caches for uncached queries before frozen read-only execution.
+				//! \param queryInfo Query info owned directly by this QueryImpl instance.
+				void sync_uncached_caches(QueryInfo& queryInfo) {
+					if (uses_query_cache_storage())
+						return;
+					queryInfo.ensure_comp_indices();
+					queryInfo.ensure_inherited_data();
+					if (queryInfo.ctx().data.groupBy != EntityBad)
+						queryInfo.ensure_group_data(true);
 				}
 
 				//! Matches the query against a single archetype.
@@ -4069,7 +4082,8 @@ namespace gaia {
 						}
 					}
 
-					if ((plan.flags & QueryPlanFlag_Filtered) == 0 && can_use_direct_entity_seed_eval(queryInfo)) {
+					if (!cacheRange.hasSelectedGroup && (plan.flags & QueryPlanFlag_Filtered) == 0 &&
+							can_use_direct_entity_seed_eval(queryInfo)) {
 						plan.mode = QueryPlanMode::EntitySeed;
 						return plan;
 					}

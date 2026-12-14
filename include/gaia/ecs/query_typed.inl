@@ -941,43 +941,38 @@ namespace gaia {
 				if (depthOrderBarrierPrunes)
 					plan.flags |= QueryPlanFlag_BarrierCache;
 
-				const bool canDirectEntitySeed = !hasFilters && can_use_direct_entity_seed_eval(queryInfo);
-				const bool canDirectChunks = !hasSortedPayload && (!hasDepthOrderBarrier || !depthOrderBarrierPrunes);
-
-				auto setDenseRange = [&]() -> bool {
-					const auto cacheRange = selected_query_cache_range(queryInfo);
-					plan.idxFrom = cacheRange.idxFrom;
-					plan.idxTo = cacheRange.idxTo;
-					if (cacheRange.hasSelectedGroup) {
-						plan.flags |= QueryPlanFlag_Grouped;
-						plan.payloadKind = ExecPayloadKind::Grouped;
-						if (!cacheRange.valid)
-							return false;
-					}
-					return plan.idxFrom < plan.idxTo;
-				};
-
-				if ((state.canUseDirectChunkEval || state.canUseSparseChunkEval) && !canDirectEntitySeed && canDirectChunks) {
-					if (!setDenseRange()) {
+				const auto cacheRange = selected_query_cache_range(queryInfo);
+				plan.idxFrom = cacheRange.idxFrom;
+				plan.idxTo = cacheRange.idxTo;
+				if (cacheRange.hasSelectedGroup) {
+					plan.flags |= QueryPlanFlag_Grouped;
+					plan.payloadKind = ExecPayloadKind::Grouped;
+					if (!cacheRange.valid) {
 						plan.mode = QueryPlanMode::Empty;
 						plan.idxFrom = 0;
 						plan.idxTo = 0;
 						return plan;
 					}
-
-					plan.mode = state.canUseSparseChunkEval ? QueryPlanMode::SparseDense : QueryPlanMode::DirectDense;
-					return plan;
 				}
+
+				const bool canDirectEntitySeed =
+						!cacheRange.hasSelectedGroup && !hasFilters && can_use_direct_entity_seed_eval(queryInfo);
+				const bool canDirectChunks = !hasSortedPayload && (!hasDepthOrderBarrier || !depthOrderBarrierPrunes);
 
 				if (canDirectEntitySeed) {
 					plan.mode = QueryPlanMode::EntitySeed;
 					return plan;
 				}
 
-				if (!setDenseRange()) {
+				if (plan.idxFrom >= plan.idxTo) {
 					plan.mode = QueryPlanMode::Empty;
 					plan.idxFrom = 0;
 					plan.idxTo = 0;
+					return plan;
+				}
+
+				if ((state.canUseDirectChunkEval || state.canUseSparseChunkEval) && canDirectChunks) {
+					plan.mode = state.canUseSparseChunkEval ? QueryPlanMode::SparseDense : QueryPlanMode::DirectDense;
 					return plan;
 				}
 
@@ -1766,6 +1761,7 @@ namespace gaia {
 
 				auto& queryInfo = fetch();
 				match_all(queryInfo);
+				sync_uncached_caches(queryInfo);
 				const auto plan = prepare_query_plan(queryInfo, Constraints::EnabledOnly);
 
 				const auto addPrepared = [&](auto callback, const TypedQueryExecState* typedState = nullptr,
@@ -2082,7 +2078,7 @@ namespace gaia {
 			inline void QueryImpl::arr_inter(QueryInfo& queryInfo, ContainerOut& outArray, Constraints constraints) {
 				using ContainerItemType = typename ContainerOut::value_type;
 				if constexpr (!UseFilters) {
-					if (can_use_direct_entity_seed_eval(queryInfo)) {
+					if (m_groupIdSet == 0 && can_use_direct_entity_seed_eval(queryInfo)) {
 						auto& world = *queryInfo.world();
 						const auto plan = direct_entity_seed_plan(world, queryInfo);
 						if (plan.preferOrSeed) {
