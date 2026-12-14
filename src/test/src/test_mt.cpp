@@ -2567,6 +2567,132 @@ TEST_CASE("Multithreading - Systems") {
 	}
 }
 
+TEST_CASE("Multithreading - System_ move copy relocation and unsubmitted job_handle") {
+	static_assert(std::is_copy_constructible_v<ecs::System_>);
+	static_assert(std::is_copy_assignable_v<ecs::System_>);
+	static_assert(std::is_move_constructible_v<ecs::System_>);
+	static_assert(std::is_move_assignable_v<ecs::System_>);
+
+	struct RelocTag {};
+	struct Payload {
+		uint32_t value = 0;
+	};
+
+	auto& tp = mt::ThreadPool::get();
+
+	// Part 1: relocating systems via swap-erase, enable/disable swap, and chunk migration
+	// after job_handle() has been acquired must not UAF `this` or double-delete jobHandle.
+	{
+		TestWorld twld;
+
+		const auto target = wld.add();
+		wld.add<Payload>(target, {1U});
+
+		uint32_t ran1 = 0;
+		uint32_t ran2 = 0;
+		uint32_t ran3 = 0;
+		uint32_t ran4 = 0;
+
+		auto sys1 = wld.system().name("reloc1").all<Payload>().on_each([&](Payload) {
+			++ran1;
+		});
+		auto sys2 = wld.system().name("reloc2").all<Payload>().on_each([&](Payload) {
+			++ran2;
+		});
+		auto sys3 = wld.system().name("reloc3").all<Payload>().on_each([&](Payload) {
+			++ran3;
+		});
+		auto sys4 = wld.system().name("reloc4").all<Payload>().on_each([&](Payload) {
+			++ran4;
+		});
+
+		auto h2 = sys2.job_handle();
+		auto h3 = sys3.job_handle();
+		auto h4 = sys4.job_handle();
+
+		// Swap-erase relocates sys4 into sys1's row inside the same chunk.
+		wld.del(sys1.entity());
+		// Disable/enable swaps rows inside the chunk via swap_chunk_entities().
+		wld.enable(sys3.entity(), false);
+		wld.enable(sys3.entity(), true);
+		// Adding a tag moves sys2 across chunks via move_foreign_entity_data().
+		wld.add<RelocTag>(sys2.entity());
+
+		// Copying a system entity leaves the copy with JobNull so destroying it does not free h2.
+		const auto sys2Copy = wld.copy(sys2.entity());
+		wld.del(sys2Copy);
+
+		tp.dep(h2, h3);
+		tp.dep(h3, h4);
+		tp.submit(h4);
+		tp.submit(h3);
+		tp.submit(h2);
+		tp.wait(h4);
+
+		CHECK(ran1 == 0U);
+		CHECK(ran2 == 1U);
+		CHECK(ran3 == 1U);
+		CHECK(ran4 == 1U);
+	}
+
+	// Part 2: direct System_ copy/move semantics clear/transfer jobHandle safely.
+	{
+		TestWorld twld;
+		const auto target = wld.add();
+		wld.add<Payload>(target, {1U});
+
+		uint32_t directRuns = 0;
+		auto sys = wld.system().all<Payload>().on_each([&](Payload) {
+			++directRuns;
+		});
+		const auto handle = sys.job_handle();
+
+		ecs::System_& liveSys = wld.acc_mut(sys.entity()).smut<ecs::System_>();
+		{
+			ecs::System_ copied(liveSys);
+			CHECK(copied.jobHandle == (mt::JobHandle)mt::JobNull_t{});
+			ecs::System_ assigned;
+			assigned = liveSys;
+			CHECK(assigned.jobHandle == (mt::JobHandle)mt::JobNull_t{});
+			// Intentional self-assignment coverage.
+			ecs::System_& selfRef = assigned;
+			assigned = selfRef;
+		}
+		CHECK(liveSys.jobHandle == handle);
+
+		tp.submit(handle);
+		tp.wait(handle);
+		CHECK(directRuns == 1U);
+	}
+
+	// Part 3: job_handle() acquired and never submitted (or reset via reset_state) tears down cleanly
+	// in both explicit wld.del() and World::~World() -> systems_done() / ~System_().
+	{
+		TestWorld twld;
+		const auto target = wld.add();
+		wld.add<Payload>(target, {1U});
+
+		uint32_t resetRuns = 0;
+		auto sysUnsubDel = wld.system().all<Payload>().on_each([](Payload) {});
+		auto sysUnsubTeardown = wld.system().all<Payload>().on_each([](Payload) {});
+		auto sysReset = wld.system().all<Payload>().on_each([&](Payload) {
+			++resetRuns;
+		});
+
+		(void)sysUnsubDel.job_handle();
+		(void)sysUnsubTeardown.job_handle();
+		const auto hReset = sysReset.job_handle();
+
+		tp.submit(hReset);
+		tp.wait(hReset);
+		CHECK(resetRuns == 1U);
+		tp.reset_state(hReset);
+
+		wld.del(sysUnsubDel.entity());
+		// sysUnsubTeardown and sysReset stay alive until twld teardown (systems_done + chunk dtor).
+	}
+}
+
 #endif
 
 TEST_CASE("Multithreading - Reset handles missing TLS worker context") {

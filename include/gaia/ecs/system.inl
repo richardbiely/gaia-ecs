@@ -34,18 +34,61 @@ namespace gaia {
 
 			System_() = default;
 
+			System_(const System_& other):
+					entity(other.entity), query(other.query), execType(other.execType), jobHandle(mt::JobNull) {}
+
+			System_& operator=(const System_& other) {
+				if (this == &other)
+					return *this;
+
+				reset_job_handle();
+				entity = other.entity;
+				query = other.query;
+				execType = other.execType;
+				return *this;
+			}
+
+			System_(System_&& other) noexcept(std::is_nothrow_move_constructible_v<Query>):
+					entity(other.entity), query(GAIA_MOV(other.query)), execType(other.execType),
+					jobHandle(other.jobHandle) {
+				other.entity = EntityBad;
+				other.execType = QueryExecType::Default;
+				other.jobHandle = mt::JobNull;
+			}
+
+			System_& operator=(System_&& other) noexcept(std::is_nothrow_move_assignable_v<Query>) {
+				if (this == &other)
+					return *this;
+
+				reset_job_handle();
+				entity = other.entity;
+				query = GAIA_MOV(other.query);
+				execType = other.execType;
+				jobHandle = other.jobHandle;
+				other.entity = EntityBad;
+				other.execType = QueryExecType::Default;
+				other.jobHandle = mt::JobNull;
+				return *this;
+			}
+
 			//! Waits for and releases any outstanding manual-delete query job.
 			//!
 			//! Gaia-ECS query jobs store their handle here so the system can avoid destroying the query while a worker may
 			//! still access it. The destructor blocks only when a job handle was actually created.
 			~System_() {
+				reset_job_handle();
+			}
+
+			//! Waits for and deletes any outstanding manual-delete query job owned by this system.
+			void reset_job_handle() {
 				// If the query contains a job handle we can only
 				// destroy the query once the task associated with the handle is finished.
 				if (jobHandle != (mt::JobHandle)mt::JobNull_t{}) {
 					auto& tp = mt::ThreadPool::get();
-					tp.wait(jobHandle);
+					tp.wait_if_submitted(jobHandle);
 					// Job handles created by queries are MANUAL_DELETE so delete it explicitly.
 					tp.del(jobHandle);
+					jobHandle = mt::JobNull;
 				}
 			}
 
@@ -86,9 +129,13 @@ namespace gaia {
 			//! \see exec(World&)
 			GAIA_NODISCARD mt::JobHandle job_handle(World& world) {
 				if (jobHandle == (mt::JobHandle)mt::JobNull_t{}) {
+					GAIA_ASSERT(entity != EntityBad);
 					auto& tp = mt::ThreadPool::get();
-					auto func = [this, &world]() {
-						exec(world);
+					// Resolve the current System_ location by entity id so chunk or row relocations keep execution safe.
+					auto func = [systemEntity = entity, &world]() {
+						if (!world.valid(systemEntity) || !world.has_direct(systemEntity, System))
+							return;
+						world.acc_mut(systemEntity).smut<System_>().exec(world);
 					};
 					static_assert(mt::JobFunc::stores_inline<decltype(func)>(), "System jobs must not allocate");
 

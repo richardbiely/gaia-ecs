@@ -17967,7 +17967,7 @@ namespace gaia {
 				auto& sys = ss.smut<ecs::System_>();
 				if (sys.jobHandle != (mt::JobHandle)mt::JobNull_t{}) {
 					auto& tp = mt::ThreadPool::get();
-					tp.wait(sys.jobHandle);
+					tp.wait_if_submitted(sys.jobHandle);
 				}
 			}
 
