@@ -91391,6 +91391,11 @@ namespace gaia {
 			};
 
 			auto write_sparse_component_value = [&](Entity owner, Entity component, const ComponentCacheItem& item) {
+				if (item.comp.size() == 0) {
+					writer.value_bool(true);
+					return;
+				}
+
 				const auto* pStore = sparse_component_store_erased(component);
 				const auto* pData = pStore != nullptr ? (const uint8_t*)pStore->func_get(pStore->pStore, owner) : nullptr;
 				GAIA_ASSERT(pData != nullptr);
@@ -91554,17 +91559,21 @@ namespace gaia {
 									const auto sparseIt = nonFragmentingSparseByOwner.find(EntityLookupKey(entity));
 									if (sparseIt != nonFragmentingSparseByOwner.end()) {
 										for (auto component: sparseIt->second) {
+											// Non-exclusive Sparse + DontFragment pairs also live on the entity's archetype; avoid
+											// duplicates.
+											if (pArchetype->has(component))
+												continue;
+
 											const auto* pItem =
 													component.pair() ? comp_cache().find_pair_payload(component) : comp_cache().find(component);
-											GAIA_ASSERT(pItem != nullptr);
-											if (pItem == nullptr || !write_component_key(component, pItem)) {
+											if (!write_component_key(component, pItem)) {
 												writer.key("<unnamed>");
 												ok = false;
 											}
-											if (pItem != nullptr)
-												write_sparse_component_value(entity, component, *pItem);
+											if (pItem == nullptr || pItem->comp.size() == 0)
+												writer.value_bool(true);
 											else
-												writer.value_null();
+												write_sparse_component_value(entity, component, *pItem);
 										}
 									}
 									writer.end_object();

@@ -4902,3 +4902,50 @@ TEST_CASE("Serialization - BUG-072 Char8 scalar and typed runtime field size bou
 		CHECK_FALSE(ok);
 	}
 }
+
+TEST_CASE("Serialization - BUG-073 empty DontFragment tags and non-exclusive sparse DontFragment pairs") {
+	SUBCASE("runtime empty DontFragment tag serializes cleanly as true") {
+		ecs::World w;
+		ecs::ComponentDesc tagDesc{};
+		tagDesc.name = util::str_view("Bug073_Empty_DF_Tag");
+		tagDesc.size = 0;
+		tagDesc.alig = 1;
+		tagDesc.storageType = ecs::DataStorageType::Sparse;
+		const auto& tagItem = w.add(tagDesc);
+		w.add(tagItem.entity, ecs::DontFragment);
+
+		const auto e = w.add();
+		w.name(e, "tagged");
+		w.add(e, tagItem.entity);
+
+		const auto bareDfTag = w.add();
+		w.name(bareDfTag, "Bug073_Bare_DF_Tag");
+		w.add(bareDfTag, ecs::DontFragment);
+		w.add(e, bareDfTag);
+
+		ser::ser_json writer;
+		CHECK(w.save_json(writer, ser::JsonSaveFlags::RawFallback));
+		CHECK(writer.str().find("\"Bug073_Empty_DF_Tag\":true") != BadIndex);
+		CHECK(writer.str().find("\"Bug073_Bare_DF_Tag\":true") != BadIndex);
+	}
+
+	SUBCASE("non-exclusive Sparse + DontFragment pair is emitted only once") {
+		ecs::World w;
+		const auto rel = w.add<PositionSparse>().entity;
+		w.add(rel, ecs::DontFragment);
+		const auto tgt = w.add();
+		w.name(tgt, "Bug073Tgt");
+		const auto owner = w.add();
+		w.name(owner, "Bug073Owner");
+		w.add<PositionSparse>(owner, ecs::Pair(rel, tgt), {1.0f, 2.0f, 3.0f});
+
+		ser::ser_json writer;
+		CHECK(w.save_json(writer, ser::JsonSaveFlags::RawFallback));
+		const auto& json = writer.str();
+		constexpr util::str_view needle("\"(PositionSparse,Bug073Tgt)\":");
+		const auto first = json.find(needle);
+		CHECK(first != BadIndex);
+		if (first != BadIndex)
+			CHECK(json.find(needle, first + 1U) == BadIndex);
+	}
+}
