@@ -5306,3 +5306,15 @@ TEST_CASE("Range constructors accept Gaia reverse iterators") {
 	CHECK(s[0].id == 3);
 	CHECK(se[0].id == 3);
 }
+
+TEST_CASE("Built-in array conversions select distinct container families") {
+	const int a[] = {2, 3};
+	CHECK(cnt::to_array(a)[1] == 3);
+	CHECK(cnt::to_sarray(a).size() == 2);
+	CHECK(cnt::to_darray_ext(a)[0] == 2);
+	CHECK(cnt::to_sringbuffer(a).size() == 2);
+	const PagedSoAItem rows[] = {{1, 2}, {3, 4}};
+	CHECK(cnt::to_array_soa(rows).size() == 2);
+	CHECK(cnt::to_sarray_soa(rows).size() == 2);
+	CHECK(cnt::to_darray_ext_soa(rows).size() == 2);
+}

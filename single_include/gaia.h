@@ -8115,15 +8115,6 @@ namespace gaia {
 			}
 		};
 
-		//! \cond INTERNAL
-		namespace detail {
-			template <typename T, uint32_t N, uint32_t... I>
-			constexpr sarr<std::remove_cv_t<T>, N> to_array_impl(T (&a)[N], std::index_sequence<I...> /*no_name*/) {
-				return {{a[I]...}};
-			}
-		} // namespace detail
-		//! \endcond
-
 		//! Converts a built-in array to a fixed-size Gaia-ECS array.
 		//! \tparam T Element type.
 		//! \tparam N Number of elements in the source array.
@@ -8131,7 +8122,7 @@ namespace gaia {
 		//! \return Converted Gaia-ECS container.
 		template <typename T, uint32_t N>
 		constexpr sarr<std::remove_cv_t<T>, N> to_array(T (&a)[N]) {
-			return detail::to_array_impl(a, std::make_index_sequence<N>{});
+			return sarr<std::remove_cv_t<T>, N>(a, a + N);
 		}
 
 		//! Deduces the fixed-size container element type and extent.
@@ -8970,23 +8961,14 @@ namespace gaia {
 			}
 		};
 
-		//! \cond INTERNAL
-		namespace detail {
-			template <typename T, uint32_t N, uint32_t... I>
-			darr_ext<std::remove_cv_t<T>, N> to_sarray_impl(T (&a)[N], std::index_sequence<I...> /*no_name*/) {
-				return {{a[I]...}};
-			}
-		} // namespace detail
-		//! \endcond
-
 		//! Converts a built-in array to a Gaia-ECS array.
 		//! \tparam T Element type.
 		//! \tparam N Number of elements in the source array.
 		//! \param a Built-in array to convert.
 		//! \return Converted Gaia-ECS container.
 		template <typename T, uint32_t N>
-		darr_ext<std::remove_cv_t<T>, N> to_sarray(T (&a)[N]) {
-			return detail::to_sarray_impl(a, std::make_index_sequence<N>{});
+		darr_ext<std::remove_cv_t<T>, N> to_darray_ext(T (&a)[N]) {
+			return darr_ext<std::remove_cv_t<T>, N>(a, a + N);
 		}
 
 	} // namespace cnt
@@ -12187,23 +12169,14 @@ namespace gaia {
 			}
 		};
 
-		//! \cond INTERNAL
-		namespace detail {
-			template <typename T, uint32_t N, uint32_t... I>
-			darr_ext_soa<std::remove_cv_t<T>, N> to_sarray_impl(T (&a)[N], std::index_sequence<I...> /*no_name*/) {
-				return {{a[I]...}};
-			}
-		} // namespace detail
-		//! \endcond
-
 		//! Converts a built-in array to a Gaia-ECS array.
 		//! \tparam T Element type.
 		//! \tparam N Number of elements in the source array.
 		//! \param a Built-in array to convert.
 		//! \return Converted Gaia-ECS container.
 		template <typename T, uint32_t N>
-		darr_ext_soa<std::remove_cv_t<T>, N> to_sarray(T (&a)[N]) {
-			return detail::to_sarray_impl(a, std::make_index_sequence<N>{});
+		darr_ext_soa<std::remove_cv_t<T>, N> to_darray_ext_soa(T (&a)[N]) {
+			return darr_ext_soa<std::remove_cv_t<T>, N>(a, a + N);
 		}
 
 	} // namespace cnt
@@ -20833,15 +20806,6 @@ namespace gaia {
 			}
 		};
 
-		//! \cond INTERNAL
-		namespace detail {
-			template <typename T, uint32_t N, uint32_t... I>
-			constexpr sarr_ext<std::remove_cv_t<T>, N> to_sarray_impl(T (&a)[N], std::index_sequence<I...> /*no_name*/) {
-				return {{a[I]...}};
-			}
-		} // namespace detail
-		//! \endcond
-
 		//! Converts a built-in array to a Gaia-ECS array.
 		//! \tparam T Element type.
 		//! \tparam N Number of elements in the source array.
@@ -20849,7 +20813,7 @@ namespace gaia {
 		//! \return Converted Gaia-ECS container.
 		template <typename T, uint32_t N>
 		constexpr sarr_ext<std::remove_cv_t<T>, N> to_sarray(T (&a)[N]) {
-			return detail::to_sarray_impl(a, std::make_index_sequence<N>{});
+			return sarr_ext<std::remove_cv_t<T>, N>(a, a + N);
 		}
 
 	} // namespace cnt
@@ -21593,23 +21557,14 @@ namespace gaia {
 			}
 		};
 
-		//! \cond INTERNAL
-		namespace detail {
-			template <typename T, uint32_t N, uint32_t... I>
-			constexpr sarr_ext_soa<std::remove_cv_t<T>, N> to_sarray_impl(T (&a)[N], std::index_sequence<I...> /*no_name*/) {
-				return {{a[I]...}};
-			}
-		} // namespace detail
-		//! \endcond
-
 		//! Converts a built-in array to a Gaia-ECS array.
 		//! \tparam T Element type.
 		//! \tparam N Number of elements in the source array.
 		//! \param a Built-in array to convert.
 		//! \return Converted Gaia-ECS container.
 		template <typename T, uint32_t N>
-		constexpr sarr_ext_soa<std::remove_cv_t<T>, N> to_sarray(T (&a)[N]) {
-			return detail::to_sarray_impl(a, std::make_index_sequence<N>{});
+		constexpr sarr_ext_soa<std::remove_cv_t<T>, N> to_sarray_soa(T (&a)[N]) {
+			return sarr_ext_soa<std::remove_cv_t<T>, N>(a, a + N);
 		}
 
 	} // namespace cnt
@@ -22156,23 +22111,14 @@ namespace gaia {
 			}
 		};
 
-		//! \cond INTERNAL
-		namespace detail {
-			template <typename T, uint32_t N, uint32_t... I>
-			sarr_soa<std::remove_cv_t<T>, N> to_array_impl(T (&a)[N], std::index_sequence<I...> /*no_name*/) {
-				return {{a[I]...}};
-			}
-		} // namespace detail
-		//! \endcond
-
 		//! Converts a built-in array to a fixed-size Gaia-ECS array.
 		//! \tparam T Element type.
 		//! \tparam N Number of elements in the source array.
 		//! \param a Built-in array to convert.
 		//! \return Converted Gaia-ECS container.
 		template <typename T, uint32_t N>
-		sarr_soa<std::remove_cv_t<T>, N> to_array(T (&a)[N]) {
-			return detail::to_array_impl(a, std::make_index_sequence<N>{});
+		sarr_soa<std::remove_cv_t<T>, N> to_array_soa(T (&a)[N]) {
+			return sarr_soa<std::remove_cv_t<T>, N>(a, a + N);
 		}
 
 		//! Deduces the fixed-size container element type and extent.
@@ -24594,16 +24540,6 @@ namespace gaia {
 			}
 		};
 
-		//! \cond INTERNAL
-		namespace detail {
-			template <typename T, uint32_t N, uint32_t... I>
-			constexpr sringbuffer<std::remove_cv_t<T>, N>
-			to_sringbuffer_impl(T (&a)[N], std::index_sequence<I...> /*no_name*/) {
-				return {{a[I]...}};
-			}
-		} // namespace detail
-		//! \endcond
-
 		//! Creates a ring buffer containing every element of a built-in array.
 		//! \tparam T Array element type.
 		//! \tparam N Array extent and resulting ring-buffer capacity.
@@ -24611,7 +24547,7 @@ namespace gaia {
 		//! \return Ring buffer containing the array elements in order.
 		template <typename T, uint32_t N>
 		constexpr sringbuffer<std::remove_cv_t<T>, N> to_sringbuffer(T (&a)[N]) {
-			return detail::to_sringbuffer_impl(a, std::make_index_sequence<N>{});
+			return sringbuffer<std::remove_cv_t<T>, N>(a, a + N);
 		}
 
 		//! Deduces ring-buffer element type and capacity from constructor arguments.

@@ -525,23 +525,14 @@ namespace gaia {
 			}
 		};
 
-		//! \cond INTERNAL
-		namespace detail {
-			template <typename T, uint32_t N, uint32_t... I>
-			sarr_soa<std::remove_cv_t<T>, N> to_array_impl(T (&a)[N], std::index_sequence<I...> /*no_name*/) {
-				return {{a[I]...}};
-			}
-		} // namespace detail
-		//! \endcond
-
 		//! Converts a built-in array to a fixed-size Gaia-ECS array.
 		//! \tparam T Element type.
 		//! \tparam N Number of elements in the source array.
 		//! \param a Built-in array to convert.
 		//! \return Converted Gaia-ECS container.
 		template <typename T, uint32_t N>
-		sarr_soa<std::remove_cv_t<T>, N> to_array(T (&a)[N]) {
-			return detail::to_array_impl(a, std::make_index_sequence<N>{});
+		sarr_soa<std::remove_cv_t<T>, N> to_array_soa(T (&a)[N]) {
+			return sarr_soa<std::remove_cv_t<T>, N>(a, a + N);
 		}
 
 		//! Deduces the fixed-size container element type and extent.

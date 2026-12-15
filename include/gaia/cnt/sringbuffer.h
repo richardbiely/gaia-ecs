@@ -491,16 +491,6 @@ namespace gaia {
 			}
 		};
 
-		//! \cond INTERNAL
-		namespace detail {
-			template <typename T, uint32_t N, uint32_t... I>
-			constexpr sringbuffer<std::remove_cv_t<T>, N>
-			to_sringbuffer_impl(T (&a)[N], std::index_sequence<I...> /*no_name*/) {
-				return {{a[I]...}};
-			}
-		} // namespace detail
-		//! \endcond
-
 		//! Creates a ring buffer containing every element of a built-in array.
 		//! \tparam T Array element type.
 		//! \tparam N Array extent and resulting ring-buffer capacity.
@@ -508,7 +498,7 @@ namespace gaia {
 		//! \return Ring buffer containing the array elements in order.
 		template <typename T, uint32_t N>
 		constexpr sringbuffer<std::remove_cv_t<T>, N> to_sringbuffer(T (&a)[N]) {
-			return detail::to_sringbuffer_impl(a, std::make_index_sequence<N>{});
+			return sringbuffer<std::remove_cv_t<T>, N>(a, a + N);
 		}
 
 		//! Deduces ring-buffer element type and capacity from constructor arguments.

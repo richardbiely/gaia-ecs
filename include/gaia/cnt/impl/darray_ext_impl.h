@@ -689,23 +689,14 @@ namespace gaia {
 			}
 		};
 
-		//! \cond INTERNAL
-		namespace detail {
-			template <typename T, uint32_t N, uint32_t... I>
-			darr_ext<std::remove_cv_t<T>, N> to_sarray_impl(T (&a)[N], std::index_sequence<I...> /*no_name*/) {
-				return {{a[I]...}};
-			}
-		} // namespace detail
-		//! \endcond
-
 		//! Converts a built-in array to a Gaia-ECS array.
 		//! \tparam T Element type.
 		//! \tparam N Number of elements in the source array.
 		//! \param a Built-in array to convert.
 		//! \return Converted Gaia-ECS container.
 		template <typename T, uint32_t N>
-		darr_ext<std::remove_cv_t<T>, N> to_sarray(T (&a)[N]) {
-			return detail::to_sarray_impl(a, std::make_index_sequence<N>{});
+		darr_ext<std::remove_cv_t<T>, N> to_darray_ext(T (&a)[N]) {
+			return darr_ext<std::remove_cv_t<T>, N>(a, a + N);
 		}
 
 	} // namespace cnt
