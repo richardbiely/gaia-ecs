@@ -14070,7 +14070,10 @@ namespace gaia {
 						m_archetypeRowsToDel.push_back(entity);
 				}
 
-				for (auto* pChunk: archetype.chunks()) {
+				// Drain from the back because remove_chunk() swap-erases from archetype.chunks().
+				auto& chunks = archetype.chunks();
+				while (!chunks.empty()) {
+					auto* pChunk = chunks.back();
 					validate_chunk(pChunk);
 
 					// The rows go with the chunk. Their records wait in m_reqEntitiesToDel.

@@ -1186,6 +1186,36 @@ TEST_CASE("Entity bulk deletion - frees records and recycles ids") {
 	CHECK_FALSE(wld.has<Position>(fresh));
 }
 
+TEST_CASE("Entity bulk deletion - multi-chunk archetype") {
+	struct BulkDeletePayload {
+		uint64_t data[16];
+	};
+
+	TestWorld twld;
+
+	const auto tag = wld.add();
+	wld.add(tag, ecs::Pair(ecs::OnDelete, ecs::Delete));
+	const auto proto = wld.add();
+	wld.build(proto).add(tag).add<BulkDeletePayload>().commit();
+
+	cnt::darray<ecs::Entity> entities;
+	entities.push_back(proto);
+	wld.copy_n(proto, 2047, [&](ecs::Entity e) {
+		entities.push_back(e);
+	});
+	CHECK(entities.size() == 2048);
+	CHECK(wld.fetch(proto).pArchetype->chunks().size() >= 3);
+
+	wld.del(tag);
+	twld.update();
+
+	for (auto e: entities) {
+		CHECK_FALSE(wld.valid(e));
+		CHECK_FALSE(wld.has(e));
+	}
+	CHECK_FALSE(wld.valid(tag));
+}
+
 TEST_CASE("Entity bulk deletion - names and aliases are released") {
 	TestWorld twld;
 
