@@ -5238,3 +5238,23 @@ TEST_CASE("swap_elements supports elements in the same allocation") {
 	CHECK(pair[0].value == 0);
 	CHECK(pair[1].value == 42);
 }
+
+TEST_CASE("Fast shifts stay inside the same half-open AoS and SoA range") {
+	int a[] = {0, 1, 2, 3, 4};
+	mem::shift_elements_right_fast<int>((uint8_t*)a, 5, 0, 1, 5);
+	for (int i = 1; i < 5; ++i)
+		CHECK(a[i] == i - 1);
+	mem::shift_elements_left_fast<int>((uint8_t*)a, 5, 1, UINT32_MAX, 5);
+	CHECK(a[4] == 3);
+	util::str words[] = {util::str("a"), util::str("b"), util::str("c"), util::str("d")};
+	mem::shift_elements_right_fast<util::str>((uint8_t*)words, 4, 0, 1, 4);
+	CHECK(words[1] == "a");
+	CHECK(words[2] == "b");
+	CHECK(words[3] == "c");
+	cnt::darray_soa<PagedSoAItem> items;
+	items.resize(6);
+	GAIA_FOR(6) items[i] = PagedSoAItem{i, i};
+	mem::shift_elements_right_fast<PagedSoAItem>((uint8_t*)items.data(), 5, 0, 2, items.capacity());
+	CHECK(((PagedSoAItem)items[4]).id == 2);
+	CHECK(((PagedSoAItem)items[5]).id == 5);
+}

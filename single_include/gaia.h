@@ -7137,59 +7137,15 @@ namespace gaia {
 
 				GAIA_ASSERT(idxSrc < idxDst);
 
-				if constexpr (std::is_trivially_copy_assignable_v<T> || std::is_trivially_move_assignable_v<T>) {
-					memmove((void*)&dst[idxSrc], (const void*)&dst[idxSrc + n], sizeof(T) * (idxDst - idxSrc));
-				}
-				// Move first if possible
-				else if constexpr (std::is_move_assignable_v<T>) {
-					GAIA_FOR2(idxSrc, idxDst) dst[i] = GAIA_MOV(dst[i + n]);
-				} else if constexpr (std::is_move_constructible_v<T>) {
-					GAIA_FOR2(idxSrc, idxDst) dst[i] = T(GAIA_MOV(dst[i + n]));
-				}
-				// Try to copy if moves are not possible
-				else if constexpr (std::is_copy_assignable_v<T>) {
-					GAIA_FOR2(idxSrc, idxDst) dst[i] = dst[i + n];
-				} else if constexpr (std::is_copy_constructible_v<T>) {
-					GAIA_FOR2(idxSrc, idxDst) dst[i] = T(dst[i + n]);
+				if constexpr (std::is_trivially_copyable_v<T>) {
+					memmove(dst + idxSrc, dst + idxSrc + n, sizeof(T) * (idxDst - idxSrc));
 				} else {
-					GAIA_ASSERT(false && "Not implemented");
-				}
-
-				GAIA_MSVC_WARNING_POP()
-			}
-
-			//! Shift elements at the address pointed to by \a dst to the left by \a n elements.
-			//! Supports overlapping source and destination ranges.
-			//! \tparam T Data type
-			//! \param[out] dst Destination pointer
-			//! \param idxDst Destination index
-			//! \param idxSrc Source index
-			//! \param n Offset
-			template <typename T>
-			void shift_elements_left_aos_fast(T* dst, uint32_t idxDst, uint32_t idxSrc, uint32_t n) {
-				GAIA_MSVC_WARNING_PUSH()
-				GAIA_MSVC_WARNING_DISABLE(6385)
-
-				GAIA_ASSERT(idxSrc < idxDst);
-
-				const auto max = idxDst - idxSrc - n;
-
-				if constexpr (std::is_trivially_copy_assignable_v<T> || std::is_trivially_move_assignable_v<T>) {
-					memmove((void*)&dst[idxSrc], (const void*)&dst[idxSrc + n], sizeof(T) * max);
-				}
-				// Move first if possible
-				else if constexpr (std::is_move_assignable_v<T>) {
-					GAIA_FOR(max) dst[idxSrc + i] = GAIA_MOV(dst[idxSrc + i + n]);
-				} else if constexpr (std::is_move_constructible_v<T>) {
-					GAIA_FOR(max) dst[idxSrc + i] = T(GAIA_MOV(dst[idxSrc + i + n]));
-				}
-				// Try to copy if moves are not possible
-				else if constexpr (std::is_copy_assignable_v<T>) {
-					GAIA_FOR(max) dst[idxSrc + i] = dst[idxSrc + i + n];
-				} else if constexpr (std::is_copy_constructible_v<T>) {
-					GAIA_FOR(max) dst[idxSrc + i] = T(dst[idxSrc + i + n]);
-				} else {
-					GAIA_ASSERT(false && "Not implemented");
+					GAIA_FOR2(idxSrc, idxDst) {
+						if constexpr (is_movable<T>())
+							move_element_aos(dst, dst, i, i + n);
+						else
+							copy_element_aos(dst, dst, i, i + n);
+					}
 				}
 
 				GAIA_MSVC_WARNING_POP()
@@ -7233,62 +7189,15 @@ namespace gaia {
 
 				GAIA_ASSERT(idxSrc < idxDst);
 
-				const auto max = idxDst - idxSrc;
-				const auto idx = idxDst - 1;
-
-				if constexpr (std::is_trivially_copy_assignable_v<T> || std::is_trivially_move_assignable_v<T>) {
-					memmove(dst + idxSrc + n, dst + idxSrc, sizeof(T) * max);
-				}
-				// Move first if possible
-				else if constexpr (std::is_move_assignable_v<T>) {
-					GAIA_FOR(max) dst[idx - i + n] = GAIA_MOV(dst[idx - i]);
-				} else if constexpr (std::is_move_constructible_v<T>) {
-					GAIA_FOR(max) dst[idx - i + n] = T(GAIA_MOV(dst[idx - i]));
-				}
-				// Try to copy if moves are not possible
-				else if constexpr (std::is_copy_assignable_v<T>) {
-					GAIA_FOR(max) dst[idx - i + n] = dst[idx - i];
-				} else if constexpr (std::is_copy_constructible_v<T>) {
-					GAIA_FOR(max) dst[idx - i + n] = T(dst[idx - i]);
+				if constexpr (std::is_trivially_copyable_v<T>) {
+					memmove(dst + idxSrc + n, dst + idxSrc, sizeof(T) * (idxDst - idxSrc));
 				} else {
-					GAIA_ASSERT(false && "Not implemented");
-				}
-
-				GAIA_MSVC_WARNING_POP()
-			}
-
-			//! Shift elements at the address pointed to by \a dst to the right by \a n elements.
-			//! Handles only the non-overlapping part.
-			//! \tparam T Data type
-			//! \param[out] dst Destination pointer
-			//! \param idxDst Destination index
-			//! \param idxSrc Source index
-			//! \param n Offset
-			template <typename T>
-			void shift_elements_right_aos_fast(T* dst, uint32_t idxDst, uint32_t idxSrc, uint32_t n) {
-				GAIA_MSVC_WARNING_PUSH()
-				GAIA_MSVC_WARNING_DISABLE(6385)
-
-				GAIA_ASSERT(idxSrc + n < idxDst);
-
-				const auto max = idxDst - idxSrc - n;
-
-				if constexpr (std::is_trivially_copy_assignable_v<T> || std::is_trivially_move_assignable_v<T>) {
-					memcpy(dst + idxSrc + n, dst + idxSrc, sizeof(T) * max);
-				}
-				// Move/copy from the end to avoid overwriting data
-				else if constexpr (std::is_move_assignable_v<T>) {
-					GAIA_FOR(max) dst[idxSrc + i + n] = GAIA_MOV(dst[idxSrc + i]);
-				} else if constexpr (std::is_move_constructible_v<T>) {
-					GAIA_FOR(max) dst[idxSrc + i + n] = T(GAIA_MOV(dst[idxSrc + i]));
-				}
-				// Try to copy if moves are not possible
-				else if constexpr (std::is_copy_assignable_v<T>) {
-					GAIA_FOR(max) dst[idxSrc + i + n] = dst[idxSrc + i];
-				} else if constexpr (std::is_copy_constructible_v<T>) {
-					GAIA_FOR(max) dst[idxSrc + i + n] = T(dst[idxSrc + i]);
-				} else {
-					GAIA_ASSERT(false && "Not implemented");
+					for (auto i = idxDst; i > idxSrc; --i) {
+						if constexpr (is_movable<T>())
+							move_element_aos(dst, dst, i - 1 + n, i - 1);
+						else
+							copy_element_aos(dst, dst, i - 1 + n, i - 1);
+					}
 				}
 
 				GAIA_MSVC_WARNING_POP()
@@ -7572,22 +7481,21 @@ namespace gaia {
 		//! \tparam T Data type
 		//! \tparam SOA Structure of Arrays if true. Array of Structures otherwise.
 		//! \param[out] dst Destination pointer
-		//! \param idxDst Destination index
-		//! \param idxSrc Source index
+		//! \param idxDst Exclusive end of the live range, including the shifted slots.
+		//! \param idxSrc First index of the live range.
 		//! \param n Offset
 		//! \param size Number of elements
 		template <typename T, bool SOA = mem::is_soa_layout_v<T>>
 		void shift_elements_left_fast(
 				uint8_t* dst, uint32_t idxDst, uint32_t idxSrc, uint32_t n, [[maybe_unused]] uint32_t size) {
-			GAIA_ASSERT(idxSrc <= idxDst);
-			if GAIA_UNLIKELY (idxSrc == idxDst)
+			GAIA_ASSERT(idxSrc <= idxDst && idxDst <= size);
+			if (n == 0 || idxSrc >= idxDst || n >= idxDst - idxSrc)
 				return;
 
-			if constexpr (SOA) {
-				if (idxSrc + n < idxDst)
-					detail::shift_elements_left_soa<T>(dst, idxDst - n, idxSrc, n, size);
-			} else
-				detail::shift_elements_left_aos_fast<T>((T*)dst, idxDst, idxSrc, n);
+			if constexpr (SOA)
+				detail::shift_elements_left_soa<T>(dst, idxDst - n, idxSrc, n, size);
+			else
+				detail::shift_elements_left_aos<T>((T*)dst, idxDst - n, idxSrc, n);
 		}
 
 		//! Shift elements at the address pointed to by \a dst to the right by one element.
@@ -7613,21 +7521,21 @@ namespace gaia {
 		//! \tparam T Data type
 		//! \tparam SOA Structure of Arrays if true. Array of Structures otherwise.
 		//! \param[out] dst Destination pointer
-		//! \param idxDst Destination index
-		//! \param idxSrc Source index
+		//! \param idxDst Exclusive end of the live range, including the shifted slots.
+		//! \param idxSrc First index of the live range.
 		//! \param n Offset
 		//! \param size Number of elements
 		template <typename T, bool SOA = mem::is_soa_layout_v<T>>
 		void shift_elements_right_fast(
 				uint8_t* dst, uint32_t idxDst, uint32_t idxSrc, uint32_t n, [[maybe_unused]] uint32_t size) {
-			GAIA_ASSERT(idxSrc <= idxDst);
-			if GAIA_UNLIKELY (idxSrc == idxDst)
+			GAIA_ASSERT(idxSrc <= idxDst && idxDst <= size);
+			if (n == 0 || idxSrc >= idxDst || n >= idxDst - idxSrc)
 				return;
 
 			if constexpr (SOA)
-				detail::shift_elements_right_soa<T>(dst, idxDst, idxSrc, n, size);
+				detail::shift_elements_right_soa<T>(dst, idxDst - n, idxSrc, n, size);
 			else
-				detail::shift_elements_right_aos_fast<T>((T*)dst, idxDst, idxSrc, n);
+				detail::shift_elements_right_aos<T>((T*)dst, idxDst - n, idxSrc, n);
 		}
 
 		GAIA_CLANG_WARNING_POP()
