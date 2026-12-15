@@ -525,6 +525,7 @@ namespace gaia {
 
 				// Operator ALL (used by query::all)
 				struct OpAll {
+					//! Returns true if the archetype bloom mask overlaps the query mask (possible match).
 					static bool check_mask(const QueryMask& maskArchetype, const QueryMask& maskQuery) {
 						return match_entity_mask(maskArchetype, maskQuery);
 					}
@@ -543,6 +544,7 @@ namespace gaia {
 				};
 				// Operator OR (used by query::or_)
 				struct OpOr {
+					//! Returns true if the archetype bloom mask overlaps the query mask (possible match).
 					static bool check_mask(const QueryMask& maskArchetype, const QueryMask& maskQuery) {
 						return match_entity_mask(maskArchetype, maskQuery);
 					}
@@ -565,6 +567,7 @@ namespace gaia {
 				};
 				// Operator NOT (used by query::no)
 				struct OpNo {
+					//! Returns true when the archetype bloom mask is disjoint from the query mask (definite match for NOT).
 					static bool check_mask(const QueryMask& maskArchetype, const QueryMask& maskQuery) {
 						return !match_entity_mask(maskArchetype, maskQuery);
 					}
@@ -2042,7 +2045,22 @@ namespace gaia {
 						}
 					}
 #if GAIA_USE_PARTITIONED_BLOOM_FILTER >= 0
-					else if constexpr (Style == MatchingStyle::Simple) {
+					else if constexpr (Style == MatchingStyle::Simple && std::is_same_v<OpKind, OpNo>) {
+						for (const auto* pArchetype: archetypes) {
+							if (is_archetype_marked(ctx, pArchetype))
+								continue;
+
+							if (OpNo::check_mask(pArchetype->queryMask(), ctx.queryMask)) {
+								mark_archetype_match(ctx, pArchetype);
+								continue;
+							}
+
+							if (!match_res<OpNo>(*pArchetype, ctx.idsToMatch))
+								continue;
+
+							mark_archetype_match(ctx, pArchetype);
+						}
+					} else if constexpr (Style == MatchingStyle::Simple) {
 						for (const auto* pArchetype: archetypes) {
 							if (is_archetype_marked(ctx, pArchetype))
 								continue;

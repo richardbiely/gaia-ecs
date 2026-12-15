@@ -7327,3 +7327,166 @@ TEST_CASE("Query - source-gated OR/ALL with NOT completes when archetype mask is
 		run_case(false);
 	}
 }
+
+TEST_CASE("Query - NOT queries retain entities whose tags collide in bloom mask") {
+	struct SrcTag {};
+	struct Present {};
+
+	auto run_case = [](bool useCached) {
+		TestWorld twld;
+
+		const auto excludedA = wld.add();
+		const auto excludedB = wld.add();
+		const auto maskA = ecs::build_entity_mask({&excludedA, 1});
+		const auto maskB = ecs::build_entity_mask({&excludedB, 1});
+
+		auto find_tag_with_mask = [&](ecs::QueryMask targetMask, bool wantMatch) {
+			ecs::Entity found = ecs::EntityBad;
+			GAIA_FOR(512) {
+				const auto candidate = wld.add();
+				const auto candidateMask = ecs::build_entity_mask({&candidate, 1});
+				const bool matches = ecs::match_entity_mask(candidateMask, targetMask);
+				if (matches == wantMatch) {
+					found = candidate;
+					break;
+				}
+				wld.del(candidate);
+			}
+			wld.update();
+			return found;
+		};
+
+		const auto collidingWithA = find_tag_with_mask(maskA, true);
+		const auto disjointFromA = find_tag_with_mask(maskA, false);
+		const auto collidingWithB = find_tag_with_mask(maskB, true);
+		CHECK(disjointFromA != ecs::EntityBad);
+#if !GAIA_USE_PARTITIONED_BLOOM_FILTER
+		CHECK(collidingWithA != ecs::EntityBad);
+		CHECK(collidingWithB != ecs::EntityBad);
+		CHECK(collidingWithA != excludedA);
+		CHECK(collidingWithB != excludedB);
+#endif
+		if (disjointFromA == ecs::EntityBad)
+			return;
+
+		const auto src = wld.add();
+		wld.add<SrcTag>(src);
+
+		const auto eEmpty = wld.add();
+
+		const auto eDisjoint = wld.add();
+		wld.add(eDisjoint, disjointFromA);
+
+		const auto eCollidingA = wld.add();
+		if (collidingWithA != ecs::EntityBad)
+			wld.add(eCollidingA, collidingWithA);
+
+		const auto eCollidingB = wld.add();
+		if (collidingWithB != ecs::EntityBad)
+			wld.add(eCollidingB, collidingWithB);
+
+		const auto eCollidingBoth = wld.add();
+		if (collidingWithA != ecs::EntityBad)
+			wld.add(eCollidingBoth, collidingWithA);
+		if (collidingWithB != ecs::EntityBad)
+			wld.add(eCollidingBoth, collidingWithB);
+
+		const auto eExcludedA = wld.add();
+		wld.add(eExcludedA, excludedA);
+
+		const auto eCollidingAWithExcludedA = wld.add();
+		if (collidingWithA != ecs::EntityBad)
+			wld.add(eCollidingAWithExcludedA, collidingWithA);
+		wld.add(eCollidingAWithExcludedA, excludedA);
+
+		const auto eExcludedB = wld.add();
+		wld.add(eExcludedB, excludedB);
+
+		const auto ePresentColliding = wld.add();
+		wld.add<Present>(ePresentColliding);
+		if (collidingWithA != ecs::EntityBad)
+			wld.add(ePresentColliding, collidingWithA);
+
+		const auto ePresentExcluded = wld.add();
+		wld.add<Present>(ePresentExcluded);
+		if (collidingWithA != ecs::EntityBad)
+			wld.add(ePresentExcluded, collidingWithA);
+		wld.add(ePresentExcluded, excludedA);
+
+		auto collect_seen = [&](auto& q) {
+			cnt::darr<ecs::Entity> seen;
+			q.each([&](ecs::Entity e) {
+				seen.push_back(e);
+			});
+			return seen;
+		};
+
+		// Single pure NOT query
+		auto qNoA = useCached ? wld.query() : wld.uquery();
+		qNoA.no(excludedA);
+		{
+			const auto seen = collect_seen(qNoA);
+			CHECK(core::has(seen, eEmpty));
+			CHECK(core::has(seen, eDisjoint));
+			CHECK(core::has(seen, eCollidingA));
+			CHECK(core::has(seen, eCollidingB));
+			CHECK(core::has(seen, eCollidingBoth));
+			CHECK(core::has(seen, eExcludedB));
+			CHECK(core::has(seen, ePresentColliding));
+			CHECK_FALSE(core::has(seen, eExcludedA));
+			CHECK_FALSE(core::has(seen, eCollidingAWithExcludedA));
+			CHECK_FALSE(core::has(seen, ePresentExcluded));
+			CHECK(qNoA.count() == seen.size());
+		}
+
+		// Multiple NOT terms
+		auto qNoAB = useCached ? wld.query() : wld.uquery();
+		qNoAB.no(excludedA).no(excludedB);
+		{
+			const auto seen = collect_seen(qNoAB);
+			CHECK(core::has(seen, eEmpty));
+			CHECK(core::has(seen, eDisjoint));
+			CHECK(core::has(seen, eCollidingA));
+			CHECK(core::has(seen, eCollidingB));
+			CHECK(core::has(seen, eCollidingBoth));
+			CHECK(core::has(seen, ePresentColliding));
+			CHECK_FALSE(core::has(seen, eExcludedA));
+			CHECK_FALSE(core::has(seen, eCollidingAWithExcludedA));
+			CHECK_FALSE(core::has(seen, eExcludedB));
+			CHECK_FALSE(core::has(seen, ePresentExcluded));
+			CHECK(qNoAB.count() == seen.size());
+		}
+
+		// ALL + NOT query
+		auto qPresentNoA = useCached ? wld.query() : wld.uquery();
+		qPresentNoA.all<Present>().no(excludedA);
+		{
+			const auto seen = collect_seen(qPresentNoA);
+			CHECK(seen.size() == 1);
+			CHECK(seen[0] == ePresentColliding);
+			CHECK(qPresentNoA.count() == 1);
+		}
+
+		// Source-gated ALL + NOT query
+		auto qSrcNoA = useCached ? wld.query() : wld.uquery();
+		qSrcNoA.all<SrcTag>(ecs::QueryTermOptions{}.src(src)).no(excludedA);
+		{
+			const auto seen = collect_seen(qSrcNoA);
+			CHECK(core::has(seen, eEmpty));
+			CHECK(core::has(seen, eDisjoint));
+			CHECK(core::has(seen, eCollidingA));
+			CHECK(core::has(seen, ePresentColliding));
+			CHECK_FALSE(core::has(seen, eExcludedA));
+			CHECK_FALSE(core::has(seen, eCollidingAWithExcludedA));
+			CHECK_FALSE(core::has(seen, ePresentExcluded));
+			CHECK(qSrcNoA.count() == seen.size());
+		}
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}
