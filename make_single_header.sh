@@ -108,7 +108,7 @@ walker() {
     file="$(realpath "$1")"
 
     # Already visited — skip (pragma once semantics)
-    if grep -qF "$file" "$VISITED_FILE" 2>/dev/null; then
+    if grep -qxF "$file" "$VISITED_FILE" 2>/dev/null; then
         return
     fi
     echo "$file" >> "$VISITED_FILE"
