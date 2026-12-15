@@ -4,7 +4,8 @@
 #include <type_traits>
 #include <utility>
 
-#include "gaia/core/utility.h"
+#include "gaia/core/type_traits.h"
+
 #include "gaia/meta/reflection.h"
 #include "gaia/ser/ser_common.h"
 

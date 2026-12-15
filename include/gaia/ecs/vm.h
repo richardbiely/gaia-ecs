@@ -1,16 +1,21 @@
 #pragma once
 #include "gaia/config/config.h"
+#include "gaia/config/profiler.h"
 
 #include <cstdint>
 #include <cstdio>
 #include <type_traits>
 
+#include "gaia/core/algorithm.h"
+#include "gaia/core/utility.h"
+
 #include "gaia/cnt/darray.h"
 #include "gaia/cnt/sarray.h"
 #include "gaia/cnt/sarray_ext.h"
 #include "gaia/cnt/set.h"
-#include "gaia/config/profiler.h"
-#include "gaia/core/utility.h"
+#include "gaia/ser/ser_binary.h"
+#include "gaia/util/str.h"
+
 #include "gaia/ecs/api.h"
 #include "gaia/ecs/archetype.h"
 #include "gaia/ecs/archetype_common.h"
@@ -18,8 +23,6 @@
 #include "gaia/ecs/query_common.h"
 #include "gaia/ecs/query_mask.h"
 #include "gaia/ecs/query_match_stamps.h"
-#include "gaia/ser/ser_binary.h"
-#include "gaia/util/str.h"
 
 namespace gaia {
 	namespace ecs {

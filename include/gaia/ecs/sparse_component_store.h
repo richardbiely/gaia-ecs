@@ -5,14 +5,17 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "gaia/core/algorithm.h"
+#include "gaia/core/utility.h"
+
 #include "gaia/cnt/darray.h"
 #include "gaia/cnt/map.h"
 #include "gaia/cnt/sparse_storage.h"
-#include "gaia/core/utility.h"
-#include "gaia/ecs/component_cache_item.h"
-#include "gaia/ecs/id.h"
 #include "gaia/mem/mem_alloc.h"
 #include "gaia/mem/smallblock_allocator.h"
+
+#include "gaia/ecs/component_cache_item.h"
+#include "gaia/ecs/id.h"
 
 //! \cond INTERNAL
 namespace gaia {

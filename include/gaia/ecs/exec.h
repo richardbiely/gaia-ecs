@@ -6,8 +6,14 @@
 #include <cstdint>
 #include <type_traits>
 
-#include "gaia/cnt/darray.h"
+#include "gaia/core/algorithm.h"
 #include "gaia/core/utility.h"
+
+#include "gaia/cnt/darray.h"
+#include "gaia/mem/mem_alloc.h"
+#include "gaia/mt/spinlock.h"
+#include "gaia/mt/threadpool.h"
+
 #include "gaia/ecs/api.h"
 #include "gaia/ecs/chunk.h"
 #include "gaia/ecs/chunk_iterator.h"
@@ -16,9 +22,6 @@
 #include "gaia/ecs/id.h"
 #include "gaia/ecs/query.h"
 #include "gaia/ecs/sched.h"
-#include "gaia/mem/mem_alloc.h"
-#include "gaia/mt/spinlock.h"
-#include "gaia/mt/threadpool.h"
 
 namespace gaia {
 	namespace ecs {

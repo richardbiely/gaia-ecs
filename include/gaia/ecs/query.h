@@ -1,5 +1,6 @@
 #pragma once
 #include "gaia/config/config.h"
+#include "gaia/config/profiler.h"
 
 #include <cstdarg>
 #include <cstdint>
@@ -8,12 +9,18 @@
 	#include <atomic>
 #endif
 
+#include "gaia/core/algorithm.h"
+#include "gaia/core/hashing_policy.h"
+#include "gaia/core/utility.h"
+
 #include "gaia/cnt/darray.h"
 #include "gaia/cnt/map.h"
 #include "gaia/cnt/sarray_ext.h"
-#include "gaia/config/profiler.h"
-#include "gaia/core/hashing_policy.h"
-#include "gaia/core/utility.h"
+#include "gaia/mem/smallblock_allocator.h"
+#include "gaia/ser/ser_buffer_binary.h"
+#include "gaia/ser/ser_ct.h"
+#include "gaia/util/str.h"
+
 #include "gaia/ecs/api.h"
 #include "gaia/ecs/archetype.h"
 #include "gaia/ecs/archetype_common.h"
@@ -27,10 +34,6 @@
 #include "gaia/ecs/query_common.h"
 #include "gaia/ecs/query_info.h"
 #include "gaia/ecs/sched.h"
-#include "gaia/mem/smallblock_allocator.h"
-#include "gaia/ser/ser_buffer_binary.h"
-#include "gaia/ser/ser_ct.h"
-#include "gaia/util/str.h"
 
 namespace gaia {
 	namespace ecs {

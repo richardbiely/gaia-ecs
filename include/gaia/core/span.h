@@ -5,7 +5,7 @@
 // Amalgamated file would not be generated properly otherwise
 // because of the conditional nature of this file's usage.
 #include "gaia/core/iterator.h"
-#include "gaia/core/utility.h"
+#include "gaia/core/type_traits.h"
 
 #if GAIA_USE_STD_SPAN
 	#include <span>

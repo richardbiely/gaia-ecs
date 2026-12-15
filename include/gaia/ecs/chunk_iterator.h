@@ -5,6 +5,11 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "gaia/core/algorithm.h"
+#include "gaia/core/bit_utils.h"
+
+#include "gaia/mem/data_layout_policy.h"
+
 #include "gaia/ecs/api.h"
 #include "gaia/ecs/archetype.h"
 #include "gaia/ecs/chunk.h"
@@ -15,7 +20,6 @@
 #include "gaia/ecs/id.h"
 #include "gaia/ecs/observer_event.h"
 #include "gaia/ecs/query_common.h"
-#include "gaia/mem/data_layout_policy.h"
 
 namespace gaia {
 	namespace ecs {

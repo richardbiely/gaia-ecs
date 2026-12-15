@@ -4,11 +4,13 @@
 #include <cstdint>
 #include <type_traits>
 
-#include "gaia/cnt/sparse_storage.h"
 #include "gaia/core/hashing_policy.h"
-#include "gaia/core/utility.h"
-#include "gaia/ecs/id_fwd.h"
+#include "gaia/core/type_traits.h"
+
+#include "gaia/cnt/sparse_storage.h"
 #include "gaia/ser/ser_common.h"
+
+#include "gaia/ecs/id_fwd.h"
 
 namespace gaia {
 	namespace ecs {

@@ -5,6 +5,8 @@
 #include <type_traits>
 #include <utility>
 
+#include "gaia/core/type_traits.h"
+
 namespace gaia {
 	namespace core {
 		struct input_iterator_tag {};
@@ -26,7 +28,7 @@ namespace gaia {
 			//! Underlying iterator type.
 			using iterator_type = It;
 			//! Element type returned by dereference.
-			using value_type = std::remove_cv_t<std::remove_reference_t<decltype(*std::declval<It&>())>>;
+			using value_type = rem_cvref_t<decltype(*std::declval<It&>())>;
 			//! Mutable pointer type when the underlying iterator is a pointer.
 			using pointer = std::conditional_t<std::is_pointer_v<It>, It, void>;
 			//! Reference or proxy type returned by dereference.

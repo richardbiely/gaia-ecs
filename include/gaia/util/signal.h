@@ -5,9 +5,11 @@
 #include <typeinfo>
 #include <utility>
 
-#include "gaia/cnt/darray.h"
+#include "gaia/core/algorithm.h"
 #include "gaia/core/func.h"
 #include "gaia/core/utility.h"
+
+#include "gaia/cnt/darray.h"
 
 namespace gaia {
 	namespace util {

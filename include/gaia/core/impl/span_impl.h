@@ -14,7 +14,7 @@
 #include <type_traits>
 
 #include "gaia/core/iterator.h"
-#include "gaia/core/utility.h"
+#include "gaia/core/type_traits.h"
 
 namespace gaia {
 	namespace core {

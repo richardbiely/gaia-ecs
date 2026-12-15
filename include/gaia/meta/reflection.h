@@ -5,7 +5,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "gaia/core/utility.h"
+#include "gaia/core/type_traits.h"
 
 namespace gaia {
 	namespace meta {

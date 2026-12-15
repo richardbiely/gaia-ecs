@@ -1041,6 +1041,1198 @@ namespace gaia {
 #endif
 
 #include <cstddef>
+#include <cstdint>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+
+namespace gaia {
+	namespace core {
+		//! Compile-time capacity of a container that can never grow. Zero for containers that can.
+		//! Fixed-capacity containers specialize this so algorithms skip code for sizes they can never hold,
+		//! e.g. sort() only instantiates the sorting networks and the introsort path this capacity can reach.
+		//! \tparam C Container type.
+		template <typename C>
+		struct fixed_capacity: std::integral_constant<uint32_t, 0> {};
+
+		//! \cond INTERNAL
+		namespace detail {
+			//! Removes reference and pointer qualifiers for internal type traits.
+			//! \tparam T Type to normalize.
+			template <class T>
+			struct rem_rp {
+				//! Type after removing reference and pointer qualifiers.
+				using type = std::remove_reference_t<std::remove_pointer_t<T>>;
+			};
+
+			//! Detects mutable pointer or reference types for internal forwarding traits.
+			//! \tparam T Type to inspect.
+			template <typename T>
+			struct is_mut:
+					std::bool_constant<
+							!std::is_const_v<typename rem_rp<T>::type> &&
+							(std::is_pointer<T>::value || std::is_reference<T>::value)> {};
+
+			//! False branch for incomplete-type detection.
+			//! \tparam Type Type being inspected.
+			//! \tparam SizeProbe SFINAE parameter used by the complete-type specialization.
+			template <typename Type, typename SizeProbe = size_t>
+			struct is_complete: std::false_type {};
+
+			//! True branch for complete-type detection.
+			//! \tparam T Type whose size can be evaluated.
+			template <typename T>
+			struct is_complete<T, decltype(sizeof(T))>: std::true_type {};
+
+			//! Returns the size of a mutable container exposing `size()`.
+			//! \tparam C Container type.
+			//! \param c Container to inspect.
+			//! \return Number of elements reported by the container.
+			template <typename C>
+			constexpr auto size(C& c) noexcept -> decltype(c.size()) {
+				return c.size();
+			}
+			//! Returns the size of a const container exposing `size()`.
+			//! \tparam C Container type.
+			//! \param c Container to inspect.
+			//! \return Number of elements reported by the container.
+			template <typename C>
+			constexpr auto size(const C& c) noexcept -> decltype(c.size()) {
+				return c.size();
+			}
+			//! Returns the compile-time size of a C array.
+			//! \tparam T Array element type.
+			//! \tparam N Number of elements in the array.
+			//! \return Number of elements in the array.
+			template <typename T, auto N>
+			constexpr auto size(const T (&)[N]) noexcept {
+				return N;
+			}
+
+			//! Returns the mutable data pointer of a container exposing `data()`.
+			//! \tparam C Container type.
+			//! \param c Container to inspect.
+			//! \return Pointer returned by the container.
+			template <typename C>
+			constexpr auto data(C& c) noexcept -> decltype(c.data()) {
+				return c.data();
+			}
+			//! Returns the const data pointer of a container exposing `data()`.
+			//! \tparam C Container type.
+			//! \param c Container to inspect.
+			//! \return Pointer returned by the container.
+			template <typename C>
+			constexpr auto data(const C& c) noexcept -> decltype(c.data()) {
+				return c.data();
+			}
+			//! Returns a mutable pointer to the first element of a C array.
+			//! \tparam T Array element type.
+			//! \tparam N Number of elements in the array.
+			//! \param array Array to inspect.
+			//! \return Pointer to the first element.
+			template <typename T, auto N>
+			constexpr T* data(T (&array)[N]) noexcept {
+				return array;
+			}
+		} // namespace detail
+		//! \endcond
+
+		//! Removes both reference and pointer qualifiers from \a T.
+		//! \tparam T Type to normalize.
+		template <typename T>
+		using rem_rp_t = typename detail::rem_rp<T>::type;
+
+		//! Removes cv-qualifiers and reference qualifiers from \a T without decaying arrays or stripping pointers.
+		//! \tparam T Type to normalize.
+		template <typename T>
+		using rem_cvref_t = std::remove_cv_t<std::remove_reference_t<T>>;
+
+		//! True when \a T is a mutable pointer or reference type.
+		//! \tparam T Type to inspect.
+		template <typename T>
+		inline constexpr bool is_mut_v = detail::is_mut<T>::value;
+
+		//! Decayed value type after removing an optional pointer qualifier from \a T.
+		//! \tparam T Type to normalize.
+		template <typename T>
+		using raw_t = typename std::decay_t<std::remove_pointer_t<T>>;
+
+		//! True when \a T already is a non-array raw value type.
+		//! \tparam T Type to inspect.
+		template <typename T>
+		inline constexpr bool is_raw_v = std::is_same_v<T, raw_t<T>> && !std::is_array_v<T>;
+
+		//! True when \a T is a complete type at the point of instantiation.
+		//! \tparam T Type to inspect.
+		template <typename T>
+		inline constexpr bool is_complete_v = detail::is_complete<T>::value;
+
+		//----------------------------------------------------------------------
+		// Container identification
+		//----------------------------------------------------------------------
+
+		//! Detects containers exposing both `data()` and `size()`.
+		//! \tparam T Type to inspect.
+		//! \tparam Probe SFINAE probe parameter.
+		template <typename T, typename Probe = void>
+		struct has_data_size: std::false_type {};
+
+		//! True branch for containers exposing both `data()` and `size()`.
+		//! \tparam T Container type.
+		template <typename T>
+		struct has_data_size<
+				T, std::void_t< //
+							 decltype(detail::data(std::declval<T>())), //
+							 decltype(detail::size(std::declval<T>())) //
+							 >>: std::true_type {};
+
+		//! Detects containers exposing `begin()`, `end()`, and `size()`.
+		//! \tparam T Type to inspect.
+		//! \tparam Probe SFINAE probe parameter.
+		template <typename T, typename Probe = void>
+		struct has_size_begin_end: std::false_type {};
+
+		//! True branch for containers exposing `begin()`, `end()`, and `size()`.
+		//! \tparam T Container type.
+		template <typename T>
+		struct has_size_begin_end<
+				T, std::void_t< //
+							 decltype(std::declval<T>().begin()), //
+							 decltype(std::declval<T>().end()), //
+							 decltype(detail::size(std::declval<T>())) //
+							 >>: std::true_type {};
+
+		//----------------------------------------------------------------------
+		// Checking if a template arg is unique among the rest
+		//----------------------------------------------------------------------
+
+		//! Compile-time predicate checking whether every type in a pack is unique.
+		//! \tparam Types Types to inspect.
+		template <typename... Types>
+		inline constexpr auto is_unique = std::true_type{};
+
+		//! Recursive uniqueness check for a non-empty type pack.
+		//! \tparam T First type in the pack.
+		//! \tparam Rest Remaining types in the pack.
+		template <typename T, typename... Rest>
+		inline constexpr auto is_unique<T, Rest...> =
+				std::bool_constant<(!std::is_same_v<T, Rest> && ...) && is_unique<Rest...>>{};
+
+		//! \cond INTERNAL
+		namespace detail {
+			//! Carries \a T as a nested `type` alias.
+			//! \tparam T Type to carry.
+			template <typename T>
+			struct type_identity {
+				//! Carried type.
+				using type = T;
+			};
+		} // namespace detail
+		//! \endcond
+
+		//! Builds a tuple type from the first occurrence of each type in a parameter pack.
+		//! \tparam T Initial accumulator or first type.
+		//! \tparam Ts Remaining types to inspect.
+		template <typename T, typename... Ts>
+		struct unique: detail::type_identity<T> {}; // TODO: In C++20 we could use std::type_identity
+
+		//! Recursive unique-tuple builder specialization.
+		//! \tparam Ts Types already present in the accumulator tuple.
+		//! \tparam U Candidate type to append when not already present.
+		//! \tparam Us Remaining candidate types.
+		template <typename... Ts, typename U, typename... Us>
+		struct unique<std::tuple<Ts...>, U, Us...>:
+				std::conditional_t<
+						(std::is_same_v<U, Ts> || ...), unique<std::tuple<Ts...>, Us...>, unique<std::tuple<Ts..., U>, Us...>> {};
+
+		//! Tuple type containing only the first occurrence of each type in \a Ts.
+		//! \tparam Ts Types to deduplicate.
+		template <typename... Ts>
+		using unique_tuple = typename unique<std::tuple<>, Ts...>::type;
+
+		//----------------------------------------------------------------------
+		// Calculating total size of all types of tuple
+		//----------------------------------------------------------------------
+
+		//! Returns the sum of `sizeof(...)` for all types stored in the tuple type.
+		//! \tparam Args Tuple element types.
+		//! \param tuple Tuple value used only for type deduction.
+		//! \return Sum of the element type sizes.
+		template <typename... Args>
+		constexpr unsigned get_args_size(std::tuple<Args...> const& tuple) {
+			(void)tuple;
+			return (sizeof(Args) + ...);
+		}
+
+		//----------------------------------------------------------------------
+		// Function arguments type checks
+		//----------------------------------------------------------------------
+
+		//! Lightweight carrier for a function argument type pack.
+		//! \tparam Type Function argument types.
+		template <typename... Type>
+		struct func_type_list {};
+
+		//! Extracts the argument list from a const member function pointer.
+		//! \tparam Class Member-function class type.
+		//! \tparam Ret Member-function return type.
+		//! \tparam Args Member-function argument types.
+		//! \return Type-list carrier containing \a Args.
+		template <typename Class, typename Ret, typename... Args>
+		func_type_list<Args...> func_args(Ret (Class::*)(Args...) const);
+
+		//----------------------------------------------------------------------
+		// Member function checks
+		//----------------------------------------------------------------------
+
+#if __cpp_concepts
+	#define GAIA_DEFINE_HAS_MEMBER_FUNC(function_name)                                                                   \
+		template <typename T, typename... Args>                                                                            \
+		concept has_mfunc_check_##function_name = requires(T&& t, Args&&... args) { t.function_name(GAIA_FWD(args)...); }; \
+                                                                                                                       \
+		template <typename T, typename... Args>                                                                            \
+		struct has_func_##function_name {                                                                                  \
+			static constexpr bool value = has_mfunc_check_##function_name<T, Args...>;                                       \
+		}
+#else
+		//! \cond INTERNAL
+		namespace detail {
+			//! False branch for member-function detection.
+			//! \tparam Default Fallback type when the operation is unavailable.
+			//! \tparam AlwaysVoid SFINAE probe parameter.
+			//! \tparam Op Operation alias to test.
+			//! \tparam Args Operation argument types.
+			template <class Default, class AlwaysVoid, template <class...> class Op, class... Args>
+			struct member_func_checker {
+				//! Probe result type.
+				using value_t = std::false_type;
+				//! Fallback type returned when the probe fails.
+				using type = Default;
+			};
+
+			//! True branch for member-function detection.
+			//! \tparam Default Fallback type, unused when the operation is available.
+			//! \tparam Op Operation alias that was successfully formed.
+			//! \tparam Args Operation argument types.
+			template <class Default, template <class...> class Op, class... Args>
+			struct member_func_checker<Default, std::void_t<Op<Args...>>, Op, Args...> {
+				//! Probe result type.
+				using value_t = std::true_type;
+				//! Successfully formed operation type.
+				using type = Op<Args...>;
+			};
+
+			//! Sentinel type used when a member-function probe fails.
+			struct member_func_none {
+				~member_func_none() = delete;
+				member_func_none(member_func_none const&) = delete;
+				member_func_none(member_func_none&&) = delete;
+				void operator=(member_func_none const&) = delete;
+				void operator=(member_func_none&&) = delete;
+			};
+		} // namespace detail
+		//! \endcond
+
+		//! Detects whether a member-function probe alias can be formed.
+		//! \tparam Op Probe alias template.
+		//! \tparam Args Probe argument types.
+		template <template <class...> class Op, typename... Args>
+		using has_mfunc = typename detail::member_func_checker<detail::member_func_none, void, Op, Args...>::value_t;
+
+	#define GAIA_DEFINE_HAS_MEMBER_FUNC(function_name)                                                                   \
+		template <typename T, typename... Args>                                                                            \
+		using has_mfunc_check_##function_name = decltype(std::declval<T>().function_name(std::declval<Args>()...));        \
+                                                                                                                       \
+		template <typename T, typename... Args>                                                                            \
+		struct has_func_##function_name {                                                                                  \
+			static constexpr bool value = gaia::core::has_mfunc<has_mfunc_check_##function_name, T, Args...>::value;         \
+		}
+#endif
+
+		//----------------------------------------------------------------------
+		// Special function checks
+		//----------------------------------------------------------------------
+
+		//! \cond INTERNAL
+		namespace detail {
+			//! True overload selected when \a T exposes member `operator==`.
+			//! \tparam T Type to inspect.
+			//! \return `std::true_type` when the expression is valid.
+			template <typename T>
+			constexpr auto has_mfunc_equals_check(int)
+					-> decltype(std::declval<T>().operator==(std::declval<T>()), std::true_type{});
+			//! False overload selected when member `operator==` is unavailable.
+			//! \tparam T Type to inspect.
+			//! \tparam Args Unused fallback argument types.
+			//! \return `std::false_type`.
+			template <typename T, typename... Args>
+			constexpr std::false_type has_mfunc_equals_check(...);
+
+			//! True overload selected when \a T supports free `operator==`.
+			//! \tparam T Type to inspect.
+			//! \return `std::true_type` when the expression is valid.
+			template <typename T>
+			constexpr auto has_ffunc_equals_check(int)
+					-> decltype(operator==(std::declval<T>(), std::declval<T>()), std::true_type{});
+			//! False overload selected when free `operator==` is unavailable.
+			//! \tparam T Type to inspect.
+			//! \tparam Args Unused fallback argument types.
+			//! \return `std::false_type`.
+			template <typename T, typename... Args>
+			constexpr std::false_type has_ffunc_equals_check(...);
+		} // namespace detail
+		//! \endcond
+
+		//! Detects whether \a T defines `operator==` as a member function.
+		//! \tparam T Type to inspect.
+		template <typename T>
+		struct has_func_equals {
+			//! True when the member equality operator probe succeeds.
+			static constexpr bool value = decltype(detail::has_mfunc_equals_check<T>(0))::value;
+		};
+
+		//! Detects whether \a T supports a free `operator==`.
+		//! \tparam T Type to inspect.
+		template <typename T>
+		struct has_ffunc_equals {
+			//! True when the free equality operator probe succeeds.
+			static constexpr bool value = decltype(detail::has_ffunc_equals_check<T>(0))::value;
+		};
+
+		//----------------------------------------------------------------------
+		// Type helpers
+		//----------------------------------------------------------------------
+
+		//! Compile-time list of types.
+		//! \tparam Type Stored types.
+		template <typename... Type>
+		struct type_list {
+			//! Alias to this type-list instance.
+			using types = type_list;
+			//! Number of stored types.
+			static constexpr auto size = sizeof...(Type);
+		};
+
+		//! Concatenates two \ref type_list instances.
+		//! \tparam TypesA First type-list.
+		//! \tparam TypesB Second type-list.
+		template <typename TypesA, typename TypesB>
+		struct type_list_concat;
+
+		//! Concatenation specialization for two \ref type_list instances.
+		//! \tparam TypesA Types from the first list.
+		//! \tparam TypesB Types from the second list.
+		template <typename... TypesA, typename... TypesB>
+		struct type_list_concat<type_list<TypesA...>, type_list<TypesB...>> {
+			//! Concatenated type-list.
+			using type = type_list<TypesA..., TypesB...>;
+		};
+	} // namespace core
+} // namespace gaia
+
+namespace gaia {
+	//! Sentinel index value returned by helpers when a lookup fails.
+	constexpr uint32_t BadIndex = uint32_t(-1);
+
+#if GAIA_COMPILER_MSVC || GAIA_PLATFORM_WINDOWS
+	#define GAIA_STRCPY(var, max_len, text)                                                                              \
+		strncpy_s((var), (text), (max_len));                                                                               \
+		(var)[(max_len) - 1] = 0;
+	#define GAIA_STRFMT(var, max_len, fmt, ...) sprintf_s((var), (max_len), fmt, __VA_ARGS__)
+	#define GAIA_STRLEN(var, max_len) strnlen_s((var), (max_len))
+#else
+	#define GAIA_STRCPY(var, max_len, text)                                                                              \
+		{                                                                                                                  \
+			strncpy((var), (text), (max_len));                                                                               \
+			(var)[(max_len) - 1] = 0;                                                                                        \
+		}
+	#define GAIA_STRFMT(var, max_len, fmt, ...) snprintf((var), (max_len), fmt, __VA_ARGS__)
+	#define GAIA_STRLEN(var, max_len) strnlen((var), (max_len))
+#endif
+
+	namespace core {
+		//! Tag type used to request zero-initialization in APIs that accept marker objects.
+		struct zero_t {
+			explicit constexpr zero_t() = default;
+		};
+
+		//! Shared zero-initialization tag instance.
+		inline constexpr zero_t zero{};
+
+		//! Obtains the actual address of an object, even in the presence of overloaded `operator&`.
+		//! \tparam T Object type.
+		//! \param obj Object to address.
+		//! \return Pointer to \a obj.
+		template <typename T>
+		constexpr T* addressof(T& obj) noexcept {
+			return &obj;
+		}
+
+		//! Rvalue overload is deleted to prevent taking the address of const rvalues.
+		//! \tparam T Object type.
+		template <typename T>
+		const T* addressof(const T&&) = delete;
+
+		//! Checks whether \a ptr satisfies the alignment requirements of \a T.
+		//! \tparam T Pointee type used for alignment validation.
+		//! \param ptr Pointer to validate.
+		//! \return True if \a ptr is aligned for \a T.
+		template <typename T>
+		constexpr bool check_alignment(const T* ptr) noexcept {
+			return (reinterpret_cast<uintptr_t>(ptr)) % alignof(T) == 0;
+		}
+
+		//! RAII helper that calls `lock()` on construction and `unlock()` on destruction.
+		//! \tparam T Lockable type exposing `lock()` and `unlock()`.
+		template <typename T>
+		struct lock_scope {
+			//! Guarded lockable object.
+			T& m_ctx;
+
+			//! Acquires the lock represented by \a ctx.
+			//! \param ctx Lockable object to guard for the lifetime of this scope.
+			lock_scope(T& ctx): m_ctx(ctx) {
+				ctx.lock();
+			}
+			//! Releases the guarded lock.
+			~lock_scope() {
+				m_ctx.unlock();
+			}
+
+			//! Copy construction is disabled because the lock ownership is scoped.
+			lock_scope(const lock_scope&) = delete;
+			//! Copy assignment is disabled because the lock ownership is scoped.
+			lock_scope& operator=(const lock_scope&) = delete;
+			//! Move construction is disabled because the lock ownership is scoped.
+			lock_scope(lock_scope&&) = delete;
+			//! Move assignment is disabled because the lock ownership is scoped.
+			lock_scope& operator=(lock_scope&&) = delete;
+		};
+
+		//----------------------------------------------------------------------
+		// Element construction / destruction
+		//----------------------------------------------------------------------
+
+		//! Constructs an object of type \a T in the uninitialized storage at the memory address \a pData.
+		//! \tparam T Type to construct.
+		//! \param pData Pointer to where the object will be constructed. Must not be null.
+		template <typename T>
+		void call_ctor_raw(T* pData) {
+			GAIA_ASSERT(pData != nullptr);
+			(void)::new (const_cast<void*>(static_cast<const volatile void*>(core::addressof(*pData)))) T;
+		}
+
+		//! Constructs \a cnt objects of type \a T in the uninitialized storage at the memory address \a pData.
+		//! \tparam T Type to construct.
+		//! \param pData Pointer to where the object will be constructed. Must not be null.
+		//! \param cnt Number of objects to construct.
+		template <typename T>
+		void call_ctor_raw_n(T* pData, size_t cnt) {
+			GAIA_ASSERT(pData != nullptr);
+			for (size_t i = 0; i < cnt; ++i) {
+				auto* ptr = pData + i;
+				(void)::new (const_cast<void*>(static_cast<const volatile void*>(core::addressof(*ptr)))) T;
+			}
+		}
+
+		//! Value-constructs an object of type \a T in the uninitialized storage at the memory address \a pData.
+		//! \tparam T Type to construct.
+		//! \param pData Pointer to where the object will be constructed. Must not be null.
+		template <typename T>
+		void call_ctor_val(T* pData) {
+			GAIA_ASSERT(pData != nullptr);
+			(void)::new (const_cast<void*>(static_cast<const volatile void*>(core::addressof(*pData)))) T();
+		}
+
+		//! Value-constructs \a cnt objects of type \a T in the uninitialized storage at the memory address \a pData.
+		//! \tparam T Type to construct.
+		//! \param pData Pointer to where the object will be constructed. Must not be null.
+		//! \param cnt Number of objects to construct.
+		template <typename T>
+		void call_ctor_val_n(T* pData, size_t cnt) {
+			GAIA_ASSERT(pData != nullptr);
+			for (size_t i = 0; i < cnt; ++i) {
+				auto* ptr = pData + i;
+				(void)::new (const_cast<void*>(static_cast<const volatile void*>(core::addressof(*ptr)))) T();
+			}
+		}
+
+		//! Constructs an object of type \a T at the given memory address.
+		//! \tparam T Type to construct
+		//! \param pData Pointer to the memory where the object should be constructed.
+		//! \warning pData must not be nullptr.
+		template <typename T>
+		void call_ctor([[maybe_unused]] T* pData) {
+			GAIA_ASSERT(pData != nullptr);
+			if constexpr (!std::is_trivially_constructible_v<T>) {
+				(void)::new (pData) T();
+			}
+		}
+
+		//! Constructs \a cnt objects of type \a T at the memory address \a pData.
+		//! \tparam T Type to construct.
+		//! \param pData Pointer to where the object will be constructed. Must not be null.
+		//! \param cnt Number of objects to construct.
+		template <typename T>
+		void call_ctor_n([[maybe_unused]] T* pData, [[maybe_unused]] size_t cnt) {
+			GAIA_ASSERT(pData != nullptr);
+			if constexpr (!std::is_trivially_constructible_v<T>) {
+				for (size_t i = 0; i < cnt; ++i)
+					(void)::new (pData + i) T();
+			}
+		}
+
+		//! Constructs an object of type \a T at the memory address \a pData using forwarded arguments.
+		//! \tparam T Type to construct.
+		//! \tparam Args Constructor argument types.
+		//! \param pData Pointer to the memory where the object should be constructed. Must not be null.
+		//! \param args Arguments forwarded to the constructor of \a T.
+		template <typename T, typename... Args>
+		void call_ctor(T* pData, Args&&... args) {
+			GAIA_ASSERT(pData != nullptr);
+			if constexpr (std::is_constructible_v<T, Args...>)
+				(void)::new (pData) T(GAIA_FWD(args)...);
+			else
+				(void)::new (pData) T{GAIA_FWD(args)...};
+		}
+
+		//! Destructs an object of type \a T at the given memory address.
+		//! \tparam T Type to destruct
+		//! \param pData Pointer to the memory where the object should be destructed.
+		//! \warning pData must not be nullptr.
+		template <typename T>
+		void call_dtor([[maybe_unused]] T* pData) {
+			GAIA_ASSERT(pData != nullptr);
+			if constexpr (!std::is_trivially_destructible_v<T>) {
+				pData->~T();
+			}
+		}
+
+		//! Destructs \a cnt objects of type \a T at the memory address \a pData.
+		//! \tparam T Type to construct.
+		//! \param pData Pointer to where the object will be destructed. Must not be null.
+		//! \param cnt Number of objects to construct.
+		template <typename T>
+		void call_dtor_n([[maybe_unused]] T* pData, [[maybe_unused]] size_t cnt) {
+			GAIA_ASSERT(pData != nullptr);
+			if constexpr (!std::is_trivially_destructible_v<T>) {
+				for (size_t i = 0; i < cnt; ++i)
+					pData[i].~T();
+			}
+		}
+
+		//----------------------------------------------------------------------
+		// Element swapping
+		//----------------------------------------------------------------------
+
+		//! Swaps \a left and \a right using move operations.
+		//! \tparam T Value type.
+		//! \param left Left operand.
+		//! \param right Right operand.
+		template <typename T>
+		constexpr void swap(T& left, T& right) {
+			T tmp = GAIA_MOV(left);
+			left = GAIA_MOV(right);
+			right = GAIA_MOV(tmp);
+		}
+
+		//----------------------------------------------------------------------
+		// Value range checking
+		//----------------------------------------------------------------------
+
+		//! Returns the smaller of two values.
+		//! \tparam T Value type.
+		//! \param a Left operand.
+		//! \param b Right operand.
+		//! \return Smaller operand.
+		template <class T>
+		constexpr const T& get_min(const T& a, const T& b) {
+			return (b < a) ? b : a;
+		}
+
+		//! Returns the greater of two values.
+		//! \tparam T Value type.
+		//! \param a Left operand.
+		//! \param b Right operand.
+		//! \return Greater operand.
+		template <class T>
+		constexpr const T& get_max(const T& a, const T& b) {
+			return (b > a) ? b : a;
+		}
+
+		//----------------------------------------------------------------------
+		// Comparison
+		//----------------------------------------------------------------------
+
+		//! Equality comparison functor using `operator==`.
+		//! \tparam T Value type.
+		template <typename T>
+		struct equal_to {
+			//! Compares two values for equality.
+			//! \param lhs Left operand.
+			//! \param rhs Right operand.
+			//! \return Result of the wrapped comparison operator.
+			constexpr bool operator()(const T& lhs, const T& rhs) const {
+				return lhs == rhs;
+			}
+		};
+
+		//! Strict weak ordering functor using `operator<`.
+		//! \tparam T Value type.
+		template <typename T>
+		struct is_smaller {
+			//! Compares whether the left value is smaller than the right value.
+			//! \param lhs Left operand.
+			//! \param rhs Right operand.
+			//! \return Result of the wrapped comparison operator.
+			constexpr bool operator()(const T& lhs, const T& rhs) const {
+				return lhs < rhs;
+			}
+		};
+
+		//! Comparison functor using `operator<=`.
+		//! \tparam T Value type.
+		template <typename T>
+		struct is_smaller_or_equal {
+			//! Compares whether the left value is smaller than or equal to the right value.
+			//! \param lhs Left operand.
+			//! \param rhs Right operand.
+			//! \return Result of the wrapped comparison operator.
+			constexpr bool operator()(const T& lhs, const T& rhs) const {
+				return lhs <= rhs;
+			}
+		};
+
+		//! Strict weak ordering functor using `operator>`.
+		//! \tparam T Value type.
+		template <typename T>
+		struct is_greater {
+			//! Compares whether the left value is greater than the right value.
+			//! \param lhs Left operand.
+			//! \param rhs Right operand.
+			//! \return Result of the wrapped comparison operator.
+			constexpr bool operator()(const T& lhs, const T& rhs) const {
+				return lhs > rhs;
+			}
+		};
+
+		//----------------------------------------------------------------------
+		// Looping
+		//----------------------------------------------------------------------
+
+		//! \cond INTERNAL
+		namespace detail {
+			//! Expands a compile-time integer sequence into repeated callable invocations.
+			//! \tparam FirstIdx First logical index to expose to the callable.
+			//! \tparam Iters Number of iterations in the sequence.
+			//! \tparam Func Callable type.
+			//! \tparam Is Generated zero-based sequence indexes.
+			//! \param func Callable invoked once for each generated index.
+			template <auto FirstIdx, auto Iters, typename Func, auto... Is>
+			constexpr void each_impl(Func func, std::integer_sequence<decltype(Iters), Is...> /*no_name*/) {
+				if constexpr ((std::is_invocable_v<Func&&, std::integral_constant<decltype(Is), Is>> && ...))
+					(func(std::integral_constant<decltype(Is), FirstIdx + Is>{}), ...);
+				else
+					(((void)Is, func()), ...);
+			}
+
+			//! Expands tuple element types into repeated callable invocations without a tuple instance.
+			//! \tparam FirstIdx First tuple index to expose.
+			//! \tparam Tuple Tuple-like type to inspect.
+			//! \tparam Func Callable type.
+			//! \tparam Is Generated zero-based sequence indexes.
+			//! \param func Callable invoked once for each selected tuple element type.
+			template <auto FirstIdx, typename Tuple, typename Func, auto... Is>
+			void each_tuple_impl(Func func, std::integer_sequence<decltype(FirstIdx), Is...> /*no_name*/) {
+				if constexpr (
+						(std::is_invocable_v<
+								 Func&&, decltype(std::tuple_element_t<FirstIdx + Is, Tuple>{}),
+								 std::integral_constant<decltype(FirstIdx), Is>> &&
+						 ...))
+					// func(Args&& arg, uint32_t idx)
+					(func(
+							 std::tuple_element_t<FirstIdx + Is, Tuple>{},
+							 std::integral_constant<decltype(FirstIdx), FirstIdx + Is>{}),
+					 ...);
+				else
+					// func(Args&& arg)
+					(func(std::tuple_element_t<FirstIdx + Is, Tuple>{}), ...);
+			}
+
+			//! Expands tuple elements from an instance into repeated callable invocations.
+			//! \tparam FirstIdx First tuple index to expose.
+			//! \tparam Tuple Tuple-like object type.
+			//! \tparam Func Callable type.
+			//! \tparam Is Generated zero-based sequence indexes.
+			//! \param tuple Tuple-like object to read.
+			//! \param func Callable invoked once for each selected tuple element.
+			template <auto FirstIdx, typename Tuple, typename Func, auto... Is>
+			void each_tuple_impl(Tuple&& tuple, Func func, std::integer_sequence<decltype(FirstIdx), Is...> /*no_name*/) {
+				if constexpr (
+						(std::is_invocable_v<
+								 Func&&, decltype(std::get<FirstIdx + Is>(tuple)), std::integral_constant<decltype(FirstIdx), Is>> &&
+						 ...))
+					// func(Args&& arg, uint32_t idx)
+					(func(std::get<FirstIdx + Is>(tuple), std::integral_constant<decltype(FirstIdx), FirstIdx + Is>{}), ...);
+				else
+					// func(Args&& arg)
+					(func(std::get<FirstIdx + Is>(tuple)), ...);
+			}
+		} // namespace detail
+		//! \endcond
+
+		//! Compile-time for loop. Performs \a Iters iterations.
+		//! \tparam Iters Number of iterations.
+		//! \tparam Func Callable type.
+		//! \param func Callable invoked for each iteration.
+		//!
+		//! Example 1 (index argument):
+		//! sarray<int, 10> arr = { ... };
+		//! each<arr.size()>([&arr](auto i) {
+		//!    GAIA_LOG_N("%d", i);
+		//! });
+		//!
+		//! Example 2 (no index argument):
+		//! uint32_t cnt = 0;
+		//! each<10>([&cnt]() {
+		//!    GAIA_LOG_N("Invocation number: %u", cnt++);
+		//! });
+		template <auto Iters, typename Func>
+		constexpr void each(Func func) {
+			using TIters = decltype(Iters);
+			constexpr TIters First = 0;
+			detail::each_impl<First, Iters, Func>(func, std::make_integer_sequence<TIters, Iters>());
+		}
+
+		//! Compile-time for loop with adjustable range.
+		//! Iteration starts at \a FirstIdx and ends at \a LastIdx, excluding \a LastIdx.
+		//! \tparam FirstIdx First index to visit.
+		//! \tparam LastIdx One-past-last index.
+		//! \tparam Func Callable type.
+		//! \param func Callable invoked for each iteration.
+		//!
+		//! Example 1 (index argument):
+		//! sarray<int, 10> arr;
+		//! each_ext<0, 10>([&arr](auto i) {
+		//!    GAIA_LOG_N("%d", i);
+		//! });
+		//!
+		//! Example 2 (no argument):
+		//! uint32_t cnt = 0;
+		//! each_ext<0, 10>([&cnt]() {
+		//!    GAIA_LOG_N("Invocation number: %u", cnt++);
+		//! });
+		template <auto FirstIdx, auto LastIdx, typename Func>
+		constexpr void each_ext(Func func) {
+			static_assert(LastIdx >= FirstIdx);
+			const auto Iters = LastIdx - FirstIdx;
+			detail::each_impl<FirstIdx, Iters, Func>(func, std::make_integer_sequence<decltype(Iters), Iters>());
+		}
+
+		//! Compile-time for loop with adjustable range and iteration size.
+		//! Iteration starts at \a FirstIdx and ends before \a LastIdx using steps of \a Inc.
+		//! \tparam FirstIdx First index to visit.
+		//! \tparam LastIdx One-past-last index.
+		//! \tparam Inc Step size between visits.
+		//! \tparam Func Callable type.
+		//! \param func Callable invoked for each iteration.
+		//!
+		//! Example 1 (index argument):
+		//! sarray<int, 10> arr;
+		//! each_ext<0, 10, 2>([&arr](auto i) {
+		//!    GAIA_LOG_N("%d", i);
+		//! });
+		//!
+		//! Example 2 (no argument):
+		//! uint32_t cnt = 0;
+		//! each_ext<0, 10, 2>([&cnt]() {
+		//!    GAIA_LOG_N("Invocation number: %u", cnt++);
+		//! });
+		template <auto FirstIdx, auto LastIdx, auto Inc, typename Func>
+		constexpr void each_ext(Func func) {
+			if constexpr (FirstIdx < LastIdx) {
+				if constexpr (std::is_invocable_v<Func&&, std::integral_constant<decltype(FirstIdx), FirstIdx>>)
+					func(std::integral_constant<decltype(FirstIdx), FirstIdx>());
+				else
+					func();
+
+				each_ext<FirstIdx + Inc, LastIdx, Inc>(func);
+			}
+		}
+
+		//! Compile-time for loop over parameter packs.
+		//! \tparam Func Callable type.
+		//! \tparam Args Argument types.
+		//! \param func Callable invoked for each forwarded argument.
+		//! \param args Arguments to visit.
+		//!
+		//! Example:
+		//! template<typename... Args>
+		//! void print(const Args&... args) {
+		//!  each_pack([](const auto& value) {
+		//!    std::cout << value << std::endl;
+		//!  });
+		//! }
+		//! print(69, "likes", 420.0f);
+		template <typename Func, typename... Args>
+		constexpr void each_pack(Func func, Args&&... args) {
+			(func(GAIA_FWD(args)), ...);
+		}
+
+		//! Compile-time for loop over tuples and other objects implementing
+		//! tuple_size (sarray, std::pair etc).
+		//! \tparam Tuple Tuple-like object type.
+		//! \tparam Func Callable type.
+		//! \param tuple Tuple-like object to visit.
+		//! \param func Callable invoked for each element.
+		//!
+		//! Example:
+		//! each_tuple(
+		//!		std::make_tuple(69, "likes", 420.0f),
+		//!		[](const auto& value) {
+		//! 		std::cout << value << std::endl;
+		//! 	});
+		//! Output:
+		//! 69
+		//! likes
+		//! 420.0f
+		template <typename Tuple, typename Func>
+		constexpr void each_tuple(Tuple&& tuple, Func func) {
+			using TTSize = uint32_t;
+			constexpr auto TSize = (TTSize)std::tuple_size<std::remove_reference_t<Tuple>>::value;
+			detail::each_tuple_impl<(TTSize)0>(GAIA_FWD(tuple), func, std::make_integer_sequence<TTSize, TSize>{});
+		}
+
+		//! Compile-time for loop over tuples and other objects implementing
+		//! tuple_size (sarray, std::pair etc).
+		//! \tparam Tuple Tuple-like type to inspect.
+		//! \tparam Func Callable type.
+		//! \param func Callable invoked for each element type.
+		//! \warning This does not use a tuple instance, only the type.
+		//!          Use for compile-time operations only.
+		//!
+		//! Example:
+		//! each_tuple(
+		//!		std::make_tuple(69, "likes", 420.0f),
+		//!		[](const auto& value) {
+		//! 		std::cout << value << std::endl;
+		//! 	});
+		//! Output:
+		//! 0
+		//! nullptr
+		//! 0.0f
+		template <typename Tuple, typename Func>
+		constexpr void each_tuple(Func func) {
+			using TTSize = uint32_t;
+			constexpr auto TSize = (TTSize)std::tuple_size<std::remove_reference_t<Tuple>>::value;
+			detail::each_tuple_impl<(TTSize)0, Tuple>(func, std::make_integer_sequence<TTSize, TSize>{});
+		}
+
+		//! Compile-time for loop over tuples and other objects implementing
+		//! tuple_size (sarray, std::pair etc).
+		//! Iteration starts at \a FirstIdx and ends before \a LastIdx.
+		//! \tparam FirstIdx First tuple index to visit.
+		//! \tparam LastIdx One-past-last tuple index.
+		//! \tparam Tuple Tuple-like object type.
+		//! \tparam Func Callable type.
+		//! \param tuple Tuple-like object to visit.
+		//! \param func Callable invoked for each selected element.
+		//!
+		//! Example:
+		//! each_tuple_ext<1, 3>(
+		//!		std::make_tuple(69, "likes", 420.0f),
+		//!		[](const auto& value) {
+		//! 		std::cout << value << std::endl;
+		//! 	});
+		//! Output:
+		//! likes
+		//! 420.0f
+		template <auto FirstIdx, auto LastIdx, typename Tuple, typename Func>
+		constexpr void each_tuple_ext(Tuple&& tuple, Func func) {
+			constexpr auto TSize = std::tuple_size<std::remove_reference_t<Tuple>>::value;
+			static_assert(LastIdx >= FirstIdx);
+			static_assert(LastIdx <= TSize);
+			constexpr auto Iters = LastIdx - FirstIdx;
+			detail::each_tuple_impl<FirstIdx>(GAIA_FWD(tuple), func, std::make_integer_sequence<decltype(FirstIdx), Iters>{});
+		}
+
+		//! Compile-time for loop over tuples and other objects implementing
+		//! tuple_size (sarray, std::pair etc).
+		//! Iteration starts at \a FirstIdx and ends before \a LastIdx.
+		//! \tparam FirstIdx First tuple index to visit.
+		//! \tparam LastIdx One-past-last tuple index.
+		//! \tparam Tuple Tuple-like type to inspect.
+		//! \tparam Func Callable type.
+		//! \param func Callable invoked for each selected element type.
+		//! \warning This does not use a tuple instance, only the type.
+		//!          Use for compile-time operations only.
+		//!
+		//! Example:
+		//! each_tuple(
+		//!		1, 3, std::make_tuple(69, "likes", 420.0f),
+		//!		[](const auto& value) {
+		//! 		std::cout << value << std::endl;
+		//! 	});
+		//! Output:
+		//! nullptr
+		//! 0.0f
+		template <auto FirstIdx, auto LastIdx, typename Tuple, typename Func>
+		constexpr void each_tuple_ext(Func func) {
+			constexpr auto TSize = std::tuple_size<std::remove_reference_t<Tuple>>::value;
+			static_assert(LastIdx >= FirstIdx);
+			static_assert(LastIdx <= TSize);
+			constexpr auto Iters = LastIdx - FirstIdx;
+			detail::each_tuple_impl<FirstIdx, Tuple>(func, std::make_integer_sequence<decltype(FirstIdx), Iters>{});
+		}
+	} // namespace core
+} // namespace gaia
+
+#ifndef GAIA_PROFILER_CPU
+	#define GAIA_PROFILER_CPU 0
+#endif
+#ifndef GAIA_PROFILER_MEM
+	#define GAIA_PROFILER_MEM 0
+#endif
+
+#if GAIA_PROFILER_CPU || GAIA_PROFILER_MEM
+// Keep it small on Windows
+// TODO: What if user doesn't want this?
+// #if GAIA_PLATFORM_WINDOWS && !defined(WIN32_LEAN_AND_MEAN)
+// 	#define WIN32_LEAN_AND_MEAN
+// #endif
+GAIA_MSVC_WARNING_PUSH()
+GAIA_MSVC_WARNING_DISABLE(4668)
+	#include <tracy/Tracy.hpp>
+	#include <tracy/TracyC.h>
+GAIA_MSVC_WARNING_POP()
+#endif
+
+#if GAIA_PROFILER_CPU
+
+namespace tracy {
+	inline constexpr size_t TracyFileMaxLen = 4096;
+	inline constexpr size_t TracyFunctionMaxLen = 16384;
+	inline constexpr size_t TracyZoneNameMaxLen = 128;
+
+	template <class T>
+	class gaia_LockableExt: public Lockable<T> {
+	public:
+		tracy_force_inline gaia_LockableExt(const SourceLocationData* srcloc): Lockable<T>(srcloc) {}
+
+		//! Extracts reference to m_lockable from tracy::Lockable<T> because
+		//! they don't provide a getter for the internal mutex object.
+		//! This limits the API usability. E.g. we would not be able to use conditional variables easily,
+		//! also profiling various custom logs would be more complicated.
+		T& get_lock() {
+			// Assuming TLockable is non-virtual and the memory layout is as follows:
+			// 	T m_lockable;
+			// 	LockableCtx m_ctx;
+			//  ...
+			//
+			// m_lockable is the first member. We simply cast to it.
+			T* ptr_lockable = reinterpret_cast<T*>(this);
+			return (T&)*(ptr_lockable + 0);
+			// return (T&)m_lockable;
+		}
+	};
+	#define LockableBaseExt(type) tracy::gaia_LockableExt<type>
+	#define TracyLockableExt(type, varname)                                                                              \
+		tracy::gaia_LockableExt<type> varname {                                                                            \
+			[]() -> const tracy::SourceLocationData* {                                                                       \
+				static constexpr tracy::SourceLocationData srcloc{nullptr, #type " " #varname, TracyFile, TracyLine, 0};       \
+				return &srcloc;                                                                                                \
+			}()                                                                                                              \
+		}
+
+	//! Zone used for tracking zones with names first available in run-time
+	struct ZoneRT {
+		TracyCZoneCtx m_ctx;
+
+		ZoneRT(const char* name, const char* file, uint32_t line, const char* function) {
+			const auto srcloc = ___tracy_alloc_srcloc_name(
+					line, file, GAIA_STRLEN(file, TracyFileMaxLen), function, GAIA_STRLEN(function, TracyFunctionMaxLen), name,
+					GAIA_STRLEN(name, TracyZoneNameMaxLen), 0);
+			m_ctx = ___tracy_emit_zone_begin_alloc(srcloc, 1);
+		}
+		~ZoneRT() {
+			TracyCZoneEnd(m_ctx);
+		}
+	};
+
+	struct ScopeStack {
+		static constexpr uint32_t StackSize = 64;
+
+		uint32_t count;
+		TracyCZoneCtx buffer[StackSize];
+	};
+
+	inline thread_local ScopeStack t_ScopeStack;
+
+	inline void ZoneBegin(const ___tracy_source_location_data* srcloc) {
+		auto& stack = t_ScopeStack;
+		const auto pos = stack.count++;
+		if (pos < ScopeStack::StackSize) {
+			stack.buffer[pos] = ___tracy_emit_zone_begin(srcloc, 1);
+		}
+	}
+
+	inline void ZoneRTBegin(uint64_t srcloc) {
+		auto& stack = t_ScopeStack;
+		const auto pos = stack.count++;
+		if (pos < ScopeStack::StackSize)
+			stack.buffer[pos] = ___tracy_emit_zone_begin_alloc(srcloc, 1);
+	}
+
+	inline void ZoneEnd() {
+		auto& stack = t_ScopeStack;
+		GAIA_ASSERT(stack.count > 0);
+		const auto pos = --stack.count;
+		if (pos < ScopeStack::StackSize)
+			___tracy_emit_zone_end(stack.buffer[pos]);
+	}
+} // namespace tracy
+
+	#define TRACY_ZoneNamedRT(name, function)                                                                            \
+		tracy::ZoneRT TracyConcat(__tracy_zone_dynamic, __LINE__)(name, __FILE__, __LINE__, function);
+
+	#define TRACY_ZoneNamedRTBegin(name, function)                                                                       \
+		tracy::ZoneRTBegin(___tracy_alloc_srcloc_name(                                                                     \
+				__LINE__, __FILE__, GAIA_STRLEN(__FILE__, tracy::TracyFileMaxLen), function,                                   \
+				GAIA_STRLEN(function, tracy::TracyFunctionMaxLen), name, GAIA_STRLEN(name, tracy::TracyZoneNameMaxLen), 0));
+
+	#define TRACY_ZoneBegin(name, function)                                                                              \
+		static constexpr ___tracy_source_location_data TracyConcat(__tracy_source_location, __LINE__) {                    \
+			name "", function, __FILE__, uint32_t(__LINE__), 0,                                                              \
+		}
+	#define TRACY_ZoneEnd() tracy::ZoneEnd()
+
+	#define GAIA_PROF_START_IMPL(name, function)                                                                         \
+		TRACY_ZoneBegin(name, function);                                                                                   \
+		tracy::ZoneBegin(&TracyConcat(__tracy_source_location, __LINE__));
+
+	#define GAIA_PROF_STOP_IMPL() TRACY_ZoneEnd()
+
+	#define GAIA_PROF_SCOPE_IMPL(name) ZoneNamedN(GAIA_CONCAT(___tracy_scoped_zone_, __LINE__), name "", 1)
+	#define GAIA_PROF_SCOPE_DYN_IMPL(name) TRACY_ZoneNamedRT(name, GAIA_PRETTY_FUNCTION)
+
+//------------------------------------------------------------------------
+// Tracy profiler GAIA implementation
+//------------------------------------------------------------------------
+
+//! Marks the end of frame
+	#if !defined(GAIA_PROF_FRAME)
+		#define GAIA_PROF_FRAME() FrameMark
+	#endif
+	//! Profiling zone bounded by the scope. The zone is named after a unique compile-time string
+	#if !defined(GAIA_PROF_SCOPE)
+		#define GAIA_PROF_SCOPE(zoneName) GAIA_PROF_SCOPE_IMPL(#zoneName)
+	#endif
+	//! Profiling zone bounded by the scope. The zone is named after a run-time string
+	#if !defined(GAIA_PROF_SCOPE2)
+		#define GAIA_PROF_SCOPE2(zoneName) GAIA_PROF_SCOPE_DYN_IMPL(zoneName)
+	#endif
+	//! Profiling zone with user-defined scope - start. The zone is named after a unique compile-time string
+	#if !defined(GAIA_PROF_START)
+		#define GAIA_PROF_START(zoneName) GAIA_PROF_START_IMPL(#zoneName, GAIA_PRETTY_FUNCTION)
+	#endif
+	//! Profiling zone with user-defined scope - stop.
+	#if !defined(GAIA_PROF_STOP)
+		#define GAIA_PROF_STOP() GAIA_PROF_STOP_IMPL()
+	#endif
+	//! Profiling zone for mutex
+	#if !defined(GAIA_PROF_MUTEX_BASE)
+		#define GAIA_PROF_EXTRACT_MUTEX(name) (name).get_lock()
+		#define GAIA_PROF_MUTEX_BASE(type) LockableBaseExt<type>
+		#define GAIA_PROF_LOCK_MARK(name) LockMark(name)
+	#endif
+	#if !defined(GAIA_PROF_MUTEX)
+		#define GAIA_PROF_MUTEX(type, name) TracyLockableExt(type, name)
+	#endif
+	//! If set to 1 thread name will be set using the profiler's thread name setter function
+	#if !defined(GAIA_PROF_USE_PROFILER_THREAD_NAME)
+		#define GAIA_PROF_USE_PROFILER_THREAD_NAME 1
+	#endif
+	//! Sets the name of the thread for the profiler
+	#if !defined(GAIA_PROF_THREAD_NAME)
+		#define GAIA_PROF_THREAD_NAME(name) tracy::SetThreadName(name)
+	#endif
+#else
+//! Marks the end of frame
+	#if !defined(GAIA_PROF_FRAME)
+		#define GAIA_PROF_FRAME()
+	#endif
+//! Profiling zone bounded by the scope. The zone is named after a unique compile-time string
+	#if !defined(GAIA_PROF_SCOPE)
+		#define GAIA_PROF_SCOPE(zoneName)
+	#endif
+//! Profiling zone bounded by the scope. The zone is named after a run-time string
+	#if !defined(GAIA_PROF_SCOPE2)
+		#define GAIA_PROF_SCOPE2(zoneName)
+	#endif
+//! Profiling zone with user-defined scope - start. The zone is named after a unique compile-time string
+	#if !defined(GAIA_PROF_START)
+		#define GAIA_PROF_START(zoneName)
+	#endif
+//! Profiling zone with user-defined scope - stop.
+	#if !defined(GAIA_PROF_STOP)
+		#define GAIA_PROF_STOP()
+	#endif
+//! Profiling zone for mutex
+	#if !defined(GAIA_PROF_MUTEX_BASE)
+		#define GAIA_PROF_EXTRACT_MUTEX(name) name
+		#define GAIA_PROF_MUTEX_BASE(type) type
+		#define GAIA_PROF_LOCK_MARK(name)
+	#endif
+	#if !defined(GAIA_PROF_MUTEX)
+		#define GAIA_PROF_MUTEX(type, name) GAIA_PROF_MUTEX_BASE(type) name
+	#endif
+	//! If set to 1 thread name will be set using the profiler's thread name setter function
+	#if !defined(GAIA_PROF_USE_PROFILER_THREAD_NAME)
+		#define GAIA_PROF_USE_PROFILER_THREAD_NAME 0
+	#endif
+	//! Sets the name of the thread for the profiler
+	#if !defined(GAIA_PROF_THREAD_NAME)
+		#define GAIA_PROF_THREAD_NAME(name)
+	#endif
+#endif
+
+#if GAIA_PROFILER_MEM
+//! Marks a memory allocation event. The event is named after a unique compile-time string
+	#if !defined(GAIA_PROF_ALLOC)
+		#define GAIA_PROF_ALLOC(ptr, size) TracyAlloc(ptr, size)
+	#endif
+//! Marks a memory allocation event. The event is named after a run-time string
+	#if !defined(GAIA_PROF_ALLOC2)
+		#define GAIA_PROF_ALLOC2(ptr, size, name) TracyAllocN(ptr, size, name)
+	#endif
+//! Marks a memory release event. The event is named after a unique compile-time string
+	#if !defined(GAIA_PROF_FREE)
+		#define GAIA_PROF_FREE(ptr) TracyFree(ptr)
+	#endif
+//! Marks a memory release event. The event is named after a run-time string
+	#if !defined(GAIA_PROF_FREE2)
+		#define GAIA_PROF_FREE2(ptr, name) TracyFreeN(ptr, name)
+	#endif
+#else
+//! Marks a memory allocation event. The event is named after a unique compile-time string
+	#if !defined(GAIA_PROF_ALLOC)
+		#define GAIA_PROF_ALLOC(ptr, size)
+	#endif
+//! Marks a memory allocation event. The event is named after a run-time string
+	#if !defined(GAIA_PROF_ALLOC2)
+		#define GAIA_PROF_ALLOC2(ptr, size, name)
+	#endif
+//! Marks a memory release event. The event is named after a unique compile-time string
+	#if !defined(GAIA_PROF_FREE)
+		#define GAIA_PROF_FREE(ptr)
+	#endif
+//! Marks a memory release event. The event is named after a run-time string
+	#if !defined(GAIA_PROF_FREE2)
+		#define GAIA_PROF_FREE2(ptr, name)
+	#endif
+#endif
+
+#include <cstddef>
 #include <type_traits>
 #include <utility>
 
@@ -1065,7 +2257,7 @@ namespace gaia {
 			//! Underlying iterator type.
 			using iterator_type = It;
 			//! Element type returned by dereference.
-			using value_type = std::remove_cv_t<std::remove_reference_t<decltype(*std::declval<It&>())>>;
+			using value_type = rem_cvref_t<decltype(*std::declval<It&>())>;
 			//! Mutable pointer type when the underlying iterator is a pointer.
 			using pointer = std::conditional_t<std::is_pointer_v<It>, It, void>;
 			//! Reference or proxy type returned by dereference.
@@ -1369,239 +2561,451 @@ namespace gaia {
 	} // namespace core
 } // namespace gaia
 
-namespace gaia {
-	//! Sentinel index value returned by helpers when a lookup fails.
-	constexpr uint32_t BadIndex = uint32_t(-1);
+// The same gaia headers used inside span_impl.h must be included here.
+// Amalgamated file would not be generated properly otherwise
+// because of the conditional nature of this file's usage.
 
-#if GAIA_COMPILER_MSVC || GAIA_PLATFORM_WINDOWS
-	#define GAIA_STRCPY(var, max_len, text)                                                                              \
-		strncpy_s((var), (text), (max_len));                                                                               \
-		(var)[(max_len) - 1] = 0;
-	#define GAIA_STRFMT(var, max_len, fmt, ...) sprintf_s((var), (max_len), fmt, __VA_ARGS__)
-	#define GAIA_STRLEN(var, max_len) strnlen_s((var), (max_len))
+#if GAIA_USE_STD_SPAN
+	#include <span>
 #else
-	#define GAIA_STRCPY(var, max_len, text)                                                                              \
-		{                                                                                                                  \
-			strncpy((var), (text), (max_len));                                                                               \
-			(var)[(max_len) - 1] = 0;                                                                                        \
-		}
-	#define GAIA_STRFMT(var, max_len, fmt, ...) snprintf((var), (max_len), fmt, __VA_ARGS__)
-	#define GAIA_STRLEN(var, max_len) strnlen((var), (max_len))
-#endif
+//////////////////////////////////////////////////////////////////////////////////////////////////
+// Span-compatible interface for c++17 based on:
+// https://github.com/tcbrindle/span
+// Copyright Tristan Brindle 2018.
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file ../../LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
+//////////////////////////////////////////////////////////////////////////////////////////////////
+
+	#include <initializer_list>
+	#include <tuple>
+	#include <type_traits>
+
+namespace gaia {
+	namespace core {
+		//! Signed type used for span distances.
+		using span_difference_type = size_t;
+		//! Unsigned type used for span sizes and extents.
+		using span_size_type = size_t;
+	} // namespace core
+
+	namespace cnt {
+		template <typename T, uint32_t N>
+		class sarr;
+		template <typename T, uint32_t N>
+		using sarray = cnt::sarr<T, N>;
+	} // namespace cnt
 
 	namespace core {
-		//! Compile-time capacity of a container that can never grow. Zero for containers that can.
-		//! Fixed-capacity containers specialize this so algorithms skip code for sizes they can never hold,
-		//! e.g. sort() only instantiates the sorting networks and the introsort path this capacity can reach.
-		//! \tparam C Container type.
-		template <typename C>
-		struct fixed_capacity: std::integral_constant<uint32_t, 0> {};
+		//! Sentinel extent indicating that a span size is stored at runtime.
+		inline constexpr span_size_type DynamicSpanExtent = (span_size_type)-1;
+
+		//! Non-owning view over a contiguous sequence of objects.
+		//! \tparam T Element type.
+		//! \tparam Extent Compile-time element count, or DynamicSpanExtent for a runtime count.
+		template <typename T, span_size_type Extent = DynamicSpanExtent>
+		class span;
 
 		//! \cond INTERNAL
 		namespace detail {
-			//! Removes reference and pointer qualifiers for internal type traits.
-			//! \tparam T Type to normalize.
-			template <class T>
-			struct rem_rp {
-				//! Type after removing reference and pointer qualifiers.
-				using type = std::remove_reference_t<std::remove_pointer_t<T>>;
+			template <typename T, span_size_type Extent>
+			struct span_storage {
+				constexpr span_storage() noexcept = default;
+				constexpr span_storage(const span_storage&) noexcept = default;
+				constexpr span_storage(span_storage&&) noexcept = default;
+				constexpr span_storage& operator=(const span_storage&) noexcept = default;
+				constexpr span_storage& operator=(span_storage&&) noexcept = default;
+				constexpr span_storage(T* ptr_, span_size_type /*unused*/) noexcept: beg(ptr_), end(ptr_ + Extent) {}
+				~span_storage() noexcept = default;
+
+				T* beg = nullptr;
+				T* end = nullptr;
+				static constexpr span_size_type size = Extent;
 			};
 
-			//! Detects mutable pointer or reference types for internal forwarding traits.
-			//! \tparam T Type to inspect.
 			template <typename T>
-			struct is_mut:
-					std::bool_constant<
-							!std::is_const_v<typename rem_rp<T>::type> &&
-							(std::is_pointer<T>::value || std::is_reference<T>::value)> {};
+			struct span_storage<T, DynamicSpanExtent> {
+				constexpr span_storage() noexcept = default;
+				constexpr span_storage(const span_storage&) noexcept = default;
+				constexpr span_storage(span_storage&&) noexcept = default;
+				constexpr span_storage& operator=(const span_storage&) noexcept = default;
+				constexpr span_storage& operator=(span_storage&&) noexcept = default;
+				constexpr span_storage(T* ptr_, span_size_type size_) noexcept: beg(ptr_), end(ptr_ + size_) {}
+				~span_storage() noexcept = default;
 
-			//! False branch for incomplete-type detection.
-			//! \tparam Type Type being inspected.
-			//! \tparam SizeProbe SFINAE parameter used by the complete-type specialization.
-			template <typename Type, typename SizeProbe = size_t>
-			struct is_complete: std::false_type {};
+				T* beg = nullptr;
+				T* end = nullptr;
+			};
 
-			//! True branch for complete-type detection.
-			//! \tparam T Type whose size can be evaluated.
-			template <typename T>
-			struct is_complete<T, decltype(sizeof(T))>: std::true_type {};
+			template <typename>
+			struct is_span: std::false_type {};
 
-			//! Returns the size of a mutable container exposing `size()`.
-			//! \tparam C Container type.
-			//! \param c Container to inspect.
-			//! \return Number of elements reported by the container.
-			template <typename C>
-			constexpr auto size(C& c) noexcept -> decltype(c.size()) {
-				return c.size();
-			}
-			//! Returns the size of a const container exposing `size()`.
-			//! \tparam C Container type.
-			//! \param c Container to inspect.
-			//! \return Number of elements reported by the container.
-			template <typename C>
-			constexpr auto size(const C& c) noexcept -> decltype(c.size()) {
-				return c.size();
-			}
-			//! Returns the compile-time size of a C array.
-			//! \tparam T Array element type.
-			//! \tparam N Number of elements in the array.
-			//! \return Number of elements in the array.
+			template <typename T, span_size_type S>
+			struct is_span<span<T, S>>: std::true_type {};
+
+			template <typename>
+			struct is_std_array: std::false_type {};
+
 			template <typename T, auto N>
-			constexpr auto size(const T (&)[N]) noexcept {
-				return N;
-			}
+			struct is_std_array<gaia::cnt::sarray<T, N>>: std::true_type {};
 
-			//! Returns the mutable data pointer of a container exposing `data()`.
-			//! \tparam C Container type.
-			//! \param c Container to inspect.
-			//! \return Pointer returned by the container.
-			template <typename C>
-			constexpr auto data(C& c) noexcept -> decltype(c.data()) {
-				return c.data();
-			}
-			//! Returns the const data pointer of a container exposing `data()`.
-			//! \tparam C Container type.
-			//! \param c Container to inspect.
-			//! \return Pointer returned by the container.
-			template <typename C>
-			constexpr auto data(const C& c) noexcept -> decltype(c.data()) {
-				return c.data();
-			}
-			//! Returns a mutable pointer to the first element of a C array.
-			//! \tparam T Array element type.
-			//! \tparam N Number of elements in the array.
-			//! \param array Array to inspect.
-			//! \return Pointer to the first element.
-			template <typename T, auto N>
-			constexpr T* data(T (&array)[N]) noexcept {
-				return array;
-			}
+			template <typename C, typename U = raw_t<C>>
+			struct is_container {
+				static constexpr bool value =
+						!is_span<U>::value && !is_std_array<U>::value && !std::is_array<U>::value && has_data_size<C>::value;
+			};
+
+			template <typename, typename, typename = void>
+			struct is_container_element_kind_compatible: std::false_type {};
+
+			template <typename T, typename E>
+			struct is_container_element_kind_compatible<
+					T, E,
+					typename std::enable_if<
+							!std::is_same<typename std::remove_cv<decltype(detail::data(std::declval<T>()))>::type, void>::value &&
+							std::is_convertible<
+									typename std::remove_pointer_t<decltype(detail::data(std::declval<T>()))> (*)[],
+									E (*)[]>::value>::type>: std::true_type {};
 		} // namespace detail
 		//! \endcond
 
-		//! Tag type used to request zero-initialization in APIs that accept marker objects.
-		struct zero_t {
-			explicit constexpr zero_t() = default;
-		};
+		//! Non-owning view over a contiguous sequence of objects.
+		//! \tparam T Element type.
+		//! \tparam Extent Compile-time element count, or DynamicSpanExtent for a runtime count.
+		template <typename T, span_size_type Extent>
+		class span {
+			static_assert(
+					std::is_object<T>::value, "A span's T must be an object type (not a "
+																		"reference type or void)");
+			static_assert(
+					detail::is_complete<T>::value, "A span's T must be a complete type (not a forward "
+																				 "declaration)");
+			static_assert(!std::is_abstract<T>::value, "A span's T cannot be an abstract class type");
 
-		//! Shared zero-initialization tag instance.
-		inline constexpr zero_t zero{};
+			using m_datatype = detail::span_storage<T, Extent>;
 
-		//! Removes both reference and pointer qualifiers from \a T.
-		//! \tparam T Type to normalize.
-		template <typename T>
-		using rem_rp_t = typename detail::rem_rp<T>::type;
+		public:
+			//! Element type, including const qualification.
+			using element_kind = T;
+			//! Element type without const qualification.
+			using value_type = typename std::remove_cv<T>::type;
+			//! Type used for element counts.
+			using size_type = span_size_type;
+			//! Type used for iterator differences.
+			using difference_type = span_difference_type;
+			//! Pointer to an element.
+			using pointer = element_kind*;
+			//! Pointer to a const element.
+			using const_pointer = const element_kind*;
+			//! Reference to an element.
+			using reference = element_kind&;
+			//! Reference to a const element.
+			using const_reference = const element_kind&;
 
-		//! Removes cv-qualifiers and reference qualifiers from \a T without decaying arrays or stripping pointers.
-		//! \tparam T Type to normalize.
-		template <typename T>
-		using rem_cvref_t = std::remove_cv_t<std::remove_reference_t<T>>;
+			//! Mutable iterator type.
+			using iterator = pointer;
+			//! Const iterator type.
+			using const_iterator = const_pointer;
+			//! Gaia-ECS iterator category exposed by span iterators.
+			using iterator_type = core::random_access_iterator_tag;
 
-		//! True when \a T is a mutable pointer or reference type.
-		//! \tparam T Type to inspect.
-		template <typename T>
-		inline constexpr bool is_mut_v = detail::is_mut<T>::value;
+			//! Compile-time extent of the view.
+			static constexpr size_type extent = Extent;
 
-		//! Decayed value type after removing an optional pointer qualifier from \a T.
-		//! \tparam T Type to normalize.
-		template <typename T>
-		using raw_t = typename std::decay_t<std::remove_pointer_t<T>>;
+		private:
+			m_datatype m_data{};
 
-		//! True when \a T already is a non-array raw value type.
-		//! \tparam T Type to inspect.
-		template <typename T>
-		inline constexpr bool is_raw_v = std::is_same_v<T, raw_t<T>> && !std::is_array_v<T>;
+		public:
+			//! Constructs an empty span when its extent permits an empty view.
+			//! \tparam E Extent checked by the constructor constraint.
+			template <span_size_type E = Extent, typename std::enable_if<(E == DynamicSpanExtent || E <= 0), int>::type = 0>
+			constexpr span() noexcept {}
 
-		//! True when \a T is a complete type at the point of instantiation.
-		//! \tparam T Type to inspect.
-		template <typename T>
-		inline constexpr bool is_complete_v = detail::is_complete<T>::value;
+			//! Rejects temporary initializer-list storage because its backing array expires at the end of the full
+			//! expression.
+			//! \tparam U Initializer-list element type.
+			template <
+					typename U, typename std::enable_if<std::is_convertible<U (*)[], element_kind (*)[]>::value, int>::type = 0>
+			span(std::initializer_list<U>) = delete;
 
-		//! Obtains the actual address of an object, even in the presence of overloaded `operator&`.
-		//! \tparam T Object type.
-		//! \param obj Object to address.
-		//! \return Pointer to \a obj.
-		template <typename T>
-		constexpr T* addressof(T& obj) noexcept {
-			return &obj;
-		}
-
-		//! Rvalue overload is deleted to prevent taking the address of const rvalues.
-		//! \tparam T Object type.
-		template <typename T>
-		const T* addressof(const T&&) = delete;
-
-		//! Checks whether \a ptr satisfies the alignment requirements of \a T.
-		//! \tparam T Pointee type used for alignment validation.
-		//! \param ptr Pointer to validate.
-		//! \return True if \a ptr is aligned for \a T.
-		template <typename T>
-		constexpr bool check_alignment(const T* ptr) noexcept {
-			return (reinterpret_cast<uintptr_t>(ptr)) % alignof(T) == 0;
-		}
-
-		//! RAII helper that calls `lock()` on construction and `unlock()` on destruction.
-		//! \tparam T Lockable type exposing `lock()` and `unlock()`.
-		template <typename T>
-		struct lock_scope {
-			//! Guarded lockable object.
-			T& m_ctx;
-
-			//! Acquires the lock represented by \a ctx.
-			//! \param ctx Lockable object to guard for the lifetime of this scope.
-			lock_scope(T& ctx): m_ctx(ctx) {
-				ctx.lock();
-			}
-			//! Releases the guarded lock.
-			~lock_scope() {
-				m_ctx.unlock();
+			//! Constructs a view over count elements starting at ptr.
+			//! \param ptr Pointer to the first element.
+			//! \param count Number of elements in the view.
+			constexpr span(pointer ptr, size_type count): m_data(ptr, count) {
+				GAIA_ASSERT(extent == DynamicSpanExtent || extent == count);
 			}
 
-			//! Copy construction is disabled because the lock ownership is scoped.
-			lock_scope(const lock_scope&) = delete;
-			//! Copy assignment is disabled because the lock ownership is scoped.
-			lock_scope& operator=(const lock_scope&) = delete;
-			//! Move construction is disabled because the lock ownership is scoped.
-			lock_scope(lock_scope&&) = delete;
-			//! Move assignment is disabled because the lock ownership is scoped.
-			lock_scope& operator=(lock_scope&&) = delete;
+			//! Constructs a view over the half-open range [begin, end).
+			//! \param begin Pointer to the first element.
+			//! \param end Pointer one past the final element.
+			constexpr span(pointer begin, pointer end): m_data(begin, end - begin) {
+				GAIA_ASSERT(extent == DynamicSpanExtent || ((uintptr_t)(end - begin) == (uintptr_t)extent));
+			}
+
+			//! Constructs a view over a compatible built-in array.
+			//! \tparam N Array element count.
+			//! \tparam E Extent checked by the constructor constraint.
+			//! \param arr Array to view.
+			template <
+					span_size_type N, span_size_type E = Extent,
+					typename std::enable_if<
+							(E == DynamicSpanExtent || N == E) &&
+									detail::is_container_element_kind_compatible<element_kind (&)[N], T>::value,
+							int>::type = 0>
+			constexpr span(element_kind (&arr)[N]) noexcept: m_data(arr, N) {}
+
+			//! Constructs a dynamic-extent view over a compatible mutable container.
+			//! \tparam Container Container type exposing contiguous data and size.
+			//! \tparam E Extent checked by the constructor constraint.
+			//! \param cont Container to view.
+			template <
+					typename Container, span_size_type E = Extent,
+					typename std::enable_if<
+							E == DynamicSpanExtent && detail::is_container<Container>::value &&
+									detail::is_container_element_kind_compatible<Container&, T>::value,
+							int>::type = 0>
+			constexpr span(Container& cont): m_data(detail::data(cont), detail::size(cont)) {}
+
+			//! Constructs a dynamic-extent view over a compatible const container.
+			//! \tparam Container Container type exposing contiguous data and size.
+			//! \tparam E Extent checked by the constructor constraint.
+			//! \param cont Container to view.
+			template <
+					typename Container, span_size_type E = Extent,
+					typename std::enable_if<
+							E == DynamicSpanExtent && detail::is_container<Container>::value &&
+									detail::is_container_element_kind_compatible<const Container&, T>::value,
+							int>::type = 0>
+			constexpr span(const Container& cont): m_data(detail::data(cont), detail::size(cont)) {}
+
+			constexpr span(const span&) noexcept = default;
+			constexpr span& operator=(const span&) noexcept = default;
+
+			//! Constructs a compatible span from another element type or extent.
+			//! \tparam T2 Source element type.
+			//! \tparam Extent2 Source extent.
+			//! \param other Source view.
+			template <
+					typename T2, span_size_type Extent2,
+					typename std::enable_if<
+							(Extent == DynamicSpanExtent || Extent2 == DynamicSpanExtent || Extent == Extent2) &&
+									std::is_convertible<T2 (*)[], T (*)[]>::value,
+							int>::type = 0>
+			constexpr span(const span<T2, Extent2>& other) noexcept: m_data(other.data(), other.size()) {}
+
+			~span() noexcept = default;
+
+			//! Returns a pointer to the first element.
+			//! \return Pointer to the first element, or nullptr for a default-constructed empty span.
+			GAIA_NODISCARD constexpr pointer data() const noexcept {
+				return m_data.beg;
+			}
+
+			//! Returns the number of elements in the view.
+			//! \return Element count.
+			GAIA_NODISCARD constexpr size_type size() const noexcept {
+				return size_type(m_data.end - m_data.beg);
+			}
+
+			//! Checks whether the view is empty.
+			//! \return True when size() is zero.
+			GAIA_NODISCARD constexpr bool empty() const noexcept {
+				return m_data.beg == m_data.end;
+			}
+
+			//! Returns the element at index.
+			//! \param index Zero-based element index.
+			//! \return Reference to the selected element.
+			GAIA_NODISCARD constexpr reference operator[](size_type index) const {
+				GAIA_ASSERT((uintptr_t)m_data.beg + index < (uintptr_t)m_data.end);
+				return *(m_data.beg + index);
+			}
+
+			//! Returns an iterator to the first element.
+			//! \return Beginning iterator.
+			GAIA_NODISCARD constexpr iterator begin() noexcept {
+				return {m_data.beg};
+			}
+
+			//! Returns an iterator to the first element.
+			//! \return Beginning iterator.
+			GAIA_NODISCARD constexpr iterator begin() const noexcept {
+				return {m_data.beg};
+			}
+
+			//! Returns a const iterator to the first element.
+			//! \return Const beginning iterator.
+			GAIA_NODISCARD constexpr const_iterator cbegin() const noexcept {
+				return {m_data.beg};
+			}
+
+			//! Returns an iterator one past the final element.
+			//! \return Ending iterator.
+			GAIA_NODISCARD constexpr iterator end() noexcept {
+				return {m_data.end};
+			}
+
+			//! Returns a const iterator one past the final element.
+			//! \return Const ending iterator.
+			GAIA_NODISCARD constexpr const_iterator end() const noexcept {
+				return {m_data.end};
+			}
+
+			//! Returns a const iterator one past the final element.
+			//! \return Const ending iterator.
+			GAIA_NODISCARD constexpr const_iterator cend() const noexcept {
+				return {m_data.end};
+			}
+
+			//! Returns the first Count elements with a compile-time extent.
+			//! \tparam Count Number of elements in the result.
+			//! \return Fixed-extent view over the first Count elements.
+			template <span_size_type Count>
+			GAIA_NODISCARD constexpr span<element_kind, Count> first() const {
+				GAIA_ASSERT(Count <= size());
+				return {m_data.beg, Count};
+			}
+
+			//! Returns a dynamic-extent view over the first count elements.
+			//! \param count Number of elements in the result.
+			//! \return View over the requested prefix.
+			GAIA_NODISCARD constexpr span<element_kind, DynamicSpanExtent> first(size_type count) const {
+				GAIA_ASSERT(count <= size());
+				return {m_data.beg, count};
+			}
+
+			//! Returns the last Count elements with a compile-time extent.
+			//! \tparam Count Number of elements in the result.
+			//! \return Fixed-extent view over the last Count elements.
+			template <span_size_type Count>
+			GAIA_NODISCARD constexpr span<element_kind, Count> last() const {
+				GAIA_ASSERT(Count <= size());
+				return {m_data.beg + (size() - Count), Count};
+			}
+
+			//! Returns a dynamic-extent view over the last count elements.
+			//! \param count Number of elements in the result.
+			//! \return View over the requested suffix.
+			GAIA_NODISCARD constexpr span<element_kind, DynamicSpanExtent> last(size_type count) const {
+				GAIA_ASSERT(count <= size());
+				return {m_data.beg + (size() - count), count};
+			}
+
+			//! Returns the first element.
+			//! \return Reference to the first element.
+			GAIA_NODISCARD constexpr reference front() const {
+				GAIA_ASSERT(!empty());
+				return *m_data.beg;
+			}
+
+			//! Returns the final element.
+			//! \return Reference to the final element.
+			GAIA_NODISCARD constexpr reference back() const {
+				GAIA_ASSERT(!empty());
+				return *(m_data.beg + (size() - 1));
+			}
+
+			//! Result type for a compile-time subspan selection.
+			//! \tparam Offset Starting element index.
+			//! \tparam Count Requested element count, or DynamicSpanExtent for the remaining elements.
+			template <span_size_type Offset, span_size_type Count = DynamicSpanExtent>
+			using subspan_return_t = span<
+					T, Count != DynamicSpanExtent ? Count : (Extent != DynamicSpanExtent ? Extent - Offset : DynamicSpanExtent)>;
+
+			//! Returns a subspan selected with compile-time offset and count.
+			//! \tparam Offset Starting element index.
+			//! \tparam Count Requested element count, or DynamicSpanExtent for the remaining elements.
+			//! \return View over the selected elements.
+			template <span_size_type Offset, span_size_type Count = DynamicSpanExtent>
+			GAIA_NODISCARD constexpr subspan_return_t<Offset, Count> subspan() const {
+				GAIA_ASSERT(Offset <= size() && (Count == DynamicSpanExtent || Offset + Count <= size()));
+				return {m_data.beg + Offset, Count != DynamicSpanExtent ? Count : size() - Offset};
+			}
+
+			//! Returns a dynamic-extent subspan.
+			//! \param offset Starting element index.
+			//! \param count Requested element count, or DynamicSpanExtent for the remaining elements.
+			//! \return View over the selected elements.
+			GAIA_NODISCARD constexpr span<element_kind, DynamicSpanExtent>
+			subspan(size_type offset, size_type count = DynamicSpanExtent) const {
+				GAIA_ASSERT(offset <= size() && (count == DynamicSpanExtent || offset + count <= size()));
+				return {m_data.beg + offset, count != DynamicSpanExtent ? count : size() - offset};
+			}
 		};
 
-		//----------------------------------------------------------------------
-		// Container identification
-		//----------------------------------------------------------------------
+		//! Deduces a fixed-extent span from a built-in array.
+		//! \tparam T Element type.
+		//! \tparam N Array element count.
+		//! \param arr Array to view.
+		template <typename T, size_t N>
+		span(T (&arr)[N]) -> span<T, N>;
 
-		//! Detects containers exposing both `data()` and `size()`.
-		//! \tparam T Type to inspect.
-		//! \tparam Probe SFINAE probe parameter.
-		template <typename T, typename Probe = void>
-		struct has_data_size: std::false_type {};
+		//! Deduces a fixed-extent span from a mutable Gaia-ECS static array.
+		//! \tparam T Element type.
+		//! \tparam N Array element count.
+		//! \param arr Array to view.
+		template <typename T, size_t N>
+		span(gaia::cnt::sarray<T, N>& arr) -> span<T, N>;
 
-		//! True branch for containers exposing both `data()` and `size()`.
-		//! \tparam T Container type.
-		template <typename T>
-		struct has_data_size<
-				T, std::void_t< //
-							 decltype(detail::data(std::declval<T>())), //
-							 decltype(detail::size(std::declval<T>())) //
-							 >>: std::true_type {};
+		//! Deduces a fixed-extent const span from a const Gaia-ECS static array.
+		//! \tparam T Element type.
+		//! \tparam N Array element count.
+		//! \param arr Array to view.
+		template <typename T, size_t N>
+		span(const gaia::cnt::sarray<T, N>& arr) -> span<const T, N>;
 
-		//! Detects containers exposing `begin()`, `end()`, and `size()`.
-		//! \tparam T Type to inspect.
-		//! \tparam Probe SFINAE probe parameter.
-		template <typename T, typename Probe = void>
-		struct has_size_begin_end: std::false_type {};
+		//! Deduces a dynamic-extent span from a mutable contiguous container.
+		//! \tparam Container Container type.
+		//! \param cont Container to view.
+		template <typename Container>
+		span(Container& cont)
+				-> span<typename std::remove_reference<decltype(*detail::data(std::declval<Container&>()))>::type>;
 
-		//! True branch for containers exposing `begin()`, `end()`, and `size()`.
-		//! \tparam T Container type.
-		template <typename T>
-		struct has_size_begin_end<
-				T, std::void_t< //
-							 decltype(std::declval<T>().begin()), //
-							 decltype(std::declval<T>().end()), //
-							 decltype(detail::size(std::declval<T>())) //
-							 >>: std::true_type {};
+		//! Deduces a dynamic-extent const span from a const contiguous container.
+		//! \tparam Container Container type.
+		//! \param cont Container to view.
+		template <typename Container>
+		span(const Container& cont) -> span<const typename Container::value_type>;
 
+		//! Returns the element at compile-time index N.
+		//! \tparam N Element index.
+		//! \tparam E Element type.
+		//! \tparam S Span extent.
+		//! \param s Span to access.
+		//! \return Reference to element N.
+		template <span_size_type N, typename E, span_size_type S>
+		constexpr auto get(span<E, S> s) -> decltype(s[N]) {
+			return s[N];
+		}
+	} // namespace core
+} // namespace gaia
+
+//! \cond INTERNAL
+namespace std {
+	template <typename T, size_t Extent>
+	struct tuple_size<gaia::core::span<T, Extent>>: public integral_constant<size_t, Extent> {};
+
+	template <typename T>
+	struct tuple_size<gaia::core::span<T, gaia::core::DynamicSpanExtent>>; // not defined
+
+	template <size_t I, typename T, size_t Extent>
+	struct tuple_element<I, gaia::core::span<T, Extent>> {
+		static_assert(Extent != gaia::core::DynamicSpanExtent && I < Extent, "");
+		using type = T;
+	};
+} // end namespace std
+//! \endcond
+//! \cond INTERNAL
+namespace std {
+	using gaia::core::span;
+}
+//! \endcond
+#endif
+
+#include <cstdint>
+#include <type_traits>
+
+namespace gaia {
+	namespace core {
 		//----------------------------------------------------------------------
 		// Bit-byte conversion
 		//----------------------------------------------------------------------
@@ -1681,132 +3085,352 @@ namespace gaia {
 			return number - (number >> 1);
 		}
 
+		//! Provides packed access to fixed-width unsigned values stored in a byte span.
+		//! \tparam BlockBits Number of bits occupied by each value.
+		template <uint32_t BlockBits>
+		struct bit_view {
+			//! Largest value representable by one packed block.
+			static constexpr uint32_t MaxValue = (1 << BlockBits) - 1;
+
+			//! Bytes containing the packed values.
+			std::span<uint8_t> m_data;
+
+			//! Stores a packed value at the specified bit position.
+			//! \param bitPosition Bit offset of the value within m_data.
+			//! \param value Value to store. It must not exceed MaxValue.
+			void set(uint32_t bitPosition, uint8_t value) noexcept {
+				GAIA_ASSERT(bitPosition < (m_data.size() * 8));
+				GAIA_ASSERT(value <= MaxValue);
+
+				const uint32_t idxByte = bitPosition / 8;
+				const uint32_t idxBit = bitPosition % 8;
+
+				const uint32_t mask = ~(MaxValue << idxBit);
+				m_data[idxByte] = (uint8_t)(((uint32_t)m_data[idxByte] & mask) | ((uint32_t)value << idxBit));
+
+				const bool overlaps = idxBit + BlockBits > 8;
+				if (overlaps) {
+					// Value spans over two bytes
+					const uint32_t shift2 = 8U - idxBit;
+					const uint32_t mask2 = ~(MaxValue >> shift2);
+					m_data[idxByte + 1] = (uint8_t)(((uint32_t)m_data[idxByte + 1] & mask2) | ((uint32_t)value >> shift2));
+				}
+			}
+
+			//! Reads a packed value from the specified bit position.
+			//! \param bitPosition Bit offset of the value within m_data.
+			//! \return The decoded value.
+			uint8_t get(uint32_t bitPosition) const noexcept {
+				GAIA_ASSERT(bitPosition < (m_data.size() * 8));
+
+				const uint32_t idxByte = bitPosition / 8;
+				const uint32_t idxBit = bitPosition % 8;
+
+				const uint8_t byte1 = (m_data[idxByte] >> idxBit) & MaxValue;
+
+				const bool overlaps = idxBit + BlockBits > 8;
+				if (overlaps) {
+					// Value spans over two bytes
+					const uint32_t shift2 = uint8_t(8U - idxBit);
+					const uint32_t mask2 = MaxValue >> shift2;
+					const uint8_t byte2 = uint8_t(((uint32_t)m_data[idxByte + 1] & mask2) << shift2);
+					return byte1 | byte2;
+				}
+
+				return byte1;
+			}
+		};
+
+		//! Swaps two individual bits in an integer-like mask.
+		//! \tparam T Mask type supporting shifts and bitwise operators.
+		//! \param mask Mask to modify in place.
+		//! \param left Position of the first bit.
+		//! \param right Position of the second bit.
+		template <typename T>
+		inline void swap_bits(T& mask, uint32_t left, uint32_t right) noexcept {
+			if constexpr (std::is_integral_v<T>) {
+				static_assert(!std::is_same_v<std::remove_cv_t<T>, bool>, "swap_bits does not support bool");
+
+				using UnsignedMask = std::make_unsigned_t<T>;
+				using WorkMask = std::conditional_t<(sizeof(UnsignedMask) < sizeof(uint32_t)), uint32_t, UnsignedMask>;
+
+				GAIA_ASSERT(left < sizeof(UnsignedMask) * 8U);
+				GAIA_ASSERT(right < sizeof(UnsignedMask) * 8U);
+
+				const WorkMask value = static_cast<WorkMask>(static_cast<UnsignedMask>(mask));
+				const WorkMask b0 = (value >> left) & WorkMask(1);
+				const WorkMask b1 = (value >> right) & WorkMask(1);
+				const WorkMask bxor = b0 ^ b1;
+				const WorkMask m = (bxor << left) | (bxor << right);
+				mask = static_cast<T>(static_cast<UnsignedMask>(value ^ m));
+			} else {
+				const T b0 = (mask >> left) & T(1);
+				const T b1 = (mask >> right) & T(1);
+				const T bxor = b0 ^ b1;
+				const T m = (bxor << left) | (bxor << right);
+				mask = mask ^ m;
+			}
+		}
+	} // namespace core
+} // namespace gaia
+
+#include <cstdint>
+#include <type_traits>
+
+namespace gaia {
+	namespace core {
+
+		//! \cond INTERNAL
+		namespace detail {
+			template <typename, typename = void>
+			struct is_direct_hash_key: std::false_type {};
+			template <typename T>
+			struct is_direct_hash_key<T, std::void_t<decltype(T::IsDirectHashKey)>>: std::true_type {};
+
+			//-----------------------------------------------------------------------------------
+
+			constexpr void hash_combine2_out(uint32_t& lhs, uint32_t rhs) {
+				lhs ^= rhs + 0x9e3779b9 + (lhs << 6) + (lhs >> 2);
+			}
+			constexpr void hash_combine2_out(uint64_t& lhs, uint64_t rhs) {
+				lhs ^= rhs + 0x9e3779B97f4a7c15ULL + (lhs << 6) + (lhs >> 2);
+			}
+
+			template <typename T>
+			GAIA_NODISCARD constexpr T hash_combine2(T lhs, T rhs) {
+				hash_combine2_out(lhs, rhs);
+				return lhs;
+			}
+		} // namespace detail
+		//! \endcond
+
+		//! Indicates whether a type supplies a hash value directly.
+		//! \tparam T Type to inspect.
+		template <typename T>
+		inline constexpr bool is_direct_hash_key_v = detail::is_direct_hash_key<T>::value;
+
+		//! Wraps an integral value that is already a hash key.
+		//! \tparam T Integral hash storage type.
+		template <typename T>
+		struct direct_hash_key {
+			//! Underlying hash storage type.
+			using Type = T;
+
+			static_assert(std::is_integral_v<T>);
+			//! Marker used by Gaia-ECS hash containers to bypass rehashing.
+			static constexpr bool IsDirectHashKey = true;
+
+			//! Precomputed hash value.
+			T hash;
+			//! Compares two direct hash keys.
+			//! \param other Key to compare with.
+			//! \return True when both wrapped hash values are equal.
+			bool operator==(direct_hash_key other) const {
+				return hash == other.hash;
+			}
+			//! Compares two direct hash keys for inequality.
+			//! \param other Key to compare with.
+			//! \return True when the wrapped hash values differ.
+			bool operator!=(direct_hash_key other) const {
+				return hash != other.hash;
+			}
+		};
+
+		//! Combines values via OR.
+		//! \tparam T Value types accepted by the bitwise OR fold.
+		//! \param t Values to combine.
+		//! \return The bitwise OR of all supplied values.
+		template <typename... T>
+		constexpr auto combine_or([[maybe_unused]] T... t) {
+			return (... | t);
+		}
+
+		//! Combines hashes into another complex one
+		//! \tparam T Hash value type.
+		//! \tparam Rest Additional hash value types.
+		//! \param first First hash value.
+		//! \param next Second hash value.
+		//! \param rest Remaining hash values.
+		//! \return The combined hash value.
+		template <typename T, typename... Rest>
+		constexpr T hash_combine(T first, T next, Rest... rest) {
+			auto h = detail::hash_combine2(first, next);
+			(detail::hash_combine2_out(h, rest), ...);
+			return h;
+		}
+
+		//! Calculates a 64-bit hash for an integer value, whichever string hash the build uses.
+		//! \param value Integer value to hash.
+		//! \return The mixed 64-bit hash.
+		constexpr uint64_t calculate_hash64(uint64_t value) {
+			value ^= value >> 33U;
+			value *= 0xff51afd7ed558ccdULL;
+			value ^= value >> 33U;
+
+			value *= 0xc4ceb9fe1a85ec53ULL;
+			value ^= value >> 33U;
+			return value;
+		}
+
+#if GAIA_ECS_HASH == GAIA_ECS_HASH_FNV1A
+
+		//! \cond INTERNAL
+		namespace detail {
+			namespace fnv1a {
+				constexpr uint64_t val_64_const = 0xcbf29ce484222325;
+				constexpr uint64_t prime_64_const = 0x100000001b3;
+			} // namespace fnv1a
+		} // namespace detail
+		//! \endcond
+
+		//! Calculates a 64-bit hash for a null-terminated string.
+		//! \param str Null-terminated string to hash.
+		//! \return The 64-bit string hash.
+		constexpr uint64_t calculate_hash64(const char* const str) noexcept {
+			uint64_t hash = detail::fnv1a::val_64_const;
+
+			uint64_t i = 0;
+			while (str[i] != '\0') {
+				hash = (hash ^ uint64_t(uint8_t(str[i]))) * detail::fnv1a::prime_64_const;
+				++i;
+			}
+
+			return hash;
+		}
+
+		//! Calculates a 64-bit hash for an explicit character range.
+		//! Each character is read as an unsigned byte, so the hash is the same whether char is signed or not.
+		//! \param str Pointer to the first character to hash.
+		//! \param length Number of characters to hash.
+		//! \return The 64-bit range hash.
+		constexpr uint64_t calculate_hash64(const char* const str, const uint64_t length) noexcept {
+			uint64_t hash = detail::fnv1a::val_64_const;
+
+			for (uint64_t i = 0; i < length; ++i)
+				hash = (hash ^ uint64_t(uint8_t(str[i]))) * detail::fnv1a::prime_64_const;
+
+			return hash;
+		}
+
+#elif GAIA_ECS_HASH == GAIA_ECS_HASH_MURMUR2A
+
+		// Thank you https://gist.github.com/oteguro/10538695
+
+		GAIA_MSVC_WARNING_PUSH()
+		GAIA_MSVC_WARNING_DISABLE(4592)
+
+		//! \cond INTERNAL
+		namespace detail {
+			namespace murmur2a {
+				constexpr uint64_t seed_64_const = 0xe17a1465ULL;
+				constexpr uint64_t m = 0xc6a4a7935bd1e995ULL;
+				constexpr uint64_t r = 47;
+
+				constexpr uint64_t Load8(const char* data) {
+					return (uint64_t(uint8_t(data[7])) << 56) | (uint64_t(uint8_t(data[6])) << 48) |
+								 (uint64_t(uint8_t(data[5])) << 40) | (uint64_t(uint8_t(data[4])) << 32) |
+								 (uint64_t(uint8_t(data[3])) << 24) | (uint64_t(uint8_t(data[2])) << 16) |
+								 (uint64_t(uint8_t(data[1])) << 8) | (uint64_t(uint8_t(data[0])) << 0);
+				}
+
+				constexpr uint64_t StaticHashValueLast64(uint64_t h) {
+					return (((h * m) ^ ((h * m) >> r)) * m) ^ ((((h * m) ^ ((h * m) >> r)) * m) >> r);
+				}
+
+				constexpr uint64_t StaticHashValueLast64_(uint64_t h) {
+					return (((h) ^ ((h) >> r)) * m) ^ ((((h) ^ ((h) >> r)) * m) >> r);
+				}
+
+				constexpr uint64_t StaticHashValue64Tail1(uint64_t h, const char* data) {
+					return StaticHashValueLast64((h ^ uint64_t(uint8_t(data[0]))));
+				}
+
+				constexpr uint64_t StaticHashValue64Tail2(uint64_t h, const char* data) {
+					return StaticHashValue64Tail1((h ^ uint64_t(uint8_t(data[1])) << 8), data);
+				}
+
+				constexpr uint64_t StaticHashValue64Tail3(uint64_t h, const char* data) {
+					return StaticHashValue64Tail2((h ^ uint64_t(uint8_t(data[2])) << 16), data);
+				}
+
+				constexpr uint64_t StaticHashValue64Tail4(uint64_t h, const char* data) {
+					return StaticHashValue64Tail3((h ^ uint64_t(uint8_t(data[3])) << 24), data);
+				}
+
+				constexpr uint64_t StaticHashValue64Tail5(uint64_t h, const char* data) {
+					return StaticHashValue64Tail4((h ^ uint64_t(uint8_t(data[4])) << 32), data);
+				}
+
+				constexpr uint64_t StaticHashValue64Tail6(uint64_t h, const char* data) {
+					return StaticHashValue64Tail5((h ^ uint64_t(uint8_t(data[5])) << 40), data);
+				}
+
+				constexpr uint64_t StaticHashValue64Tail7(uint64_t h, const char* data) {
+					return StaticHashValue64Tail6((h ^ uint64_t(uint8_t(data[6])) << 48), data);
+				}
+
+				constexpr uint64_t StaticHashValueRest64(uint64_t h, uint64_t len, const char* data) {
+					return ((len & 7) == 7)		? StaticHashValue64Tail7(h, data)
+								 : ((len & 7) == 6) ? StaticHashValue64Tail6(h, data)
+								 : ((len & 7) == 5) ? StaticHashValue64Tail5(h, data)
+								 : ((len & 7) == 4) ? StaticHashValue64Tail4(h, data)
+								 : ((len & 7) == 3) ? StaticHashValue64Tail3(h, data)
+								 : ((len & 7) == 2) ? StaticHashValue64Tail2(h, data)
+								 : ((len & 7) == 1) ? StaticHashValue64Tail1(h, data)
+																		: StaticHashValueLast64_(h);
+				}
+
+				constexpr uint64_t StaticHashValueLoop64(uint64_t i, uint64_t h, uint64_t len, const char* data) {
+					return (
+							i == 0 ? StaticHashValueRest64(h, len, data)
+										 : StaticHashValueLoop64(
+													 i - 1, (h ^ (((Load8(data) * m) ^ ((Load8(data) * m) >> r)) * m)) * m, len, data + 8));
+				}
+
+				constexpr uint64_t hash_murmur2a_64_ct(const char* key, uint64_t len, uint64_t seed) {
+					return StaticHashValueLoop64(len / 8, seed ^ (len * m), (len), key);
+				}
+			} // namespace murmur2a
+		} // namespace detail
+		//! \endcond
+
+		//! Calculates a 64-bit hash for a null-terminated string.
+		//! \param str Null-terminated string to hash.
+		//! \return The 64-bit string hash.
+		constexpr uint64_t calculate_hash64(const char* str) {
+			uint64_t length = 0;
+			while (str[length] != '\0')
+				++length;
+
+			return detail::murmur2a::hash_murmur2a_64_ct(str, length, detail::murmur2a::seed_64_const);
+		}
+
+		//! Calculates a 64-bit hash for an explicit character range.
+		//! Each character is read as an unsigned byte, so the hash is the same whether char is signed or not.
+		//! \param str Pointer to the first character to hash.
+		//! \param length Number of characters to hash.
+		//! \return The 64-bit range hash.
+		constexpr uint64_t calculate_hash64(const char* str, uint64_t length) {
+			return detail::murmur2a::hash_murmur2a_64_ct(str, length, detail::murmur2a::seed_64_const);
+		}
+
+		GAIA_MSVC_WARNING_POP()
+
+#else
+	#error "Unknown hashing type defined"
+#endif
+
+	} // namespace core
+} // namespace gaia
+
+#include <cstdint>
+#include <type_traits>
+
+namespace gaia {
+	namespace core {
 		//----------------------------------------------------------------------
-		// Element construction / destruction
+		// Conditional swapping
 		//----------------------------------------------------------------------
-
-		//! Constructs an object of type \a T in the uninitialized storage at the memory address \a pData.
-		//! \tparam T Type to construct.
-		//! \param pData Pointer to where the object will be constructed. Must not be null.
-		template <typename T>
-		void call_ctor_raw(T* pData) {
-			GAIA_ASSERT(pData != nullptr);
-			(void)::new (const_cast<void*>(static_cast<const volatile void*>(core::addressof(*pData)))) T;
-		}
-
-		//! Constructs \a cnt objects of type \a T in the uninitialized storage at the memory address \a pData.
-		//! \tparam T Type to construct.
-		//! \param pData Pointer to where the object will be constructed. Must not be null.
-		//! \param cnt Number of objects to construct.
-		template <typename T>
-		void call_ctor_raw_n(T* pData, size_t cnt) {
-			GAIA_ASSERT(pData != nullptr);
-			for (size_t i = 0; i < cnt; ++i) {
-				auto* ptr = pData + i;
-				(void)::new (const_cast<void*>(static_cast<const volatile void*>(core::addressof(*ptr)))) T;
-			}
-		}
-
-		//! Value-constructs an object of type \a T in the uninitialized storage at the memory address \a pData.
-		//! \tparam T Type to construct.
-		//! \param pData Pointer to where the object will be constructed. Must not be null.
-		template <typename T>
-		void call_ctor_val(T* pData) {
-			GAIA_ASSERT(pData != nullptr);
-			(void)::new (const_cast<void*>(static_cast<const volatile void*>(core::addressof(*pData)))) T();
-		}
-
-		//! Value-constructs \a cnt objects of type \a T in the uninitialized storage at the memory address \a pData.
-		//! \tparam T Type to construct.
-		//! \param pData Pointer to where the object will be constructed. Must not be null.
-		//! \param cnt Number of objects to construct.
-		template <typename T>
-		void call_ctor_val_n(T* pData, size_t cnt) {
-			GAIA_ASSERT(pData != nullptr);
-			for (size_t i = 0; i < cnt; ++i) {
-				auto* ptr = pData + i;
-				(void)::new (const_cast<void*>(static_cast<const volatile void*>(core::addressof(*ptr)))) T();
-			}
-		}
-
-		//! Constructs an object of type \a T at the given memory address.
-		//! \tparam T Type to construct
-		//! \param pData Pointer to the memory where the object should be constructed.
-		//! \warning pData must not be nullptr.
-		template <typename T>
-		void call_ctor([[maybe_unused]] T* pData) {
-			GAIA_ASSERT(pData != nullptr);
-			if constexpr (!std::is_trivially_constructible_v<T>) {
-				(void)::new (pData) T();
-			}
-		}
-
-		//! Constructs \a cnt objects of type \a T at the memory address \a pData.
-		//! \tparam T Type to construct.
-		//! \param pData Pointer to where the object will be constructed. Must not be null.
-		//! \param cnt Number of objects to construct.
-		template <typename T>
-		void call_ctor_n([[maybe_unused]] T* pData, [[maybe_unused]] size_t cnt) {
-			GAIA_ASSERT(pData != nullptr);
-			if constexpr (!std::is_trivially_constructible_v<T>) {
-				for (size_t i = 0; i < cnt; ++i)
-					(void)::new (pData + i) T();
-			}
-		}
-
-		//! Constructs an object of type \a T at the memory address \a pData using forwarded arguments.
-		//! \tparam T Type to construct.
-		//! \tparam Args Constructor argument types.
-		//! \param pData Pointer to the memory where the object should be constructed. Must not be null.
-		//! \param args Arguments forwarded to the constructor of \a T.
-		template <typename T, typename... Args>
-		void call_ctor(T* pData, Args&&... args) {
-			GAIA_ASSERT(pData != nullptr);
-			if constexpr (std::is_constructible_v<T, Args...>)
-				(void)::new (pData) T(GAIA_FWD(args)...);
-			else
-				(void)::new (pData) T{GAIA_FWD(args)...};
-		}
-
-		//! Destructs an object of type \a T at the given memory address.
-		//! \tparam T Type to destruct
-		//! \param pData Pointer to the memory where the object should be destructed.
-		//! \warning pData must not be nullptr.
-		template <typename T>
-		void call_dtor([[maybe_unused]] T* pData) {
-			GAIA_ASSERT(pData != nullptr);
-			if constexpr (!std::is_trivially_destructible_v<T>) {
-				pData->~T();
-			}
-		}
-
-		//! Destructs \a cnt objects of type \a T at the memory address \a pData.
-		//! \tparam T Type to construct.
-		//! \param pData Pointer to where the object will be destructed. Must not be null.
-		//! \param cnt Number of objects to construct.
-		template <typename T>
-		void call_dtor_n([[maybe_unused]] T* pData, [[maybe_unused]] size_t cnt) {
-			GAIA_ASSERT(pData != nullptr);
-			if constexpr (!std::is_trivially_destructible_v<T>) {
-				for (size_t i = 0; i < cnt; ++i)
-					pData[i].~T();
-			}
-		}
-
-		//----------------------------------------------------------------------
-		// Element swapping
-		//----------------------------------------------------------------------
-
-		//! Swaps \a left and \a right using move operations.
-		//! \tparam T Value type.
-		//! \param left Left operand.
-		//! \param right Right operand.
-		template <typename T>
-		constexpr void swap(T& left, T& right) {
-			T tmp = GAIA_MOV(left);
-			left = GAIA_MOV(right);
-			right = GAIA_MOV(tmp);
-		}
 
 		//! Swaps two elements in a contiguous range when they are out of order according to \a cmpFunc.
 		//! \tparam T Element type.
@@ -1909,531 +3533,6 @@ namespace gaia {
 			}
 		}
 
-		//----------------------------------------------------------------------
-		// Value range checking
-		//----------------------------------------------------------------------
-
-		//! Returns the smaller of two values.
-		//! \tparam T Value type.
-		//! \param a Left operand.
-		//! \param b Right operand.
-		//! \return Smaller operand.
-		template <class T>
-		constexpr const T& get_min(const T& a, const T& b) {
-			return (b < a) ? b : a;
-		}
-
-		//! Returns the greater of two values.
-		//! \tparam T Value type.
-		//! \param a Left operand.
-		//! \param b Right operand.
-		//! \return Greater operand.
-		template <class T>
-		constexpr const T& get_max(const T& a, const T& b) {
-			return (b > a) ? b : a;
-		}
-
-		//----------------------------------------------------------------------
-		// Checking if a template arg is unique among the rest
-		//----------------------------------------------------------------------
-
-		//! Compile-time predicate checking whether every type in a pack is unique.
-		//! \tparam Types Types to inspect.
-		template <typename... Types>
-		inline constexpr auto is_unique = std::true_type{};
-
-		//! Recursive uniqueness check for a non-empty type pack.
-		//! \tparam T First type in the pack.
-		//! \tparam Rest Remaining types in the pack.
-		template <typename T, typename... Rest>
-		inline constexpr auto is_unique<T, Rest...> =
-				std::bool_constant<(!std::is_same_v<T, Rest> && ...) && is_unique<Rest...>>{};
-
-		//! \cond INTERNAL
-		namespace detail {
-			//! Carries \a T as a nested `type` alias.
-			//! \tparam T Type to carry.
-			template <typename T>
-			struct type_identity {
-				//! Carried type.
-				using type = T;
-			};
-		} // namespace detail
-		//! \endcond
-
-		//! Builds a tuple type from the first occurrence of each type in a parameter pack.
-		//! \tparam T Initial accumulator or first type.
-		//! \tparam Ts Remaining types to inspect.
-		template <typename T, typename... Ts>
-		struct unique: detail::type_identity<T> {}; // TODO: In C++20 we could use std::type_identity
-
-		//! Recursive unique-tuple builder specialization.
-		//! \tparam Ts Types already present in the accumulator tuple.
-		//! \tparam U Candidate type to append when not already present.
-		//! \tparam Us Remaining candidate types.
-		template <typename... Ts, typename U, typename... Us>
-		struct unique<std::tuple<Ts...>, U, Us...>:
-				std::conditional_t<
-						(std::is_same_v<U, Ts> || ...), unique<std::tuple<Ts...>, Us...>, unique<std::tuple<Ts..., U>, Us...>> {};
-
-		//! Tuple type containing only the first occurrence of each type in \a Ts.
-		//! \tparam Ts Types to deduplicate.
-		template <typename... Ts>
-		using unique_tuple = typename unique<std::tuple<>, Ts...>::type;
-
-		//----------------------------------------------------------------------
-		// Calculating total size of all types of tuple
-		//----------------------------------------------------------------------
-
-		//! Returns the sum of `sizeof(...)` for all types stored in the tuple type.
-		//! \tparam Args Tuple element types.
-		//! \param tuple Tuple value used only for type deduction.
-		//! \return Sum of the element type sizes.
-		template <typename... Args>
-		constexpr unsigned get_args_size(std::tuple<Args...> const& tuple) {
-			(void)tuple;
-			return (sizeof(Args) + ...);
-		}
-
-		//----------------------------------------------------------------------
-		// Function arguments type checks
-		//----------------------------------------------------------------------
-
-		//! Lightweight carrier for a function argument type pack.
-		//! \tparam Type Function argument types.
-		template <typename... Type>
-		struct func_type_list {};
-
-		//! Extracts the argument list from a const member function pointer.
-		//! \tparam Class Member-function class type.
-		//! \tparam Ret Member-function return type.
-		//! \tparam Args Member-function argument types.
-		//! \return Type-list carrier containing \a Args.
-		template <typename Class, typename Ret, typename... Args>
-		func_type_list<Args...> func_args(Ret (Class::*)(Args...) const);
-
-		//----------------------------------------------------------------------
-		// Member function checks
-		//----------------------------------------------------------------------
-
-#if __cpp_concepts
-	#define GAIA_DEFINE_HAS_MEMBER_FUNC(function_name)                                                                   \
-		template <typename T, typename... Args>                                                                            \
-		concept has_mfunc_check_##function_name = requires(T&& t, Args&&... args) { t.function_name(GAIA_FWD(args)...); }; \
-                                                                                                                       \
-		template <typename T, typename... Args>                                                                            \
-		struct has_func_##function_name {                                                                                  \
-			static constexpr bool value = has_mfunc_check_##function_name<T, Args...>;                                       \
-		}
-#else
-		//! \cond INTERNAL
-		namespace detail {
-			//! False branch for member-function detection.
-			//! \tparam Default Fallback type when the operation is unavailable.
-			//! \tparam AlwaysVoid SFINAE probe parameter.
-			//! \tparam Op Operation alias to test.
-			//! \tparam Args Operation argument types.
-			template <class Default, class AlwaysVoid, template <class...> class Op, class... Args>
-			struct member_func_checker {
-				//! Probe result type.
-				using value_t = std::false_type;
-				//! Fallback type returned when the probe fails.
-				using type = Default;
-			};
-
-			//! True branch for member-function detection.
-			//! \tparam Default Fallback type, unused when the operation is available.
-			//! \tparam Op Operation alias that was successfully formed.
-			//! \tparam Args Operation argument types.
-			template <class Default, template <class...> class Op, class... Args>
-			struct member_func_checker<Default, std::void_t<Op<Args...>>, Op, Args...> {
-				//! Probe result type.
-				using value_t = std::true_type;
-				//! Successfully formed operation type.
-				using type = Op<Args...>;
-			};
-
-			//! Sentinel type used when a member-function probe fails.
-			struct member_func_none {
-				~member_func_none() = delete;
-				member_func_none(member_func_none const&) = delete;
-				member_func_none(member_func_none&&) = delete;
-				void operator=(member_func_none const&) = delete;
-				void operator=(member_func_none&&) = delete;
-			};
-		} // namespace detail
-		//! \endcond
-
-		//! Detects whether a member-function probe alias can be formed.
-		//! \tparam Op Probe alias template.
-		//! \tparam Args Probe argument types.
-		template <template <class...> class Op, typename... Args>
-		using has_mfunc = typename detail::member_func_checker<detail::member_func_none, void, Op, Args...>::value_t;
-
-	#define GAIA_DEFINE_HAS_MEMBER_FUNC(function_name)                                                                   \
-		template <typename T, typename... Args>                                                                            \
-		using has_mfunc_check_##function_name = decltype(std::declval<T>().function_name(std::declval<Args>()...));        \
-                                                                                                                       \
-		template <typename T, typename... Args>                                                                            \
-		struct has_func_##function_name {                                                                                  \
-			static constexpr bool value = gaia::core::has_mfunc<has_mfunc_check_##function_name, T, Args...>::value;         \
-		}
-#endif
-
-		//! \cond INTERNAL
-		GAIA_DEFINE_HAS_MEMBER_FUNC(find);
-		GAIA_DEFINE_HAS_MEMBER_FUNC(find_if);
-		GAIA_DEFINE_HAS_MEMBER_FUNC(find_if_not);
-		//! \endcond
-
-		//----------------------------------------------------------------------
-		// Special function checks
-		//----------------------------------------------------------------------
-
-		//! \cond INTERNAL
-		namespace detail {
-			//! True overload selected when \a T exposes member `operator==`.
-			//! \tparam T Type to inspect.
-			//! \return `std::true_type` when the expression is valid.
-			template <typename T>
-			constexpr auto has_mfunc_equals_check(int)
-					-> decltype(std::declval<T>().operator==(std::declval<T>()), std::true_type{});
-			//! False overload selected when member `operator==` is unavailable.
-			//! \tparam T Type to inspect.
-			//! \tparam Args Unused fallback argument types.
-			//! \return `std::false_type`.
-			template <typename T, typename... Args>
-			constexpr std::false_type has_mfunc_equals_check(...);
-
-			//! True overload selected when \a T supports free `operator==`.
-			//! \tparam T Type to inspect.
-			//! \return `std::true_type` when the expression is valid.
-			template <typename T>
-			constexpr auto has_ffunc_equals_check(int)
-					-> decltype(operator==(std::declval<T>(), std::declval<T>()), std::true_type{});
-			//! False overload selected when free `operator==` is unavailable.
-			//! \tparam T Type to inspect.
-			//! \tparam Args Unused fallback argument types.
-			//! \return `std::false_type`.
-			template <typename T, typename... Args>
-			constexpr std::false_type has_ffunc_equals_check(...);
-		} // namespace detail
-		//! \endcond
-
-		//! Detects whether \a T defines `operator==` as a member function.
-		//! \tparam T Type to inspect.
-		template <typename T>
-		struct has_func_equals {
-			//! True when the member equality operator probe succeeds.
-			static constexpr bool value = decltype(detail::has_mfunc_equals_check<T>(0))::value;
-		};
-
-		//! Detects whether \a T supports a free `operator==`.
-		//! \tparam T Type to inspect.
-		template <typename T>
-		struct has_ffunc_equals {
-			//! True when the free equality operator probe succeeds.
-			static constexpr bool value = decltype(detail::has_ffunc_equals_check<T>(0))::value;
-		};
-
-		//----------------------------------------------------------------------
-		// Type helpers
-		//----------------------------------------------------------------------
-
-		//! Compile-time list of types.
-		//! \tparam Type Stored types.
-		template <typename... Type>
-		struct type_list {
-			//! Alias to this type-list instance.
-			using types = type_list;
-			//! Number of stored types.
-			static constexpr auto size = sizeof...(Type);
-		};
-
-		//! Concatenates two \ref type_list instances.
-		//! \tparam TypesA First type-list.
-		//! \tparam TypesB Second type-list.
-		template <typename TypesA, typename TypesB>
-		struct type_list_concat;
-
-		//! Concatenation specialization for two \ref type_list instances.
-		//! \tparam TypesA Types from the first list.
-		//! \tparam TypesB Types from the second list.
-		template <typename... TypesA, typename... TypesB>
-		struct type_list_concat<type_list<TypesA...>, type_list<TypesB...>> {
-			//! Concatenated type-list.
-			using type = type_list<TypesA..., TypesB...>;
-		};
-
-		//----------------------------------------------------------------------
-		// Looping
-		//----------------------------------------------------------------------
-
-		//! \cond INTERNAL
-		namespace detail {
-			//! Expands a compile-time integer sequence into repeated callable invocations.
-			//! \tparam FirstIdx First logical index to expose to the callable.
-			//! \tparam Iters Number of iterations in the sequence.
-			//! \tparam Func Callable type.
-			//! \tparam Is Generated zero-based sequence indexes.
-			//! \param func Callable invoked once for each generated index.
-			template <auto FirstIdx, auto Iters, typename Func, auto... Is>
-			constexpr void each_impl(Func func, std::integer_sequence<decltype(Iters), Is...> /*no_name*/) {
-				if constexpr ((std::is_invocable_v<Func&&, std::integral_constant<decltype(Is), Is>> && ...))
-					(func(std::integral_constant<decltype(Is), FirstIdx + Is>{}), ...);
-				else
-					(((void)Is, func()), ...);
-			}
-
-			//! Expands tuple element types into repeated callable invocations without a tuple instance.
-			//! \tparam FirstIdx First tuple index to expose.
-			//! \tparam Tuple Tuple-like type to inspect.
-			//! \tparam Func Callable type.
-			//! \tparam Is Generated zero-based sequence indexes.
-			//! \param func Callable invoked once for each selected tuple element type.
-			template <auto FirstIdx, typename Tuple, typename Func, auto... Is>
-			void each_tuple_impl(Func func, std::integer_sequence<decltype(FirstIdx), Is...> /*no_name*/) {
-				if constexpr (
-						(std::is_invocable_v<
-								 Func&&, decltype(std::tuple_element_t<FirstIdx + Is, Tuple>{}),
-								 std::integral_constant<decltype(FirstIdx), Is>> &&
-						 ...))
-					// func(Args&& arg, uint32_t idx)
-					(func(
-							 std::tuple_element_t<FirstIdx + Is, Tuple>{},
-							 std::integral_constant<decltype(FirstIdx), FirstIdx + Is>{}),
-					 ...);
-				else
-					// func(Args&& arg)
-					(func(std::tuple_element_t<FirstIdx + Is, Tuple>{}), ...);
-			}
-
-			//! Expands tuple elements from an instance into repeated callable invocations.
-			//! \tparam FirstIdx First tuple index to expose.
-			//! \tparam Tuple Tuple-like object type.
-			//! \tparam Func Callable type.
-			//! \tparam Is Generated zero-based sequence indexes.
-			//! \param tuple Tuple-like object to read.
-			//! \param func Callable invoked once for each selected tuple element.
-			template <auto FirstIdx, typename Tuple, typename Func, auto... Is>
-			void each_tuple_impl(Tuple&& tuple, Func func, std::integer_sequence<decltype(FirstIdx), Is...> /*no_name*/) {
-				if constexpr (
-						(std::is_invocable_v<
-								 Func&&, decltype(std::get<FirstIdx + Is>(tuple)), std::integral_constant<decltype(FirstIdx), Is>> &&
-						 ...))
-					// func(Args&& arg, uint32_t idx)
-					(func(std::get<FirstIdx + Is>(tuple), std::integral_constant<decltype(FirstIdx), FirstIdx + Is>{}), ...);
-				else
-					// func(Args&& arg)
-					(func(std::get<FirstIdx + Is>(tuple)), ...);
-			}
-		} // namespace detail
-		//! \endcond
-
-		//! Compile-time for loop. Performs \a Iters iterations.
-		//! \tparam Iters Number of iterations.
-		//! \tparam Func Callable type.
-		//! \param func Callable invoked for each iteration.
-		//!
-		//! Example 1 (index argument):
-		//! sarray<int, 10> arr = { ... };
-		//! each<arr.size()>([&arr](auto i) {
-		//!    GAIA_LOG_N("%d", i);
-		//! });
-		//!
-		//! Example 2 (no index argument):
-		//! uint32_t cnt = 0;
-		//! each<10>([&cnt]() {
-		//!    GAIA_LOG_N("Invocation number: %u", cnt++);
-		//! });
-		template <auto Iters, typename Func>
-		constexpr void each(Func func) {
-			using TIters = decltype(Iters);
-			constexpr TIters First = 0;
-			detail::each_impl<First, Iters, Func>(func, std::make_integer_sequence<TIters, Iters>());
-		}
-
-		//! Compile-time for loop with adjustable range.
-		//! Iteration starts at \a FirstIdx and ends at \a LastIdx, excluding \a LastIdx.
-		//! \tparam FirstIdx First index to visit.
-		//! \tparam LastIdx One-past-last index.
-		//! \tparam Func Callable type.
-		//! \param func Callable invoked for each iteration.
-		//!
-		//! Example 1 (index argument):
-		//! sarray<int, 10> arr;
-		//! each_ext<0, 10>([&arr](auto i) {
-		//!    GAIA_LOG_N("%d", i);
-		//! });
-		//!
-		//! Example 2 (no argument):
-		//! uint32_t cnt = 0;
-		//! each_ext<0, 10>([&cnt]() {
-		//!    GAIA_LOG_N("Invocation number: %u", cnt++);
-		//! });
-		template <auto FirstIdx, auto LastIdx, typename Func>
-		constexpr void each_ext(Func func) {
-			static_assert(LastIdx >= FirstIdx);
-			const auto Iters = LastIdx - FirstIdx;
-			detail::each_impl<FirstIdx, Iters, Func>(func, std::make_integer_sequence<decltype(Iters), Iters>());
-		}
-
-		//! Compile-time for loop with adjustable range and iteration size.
-		//! Iteration starts at \a FirstIdx and ends before \a LastIdx using steps of \a Inc.
-		//! \tparam FirstIdx First index to visit.
-		//! \tparam LastIdx One-past-last index.
-		//! \tparam Inc Step size between visits.
-		//! \tparam Func Callable type.
-		//! \param func Callable invoked for each iteration.
-		//!
-		//! Example 1 (index argument):
-		//! sarray<int, 10> arr;
-		//! each_ext<0, 10, 2>([&arr](auto i) {
-		//!    GAIA_LOG_N("%d", i);
-		//! });
-		//!
-		//! Example 2 (no argument):
-		//! uint32_t cnt = 0;
-		//! each_ext<0, 10, 2>([&cnt]() {
-		//!    GAIA_LOG_N("Invocation number: %u", cnt++);
-		//! });
-		template <auto FirstIdx, auto LastIdx, auto Inc, typename Func>
-		constexpr void each_ext(Func func) {
-			if constexpr (FirstIdx < LastIdx) {
-				if constexpr (std::is_invocable_v<Func&&, std::integral_constant<decltype(FirstIdx), FirstIdx>>)
-					func(std::integral_constant<decltype(FirstIdx), FirstIdx>());
-				else
-					func();
-
-				each_ext<FirstIdx + Inc, LastIdx, Inc>(func);
-			}
-		}
-
-		//! Compile-time for loop over parameter packs.
-		//! \tparam Func Callable type.
-		//! \tparam Args Argument types.
-		//! \param func Callable invoked for each forwarded argument.
-		//! \param args Arguments to visit.
-		//!
-		//! Example:
-		//! template<typename... Args>
-		//! void print(const Args&... args) {
-		//!  each_pack([](const auto& value) {
-		//!    std::cout << value << std::endl;
-		//!  });
-		//! }
-		//! print(69, "likes", 420.0f);
-		template <typename Func, typename... Args>
-		constexpr void each_pack(Func func, Args&&... args) {
-			(func(GAIA_FWD(args)), ...);
-		}
-
-		//! Compile-time for loop over tuples and other objects implementing
-		//! tuple_size (sarray, std::pair etc).
-		//! \tparam Tuple Tuple-like object type.
-		//! \tparam Func Callable type.
-		//! \param tuple Tuple-like object to visit.
-		//! \param func Callable invoked for each element.
-		//!
-		//! Example:
-		//! each_tuple(
-		//!		std::make_tuple(69, "likes", 420.0f),
-		//!		[](const auto& value) {
-		//! 		std::cout << value << std::endl;
-		//! 	});
-		//! Output:
-		//! 69
-		//! likes
-		//! 420.0f
-		template <typename Tuple, typename Func>
-		constexpr void each_tuple(Tuple&& tuple, Func func) {
-			using TTSize = uint32_t;
-			constexpr auto TSize = (TTSize)std::tuple_size<std::remove_reference_t<Tuple>>::value;
-			detail::each_tuple_impl<(TTSize)0>(GAIA_FWD(tuple), func, std::make_integer_sequence<TTSize, TSize>{});
-		}
-
-		//! Compile-time for loop over tuples and other objects implementing
-		//! tuple_size (sarray, std::pair etc).
-		//! \tparam Tuple Tuple-like type to inspect.
-		//! \tparam Func Callable type.
-		//! \param func Callable invoked for each element type.
-		//! \warning This does not use a tuple instance, only the type.
-		//!          Use for compile-time operations only.
-		//!
-		//! Example:
-		//! each_tuple(
-		//!		std::make_tuple(69, "likes", 420.0f),
-		//!		[](const auto& value) {
-		//! 		std::cout << value << std::endl;
-		//! 	});
-		//! Output:
-		//! 0
-		//! nullptr
-		//! 0.0f
-		template <typename Tuple, typename Func>
-		constexpr void each_tuple(Func func) {
-			using TTSize = uint32_t;
-			constexpr auto TSize = (TTSize)std::tuple_size<std::remove_reference_t<Tuple>>::value;
-			detail::each_tuple_impl<(TTSize)0, Tuple>(func, std::make_integer_sequence<TTSize, TSize>{});
-		}
-
-		//! Compile-time for loop over tuples and other objects implementing
-		//! tuple_size (sarray, std::pair etc).
-		//! Iteration starts at \a FirstIdx and ends before \a LastIdx.
-		//! \tparam FirstIdx First tuple index to visit.
-		//! \tparam LastIdx One-past-last tuple index.
-		//! \tparam Tuple Tuple-like object type.
-		//! \tparam Func Callable type.
-		//! \param tuple Tuple-like object to visit.
-		//! \param func Callable invoked for each selected element.
-		//!
-		//! Example:
-		//! each_tuple_ext<1, 3>(
-		//!		std::make_tuple(69, "likes", 420.0f),
-		//!		[](const auto& value) {
-		//! 		std::cout << value << std::endl;
-		//! 	});
-		//! Output:
-		//! likes
-		//! 420.0f
-		template <auto FirstIdx, auto LastIdx, typename Tuple, typename Func>
-		constexpr void each_tuple_ext(Tuple&& tuple, Func func) {
-			constexpr auto TSize = std::tuple_size<std::remove_reference_t<Tuple>>::value;
-			static_assert(LastIdx >= FirstIdx);
-			static_assert(LastIdx <= TSize);
-			constexpr auto Iters = LastIdx - FirstIdx;
-			detail::each_tuple_impl<FirstIdx>(GAIA_FWD(tuple), func, std::make_integer_sequence<decltype(FirstIdx), Iters>{});
-		}
-
-		//! Compile-time for loop over tuples and other objects implementing
-		//! tuple_size (sarray, std::pair etc).
-		//! Iteration starts at \a FirstIdx and ends before \a LastIdx.
-		//! \tparam FirstIdx First tuple index to visit.
-		//! \tparam LastIdx One-past-last tuple index.
-		//! \tparam Tuple Tuple-like type to inspect.
-		//! \tparam Func Callable type.
-		//! \param func Callable invoked for each selected element type.
-		//! \warning This does not use a tuple instance, only the type.
-		//!          Use for compile-time operations only.
-		//!
-		//! Example:
-		//! each_tuple(
-		//!		1, 3, std::make_tuple(69, "likes", 420.0f),
-		//!		[](const auto& value) {
-		//! 		std::cout << value << std::endl;
-		//! 	});
-		//! Output:
-		//! nullptr
-		//! 0.0f
-		template <auto FirstIdx, auto LastIdx, typename Tuple, typename Func>
-		constexpr void each_tuple_ext(Func func) {
-			constexpr auto TSize = std::tuple_size<std::remove_reference_t<Tuple>>::value;
-			static_assert(LastIdx >= FirstIdx);
-			static_assert(LastIdx <= TSize);
-			constexpr auto Iters = LastIdx - FirstIdx;
-			detail::each_tuple_impl<FirstIdx, Tuple>(func, std::make_integer_sequence<decltype(FirstIdx), Iters>{});
-		}
-
 		//! Applies \a func to every element in the iterator range [`first`, `last`).
 		//! \tparam InputIt Iterator type.
 		//! \tparam Func Callable type.
@@ -2458,6 +3557,12 @@ namespace gaia {
 		constexpr auto each(const C& arr, Func func) {
 			return each(arr.begin(), arr.end(), func);
 		}
+
+		//! \cond INTERNAL
+		GAIA_DEFINE_HAS_MEMBER_FUNC(find);
+		GAIA_DEFINE_HAS_MEMBER_FUNC(find_if);
+		GAIA_DEFINE_HAS_MEMBER_FUNC(find_if_not);
+		//! \endcond
 
 		//----------------------------------------------------------------------
 		// Lookups
@@ -2629,11 +3734,11 @@ namespace gaia {
 
 		//----------------------------------------------------------------------
 
-		//! Returns the index of \a item in \a arr or \ref BadIndex when the item is not present.
+		//! Returns the index of \a item in \a arr or `BadIndex` when the item is not present.
 		//! \tparam C Container type.
 		//! \param arr Container to inspect.
 		//! \param item Value to locate.
-		//! \return Index of \a item or \ref BadIndex when absent.
+		//! \return Index of \a item or `BadIndex` when absent.
 		template <typename C>
 		constexpr auto get_index(const C& arr, typename C::const_reference item) {
 			const auto it = find(arr, item);
@@ -2654,12 +3759,12 @@ namespace gaia {
 			return (decltype(BadIndex))core::distance(arr.begin(), find(arr, item));
 		}
 
-		//! Returns the index of the first element satisfying \a predicate or \ref BadIndex when none matches.
+		//! Returns the index of the first element satisfying \a predicate or `BadIndex` when none matches.
 		//! \tparam UnaryPredicate Predicate type.
 		//! \tparam C Container type.
 		//! \param arr Container to inspect.
 		//! \param predicate Predicate used for matching.
-		//! \return Index of the first matching element or \ref BadIndex when absent.
+		//! \return Index of the first matching element or `BadIndex` when absent.
 		template <typename UnaryPredicate, typename C>
 		constexpr auto get_index_if(const C& arr, UnaryPredicate predicate) {
 			const auto it = find_if(arr, predicate);
@@ -2720,62 +3825,6 @@ namespace gaia {
 
 			arr.pop_back();
 		}
-
-		//----------------------------------------------------------------------
-		// Comparison
-		//----------------------------------------------------------------------
-
-		//! Equality comparison functor using `operator==`.
-		//! \tparam T Value type.
-		template <typename T>
-		struct equal_to {
-			//! Compares two values for equality.
-			//! \param lhs Left operand.
-			//! \param rhs Right operand.
-			//! \return Result of the wrapped comparison operator.
-			constexpr bool operator()(const T& lhs, const T& rhs) const {
-				return lhs == rhs;
-			}
-		};
-
-		//! Strict weak ordering functor using `operator<`.
-		//! \tparam T Value type.
-		template <typename T>
-		struct is_smaller {
-			//! Compares whether the left value is smaller than the right value.
-			//! \param lhs Left operand.
-			//! \param rhs Right operand.
-			//! \return Result of the wrapped comparison operator.
-			constexpr bool operator()(const T& lhs, const T& rhs) const {
-				return lhs < rhs;
-			}
-		};
-
-		//! Comparison functor using `operator<=`.
-		//! \tparam T Value type.
-		template <typename T>
-		struct is_smaller_or_equal {
-			//! Compares whether the left value is smaller than or equal to the right value.
-			//! \param lhs Left operand.
-			//! \param rhs Right operand.
-			//! \return Result of the wrapped comparison operator.
-			constexpr bool operator()(const T& lhs, const T& rhs) const {
-				return lhs <= rhs;
-			}
-		};
-
-		//! Strict weak ordering functor using `operator>`.
-		//! \tparam T Value type.
-		template <typename T>
-		struct is_greater {
-			//! Compares whether the left value is greater than the right value.
-			//! \param lhs Left operand.
-			//! \param rhs Right operand.
-			//! \return Result of the wrapped comparison operator.
-			constexpr bool operator()(const T& lhs, const T& rhs) const {
-				return lhs > rhs;
-			}
-		};
 
 		//----------------------------------------------------------------------
 		// Sorting
@@ -3807,1034 +4856,6 @@ namespace gaia {
 		GAIA_FORCEINLINE void make_heap(C& c, TCmpFunc cmpFunc) {
 			make_heap(c.data(), c.size(), cmpFunc);
 		}
-	} // namespace core
-} // namespace gaia
-
-#ifndef GAIA_PROFILER_CPU
-	#define GAIA_PROFILER_CPU 0
-#endif
-#ifndef GAIA_PROFILER_MEM
-	#define GAIA_PROFILER_MEM 0
-#endif
-
-#if GAIA_PROFILER_CPU || GAIA_PROFILER_MEM
-// Keep it small on Windows
-// TODO: What if user doesn't want this?
-// #if GAIA_PLATFORM_WINDOWS && !defined(WIN32_LEAN_AND_MEAN)
-// 	#define WIN32_LEAN_AND_MEAN
-// #endif
-GAIA_MSVC_WARNING_PUSH()
-GAIA_MSVC_WARNING_DISABLE(4668)
-	#include <tracy/Tracy.hpp>
-	#include <tracy/TracyC.h>
-GAIA_MSVC_WARNING_POP()
-#endif
-
-#if GAIA_PROFILER_CPU
-
-namespace tracy {
-	inline constexpr size_t TracyFileMaxLen = 4096;
-	inline constexpr size_t TracyFunctionMaxLen = 16384;
-	inline constexpr size_t TracyZoneNameMaxLen = 128;
-
-	template <class T>
-	class gaia_LockableExt: public Lockable<T> {
-	public:
-		tracy_force_inline gaia_LockableExt(const SourceLocationData* srcloc): Lockable<T>(srcloc) {}
-
-		//! Extracts reference to m_lockable from tracy::Lockable<T> because
-		//! they don't provide a getter for the internal mutex object.
-		//! This limits the API usability. E.g. we would not be able to use conditional variables easily,
-		//! also profiling various custom logs would be more complicated.
-		T& get_lock() {
-			// Assuming TLockable is non-virtual and the memory layout is as follows:
-			// 	T m_lockable;
-			// 	LockableCtx m_ctx;
-			//  ...
-			//
-			// m_lockable is the first member. We simply cast to it.
-			T* ptr_lockable = reinterpret_cast<T*>(this);
-			return (T&)*(ptr_lockable + 0);
-			// return (T&)m_lockable;
-		}
-	};
-	#define LockableBaseExt(type) tracy::gaia_LockableExt<type>
-	#define TracyLockableExt(type, varname)                                                                              \
-		tracy::gaia_LockableExt<type> varname {                                                                            \
-			[]() -> const tracy::SourceLocationData* {                                                                       \
-				static constexpr tracy::SourceLocationData srcloc{nullptr, #type " " #varname, TracyFile, TracyLine, 0};       \
-				return &srcloc;                                                                                                \
-			}()                                                                                                              \
-		}
-
-	//! Zone used for tracking zones with names first available in run-time
-	struct ZoneRT {
-		TracyCZoneCtx m_ctx;
-
-		ZoneRT(const char* name, const char* file, uint32_t line, const char* function) {
-			const auto srcloc = ___tracy_alloc_srcloc_name(
-					line, file, GAIA_STRLEN(file, TracyFileMaxLen), function, GAIA_STRLEN(function, TracyFunctionMaxLen), name,
-					GAIA_STRLEN(name, TracyZoneNameMaxLen), 0);
-			m_ctx = ___tracy_emit_zone_begin_alloc(srcloc, 1);
-		}
-		~ZoneRT() {
-			TracyCZoneEnd(m_ctx);
-		}
-	};
-
-	struct ScopeStack {
-		static constexpr uint32_t StackSize = 64;
-
-		uint32_t count;
-		TracyCZoneCtx buffer[StackSize];
-	};
-
-	inline thread_local ScopeStack t_ScopeStack;
-
-	inline void ZoneBegin(const ___tracy_source_location_data* srcloc) {
-		auto& stack = t_ScopeStack;
-		const auto pos = stack.count++;
-		if (pos < ScopeStack::StackSize) {
-			stack.buffer[pos] = ___tracy_emit_zone_begin(srcloc, 1);
-		}
-	}
-
-	inline void ZoneRTBegin(uint64_t srcloc) {
-		auto& stack = t_ScopeStack;
-		const auto pos = stack.count++;
-		if (pos < ScopeStack::StackSize)
-			stack.buffer[pos] = ___tracy_emit_zone_begin_alloc(srcloc, 1);
-	}
-
-	inline void ZoneEnd() {
-		auto& stack = t_ScopeStack;
-		GAIA_ASSERT(stack.count > 0);
-		const auto pos = --stack.count;
-		if (pos < ScopeStack::StackSize)
-			___tracy_emit_zone_end(stack.buffer[pos]);
-	}
-} // namespace tracy
-
-	#define TRACY_ZoneNamedRT(name, function)                                                                            \
-		tracy::ZoneRT TracyConcat(__tracy_zone_dynamic, __LINE__)(name, __FILE__, __LINE__, function);
-
-	#define TRACY_ZoneNamedRTBegin(name, function)                                                                       \
-		tracy::ZoneRTBegin(___tracy_alloc_srcloc_name(                                                                     \
-				__LINE__, __FILE__, GAIA_STRLEN(__FILE__, tracy::TracyFileMaxLen), function,                                   \
-				GAIA_STRLEN(function, tracy::TracyFunctionMaxLen), name, GAIA_STRLEN(name, tracy::TracyZoneNameMaxLen), 0));
-
-	#define TRACY_ZoneBegin(name, function)                                                                              \
-		static constexpr ___tracy_source_location_data TracyConcat(__tracy_source_location, __LINE__) {                    \
-			name "", function, __FILE__, uint32_t(__LINE__), 0,                                                              \
-		}
-	#define TRACY_ZoneEnd() tracy::ZoneEnd()
-
-	#define GAIA_PROF_START_IMPL(name, function)                                                                         \
-		TRACY_ZoneBegin(name, function);                                                                                   \
-		tracy::ZoneBegin(&TracyConcat(__tracy_source_location, __LINE__));
-
-	#define GAIA_PROF_STOP_IMPL() TRACY_ZoneEnd()
-
-	#define GAIA_PROF_SCOPE_IMPL(name) ZoneNamedN(GAIA_CONCAT(___tracy_scoped_zone_, __LINE__), name "", 1)
-	#define GAIA_PROF_SCOPE_DYN_IMPL(name) TRACY_ZoneNamedRT(name, GAIA_PRETTY_FUNCTION)
-
-//------------------------------------------------------------------------
-// Tracy profiler GAIA implementation
-//------------------------------------------------------------------------
-
-//! Marks the end of frame
-	#if !defined(GAIA_PROF_FRAME)
-		#define GAIA_PROF_FRAME() FrameMark
-	#endif
-	//! Profiling zone bounded by the scope. The zone is named after a unique compile-time string
-	#if !defined(GAIA_PROF_SCOPE)
-		#define GAIA_PROF_SCOPE(zoneName) GAIA_PROF_SCOPE_IMPL(#zoneName)
-	#endif
-	//! Profiling zone bounded by the scope. The zone is named after a run-time string
-	#if !defined(GAIA_PROF_SCOPE2)
-		#define GAIA_PROF_SCOPE2(zoneName) GAIA_PROF_SCOPE_DYN_IMPL(zoneName)
-	#endif
-	//! Profiling zone with user-defined scope - start. The zone is named after a unique compile-time string
-	#if !defined(GAIA_PROF_START)
-		#define GAIA_PROF_START(zoneName) GAIA_PROF_START_IMPL(#zoneName, GAIA_PRETTY_FUNCTION)
-	#endif
-	//! Profiling zone with user-defined scope - stop.
-	#if !defined(GAIA_PROF_STOP)
-		#define GAIA_PROF_STOP() GAIA_PROF_STOP_IMPL()
-	#endif
-	//! Profiling zone for mutex
-	#if !defined(GAIA_PROF_MUTEX_BASE)
-		#define GAIA_PROF_EXTRACT_MUTEX(name) (name).get_lock()
-		#define GAIA_PROF_MUTEX_BASE(type) LockableBaseExt<type>
-		#define GAIA_PROF_LOCK_MARK(name) LockMark(name)
-	#endif
-	#if !defined(GAIA_PROF_MUTEX)
-		#define GAIA_PROF_MUTEX(type, name) TracyLockableExt(type, name)
-	#endif
-	//! If set to 1 thread name will be set using the profiler's thread name setter function
-	#if !defined(GAIA_PROF_USE_PROFILER_THREAD_NAME)
-		#define GAIA_PROF_USE_PROFILER_THREAD_NAME 1
-	#endif
-	//! Sets the name of the thread for the profiler
-	#if !defined(GAIA_PROF_THREAD_NAME)
-		#define GAIA_PROF_THREAD_NAME(name) tracy::SetThreadName(name)
-	#endif
-#else
-//! Marks the end of frame
-	#if !defined(GAIA_PROF_FRAME)
-		#define GAIA_PROF_FRAME()
-	#endif
-//! Profiling zone bounded by the scope. The zone is named after a unique compile-time string
-	#if !defined(GAIA_PROF_SCOPE)
-		#define GAIA_PROF_SCOPE(zoneName)
-	#endif
-//! Profiling zone bounded by the scope. The zone is named after a run-time string
-	#if !defined(GAIA_PROF_SCOPE2)
-		#define GAIA_PROF_SCOPE2(zoneName)
-	#endif
-//! Profiling zone with user-defined scope - start. The zone is named after a unique compile-time string
-	#if !defined(GAIA_PROF_START)
-		#define GAIA_PROF_START(zoneName)
-	#endif
-//! Profiling zone with user-defined scope - stop.
-	#if !defined(GAIA_PROF_STOP)
-		#define GAIA_PROF_STOP()
-	#endif
-//! Profiling zone for mutex
-	#if !defined(GAIA_PROF_MUTEX_BASE)
-		#define GAIA_PROF_EXTRACT_MUTEX(name) name
-		#define GAIA_PROF_MUTEX_BASE(type) type
-		#define GAIA_PROF_LOCK_MARK(name)
-	#endif
-	#if !defined(GAIA_PROF_MUTEX)
-		#define GAIA_PROF_MUTEX(type, name) GAIA_PROF_MUTEX_BASE(type) name
-	#endif
-	//! If set to 1 thread name will be set using the profiler's thread name setter function
-	#if !defined(GAIA_PROF_USE_PROFILER_THREAD_NAME)
-		#define GAIA_PROF_USE_PROFILER_THREAD_NAME 0
-	#endif
-	//! Sets the name of the thread for the profiler
-	#if !defined(GAIA_PROF_THREAD_NAME)
-		#define GAIA_PROF_THREAD_NAME(name)
-	#endif
-#endif
-
-#if GAIA_PROFILER_MEM
-//! Marks a memory allocation event. The event is named after a unique compile-time string
-	#if !defined(GAIA_PROF_ALLOC)
-		#define GAIA_PROF_ALLOC(ptr, size) TracyAlloc(ptr, size)
-	#endif
-//! Marks a memory allocation event. The event is named after a run-time string
-	#if !defined(GAIA_PROF_ALLOC2)
-		#define GAIA_PROF_ALLOC2(ptr, size, name) TracyAllocN(ptr, size, name)
-	#endif
-//! Marks a memory release event. The event is named after a unique compile-time string
-	#if !defined(GAIA_PROF_FREE)
-		#define GAIA_PROF_FREE(ptr) TracyFree(ptr)
-	#endif
-//! Marks a memory release event. The event is named after a run-time string
-	#if !defined(GAIA_PROF_FREE2)
-		#define GAIA_PROF_FREE2(ptr, name) TracyFreeN(ptr, name)
-	#endif
-#else
-//! Marks a memory allocation event. The event is named after a unique compile-time string
-	#if !defined(GAIA_PROF_ALLOC)
-		#define GAIA_PROF_ALLOC(ptr, size)
-	#endif
-//! Marks a memory allocation event. The event is named after a run-time string
-	#if !defined(GAIA_PROF_ALLOC2)
-		#define GAIA_PROF_ALLOC2(ptr, size, name)
-	#endif
-//! Marks a memory release event. The event is named after a unique compile-time string
-	#if !defined(GAIA_PROF_FREE)
-		#define GAIA_PROF_FREE(ptr)
-	#endif
-//! Marks a memory release event. The event is named after a run-time string
-	#if !defined(GAIA_PROF_FREE2)
-		#define GAIA_PROF_FREE2(ptr, name)
-	#endif
-#endif
-
-#include <cstdint>
-#include <type_traits>
-
-// The same gaia headers used inside span_impl.h must be included here.
-// Amalgamated file would not be generated properly otherwise
-// because of the conditional nature of this file's usage.
-
-#if GAIA_USE_STD_SPAN
-	#include <span>
-#else
-//////////////////////////////////////////////////////////////////////////////////////////////////
-// Span-compatible interface for c++17 based on:
-// https://github.com/tcbrindle/span
-// Copyright Tristan Brindle 2018.
-// Distributed under the Boost Software License, Version 1.0.
-// (See accompanying file ../../LICENSE_1_0.txt or copy at https://www.boost.org/LICENSE_1_0.txt)
-//////////////////////////////////////////////////////////////////////////////////////////////////
-
-	#include <initializer_list>
-	#include <tuple>
-	#include <type_traits>
-
-namespace gaia {
-	namespace core {
-		//! Signed type used for span distances.
-		using span_difference_type = size_t;
-		//! Unsigned type used for span sizes and extents.
-		using span_size_type = size_t;
-	} // namespace core
-
-	namespace cnt {
-		template <typename T, uint32_t N>
-		class sarr;
-		template <typename T, uint32_t N>
-		using sarray = cnt::sarr<T, N>;
-	} // namespace cnt
-
-	namespace core {
-		//! Sentinel extent indicating that a span size is stored at runtime.
-		inline constexpr span_size_type DynamicSpanExtent = (span_size_type)-1;
-
-		//! Non-owning view over a contiguous sequence of objects.
-		//! \tparam T Element type.
-		//! \tparam Extent Compile-time element count, or DynamicSpanExtent for a runtime count.
-		template <typename T, span_size_type Extent = DynamicSpanExtent>
-		class span;
-
-		//! \cond INTERNAL
-		namespace detail {
-			template <typename T, span_size_type Extent>
-			struct span_storage {
-				constexpr span_storage() noexcept = default;
-				constexpr span_storage(const span_storage&) noexcept = default;
-				constexpr span_storage(span_storage&&) noexcept = default;
-				constexpr span_storage& operator=(const span_storage&) noexcept = default;
-				constexpr span_storage& operator=(span_storage&&) noexcept = default;
-				constexpr span_storage(T* ptr_, span_size_type /*unused*/) noexcept: beg(ptr_), end(ptr_ + Extent) {}
-				~span_storage() noexcept = default;
-
-				T* beg = nullptr;
-				T* end = nullptr;
-				static constexpr span_size_type size = Extent;
-			};
-
-			template <typename T>
-			struct span_storage<T, DynamicSpanExtent> {
-				constexpr span_storage() noexcept = default;
-				constexpr span_storage(const span_storage&) noexcept = default;
-				constexpr span_storage(span_storage&&) noexcept = default;
-				constexpr span_storage& operator=(const span_storage&) noexcept = default;
-				constexpr span_storage& operator=(span_storage&&) noexcept = default;
-				constexpr span_storage(T* ptr_, span_size_type size_) noexcept: beg(ptr_), end(ptr_ + size_) {}
-				~span_storage() noexcept = default;
-
-				T* beg = nullptr;
-				T* end = nullptr;
-			};
-
-			template <typename>
-			struct is_span: std::false_type {};
-
-			template <typename T, span_size_type S>
-			struct is_span<span<T, S>>: std::true_type {};
-
-			template <typename>
-			struct is_std_array: std::false_type {};
-
-			template <typename T, auto N>
-			struct is_std_array<gaia::cnt::sarray<T, N>>: std::true_type {};
-
-			template <typename C, typename U = raw_t<C>>
-			struct is_container {
-				static constexpr bool value =
-						!is_span<U>::value && !is_std_array<U>::value && !std::is_array<U>::value && has_data_size<C>::value;
-			};
-
-			template <typename, typename, typename = void>
-			struct is_container_element_kind_compatible: std::false_type {};
-
-			template <typename T, typename E>
-			struct is_container_element_kind_compatible<
-					T, E,
-					typename std::enable_if<
-							!std::is_same<typename std::remove_cv<decltype(detail::data(std::declval<T>()))>::type, void>::value &&
-							std::is_convertible<
-									typename std::remove_pointer_t<decltype(detail::data(std::declval<T>()))> (*)[],
-									E (*)[]>::value>::type>: std::true_type {};
-		} // namespace detail
-		//! \endcond
-
-		//! Non-owning view over a contiguous sequence of objects.
-		//! \tparam T Element type.
-		//! \tparam Extent Compile-time element count, or DynamicSpanExtent for a runtime count.
-		template <typename T, span_size_type Extent>
-		class span {
-			static_assert(
-					std::is_object<T>::value, "A span's T must be an object type (not a "
-																		"reference type or void)");
-			static_assert(
-					detail::is_complete<T>::value, "A span's T must be a complete type (not a forward "
-																				 "declaration)");
-			static_assert(!std::is_abstract<T>::value, "A span's T cannot be an abstract class type");
-
-			using m_datatype = detail::span_storage<T, Extent>;
-
-		public:
-			//! Element type, including const qualification.
-			using element_kind = T;
-			//! Element type without const qualification.
-			using value_type = typename std::remove_cv<T>::type;
-			//! Type used for element counts.
-			using size_type = span_size_type;
-			//! Type used for iterator differences.
-			using difference_type = span_difference_type;
-			//! Pointer to an element.
-			using pointer = element_kind*;
-			//! Pointer to a const element.
-			using const_pointer = const element_kind*;
-			//! Reference to an element.
-			using reference = element_kind&;
-			//! Reference to a const element.
-			using const_reference = const element_kind&;
-
-			//! Mutable iterator type.
-			using iterator = pointer;
-			//! Const iterator type.
-			using const_iterator = const_pointer;
-			//! Gaia-ECS iterator category exposed by span iterators.
-			using iterator_type = core::random_access_iterator_tag;
-
-			//! Compile-time extent of the view.
-			static constexpr size_type extent = Extent;
-
-		private:
-			m_datatype m_data{};
-
-		public:
-			//! Constructs an empty span when its extent permits an empty view.
-			//! \tparam E Extent checked by the constructor constraint.
-			template <span_size_type E = Extent, typename std::enable_if<(E == DynamicSpanExtent || E <= 0), int>::type = 0>
-			constexpr span() noexcept {}
-
-			//! Rejects temporary initializer-list storage because its backing array expires at the end of the full
-			//! expression.
-			//! \tparam U Initializer-list element type.
-			template <
-					typename U, typename std::enable_if<std::is_convertible<U (*)[], element_kind (*)[]>::value, int>::type = 0>
-			span(std::initializer_list<U>) = delete;
-
-			//! Constructs a view over count elements starting at ptr.
-			//! \param ptr Pointer to the first element.
-			//! \param count Number of elements in the view.
-			constexpr span(pointer ptr, size_type count): m_data(ptr, count) {
-				GAIA_ASSERT(extent == DynamicSpanExtent || extent == count);
-			}
-
-			//! Constructs a view over the half-open range [begin, end).
-			//! \param begin Pointer to the first element.
-			//! \param end Pointer one past the final element.
-			constexpr span(pointer begin, pointer end): m_data(begin, end - begin) {
-				GAIA_ASSERT(extent == DynamicSpanExtent || ((uintptr_t)(end - begin) == (uintptr_t)extent));
-			}
-
-			//! Constructs a view over a compatible built-in array.
-			//! \tparam N Array element count.
-			//! \tparam E Extent checked by the constructor constraint.
-			//! \param arr Array to view.
-			template <
-					span_size_type N, span_size_type E = Extent,
-					typename std::enable_if<
-							(E == DynamicSpanExtent || N == E) &&
-									detail::is_container_element_kind_compatible<element_kind (&)[N], T>::value,
-							int>::type = 0>
-			constexpr span(element_kind (&arr)[N]) noexcept: m_data(arr, N) {}
-
-			//! Constructs a dynamic-extent view over a compatible mutable container.
-			//! \tparam Container Container type exposing contiguous data and size.
-			//! \tparam E Extent checked by the constructor constraint.
-			//! \param cont Container to view.
-			template <
-					typename Container, span_size_type E = Extent,
-					typename std::enable_if<
-							E == DynamicSpanExtent && detail::is_container<Container>::value &&
-									detail::is_container_element_kind_compatible<Container&, T>::value,
-							int>::type = 0>
-			constexpr span(Container& cont): m_data(detail::data(cont), detail::size(cont)) {}
-
-			//! Constructs a dynamic-extent view over a compatible const container.
-			//! \tparam Container Container type exposing contiguous data and size.
-			//! \tparam E Extent checked by the constructor constraint.
-			//! \param cont Container to view.
-			template <
-					typename Container, span_size_type E = Extent,
-					typename std::enable_if<
-							E == DynamicSpanExtent && detail::is_container<Container>::value &&
-									detail::is_container_element_kind_compatible<const Container&, T>::value,
-							int>::type = 0>
-			constexpr span(const Container& cont): m_data(detail::data(cont), detail::size(cont)) {}
-
-			constexpr span(const span&) noexcept = default;
-			constexpr span& operator=(const span&) noexcept = default;
-
-			//! Constructs a compatible span from another element type or extent.
-			//! \tparam T2 Source element type.
-			//! \tparam Extent2 Source extent.
-			//! \param other Source view.
-			template <
-					typename T2, span_size_type Extent2,
-					typename std::enable_if<
-							(Extent == DynamicSpanExtent || Extent2 == DynamicSpanExtent || Extent == Extent2) &&
-									std::is_convertible<T2 (*)[], T (*)[]>::value,
-							int>::type = 0>
-			constexpr span(const span<T2, Extent2>& other) noexcept: m_data(other.data(), other.size()) {}
-
-			~span() noexcept = default;
-
-			//! Returns a pointer to the first element.
-			//! \return Pointer to the first element, or nullptr for a default-constructed empty span.
-			GAIA_NODISCARD constexpr pointer data() const noexcept {
-				return m_data.beg;
-			}
-
-			//! Returns the number of elements in the view.
-			//! \return Element count.
-			GAIA_NODISCARD constexpr size_type size() const noexcept {
-				return size_type(m_data.end - m_data.beg);
-			}
-
-			//! Checks whether the view is empty.
-			//! \return True when size() is zero.
-			GAIA_NODISCARD constexpr bool empty() const noexcept {
-				return m_data.beg == m_data.end;
-			}
-
-			//! Returns the element at index.
-			//! \param index Zero-based element index.
-			//! \return Reference to the selected element.
-			GAIA_NODISCARD constexpr reference operator[](size_type index) const {
-				GAIA_ASSERT((uintptr_t)m_data.beg + index < (uintptr_t)m_data.end);
-				return *(m_data.beg + index);
-			}
-
-			//! Returns an iterator to the first element.
-			//! \return Beginning iterator.
-			GAIA_NODISCARD constexpr iterator begin() noexcept {
-				return {m_data.beg};
-			}
-
-			//! Returns an iterator to the first element.
-			//! \return Beginning iterator.
-			GAIA_NODISCARD constexpr iterator begin() const noexcept {
-				return {m_data.beg};
-			}
-
-			//! Returns a const iterator to the first element.
-			//! \return Const beginning iterator.
-			GAIA_NODISCARD constexpr const_iterator cbegin() const noexcept {
-				return {m_data.beg};
-			}
-
-			//! Returns an iterator one past the final element.
-			//! \return Ending iterator.
-			GAIA_NODISCARD constexpr iterator end() noexcept {
-				return {m_data.end};
-			}
-
-			//! Returns a const iterator one past the final element.
-			//! \return Const ending iterator.
-			GAIA_NODISCARD constexpr const_iterator end() const noexcept {
-				return {m_data.end};
-			}
-
-			//! Returns a const iterator one past the final element.
-			//! \return Const ending iterator.
-			GAIA_NODISCARD constexpr const_iterator cend() const noexcept {
-				return {m_data.end};
-			}
-
-			//! Returns the first Count elements with a compile-time extent.
-			//! \tparam Count Number of elements in the result.
-			//! \return Fixed-extent view over the first Count elements.
-			template <span_size_type Count>
-			GAIA_NODISCARD constexpr span<element_kind, Count> first() const {
-				GAIA_ASSERT(Count <= size());
-				return {m_data.beg, Count};
-			}
-
-			//! Returns a dynamic-extent view over the first count elements.
-			//! \param count Number of elements in the result.
-			//! \return View over the requested prefix.
-			GAIA_NODISCARD constexpr span<element_kind, DynamicSpanExtent> first(size_type count) const {
-				GAIA_ASSERT(count <= size());
-				return {m_data.beg, count};
-			}
-
-			//! Returns the last Count elements with a compile-time extent.
-			//! \tparam Count Number of elements in the result.
-			//! \return Fixed-extent view over the last Count elements.
-			template <span_size_type Count>
-			GAIA_NODISCARD constexpr span<element_kind, Count> last() const {
-				GAIA_ASSERT(Count <= size());
-				return {m_data.beg + (size() - Count), Count};
-			}
-
-			//! Returns a dynamic-extent view over the last count elements.
-			//! \param count Number of elements in the result.
-			//! \return View over the requested suffix.
-			GAIA_NODISCARD constexpr span<element_kind, DynamicSpanExtent> last(size_type count) const {
-				GAIA_ASSERT(count <= size());
-				return {m_data.beg + (size() - count), count};
-			}
-
-			//! Returns the first element.
-			//! \return Reference to the first element.
-			GAIA_NODISCARD constexpr reference front() const {
-				GAIA_ASSERT(!empty());
-				return *m_data.beg;
-			}
-
-			//! Returns the final element.
-			//! \return Reference to the final element.
-			GAIA_NODISCARD constexpr reference back() const {
-				GAIA_ASSERT(!empty());
-				return *(m_data.beg + (size() - 1));
-			}
-
-			//! Result type for a compile-time subspan selection.
-			//! \tparam Offset Starting element index.
-			//! \tparam Count Requested element count, or DynamicSpanExtent for the remaining elements.
-			template <span_size_type Offset, span_size_type Count = DynamicSpanExtent>
-			using subspan_return_t = span<
-					T, Count != DynamicSpanExtent ? Count : (Extent != DynamicSpanExtent ? Extent - Offset : DynamicSpanExtent)>;
-
-			//! Returns a subspan selected with compile-time offset and count.
-			//! \tparam Offset Starting element index.
-			//! \tparam Count Requested element count, or DynamicSpanExtent for the remaining elements.
-			//! \return View over the selected elements.
-			template <span_size_type Offset, span_size_type Count = DynamicSpanExtent>
-			GAIA_NODISCARD constexpr subspan_return_t<Offset, Count> subspan() const {
-				GAIA_ASSERT(Offset <= size() && (Count == DynamicSpanExtent || Offset + Count <= size()));
-				return {m_data.beg + Offset, Count != DynamicSpanExtent ? Count : size() - Offset};
-			}
-
-			//! Returns a dynamic-extent subspan.
-			//! \param offset Starting element index.
-			//! \param count Requested element count, or DynamicSpanExtent for the remaining elements.
-			//! \return View over the selected elements.
-			GAIA_NODISCARD constexpr span<element_kind, DynamicSpanExtent>
-			subspan(size_type offset, size_type count = DynamicSpanExtent) const {
-				GAIA_ASSERT(offset <= size() && (count == DynamicSpanExtent || offset + count <= size()));
-				return {m_data.beg + offset, count != DynamicSpanExtent ? count : size() - offset};
-			}
-		};
-
-		//! Deduces a fixed-extent span from a built-in array.
-		//! \tparam T Element type.
-		//! \tparam N Array element count.
-		//! \param arr Array to view.
-		template <typename T, size_t N>
-		span(T (&arr)[N]) -> span<T, N>;
-
-		//! Deduces a fixed-extent span from a mutable Gaia-ECS static array.
-		//! \tparam T Element type.
-		//! \tparam N Array element count.
-		//! \param arr Array to view.
-		template <typename T, size_t N>
-		span(gaia::cnt::sarray<T, N>& arr) -> span<T, N>;
-
-		//! Deduces a fixed-extent const span from a const Gaia-ECS static array.
-		//! \tparam T Element type.
-		//! \tparam N Array element count.
-		//! \param arr Array to view.
-		template <typename T, size_t N>
-		span(const gaia::cnt::sarray<T, N>& arr) -> span<const T, N>;
-
-		//! Deduces a dynamic-extent span from a mutable contiguous container.
-		//! \tparam Container Container type.
-		//! \param cont Container to view.
-		template <typename Container>
-		span(Container& cont)
-				-> span<typename std::remove_reference<decltype(*detail::data(std::declval<Container&>()))>::type>;
-
-		//! Deduces a dynamic-extent const span from a const contiguous container.
-		//! \tparam Container Container type.
-		//! \param cont Container to view.
-		template <typename Container>
-		span(const Container& cont) -> span<const typename Container::value_type>;
-
-		//! Returns the element at compile-time index N.
-		//! \tparam N Element index.
-		//! \tparam E Element type.
-		//! \tparam S Span extent.
-		//! \param s Span to access.
-		//! \return Reference to element N.
-		template <span_size_type N, typename E, span_size_type S>
-		constexpr auto get(span<E, S> s) -> decltype(s[N]) {
-			return s[N];
-		}
-	} // namespace core
-} // namespace gaia
-
-//! \cond INTERNAL
-namespace std {
-	template <typename T, size_t Extent>
-	struct tuple_size<gaia::core::span<T, Extent>>: public integral_constant<size_t, Extent> {};
-
-	template <typename T>
-	struct tuple_size<gaia::core::span<T, gaia::core::DynamicSpanExtent>>; // not defined
-
-	template <size_t I, typename T, size_t Extent>
-	struct tuple_element<I, gaia::core::span<T, Extent>> {
-		static_assert(Extent != gaia::core::DynamicSpanExtent && I < Extent, "");
-		using type = T;
-	};
-} // end namespace std
-//! \endcond
-//! \cond INTERNAL
-namespace std {
-	using gaia::core::span;
-}
-//! \endcond
-#endif
-
-namespace gaia {
-	namespace core {
-		//! Provides packed access to fixed-width unsigned values stored in a byte span.
-		//! \tparam BlockBits Number of bits occupied by each value.
-		template <uint32_t BlockBits>
-		struct bit_view {
-			//! Largest value representable by one packed block.
-			static constexpr uint32_t MaxValue = (1 << BlockBits) - 1;
-
-			//! Bytes containing the packed values.
-			std::span<uint8_t> m_data;
-
-			//! Stores a packed value at the specified bit position.
-			//! \param bitPosition Bit offset of the value within m_data.
-			//! \param value Value to store. It must not exceed MaxValue.
-			void set(uint32_t bitPosition, uint8_t value) noexcept {
-				GAIA_ASSERT(bitPosition < (m_data.size() * 8));
-				GAIA_ASSERT(value <= MaxValue);
-
-				const uint32_t idxByte = bitPosition / 8;
-				const uint32_t idxBit = bitPosition % 8;
-
-				const uint32_t mask = ~(MaxValue << idxBit);
-				m_data[idxByte] = (uint8_t)(((uint32_t)m_data[idxByte] & mask) | ((uint32_t)value << idxBit));
-
-				const bool overlaps = idxBit + BlockBits > 8;
-				if (overlaps) {
-					// Value spans over two bytes
-					const uint32_t shift2 = 8U - idxBit;
-					const uint32_t mask2 = ~(MaxValue >> shift2);
-					m_data[idxByte + 1] = (uint8_t)(((uint32_t)m_data[idxByte + 1] & mask2) | ((uint32_t)value >> shift2));
-				}
-			}
-
-			//! Reads a packed value from the specified bit position.
-			//! \param bitPosition Bit offset of the value within m_data.
-			//! \return The decoded value.
-			uint8_t get(uint32_t bitPosition) const noexcept {
-				GAIA_ASSERT(bitPosition < (m_data.size() * 8));
-
-				const uint32_t idxByte = bitPosition / 8;
-				const uint32_t idxBit = bitPosition % 8;
-
-				const uint8_t byte1 = (m_data[idxByte] >> idxBit) & MaxValue;
-
-				const bool overlaps = idxBit + BlockBits > 8;
-				if (overlaps) {
-					// Value spans over two bytes
-					const uint32_t shift2 = uint8_t(8U - idxBit);
-					const uint32_t mask2 = MaxValue >> shift2;
-					const uint8_t byte2 = uint8_t(((uint32_t)m_data[idxByte + 1] & mask2) << shift2);
-					return byte1 | byte2;
-				}
-
-				return byte1;
-			}
-		};
-
-		//! Swaps two individual bits in an integer-like mask.
-		//! \tparam T Mask type supporting shifts and bitwise operators.
-		//! \param mask Mask to modify in place.
-		//! \param left Position of the first bit.
-		//! \param right Position of the second bit.
-		template <typename T>
-		inline void swap_bits(T& mask, uint32_t left, uint32_t right) noexcept {
-			if constexpr (std::is_integral_v<T>) {
-				static_assert(!std::is_same_v<std::remove_cv_t<T>, bool>, "swap_bits does not support bool");
-
-				using UnsignedMask = std::make_unsigned_t<T>;
-				using WorkMask = std::conditional_t<(sizeof(UnsignedMask) < sizeof(uint32_t)), uint32_t, UnsignedMask>;
-
-				GAIA_ASSERT(left < sizeof(UnsignedMask) * 8U);
-				GAIA_ASSERT(right < sizeof(UnsignedMask) * 8U);
-
-				const WorkMask value = static_cast<WorkMask>(static_cast<UnsignedMask>(mask));
-				const WorkMask b0 = (value >> left) & WorkMask(1);
-				const WorkMask b1 = (value >> right) & WorkMask(1);
-				const WorkMask bxor = b0 ^ b1;
-				const WorkMask m = (bxor << left) | (bxor << right);
-				mask = static_cast<T>(static_cast<UnsignedMask>(value ^ m));
-			} else {
-				const T b0 = (mask >> left) & T(1);
-				const T b1 = (mask >> right) & T(1);
-				const T bxor = b0 ^ b1;
-				const T m = (bxor << left) | (bxor << right);
-				mask = mask ^ m;
-			}
-		}
-	} // namespace core
-} // namespace gaia
-
-#include <cstdint>
-#include <type_traits>
-
-namespace gaia {
-	namespace core {
-
-		//! \cond INTERNAL
-		namespace detail {
-			template <typename, typename = void>
-			struct is_direct_hash_key: std::false_type {};
-			template <typename T>
-			struct is_direct_hash_key<T, std::void_t<decltype(T::IsDirectHashKey)>>: std::true_type {};
-
-			//-----------------------------------------------------------------------------------
-
-			constexpr void hash_combine2_out(uint32_t& lhs, uint32_t rhs) {
-				lhs ^= rhs + 0x9e3779b9 + (lhs << 6) + (lhs >> 2);
-			}
-			constexpr void hash_combine2_out(uint64_t& lhs, uint64_t rhs) {
-				lhs ^= rhs + 0x9e3779B97f4a7c15ULL + (lhs << 6) + (lhs >> 2);
-			}
-
-			template <typename T>
-			GAIA_NODISCARD constexpr T hash_combine2(T lhs, T rhs) {
-				hash_combine2_out(lhs, rhs);
-				return lhs;
-			}
-		} // namespace detail
-		//! \endcond
-
-		//! Indicates whether a type supplies a hash value directly.
-		//! \tparam T Type to inspect.
-		template <typename T>
-		inline constexpr bool is_direct_hash_key_v = detail::is_direct_hash_key<T>::value;
-
-		//! Wraps an integral value that is already a hash key.
-		//! \tparam T Integral hash storage type.
-		template <typename T>
-		struct direct_hash_key {
-			//! Underlying hash storage type.
-			using Type = T;
-
-			static_assert(std::is_integral_v<T>);
-			//! Marker used by Gaia-ECS hash containers to bypass rehashing.
-			static constexpr bool IsDirectHashKey = true;
-
-			//! Precomputed hash value.
-			T hash;
-			//! Compares two direct hash keys.
-			//! \param other Key to compare with.
-			//! \return True when both wrapped hash values are equal.
-			bool operator==(direct_hash_key other) const {
-				return hash == other.hash;
-			}
-			//! Compares two direct hash keys for inequality.
-			//! \param other Key to compare with.
-			//! \return True when the wrapped hash values differ.
-			bool operator!=(direct_hash_key other) const {
-				return hash != other.hash;
-			}
-		};
-
-		//! Combines values via OR.
-		//! \tparam T Value types accepted by the bitwise OR fold.
-		//! \param t Values to combine.
-		//! \return The bitwise OR of all supplied values.
-		template <typename... T>
-		constexpr auto combine_or([[maybe_unused]] T... t) {
-			return (... | t);
-		}
-
-		//! Combines hashes into another complex one
-		//! \tparam T Hash value type.
-		//! \tparam Rest Additional hash value types.
-		//! \param first First hash value.
-		//! \param next Second hash value.
-		//! \param rest Remaining hash values.
-		//! \return The combined hash value.
-		template <typename T, typename... Rest>
-		constexpr T hash_combine(T first, T next, Rest... rest) {
-			auto h = detail::hash_combine2(first, next);
-			(detail::hash_combine2_out(h, rest), ...);
-			return h;
-		}
-
-		//! Calculates a 64-bit hash for an integer value, whichever string hash the build uses.
-		//! \param value Integer value to hash.
-		//! \return The mixed 64-bit hash.
-		constexpr uint64_t calculate_hash64(uint64_t value) {
-			value ^= value >> 33U;
-			value *= 0xff51afd7ed558ccdULL;
-			value ^= value >> 33U;
-
-			value *= 0xc4ceb9fe1a85ec53ULL;
-			value ^= value >> 33U;
-			return value;
-		}
-
-#if GAIA_ECS_HASH == GAIA_ECS_HASH_FNV1A
-
-		//! \cond INTERNAL
-		namespace detail {
-			namespace fnv1a {
-				constexpr uint64_t val_64_const = 0xcbf29ce484222325;
-				constexpr uint64_t prime_64_const = 0x100000001b3;
-			} // namespace fnv1a
-		} // namespace detail
-		//! \endcond
-
-		//! Calculates a 64-bit hash for a null-terminated string.
-		//! \param str Null-terminated string to hash.
-		//! \return The 64-bit string hash.
-		constexpr uint64_t calculate_hash64(const char* const str) noexcept {
-			uint64_t hash = detail::fnv1a::val_64_const;
-
-			uint64_t i = 0;
-			while (str[i] != '\0') {
-				hash = (hash ^ uint64_t(uint8_t(str[i]))) * detail::fnv1a::prime_64_const;
-				++i;
-			}
-
-			return hash;
-		}
-
-		//! Calculates a 64-bit hash for an explicit character range.
-		//! Each character is read as an unsigned byte, so the hash is the same whether char is signed or not.
-		//! \param str Pointer to the first character to hash.
-		//! \param length Number of characters to hash.
-		//! \return The 64-bit range hash.
-		constexpr uint64_t calculate_hash64(const char* const str, const uint64_t length) noexcept {
-			uint64_t hash = detail::fnv1a::val_64_const;
-
-			for (uint64_t i = 0; i < length; ++i)
-				hash = (hash ^ uint64_t(uint8_t(str[i]))) * detail::fnv1a::prime_64_const;
-
-			return hash;
-		}
-
-#elif GAIA_ECS_HASH == GAIA_ECS_HASH_MURMUR2A
-
-		// Thank you https://gist.github.com/oteguro/10538695
-
-		GAIA_MSVC_WARNING_PUSH()
-		GAIA_MSVC_WARNING_DISABLE(4592)
-
-		//! \cond INTERNAL
-		namespace detail {
-			namespace murmur2a {
-				constexpr uint64_t seed_64_const = 0xe17a1465ULL;
-				constexpr uint64_t m = 0xc6a4a7935bd1e995ULL;
-				constexpr uint64_t r = 47;
-
-				constexpr uint64_t Load8(const char* data) {
-					return (uint64_t(uint8_t(data[7])) << 56) | (uint64_t(uint8_t(data[6])) << 48) |
-								 (uint64_t(uint8_t(data[5])) << 40) | (uint64_t(uint8_t(data[4])) << 32) |
-								 (uint64_t(uint8_t(data[3])) << 24) | (uint64_t(uint8_t(data[2])) << 16) |
-								 (uint64_t(uint8_t(data[1])) << 8) | (uint64_t(uint8_t(data[0])) << 0);
-				}
-
-				constexpr uint64_t StaticHashValueLast64(uint64_t h) {
-					return (((h * m) ^ ((h * m) >> r)) * m) ^ ((((h * m) ^ ((h * m) >> r)) * m) >> r);
-				}
-
-				constexpr uint64_t StaticHashValueLast64_(uint64_t h) {
-					return (((h) ^ ((h) >> r)) * m) ^ ((((h) ^ ((h) >> r)) * m) >> r);
-				}
-
-				constexpr uint64_t StaticHashValue64Tail1(uint64_t h, const char* data) {
-					return StaticHashValueLast64((h ^ uint64_t(uint8_t(data[0]))));
-				}
-
-				constexpr uint64_t StaticHashValue64Tail2(uint64_t h, const char* data) {
-					return StaticHashValue64Tail1((h ^ uint64_t(uint8_t(data[1])) << 8), data);
-				}
-
-				constexpr uint64_t StaticHashValue64Tail3(uint64_t h, const char* data) {
-					return StaticHashValue64Tail2((h ^ uint64_t(uint8_t(data[2])) << 16), data);
-				}
-
-				constexpr uint64_t StaticHashValue64Tail4(uint64_t h, const char* data) {
-					return StaticHashValue64Tail3((h ^ uint64_t(uint8_t(data[3])) << 24), data);
-				}
-
-				constexpr uint64_t StaticHashValue64Tail5(uint64_t h, const char* data) {
-					return StaticHashValue64Tail4((h ^ uint64_t(uint8_t(data[4])) << 32), data);
-				}
-
-				constexpr uint64_t StaticHashValue64Tail6(uint64_t h, const char* data) {
-					return StaticHashValue64Tail5((h ^ uint64_t(uint8_t(data[5])) << 40), data);
-				}
-
-				constexpr uint64_t StaticHashValue64Tail7(uint64_t h, const char* data) {
-					return StaticHashValue64Tail6((h ^ uint64_t(uint8_t(data[6])) << 48), data);
-				}
-
-				constexpr uint64_t StaticHashValueRest64(uint64_t h, uint64_t len, const char* data) {
-					return ((len & 7) == 7)		? StaticHashValue64Tail7(h, data)
-								 : ((len & 7) == 6) ? StaticHashValue64Tail6(h, data)
-								 : ((len & 7) == 5) ? StaticHashValue64Tail5(h, data)
-								 : ((len & 7) == 4) ? StaticHashValue64Tail4(h, data)
-								 : ((len & 7) == 3) ? StaticHashValue64Tail3(h, data)
-								 : ((len & 7) == 2) ? StaticHashValue64Tail2(h, data)
-								 : ((len & 7) == 1) ? StaticHashValue64Tail1(h, data)
-																		: StaticHashValueLast64_(h);
-				}
-
-				constexpr uint64_t StaticHashValueLoop64(uint64_t i, uint64_t h, uint64_t len, const char* data) {
-					return (
-							i == 0 ? StaticHashValueRest64(h, len, data)
-										 : StaticHashValueLoop64(
-													 i - 1, (h ^ (((Load8(data) * m) ^ ((Load8(data) * m) >> r)) * m)) * m, len, data + 8));
-				}
-
-				constexpr uint64_t hash_murmur2a_64_ct(const char* key, uint64_t len, uint64_t seed) {
-					return StaticHashValueLoop64(len / 8, seed ^ (len * m), (len), key);
-				}
-			} // namespace murmur2a
-		} // namespace detail
-		//! \endcond
-
-		//! Calculates a 64-bit hash for a null-terminated string.
-		//! \param str Null-terminated string to hash.
-		//! \return The 64-bit string hash.
-		constexpr uint64_t calculate_hash64(const char* str) {
-			uint64_t length = 0;
-			while (str[length] != '\0')
-				++length;
-
-			return detail::murmur2a::hash_murmur2a_64_ct(str, length, detail::murmur2a::seed_64_const);
-		}
-
-		//! Calculates a 64-bit hash for an explicit character range.
-		//! Each character is read as an unsigned byte, so the hash is the same whether char is signed or not.
-		//! \param str Pointer to the first character to hash.
-		//! \param length Number of characters to hash.
-		//! \return The 64-bit range hash.
-		constexpr uint64_t calculate_hash64(const char* str, uint64_t length) {
-			return detail::murmur2a::hash_murmur2a_64_ct(str, length, detail::murmur2a::seed_64_const);
-		}
-
-		GAIA_MSVC_WARNING_POP()
-
-#else
-	#error "Unknown hashing type defined"
-#endif
-
 	} // namespace core
 } // namespace gaia
 
@@ -71175,6 +71196,7 @@ namespace gaia {
 		} // namespace detail
 	} // namespace ecs
 } // namespace gaia
+
 #if GAIA_JSON_ENABLED
 #endif
 

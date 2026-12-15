@@ -6,9 +6,11 @@
 #include <type_traits>
 #include <utility>
 
-#include "gaia/cnt/darray.h"
+#include "gaia/core/bit_utils.h"
 #include "gaia/core/iterator.h"
 #include "gaia/core/utility.h"
+
+#include "gaia/cnt/darray.h"
 #include "gaia/mem/data_layout_policy.h"
 #include "gaia/mem/mem_utils.h"
 

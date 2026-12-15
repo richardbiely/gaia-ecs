@@ -1,12 +1,17 @@
 #pragma once
 #include "gaia/config/config.h"
+#include "gaia/config/profiler.h"
+
+#include "gaia/core/algorithm.h"
+#include "gaia/core/hashing_policy.h"
+#include "gaia/core/utility.h"
 
 #include "gaia/cnt/darray.h"
 #include "gaia/cnt/darray_ext.h"
 #include "gaia/cnt/ilist.h"
-#include "gaia/config/profiler.h"
-#include "gaia/core/hashing_policy.h"
-#include "gaia/core/utility.h"
+#include "gaia/mem/mem_utils.h"
+#include "gaia/mem/smallblock_allocator.h"
+
 #include "gaia/ecs/api.h"
 #include "gaia/ecs/archetype.h"
 #include "gaia/ecs/archetype_common.h"
@@ -17,8 +22,6 @@
 #include "gaia/ecs/query_common.h"
 #include "gaia/ecs/query_match_stamps.h"
 #include "gaia/ecs/vm.h"
-#include "gaia/mem/mem_utils.h"
-#include "gaia/mem/smallblock_allocator.h"
 
 namespace gaia {
 	namespace ecs {

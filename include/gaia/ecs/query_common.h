@@ -3,14 +3,17 @@
 
 #include <type_traits>
 
-#include "gaia/cnt/darray.h"
-#include "gaia/cnt/map.h"
-#include "gaia/cnt/sarray.h"
-#include "gaia/cnt/sarray_ext.h"
+#include "gaia/core/algorithm.h"
 #include "gaia/core/bit_utils.h"
 #include "gaia/core/hashing_policy.h"
 #include "gaia/core/span.h"
 #include "gaia/core/utility.h"
+
+#include "gaia/cnt/darray.h"
+#include "gaia/cnt/map.h"
+#include "gaia/cnt/sarray.h"
+#include "gaia/cnt/sarray_ext.h"
+
 #include "gaia/ecs/api.h"
 #include "gaia/ecs/component.h"
 #include "gaia/ecs/id.h"

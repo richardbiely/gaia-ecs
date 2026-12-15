@@ -4,10 +4,15 @@
 #include <cinttypes>
 #include <cstdint>
 
-#include "gaia/cnt/darray.h"
-// #include "gaia/cnt/dbitset.h"
+#include "gaia/core/algorithm.h"
 #include "gaia/core/hashing_policy.h"
 #include "gaia/core/utility.h"
+
+#include "gaia/cnt/darray.h"
+#include "gaia/mem/mem_alloc.h"
+#include "gaia/ser/ser_binary.h"
+// #include "gaia/cnt/dbitset.h"
+
 #include "gaia/ecs/api.h"
 #include "gaia/ecs/archetype_common.h"
 #include "gaia/ecs/archetype_graph.h"
@@ -18,8 +23,6 @@
 #include "gaia/ecs/component_cache.h"
 #include "gaia/ecs/id.h"
 #include "gaia/ecs/query_mask.h"
-#include "gaia/mem/mem_alloc.h"
-#include "gaia/ser/ser_binary.h"
 
 namespace gaia {
 	namespace ecs {

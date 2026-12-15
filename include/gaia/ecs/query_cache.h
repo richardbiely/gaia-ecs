@@ -1,10 +1,13 @@
 #pragma once
 #include "gaia/config/config.h"
 
+#include "gaia/core/algorithm.h"
+#include "gaia/core/utility.h"
+
 #include "gaia/cnt/darray.h"
 #include "gaia/cnt/map.h"
 #include "gaia/cnt/paged_storage.h"
-#include "gaia/core/utility.h"
+
 #include "gaia/ecs/component.h"
 #include "gaia/ecs/id.h"
 #include "gaia/ecs/query_common.h"

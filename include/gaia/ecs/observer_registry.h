@@ -1,11 +1,14 @@
 #pragma once
 #include "gaia/config/config.h"
 
+#include "gaia/core/algorithm.h"
+
 #include "gaia/cnt/darray.h"
 #include "gaia/cnt/darray_ext.h"
 #include "gaia/cnt/ilist.h"
 #include "gaia/cnt/map.h"
 #include "gaia/cnt/set.h"
+
 #include "gaia/ecs/observer.h"
 
 #if GAIA_OBSERVERS_ENABLED

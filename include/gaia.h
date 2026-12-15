@@ -1,11 +1,13 @@
 #include "gaia/config/config.h"
 #include "gaia/config/profiler.h"
 
-#include "gaia/core/bit_utils.h"
-#include "gaia/core/hashing_policy.h"
+#include "gaia/core/type_traits.h"
 #include "gaia/core/iterator.h"
 #include "gaia/core/span.h"
+#include "gaia/core/bit_utils.h"
+#include "gaia/core/hashing_policy.h"
 #include "gaia/core/utility.h"
+#include "gaia/core/algorithm.h"
 
 #include "gaia/meta/reflection.h"
 #include "gaia/meta/type_info.h"

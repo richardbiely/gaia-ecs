@@ -1,5 +1,6 @@
 #pragma once
 #include "gaia/config/config.h"
+#include "gaia/config/profiler.h"
 
 #include <cctype>
 #include <cstdarg>
@@ -14,16 +15,20 @@
 	#include <thread>
 #endif
 
+#include "gaia/core/algorithm.h"
+#include "gaia/core/hashing_policy.h"
+#include "gaia/core/hashing_string.h"
+#include "gaia/core/span.h"
+#include "gaia/core/utility.h"
+
 #include "gaia/cnt/darray.h"
 #include "gaia/cnt/darray_ext.h"
 #include "gaia/cnt/map.h"
 #include "gaia/cnt/sarray_ext.h"
 #include "gaia/cnt/set.h"
-#include "gaia/config/profiler.h"
-#include "gaia/core/hashing_policy.h"
-#include "gaia/core/hashing_string.h"
-#include "gaia/core/span.h"
-#include "gaia/core/utility.h"
+#include "gaia/mem/mem_alloc.h"
+#include "gaia/ser/ser_binary.h"
+
 #include "gaia/ecs/api.h"
 #include "gaia/ecs/archetype.h"
 #include "gaia/ecs/archetype_common.h"
@@ -54,8 +59,7 @@
 #include "gaia/ecs/sparse_component_store.h"
 #include "gaia/ecs/system.h"
 #include "gaia/ecs/system_schedule_scratch.h"
-#include "gaia/mem/mem_alloc.h"
-#include "gaia/ser/ser_binary.h"
+
 #if GAIA_JSON_ENABLED
 	#include "gaia/ser/ser_json.h"
 #endif

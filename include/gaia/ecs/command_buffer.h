@@ -4,9 +4,13 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "gaia/core/algorithm.h"
+
 #include "gaia/cnt/darray_ext.h"
 #include "gaia/cnt/dbitset.h"
 #include "gaia/cnt/sarray_ext.h"
+#include "gaia/ser/ser_buffer_binary.h"
+
 #include "gaia/ecs/archetype.h"
 #include "gaia/ecs/command_buffer_fwd.h"
 #include "gaia/ecs/common.h"
@@ -15,7 +19,6 @@
 #include "gaia/ecs/component_cache_item.h"
 #include "gaia/ecs/id.h"
 #include "gaia/ecs/world.h"
-#include "gaia/ser/ser_buffer_binary.h"
 
 namespace gaia {
 	namespace ecs {

@@ -1,4 +1,7 @@
 #pragma once
+#include "gaia/config/config.h"
+
+#include "gaia/core/algorithm.h"
 
 #include "gaia/ecs/world.h"
 

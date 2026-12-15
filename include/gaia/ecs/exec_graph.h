@@ -3,8 +3,11 @@
 
 #include <cstdint>
 
-#include "gaia/cnt/darray.h"
+#include "gaia/core/algorithm.h"
 #include "gaia/core/span.h"
+
+#include "gaia/cnt/darray.h"
+
 #include "gaia/ecs/exec.h"
 #include "gaia/ecs/world.h"
 

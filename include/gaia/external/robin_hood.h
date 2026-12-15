@@ -48,9 +48,11 @@
 #include <type_traits>
 #include <utility>
 
+#include "gaia/core/algorithm.h"
 #include "gaia/core/hashing_policy.h"
 #include "gaia/core/iterator.h"
 #include "gaia/core/utility.h"
+
 #include "gaia/mem/mem_alloc.h"
 #include "gaia/mem/mem_utils.h"
 #include "gaia/ser/ser_ct.h"

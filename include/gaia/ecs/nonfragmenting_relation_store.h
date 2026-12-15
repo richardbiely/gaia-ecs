@@ -3,9 +3,12 @@
 
 #include <cstdint>
 
+#include "gaia/core/algorithm.h"
+#include "gaia/core/utility.h"
+
 #include "gaia/cnt/darray.h"
 #include "gaia/cnt/map.h"
-#include "gaia/core/utility.h"
+
 #include "gaia/ecs/id.h"
 
 namespace gaia {

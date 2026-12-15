@@ -5,9 +5,11 @@
 #include <cstdint>
 #include <type_traits>
 
+#include "gaia/core/iterator.h"
+#include "gaia/core/utility.h"
+
 #include "gaia/cnt/bitset.h"
 #include "gaia/cnt/darray.h"
-#include "gaia/core/utility.h"
 #include "gaia/mem/mem_alloc.h"
 #include "gaia/mem/raw_data_holder.h"
 

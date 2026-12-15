@@ -8,8 +8,15 @@
 #include <type_traits>
 #include <utility>
 
-#include "gaia/cnt/sarray_ext.h"
+#include "gaia/core/algorithm.h"
 #include "gaia/core/utility.h"
+
+#include "gaia/cnt/sarray_ext.h"
+#include "gaia/mem/data_layout_policy.h"
+#include "gaia/mem/mem_alloc.h"
+#include "gaia/ser/ser_binary.h"
+#include "gaia/ser/ser_rt.h"
+
 #include "gaia/ecs/archetype_common.h"
 #include "gaia/ecs/chunk_allocator.h"
 #include "gaia/ecs/chunk_header.h"
@@ -19,10 +26,6 @@
 #include "gaia/ecs/component_desc.h"
 #include "gaia/ecs/entity_container.h"
 #include "gaia/ecs/id.h"
-#include "gaia/mem/data_layout_policy.h"
-#include "gaia/mem/mem_alloc.h"
-#include "gaia/ser/ser_binary.h"
-#include "gaia/ser/ser_rt.h"
 
 namespace gaia {
 	namespace ecs {

@@ -1,6 +1,8 @@
 #pragma once
 #include "gaia/config/config.h"
 
+#include "gaia/core/algorithm.h"
+
 #if GAIA_JSON_ENABLED
 
 	#include <cstdio>

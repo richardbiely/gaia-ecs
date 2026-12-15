@@ -8,6 +8,85 @@
 
 namespace gaia {
 	namespace core {
+		//----------------------------------------------------------------------
+		// Bit-byte conversion
+		//----------------------------------------------------------------------
+
+		//! Converts a byte count to a bit count.
+		//! \tparam T Integral value type.
+		//! \param value Number of bytes.
+		//! \return Equivalent bit count.
+		template <typename T>
+		constexpr T as_bits(T value) {
+			static_assert(std::is_integral_v<T>);
+			return value * (T)8;
+		}
+
+		//! Converts a bit count to a byte count using integer division.
+		//! \tparam T Integral value type.
+		//! \param value Number of bits.
+		//! \return Equivalent byte count rounded down.
+		template <typename T>
+		constexpr T as_bytes(T value) {
+			static_assert(std::is_integral_v<T>);
+			return value / (T)8;
+		}
+
+		//----------------------------------------------------------------------
+		// Memory size helpers
+		//----------------------------------------------------------------------
+
+		//! Counts how many bits are required to represent \a number.
+		//! \tparam T Integral value type.
+		//! \param number Value to inspect.
+		//! \return Number of bits required to represent \a number.
+		template <typename T>
+		constexpr uint32_t count_bits(T number) {
+			uint32_t bits_needed = 0;
+			while (number > 0U) {
+				number >>= 1U;
+				++bits_needed;
+			}
+			return bits_needed;
+		}
+
+		//! Checks whether \a number is a power of two.
+		//! \tparam T Integral value type.
+		//! \param number Value to inspect.
+		//! \return True if \a number has exactly one bit set.
+		template <typename T>
+		constexpr bool is_pow2(T number) {
+			static_assert(std::is_integral<T>::value, "is_pow2 must be used with integer types");
+
+			return (number & (number - 1)) == 0;
+		}
+
+		//! Returns the highest power of two not greater than \a number.
+		//! \tparam T Integral value type.
+		//! \param number Value to inspect.
+		//! \return Highest power of two not greater than \a number.
+		template <typename T>
+		constexpr T closest_pow2(T number) {
+			static_assert(std::is_integral<T>::value, "closest_pow2 must be used with integer types");
+
+			if (is_pow2(number))
+				return number;
+
+			// Collapse all bits below the highest set bit
+			number |= number >> 1;
+			number |= number >> 2;
+			number |= number >> 4;
+			if constexpr (sizeof(T) > 1)
+				number |= number >> 8;
+			if constexpr (sizeof(T) > 2)
+				number |= number >> 16;
+			if constexpr (sizeof(T) > 4)
+				number |= number >> 32;
+
+			// The result is now one less than the next power of two, so shift back
+			return number - (number >> 1);
+		}
+
 		//! Provides packed access to fixed-width unsigned values stored in a byte span.
 		//! \tparam BlockBits Number of bits occupied by each value.
 		template <uint32_t BlockBits>

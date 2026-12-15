@@ -1,14 +1,15 @@
 #pragma once
-
 #include "gaia/config/config.h"
 #include "gaia/config/profiler.h"
 
 #include <atomic>
 #include <cinttypes>
 
-#include "gaia/cnt/ilist.h"
+#include "gaia/core/bit_utils.h"
 #include "gaia/core/span.h"
 #include "gaia/core/utility.h"
+
+#include "gaia/cnt/ilist.h"
 #include "gaia/mem/mem_alloc.h"
 #include "gaia/mt/jobcommon.h"
 #include "gaia/mt/jobhandle.h"

@@ -3,8 +3,11 @@
 
 #include <cstdint>
 
-#include "gaia/cnt/bitset.h"
+#include "gaia/core/bit_utils.h"
 #include "gaia/core/utility.h"
+
+#include "gaia/cnt/bitset.h"
+
 #include "gaia/ecs/archetype_common.h"
 #include "gaia/ecs/chunk_allocator.h"
 #include "gaia/ecs/component.h"
