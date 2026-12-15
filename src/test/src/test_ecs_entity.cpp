@@ -1216,6 +1216,123 @@ TEST_CASE("Entity bulk deletion - multi-chunk archetype") {
 	CHECK_FALSE(wld.valid(tag));
 }
 
+TEST_CASE("Entity deletion - many non-fragmenting relations and archetype graph edges") {
+	SUBCASE("deleting target removes all exclusive DontFragment relations across flat-map erasures") {
+		TestWorld twld;
+		const auto target = wld.add();
+
+		cnt::darray<ecs::Entity> rels;
+		cnt::darray<ecs::Entity> srcs;
+		constexpr uint32_t Count = 64;
+		GAIA_FOR(Count) {
+			const auto rel = wld.add();
+			wld.add(rel, ecs::Exclusive);
+			wld.add(rel, ecs::DontFragment);
+			const auto src = wld.add();
+			wld.add(src, ecs::Pair(rel, target));
+			rels.push_back(rel);
+			srcs.push_back(src);
+		}
+
+		wld.del(target);
+		twld.update();
+
+		CHECK_FALSE(wld.valid(target));
+		GAIA_FOR(Count) {
+			CHECK(wld.valid(srcs[i]));
+			CHECK(wld.target(srcs[i], rels[i]) == ecs::EntityBad);
+			CHECK_FALSE(wld.has(srcs[i], ecs::Pair(rels[i], ecs::All)));
+		}
+	}
+
+	SUBCASE("deleting target cascades all OnDeleteTarget::Delete exclusive DontFragment relations") {
+		TestWorld twld;
+		const auto target = wld.add();
+
+		cnt::darray<ecs::Entity> srcs;
+		constexpr uint32_t Count = 64;
+		GAIA_FOR(Count) {
+			const auto rel = wld.add();
+			wld.add(rel, ecs::Exclusive);
+			wld.add(rel, ecs::DontFragment);
+			wld.add(rel, ecs::Pair(ecs::OnDeleteTarget, ecs::Delete));
+			const auto src = wld.add();
+			wld.add(src, ecs::Pair(rel, target));
+			srcs.push_back(src);
+		}
+
+		wld.del(target);
+		twld.update();
+
+		CHECK_FALSE(wld.valid(target));
+		for (auto src: srcs)
+			CHECK_FALSE(wld.valid(src));
+	}
+
+	SUBCASE("deleting exclusive DontFragment relation with many targets cleans all pairs") {
+		TestWorld twld;
+		const auto rel = wld.add();
+		wld.add(rel, ecs::Exclusive);
+		wld.add(rel, ecs::DontFragment);
+
+		cnt::darray<ecs::Entity> srcs;
+		cnt::darray<ecs::Entity> tgts;
+		constexpr uint32_t Count = 64;
+		GAIA_FOR(Count) {
+			const auto tgt = wld.add();
+			const auto src = wld.add();
+			wld.add(src, ecs::Pair(rel, tgt));
+			srcs.push_back(src);
+			tgts.push_back(tgt);
+		}
+
+		wld.del(rel);
+		twld.update();
+
+		CHECK_FALSE(wld.valid(rel));
+		GAIA_FOR(Count) {
+			CHECK(wld.valid(srcs[i]));
+			CHECK(wld.valid(tgts[i]));
+		}
+	}
+
+	SUBCASE("unregistering archetype with many graph edges disconnects all neighbors") {
+		TestWorld twld;
+		wld.set_default_max_lifespan(1);
+
+		constexpr uint32_t EdgeCount = 24;
+		cnt::darray<ecs::Entity> tags;
+		GAIA_FOR(EdgeCount)
+			tags.push_back(wld.add());
+
+		// Build a hub archetype reachable via a base tag and branching out via EdgeCount tags.
+		const auto hubTag = wld.add();
+		const auto hub = wld.add();
+		wld.add(hub, hubTag);
+		cnt::darray<ecs::Entity> leaves;
+		GAIA_FOR(EdgeCount) {
+			const auto leaf = wld.add();
+			wld.add(leaf, hubTag);
+			wld.add(leaf, tags[i]);
+			leaves.push_back(leaf);
+		}
+
+		// Delete the hub entity and let its archetype expire while leaf archetypes remain live.
+		wld.del(hub);
+		GAIA_FOR(4)
+			twld.update();
+
+		// Removing a leaf tag or recreating hub must still traverse cleanly with no stale graph edges.
+		const auto recreated = wld.add();
+		wld.add(recreated, hubTag);
+		wld.add(recreated, tags[0]);
+		CHECK(wld.has(recreated, hubTag));
+		CHECK(wld.has(recreated, tags[0]));
+		for (auto leaf: leaves)
+			CHECK(wld.valid(leaf));
+	}
+}
+
 TEST_CASE("Entity bulk deletion - names and aliases are released") {
 	TestWorld twld;
 

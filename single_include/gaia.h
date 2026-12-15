@@ -83558,11 +83558,20 @@ namespace gaia {
 				// pointers cannot be reintroduced into cached query state during the next rematch.
 				del_archetype_entity_pairs(pArchetype);
 
-				// Break graph connections
+				// Break graph connections. Snapshot edges first because remove_edge_from_archetype()
+				// erases from left_edges(), and flat-map backward-shift deletion invalidates active iterators.
 				{
-					auto& edgeLefts = pArchetype->left_edges();
-					for (auto& itLeft: edgeLefts)
-						remove_edge_from_archetype(pArchetype, itLeft.second, itLeft.first.entity());
+					struct EdgeEntry {
+						Entity entity;
+						ArchetypeGraphEdge edge;
+					};
+					cnt::darray_ext<EdgeEntry, 16> leftEdges;
+					const auto& edgeLefts = pArchetype->left_edges();
+					leftEdges.reserve((uint32_t)edgeLefts.size());
+					for (const auto& itLeft: edgeLefts)
+						leftEdges.push_back({itLeft.first.entity(), itLeft.second});
+					for (const auto& entry: leftEdges)
+						remove_edge_from_archetype(pArchetype, entry.edge, entry.entity);
 				}
 
 				auto tmpArchetype = ArchetypeLookupChecker(pArchetype->ids_view());
@@ -85390,18 +85399,25 @@ namespace gaia {
 						const auto target = try_get(entity.gen());
 						if (target == EntityBad)
 							goto skip_req_del_all_target;
-						for (const auto& [relKey, store]: m_nonFragmentingRelationsByRel) {
-							if (store.sources(target) == nullptr)
-								continue;
-
-							req_del_nonfragmenting_pair(relKey.entity(), target);
+						{
+							cnt::darray_ext<Entity, 16> matchingRels;
+							for (const auto& [relKey, store]: m_nonFragmentingRelationsByRel) {
+								if (store.sources(target) != nullptr)
+									matchingRels.push_back(relKey.entity());
+							}
+							for (auto rel: matchingRels)
+								req_del_nonfragmenting_pair(rel, target);
 						}
 					skip_req_del_all_target:;
 					}
 				} else if (relation_uses_non_fragmenting_storage(entity)) {
 					if (const auto* pTargets = targets(entity)) {
+						cnt::darray_ext<Entity, 16> matchingTargets;
+						matchingTargets.reserve((uint32_t)pTargets->size());
 						for (auto targetKey: *pTargets)
-							req_del_nonfragmenting_pair(entity, targetKey.entity());
+							matchingTargets.push_back(targetKey.entity());
+						for (auto target: matchingTargets)
+							req_del_nonfragmenting_pair(entity, target);
 					}
 				}
 
@@ -85469,18 +85485,25 @@ namespace gaia {
 						const auto target = try_get(entity.gen());
 						if (target == EntityBad)
 							goto skip_req_del_all_target_cond;
-						for (const auto& [relKey, store]: m_nonFragmentingRelationsByRel) {
-							if (store.sources(target) == nullptr)
-								continue;
-
-							req_del_nonfragmenting_pair(relKey.entity(), target);
+						{
+							cnt::darray_ext<Entity, 16> matchingRels;
+							for (const auto& [relKey, store]: m_nonFragmentingRelationsByRel) {
+								if (store.sources(target) != nullptr)
+									matchingRels.push_back(relKey.entity());
+							}
+							for (auto rel: matchingRels)
+								req_del_nonfragmenting_pair(rel, target);
 						}
 					skip_req_del_all_target_cond:;
 					}
 				} else if (relation_uses_non_fragmenting_storage(entity)) {
 					if (const auto* pTargets = targets(entity)) {
+						cnt::darray_ext<Entity, 16> matchingTargets;
+						matchingTargets.reserve((uint32_t)pTargets->size());
 						for (auto targetKey: *pTargets)
-							req_del_nonfragmenting_pair(entity, targetKey.entity());
+							matchingTargets.push_back(targetKey.entity());
+						for (auto target: matchingTargets)
+							req_del_nonfragmenting_pair(entity, target);
 					}
 				}
 
@@ -85614,18 +85637,25 @@ namespace gaia {
 						const auto target = try_get(entity.gen());
 						if (target == EntityBad)
 							goto skip_rem_all_target;
-						for (const auto& [relKey, store]: m_nonFragmentingRelationsByRel) {
-							if (store.sources(target) == nullptr)
-								continue;
-
-							rem_nonfragmenting_pair(relKey.entity(), target);
+						{
+							cnt::darray_ext<Entity, 16> matchingRels;
+							for (const auto& [relKey, store]: m_nonFragmentingRelationsByRel) {
+								if (store.sources(target) != nullptr)
+									matchingRels.push_back(relKey.entity());
+							}
+							for (auto rel: matchingRels)
+								rem_nonfragmenting_pair(rel, target);
 						}
 					skip_rem_all_target:;
 					}
 				} else if (relation_uses_non_fragmenting_storage(entity)) {
 					if (const auto* pTargets = targets(entity)) {
+						cnt::darray_ext<Entity, 16> matchingTargets;
+						matchingTargets.reserve((uint32_t)pTargets->size());
 						for (auto targetKey: *pTargets)
-							rem_nonfragmenting_pair(entity, targetKey.entity());
+							matchingTargets.push_back(targetKey.entity());
+						for (auto target: matchingTargets)
+							rem_nonfragmenting_pair(entity, target);
 					}
 				}
 
@@ -85926,18 +85956,27 @@ namespace gaia {
 				// Remove the connection with the current archetype
 				pArchetypeLeft->del_graph_edges(pArchetype, edgeEntity);
 
-				// Traverse all archetypes on the right
-				auto& archetypesRight = pArchetype->right_edges();
-				for (auto& it: archetypesRight) {
-					const auto& edgeRight = it.second;
-					const auto edgeRightIt = m_archetypesById.find(ArchetypeIdLookupKey(edgeRight.id, edgeRight.hash));
+				// Traverse all archetypes on the right. Snapshot edges first because del_graph_edges()
+				// erases from right_edges(), and flat-map backward-shift deletion invalidates active iterators.
+				struct EdgeEntry {
+					Entity entity;
+					ArchetypeGraphEdge edge;
+				};
+				cnt::darray_ext<EdgeEntry, 16> rightEdges;
+				const auto& archetypesRight = pArchetype->right_edges();
+				rightEdges.reserve((uint32_t)archetypesRight.size());
+				for (const auto& it: archetypesRight)
+					rightEdges.push_back({it.first.entity(), it.second});
+
+				for (const auto& entry: rightEdges) {
+					const auto edgeRightIt = m_archetypesById.find(ArchetypeIdLookupKey(entry.edge.id, entry.edge.hash));
 					if (edgeRightIt == m_archetypesById.end())
 						continue;
 
 					auto* pArchetypeRight = edgeRightIt->second;
 
 					// Remove the connection with the current archetype
-					pArchetype->del_graph_edges(pArchetypeRight, it.first.entity());
+					pArchetype->del_graph_edges(pArchetypeRight, entry.entity);
 				}
 			}
 
