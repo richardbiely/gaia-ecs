@@ -5107,3 +5107,47 @@ TEST_CASE("AoS storage respects over-aligned elements on the heap") {
 		CHECK((uintptr_t)extended.data() % alignof(Value) == 0);
 	}
 }
+
+TEST_CASE("StackAllocator handles exact fits, excessive counts and wide alignment") {
+	mem::StackAllocator<16> exact;
+	CHECK(exact.alloc<int>(0) == nullptr);
+	CHECK(exact.alloc<uint64_t>(UINT32_MAX / 8 + 1) == nullptr);
+	CHECK(exact.alloc<uint8_t>(9) == nullptr);
+	CHECK(exact.alloc<uint8_t>(8) != nullptr);
+	CHECK(exact.alloc<uint8_t>(1) == nullptr);
+
+	struct alignas(512) Wide {
+		unsigned* destroyed = nullptr;
+		~Wide() {
+			++*destroyed;
+		}
+	};
+	unsigned destroyed = 0;
+	alignas(512) mem::StackAllocator<2048> stack;
+	auto* wide = stack.alloc<Wide>(2);
+	CHECK(wide != nullptr);
+	CHECK((uintptr_t)wide % alignof(Wide) == 0);
+	wide[0].destroyed = wide[1].destroyed = &destroyed;
+	auto* next = stack.alloc<int>(1);
+	CHECK(next != nullptr);
+	CHECK((uintptr_t)next >= (uintptr_t)(wide + 2));
+	stack.free(next, 1);
+	stack.free((void*)wide, 2);
+	CHECK(destroyed == 2);
+
+	struct alignas(256) Aligned {
+		char bytes[256];
+	};
+	auto* first = stack.alloc<char>(3);
+	auto* aligned = stack.alloc<Aligned>(1);
+	CHECK(aligned != nullptr);
+	CHECK((uintptr_t)aligned % alignof(Aligned) == 0);
+	stack.free(aligned, 1);
+	stack.free((void*)first, 3);
+	auto* again = stack.alloc<Wide>(2);
+	CHECK(again == wide);
+	again[0].destroyed = again[1].destroyed = &destroyed;
+	CHECK(stack.alloc<char>(1) != nullptr);
+	stack.reset();
+	CHECK(destroyed == 4);
+}

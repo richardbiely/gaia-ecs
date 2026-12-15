@@ -10130,14 +10130,17 @@ namespace gaia {
 	namespace mem {
 		//! \cond INTERNAL
 		namespace detail {
-			struct AllocationInfo {
-				//! Byte offset of the previous allocation
+			//! Every payload is immediately preceded by the stack state to recover on pop.
+			struct alignas(void*) AllocationInfo {
+				uint32_t prevTop;
+				uint32_t cnt;
+			};
+
+			//! Only over-aligned or non-trivial objects need a saved cursor or destructor.
+			struct StackRecord {
+				void (*destroy)(void*, uint32_t);
 				uint32_t prev;
-				//! Offset of data area from info area in bytes
-				uint32_t off : 8;
-				//! The number of requested bytes to allocate
-				uint32_t cnt : 24;
-				void (*dtor)(void*, uint32_t);
+				uint32_t pos;
 			};
 		} // namespace detail
 		//! \endcond
@@ -10148,27 +10151,37 @@ namespace gaia {
 		GAIA_MSVC_WARNING_DISABLE(4324)
 
 		//! Stack allocator capable of instantiating any default-constructible object on stack.
-		//! Every allocation comes with a 16-bytes long sentinel object.
+		//! A header precedes each payload. Over-aligned and non-trivial types also need a StackRecord.
+		//! Only records form a linked list, so reset skips ordinary trivial allocations.
 		//! \tparam CapacityInBytes Size of the inline allocation buffer in bytes.
 		template <uint32_t CapacityInBytes = 1024>
 		class StackAllocator {
 			using alloc_info = detail::AllocationInfo;
+			using record = detail::StackRecord;
+			static_assert(alignof(record) <= alignof(alloc_info));
 
 			//! Internal stack buffer aligned to 16B boundary
 			detail::raw_data_holder<CapacityInBytes, 16> m_buffer;
-			//! Current byte offset
-			uint32_t m_pos = 0;
-			//! Byte offset of the previous allocation
-			uint32_t m_posPrev = 0;
-			//! Number of allocations made
-			uint32_t m_allocs = 0;
+			//! Next aligned header position. Rounding the final byte can exceed UINT32_MAX.
+			uint64_t m_pos = 0;
+			//! Byte offset of the most recent payload with a record, or zero.
+			uint32_t m_lastRecord = 0;
+#if GAIA_ASSERT_ENABLED
+			//! Offset of the latest payload, including trivial objects.
+			uint32_t m_top = 0;
+#endif
+
+			//! Restore the preceding record and return the cursor before padding and metadata.
+			uint32_t release_record(uint8_t* ptr, const alloc_info* info) {
+				auto* rec = (const record*)(const void*)(ptr - sizeof(alloc_info) - sizeof(record));
+				if (rec->destroy != nullptr)
+					rec->destroy(ptr, info->cnt);
+				m_lastRecord = rec->prev;
+				return rec->pos;
+			}
 
 		public:
-			StackAllocator() {
-				// Aligned used so the sentinel object can be stored properly
-				const auto bufferMemAddr = (uintptr_t)((uint8_t*)m_buffer);
-				m_posPrev = m_pos = padding<alignof(alloc_info)>(bufferMemAddr);
-			}
+			StackAllocator() = default;
 
 			~StackAllocator() {
 				reset();
@@ -10184,41 +10197,44 @@ namespace gaia {
 			//! state unless a custom constructor is provided.
 			//! \tparam T Object type.
 			//! \param cnt Number of objects to allocate.
-			//! \return Pointer to the first allocated object
+			//! \return Pointer to the first allocated object, or null for zero count or insufficient space.
 			template <typename T>
 			GAIA_NODISCARD T* alloc(uint32_t cnt) {
-				constexpr auto sizeT = (uint32_t)sizeof(T);
-				const auto addrBuff = (uintptr_t)((uint8_t*)m_buffer);
-				const auto addrAllocInfo = align<alignof(alloc_info)>(addrBuff + m_pos);
-				const auto addrAllocData = align<alignof(T)>(addrAllocInfo + sizeof(alloc_info));
-				const auto off = (uint32_t)(addrAllocData - addrAllocInfo);
-
-				// There has to be some space left in the buffer
-				const bool isFull = (uint32_t)(addrAllocData - addrBuff) + sizeT * cnt >= CapacityInBytes;
-				if GAIA_UNLIKELY (isFull) {
-					GAIA_ASSERT(!isFull && "Allocation space exceeded on StackAllocator");
+				constexpr bool trivial = std::is_trivially_destructible_v<T>;
+				constexpr bool needsRecord = !trivial || alignof(T) > alignof(alloc_info);
+				constexpr auto overhead = sizeof(alloc_info) + (needsRecord ? sizeof(record) : 0U);
+				constexpr auto alignment = alignof(T) > alignof(alloc_info) ? alignof(T) : alignof(alloc_info);
+				if constexpr (sizeof(T) > CapacityInBytes)
 					return nullptr;
+
+				const auto addrBuff = (uintptr_t)((uint8_t*)m_buffer);
+				uint64_t start = m_pos + overhead;
+				if constexpr (alignment > alignof(alloc_info))
+					start += padding<alignment>((uintptr_t)(addrBuff + start));
+				const uint64_t end = start + (uint64_t)sizeof(T) * cnt;
+				if GAIA_UNLIKELY (cnt == 0 || end > CapacityInBytes)
+					return nullptr;
+				const auto aligned = addrBuff + (uintptr_t)start;
+				auto* pData = (T*)aligned;
+				auto* info = ::new ((void*)(aligned - sizeof(alloc_info))) alloc_info;
+				info->cnt = cnt;
+#if GAIA_ASSERT_ENABLED
+				info->prevTop = m_top;
+				m_top = (uint32_t)start;
+#endif
+				if constexpr (needsRecord) {
+					[[maybe_unused]] auto* rec =
+							::new ((void*)(aligned - overhead)) record{nullptr, m_lastRecord, (uint32_t)m_pos};
+					if constexpr (!trivial)
+						rec->destroy = [](void* ptr, uint32_t n) {
+							core::call_dtor_n((T*)ptr, n);
+						};
+					m_lastRecord = (uint32_t)start;
 				}
 
-				// Memory sentinel
-				auto* pInfo = (alloc_info*)addrAllocInfo;
-				pInfo->prev = m_posPrev;
-				pInfo->off = off;
-				pInfo->cnt = cnt;
-				pInfo->dtor = [](void* ptr, uint32_t cnt) {
-					core::call_dtor_n((T*)ptr, cnt);
-				};
-
-				// Constructing the object is necessary
-				auto* pData = (T*)addrAllocData;
 				core::call_ctor_raw_n(pData, cnt);
-
-				// Allocation start offset
-				m_posPrev = (uint32_t)(addrAllocInfo - addrBuff);
-				// Point to the next free space (not necessary aligned yet)
-				m_pos = m_posPrev + pInfo->off + sizeT * cnt;
-
-				++m_allocs;
+				constexpr auto mask = (uint64_t)alignof(alloc_info) - 1;
+				m_pos = (end + mask) & ~mask;
 				return pData;
 			}
 
@@ -10226,47 +10242,30 @@ namespace gaia {
 			//! \param pData Pointer to the last allocated object on the stack
 			//! \param cnt Number of objects that were allocated on the given memory address
 			void free([[maybe_unused]] void* pData, [[maybe_unused]] uint32_t cnt) {
-				GAIA_ASSERT(pData != nullptr);
-				GAIA_ASSERT(cnt > 0);
-				GAIA_ASSERT(m_allocs > 0);
-
-				const auto addrBuff = (uintptr_t)((uint8_t*)m_buffer);
-
-				// Destroy the last allocated object
-				const auto addrAllocInfo = addrBuff + m_posPrev;
-				auto* pInfo = (alloc_info*)addrAllocInfo;
-				const auto addrAllocData = addrAllocInfo + pInfo->off;
-				void* pInfoData = (void*)addrAllocData;
-				GAIA_ASSERT(pData == pInfoData);
-				GAIA_ASSERT(pInfo->cnt == cnt);
-				pInfo->dtor(pInfoData, pInfo->cnt);
-
-				m_pos = m_posPrev;
-				m_posPrev = pInfo->prev;
-				--m_allocs;
+				auto* ptr = (uint8_t*)pData;
+				auto* base = (uint8_t*)m_buffer;
+				GAIA_ASSERT(ptr != nullptr && m_pos != 0 && ptr == base + m_top);
+				const auto* info = (const alloc_info*)(const void*)(ptr - sizeof(alloc_info));
+				GAIA_ASSERT(cnt == info->cnt);
+				if (ptr == base + m_lastRecord)
+					m_pos = release_record(ptr, info);
+				else
+					m_pos = (uintptr_t)ptr - (uintptr_t)base - sizeof(alloc_info);
+#if GAIA_ASSERT_ENABLED
+				m_top = info->prevTop;
+#endif
 			}
 
-			//! Frees all allocated objects from the buffer
+			//! Destroys outstanding objects in reverse order and rewinds the allocation cursor.
 			void reset() {
-				const auto addrBuff = (uintptr_t)((uint8_t*)m_buffer);
-
-				// Destroy allocated objects back-to-front
-				auto pos = m_posPrev;
-				while (m_allocs > 0) {
-					const auto addrAllocInfo = addrBuff + pos;
-					auto* pInfo = (alloc_info*)addrAllocInfo;
-					const auto addrAllocData = addrAllocInfo + pInfo->off;
-					pInfo->dtor((void*)addrAllocData, pInfo->cnt);
-					pos = pInfo->prev;
-
-					--m_allocs;
+				while (m_lastRecord != 0) {
+					auto* ptr = (uint8_t*)m_buffer + m_lastRecord;
+					release_record(ptr, (const alloc_info*)(const void*)(ptr - sizeof(alloc_info)));
 				}
-
-				GAIA_ASSERT(m_allocs == 0);
-
 				m_pos = 0;
-				m_posPrev = 0;
-				m_allocs = 0;
+#if GAIA_ASSERT_ENABLED
+				m_top = 0;
+#endif
 			}
 
 			//! Returns the fixed buffer capacity.
