@@ -70,12 +70,12 @@ namespace gaia {
 
 		//! \cond INTERNAL
 		namespace detail {
-			template <typename T, bool IsEntity = std::is_same_v<std::remove_cv_t<std::remove_reference_t<T>>, Entity>>
+			template <typename T, bool IsEntity = std::is_same_v<core::rem_cvref_t<T>, Entity>>
 			struct uses_ct_sparse_storage: std::false_type {};
 
 			template <typename T>
 			struct uses_ct_sparse_storage<T, false> {
-				using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+				using Arg = core::rem_cvref_t<T>;
 				using FT = typename component_type_t<Arg>::TypeFull;
 				using U = typename actual_type_t<Arg>::Type;
 
@@ -85,23 +85,23 @@ namespace gaia {
 						 (auto_storage_policy_v<U> == DataStorageType::DontFragment && !std::is_empty_v<U>));
 			};
 
-			template <typename T, bool IsEntity = std::is_same_v<std::remove_cv_t<std::remove_reference_t<T>>, Entity>>
+			template <typename T, bool IsEntity = std::is_same_v<core::rem_cvref_t<T>, Entity>>
 			struct uses_ct_dont_fragment: std::false_type {};
 
 			template <typename T>
 			struct uses_ct_dont_fragment<T, false> {
-				using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+				using Arg = core::rem_cvref_t<T>;
 				using U = typename actual_type_t<Arg>::Type;
 
 				static constexpr bool value = auto_storage_policy_v<U> == DataStorageType::DontFragment;
 			};
 
-			template <typename T, bool IsEntity = std::is_same_v<std::remove_cv_t<std::remove_reference_t<T>>, Entity>>
+			template <typename T, bool IsEntity = std::is_same_v<core::rem_cvref_t<T>, Entity>>
 			struct uses_ct_inheritable: std::false_type {};
 
 			template <typename T>
 			struct uses_ct_inheritable<T, false> {
-				using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+				using Arg = core::rem_cvref_t<T>;
 				using U = typename actual_type_t<Arg>::Type;
 
 				static constexpr bool value = mem::is_strided_aos_v<U>;

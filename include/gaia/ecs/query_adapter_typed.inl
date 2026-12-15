@@ -75,7 +75,7 @@ namespace gaia {
 
 		template <typename T>
 		GAIA_NODISCARD inline TypedQueryArgMeta typed_query_arg_meta(World& world) {
-			using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+			using Arg = core::rem_cvref_t<T>;
 			const bool isWrite =
 					std::is_lvalue_reference_v<T> && !std::is_const_v<std::remove_reference_t<T>> && !std::is_same_v<Arg, Entity>;
 			if constexpr (std::is_same_v<Arg, Entity>)
@@ -133,7 +133,7 @@ namespace gaia {
 				World& world, [[maybe_unused]] Entity entity, [[maybe_unused]] const TypedQueryExecState& state, Func& func,
 				std::index_sequence<I...>) {
 			func(([&]() -> decltype(auto) {
-				using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+				using Arg = core::rem_cvref_t<T>;
 				if constexpr (std::is_same_v<Arg, Entity>)
 					return entity;
 				else {

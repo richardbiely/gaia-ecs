@@ -52,9 +52,9 @@ namespace gaia {
 		template <typename T>
 		void world_init_query_entity_arg_by_id_chunk_stable_const(
 				World& world, const Chunk& chunk, const Entity* pEntities, Entity id, bool& direct, uint32_t& compIdx,
-				const std::remove_cv_t<std::remove_reference_t<T>>*& pDataInherited);
+				const core::rem_cvref_t<T>*& pDataInherited);
 		template <typename T>
-		const std::remove_cv_t<std::remove_reference_t<T>>*
+		const core::rem_cvref_t<T>*
 		world_query_inherited_arg_data_const(World& world, Entity owner, Entity id);
 		bool world_term_uses_inherit_policy(const World& world, Entity term);
 		template <typename T>

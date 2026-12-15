@@ -6,7 +6,7 @@ namespace gaia {
 		namespace detail {
 			template <typename T>
 			IterTermDesc ChunkIterTypedOps::term_desc(const ChunkIterImpl& self) {
-				using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+				using Arg = core::rem_cvref_t<T>;
 				IterTermDesc desc;
 				if constexpr (std::is_same_v<Arg, Entity>) {
 					desc.termId = EntityBad;

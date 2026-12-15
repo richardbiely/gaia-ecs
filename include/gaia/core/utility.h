@@ -138,6 +138,11 @@ namespace gaia {
 		template <typename T>
 		using rem_rp_t = typename detail::rem_rp<T>::type;
 
+		//! Removes cv-qualifiers and reference qualifiers from \a T without decaying arrays or stripping pointers.
+		//! \tparam T Type to normalize.
+		template <typename T>
+		using rem_cvref_t = std::remove_cv_t<std::remove_reference_t<T>>;
+
 		//! True when \a T is a mutable pointer or reference type.
 		//! \tparam T Type to inspect.
 		template <typename T>

@@ -1492,6 +1492,11 @@ namespace gaia {
 		template <typename T>
 		using rem_rp_t = typename detail::rem_rp<T>::type;
 
+		//! Removes cv-qualifiers and reference qualifiers from \a T without decaying arrays or stripping pointers.
+		//! \tparam T Type to normalize.
+		template <typename T>
+		using rem_cvref_t = std::remove_cv_t<std::remove_reference_t<T>>;
+
 		//! True when \a T is a mutable pointer or reference type.
 		//! \tparam T Type to inspect.
 		template <typename T>
@@ -15431,9 +15436,8 @@ namespace gaia {
 		namespace detail {
 			//! \cond INTERNAL
 			template <typename T>
-			using dispatch_t = std::conditional_t<
-					std::is_array_v<std::remove_cv_t<std::remove_reference_t<T>>>, std::remove_cv_t<std::remove_reference_t<T>>,
-					core::raw_t<T>>;
+			using dispatch_t =
+					std::conditional_t<std::is_array_v<core::rem_cvref_t<T>>, core::rem_cvref_t<T>, core::raw_t<T>>;
 
 			template <typename Serializer, typename T, typename SaveTrivial>
 			void save_dispatch(Serializer& s, const T& arg, SaveTrivial&& saveTrivial) {
@@ -34046,12 +34050,12 @@ namespace gaia {
 
 		//! \cond INTERNAL
 		namespace detail {
-			template <typename T, bool IsEntity = std::is_same_v<std::remove_cv_t<std::remove_reference_t<T>>, Entity>>
+			template <typename T, bool IsEntity = std::is_same_v<core::rem_cvref_t<T>, Entity>>
 			struct uses_ct_sparse_storage: std::false_type {};
 
 			template <typename T>
 			struct uses_ct_sparse_storage<T, false> {
-				using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+				using Arg = core::rem_cvref_t<T>;
 				using FT = typename component_type_t<Arg>::TypeFull;
 				using U = typename actual_type_t<Arg>::Type;
 
@@ -34061,23 +34065,23 @@ namespace gaia {
 						 (auto_storage_policy_v<U> == DataStorageType::DontFragment && !std::is_empty_v<U>));
 			};
 
-			template <typename T, bool IsEntity = std::is_same_v<std::remove_cv_t<std::remove_reference_t<T>>, Entity>>
+			template <typename T, bool IsEntity = std::is_same_v<core::rem_cvref_t<T>, Entity>>
 			struct uses_ct_dont_fragment: std::false_type {};
 
 			template <typename T>
 			struct uses_ct_dont_fragment<T, false> {
-				using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+				using Arg = core::rem_cvref_t<T>;
 				using U = typename actual_type_t<Arg>::Type;
 
 				static constexpr bool value = auto_storage_policy_v<U> == DataStorageType::DontFragment;
 			};
 
-			template <typename T, bool IsEntity = std::is_same_v<std::remove_cv_t<std::remove_reference_t<T>>, Entity>>
+			template <typename T, bool IsEntity = std::is_same_v<core::rem_cvref_t<T>, Entity>>
 			struct uses_ct_inheritable: std::false_type {};
 
 			template <typename T>
 			struct uses_ct_inheritable<T, false> {
-				using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+				using Arg = core::rem_cvref_t<T>;
 				using U = typename actual_type_t<Arg>::Type;
 
 				static constexpr bool value = mem::is_strided_aos_v<U>;
@@ -35929,7 +35933,7 @@ namespace gaia {
 				//! \return Primitive type entity, or EntityBad when unsupported.
 				template <typename Field>
 				static Entity auto_field_type() noexcept {
-					using FU = std::remove_cv_t<std::remove_reference_t<Field>>;
+					using FU = core::rem_cvref_t<Field>;
 					if constexpr (std::is_same_v<FU, bool>)
 						return Bool;
 					else if constexpr (std::is_same_v<FU, char>)
@@ -35965,7 +35969,7 @@ namespace gaia {
 						uint32_t fieldCount = 0;
 						meta::each_member(tmp, [&](auto&... members) {
 							auto add_field = [&](auto& member) {
-								using Field = std::remove_cv_t<std::remove_reference_t<decltype(member)>>;
+								using Field = core::rem_cvref_t<decltype(member)>;
 								Entity fieldType = EntityBad;
 								uint32_t elemCount = 0;
 								if constexpr (std::is_array_v<Field>) {
@@ -45629,10 +45633,9 @@ namespace gaia {
 		template <typename T>
 		void world_init_query_entity_arg_by_id_chunk_stable_const(
 				World& world, const Chunk& chunk, const Entity* pEntities, Entity id, bool& direct, uint32_t& compIdx,
-				const std::remove_cv_t<std::remove_reference_t<T>>*& pDataInherited);
+				const core::rem_cvref_t<T>*& pDataInherited);
 		template <typename T>
-		const std::remove_cv_t<std::remove_reference_t<T>>*
-		world_query_inherited_arg_data_const(World& world, Entity owner, Entity id);
+		const core::rem_cvref_t<T>* world_query_inherited_arg_data_const(World& world, Entity owner, Entity id);
 		bool world_term_uses_inherit_policy(const World& world, Entity term);
 		template <typename T>
 		Entity world_query_arg_id(World& world);
@@ -48123,7 +48126,7 @@ namespace gaia {
 		namespace detail {
 			template <typename T>
 			IterTermDesc ChunkIterTypedOps::term_desc(const ChunkIterImpl& self) {
-				using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+				using Arg = core::rem_cvref_t<T>;
 				IterTermDesc desc;
 				if constexpr (std::is_same_v<Arg, Entity>) {
 					desc.termId = EntityBad;
@@ -66460,7 +66463,7 @@ namespace gaia {
 
 		template <typename T>
 		GAIA_NODISCARD inline TypedQueryArgMeta typed_query_arg_meta(World& world) {
-			using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+			using Arg = core::rem_cvref_t<T>;
 			const bool isWrite =
 					std::is_lvalue_reference_v<T> && !std::is_const_v<std::remove_reference_t<T>> && !std::is_same_v<Arg, Entity>;
 			if constexpr (std::is_same_v<Arg, Entity>)
@@ -66518,7 +66521,7 @@ namespace gaia {
 				World& world, [[maybe_unused]] Entity entity, [[maybe_unused]] const TypedQueryExecState& state, Func& func,
 				std::index_sequence<I...>) {
 			func(([&]() -> decltype(auto) {
-				using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+				using Arg = core::rem_cvref_t<T>;
 				if constexpr (std::is_same_v<Arg, Entity>)
 					return entity;
 				else {
@@ -71246,7 +71249,7 @@ namespace gaia {
 			template <typename T>
 			friend void world_init_query_entity_arg_by_id_chunk_stable_const(
 					World& world, const Chunk& chunk, const Entity* pEntities, Entity id, bool& direct, uint32_t& compIdx,
-					const std::remove_cv_t<std::remove_reference_t<T>>*& pDataInherited);
+					const core::rem_cvref_t<T>*& pDataInherited);
 			template <typename T>
 			friend decltype(auto) world_query_entity_arg_by_id_cached_const(
 					World& world, Entity entity, Entity id, const Archetype*& pLastArchetype, Entity& cachedOwner,
@@ -98543,9 +98546,8 @@ namespace gaia {
 		//! \param id Component or pair id to fetch.
 		//! \return Pointer to inherited component data.
 		template <typename T>
-		inline const std::remove_cv_t<std::remove_reference_t<T>>*
-		world_query_inherited_arg_data_const(World& world, Entity owner, Entity id) {
-			using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+		inline const core::rem_cvref_t<T>* world_query_inherited_arg_data_const(World& world, Entity owner, Entity id) {
+			using Arg = core::rem_cvref_t<T>;
 			return &world.template get<Arg>(owner, id);
 		}
 
@@ -98579,7 +98581,7 @@ namespace gaia {
 		//! \return Query argument bound to \a entity.
 		template <typename T>
 		inline decltype(auto) world_direct_entity_arg(World& world, Entity entity) {
-			using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+			using Arg = core::rem_cvref_t<T>;
 			if constexpr (std::is_same_v<Arg, Entity>)
 				return entity;
 			else if constexpr (std::is_lvalue_reference_v<T> && !std::is_const_v<std::remove_reference_t<T>>) {
@@ -98600,7 +98602,7 @@ namespace gaia {
 		//! \return Query argument bound to \a entity.
 		template <typename T>
 		inline decltype(auto) world_direct_entity_arg_raw(World& world, Entity entity) {
-			using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+			using Arg = core::rem_cvref_t<T>;
 			if constexpr (std::is_same_v<Arg, Entity>)
 				return entity;
 			else if constexpr (std::is_lvalue_reference_v<T> && !std::is_const_v<std::remove_reference_t<T>>) {
@@ -98680,7 +98682,7 @@ namespace gaia {
 		//! \return Component or pair entity id.
 		template <typename T>
 		inline Entity world_query_arg_id(World& world) {
-			using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+			using Arg = core::rem_cvref_t<T>;
 			using FT = typename component_type_t<Arg>::TypeFull;
 			if constexpr (is_pair<FT>::value) {
 				const auto rel = comp_cache(world).template get<typename FT::rel>().entity;
@@ -98697,7 +98699,7 @@ namespace gaia {
 		//! \return Query argument bound to \a entity.
 		template <typename T>
 		inline decltype(auto) world_query_entity_arg(World& world, Entity entity) {
-			using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+			using Arg = core::rem_cvref_t<T>;
 			if constexpr (std::is_same_v<Arg, Entity>)
 				return entity;
 			else {
@@ -98715,7 +98717,7 @@ namespace gaia {
 		//! \return Query argument bound to \a entity.
 		template <typename T>
 		inline decltype(auto) world_query_entity_arg_by_id(World& world, Entity entity, Entity id) {
-			using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+			using Arg = core::rem_cvref_t<T>;
 			if constexpr (std::is_same_v<Arg, Entity>)
 				return entity;
 			else {
@@ -98746,7 +98748,7 @@ namespace gaia {
 		//! \return Query argument bound to \a entity.
 		template <typename T>
 		inline decltype(auto) world_query_entity_arg_by_id_raw(World& world, Entity entity, Entity id) {
-			using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+			using Arg = core::rem_cvref_t<T>;
 			if constexpr (std::is_same_v<Arg, Entity>)
 				return entity;
 			else {
@@ -98778,8 +98780,8 @@ namespace gaia {
 		template <typename T>
 		inline void world_init_query_entity_arg_by_id_chunk_stable_const(
 				World& world, const Chunk& chunk, const Entity* pEntities, Entity id, bool& direct, uint32_t& compIdx,
-				const std::remove_cv_t<std::remove_reference_t<T>>*& pDataInherited) {
-			using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+				const core::rem_cvref_t<T>*& pDataInherited) {
+			using Arg = core::rem_cvref_t<T>;
 			if constexpr (std::is_same_v<Arg, Entity>) {
 				direct = false;
 				compIdx = BadIndex;
@@ -98819,7 +98821,7 @@ namespace gaia {
 		inline decltype(auto) world_query_entity_arg_by_id_cached_const(
 				World& world, Entity entity, Entity id, const Archetype*& pLastArchetype, Entity& cachedOwner,
 				bool& cachedDirect) {
-			using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
+			using Arg = core::rem_cvref_t<T>;
 			if constexpr (std::is_same_v<Arg, Entity>)
 				return entity;
 
@@ -102321,7 +102323,7 @@ namespace gaia {
 				//! \warning Component \a T should be registered in the world before calling this function while
 				//!          the world is locked for iteration. Registering a new component type is a structural change.
 				//!          If used in concurrent environment, race conditions may occur otherwise.
-				template <typename T, std::enable_if_t<!is_pair<std::remove_cv_t<std::remove_reference_t<T>>>::value, int> = 0>
+				template <typename T, std::enable_if_t<!is_pair<core::rem_cvref_t<T>>::value, int> = 0>
 				void add(Entity entity, T&& value) {
 					verify_comp<T>();
 					core::lock_scope lock(m_acc);

@@ -321,7 +321,7 @@ namespace gaia {
 				//! \warning Component \a T should be registered in the world before calling this function while
 				//!          the world is locked for iteration. Registering a new component type is a structural change.
 				//!          If used in concurrent environment, race conditions may occur otherwise.
-				template <typename T, std::enable_if_t<!is_pair<std::remove_cv_t<std::remove_reference_t<T>>>::value, int> = 0>
+				template <typename T, std::enable_if_t<!is_pair<core::rem_cvref_t<T>>::value, int> = 0>
 				void add(Entity entity, T&& value) {
 					verify_comp<T>();
 					core::lock_scope lock(m_acc);

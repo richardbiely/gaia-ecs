@@ -4983,3 +4983,15 @@ TEST_CASE("meta::reflection - aggregate member count without brace elision") {
 		});
 	}
 }
+
+TEST_CASE("core::rem_cvref_t strips cv-ref without decaying arrays or stripping pointers") {
+	static_assert(std::is_same_v<core::rem_cvref_t<int>, int>);
+	static_assert(std::is_same_v<core::rem_cvref_t<const int&>, int>);
+	static_assert(std::is_same_v<core::rem_cvref_t<volatile int&&>, int>);
+	static_assert(std::is_same_v<core::rem_cvref_t<const volatile int&>, int>);
+	static_assert(std::is_same_v<core::rem_cvref_t<int* const&>, int*>);
+	static_assert(std::is_same_v<core::rem_cvref_t<const int* const&>, const int*>);
+	static_assert(std::is_same_v<core::rem_cvref_t<const float (&)[3]>, float[3]>);
+	static_assert(std::is_same_v<core::rem_cvref_t<float (&)[2][2]>, float[2][2]>);
+	CHECK(true);
+}

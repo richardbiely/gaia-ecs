@@ -600,7 +600,7 @@ namespace gaia {
 				//! \return Primitive type entity, or EntityBad when unsupported.
 				template <typename Field>
 				static Entity auto_field_type() noexcept {
-					using FU = std::remove_cv_t<std::remove_reference_t<Field>>;
+					using FU = core::rem_cvref_t<Field>;
 					if constexpr (std::is_same_v<FU, bool>)
 						return Bool;
 					else if constexpr (std::is_same_v<FU, char>)
@@ -636,7 +636,7 @@ namespace gaia {
 						uint32_t fieldCount = 0;
 						meta::each_member(tmp, [&](auto&... members) {
 							auto add_field = [&](auto& member) {
-								using Field = std::remove_cv_t<std::remove_reference_t<decltype(member)>>;
+								using Field = core::rem_cvref_t<decltype(member)>;
 								Entity fieldType = EntityBad;
 								uint32_t elemCount = 0;
 								if constexpr (std::is_array_v<Field>) {

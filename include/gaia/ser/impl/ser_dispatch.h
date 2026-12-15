@@ -13,9 +13,8 @@ namespace gaia {
 		namespace detail {
 			//! \cond INTERNAL
 			template <typename T>
-			using dispatch_t = std::conditional_t<
-					std::is_array_v<std::remove_cv_t<std::remove_reference_t<T>>>, std::remove_cv_t<std::remove_reference_t<T>>,
-					core::raw_t<T>>;
+			using dispatch_t =
+					std::conditional_t<std::is_array_v<core::rem_cvref_t<T>>, core::rem_cvref_t<T>, core::raw_t<T>>;
 
 			template <typename Serializer, typename T, typename SaveTrivial>
 			void save_dispatch(Serializer& s, const T& arg, SaveTrivial&& saveTrivial) {
