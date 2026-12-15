@@ -532,6 +532,7 @@ namespace gaia {
 			// Exact terms, semantic Is targets, and inherited terms can all lead to the
 			// same observer. The match stamp keeps the candidate list unique.
 			const bool archetypeIsPrefab = archetype.has(Prefab);
+			bool hasSemanticIsEvent = false;
 			CandidateScope candidateScope(registry);
 			auto& relevantObservers = candidateScope.candidates();
 			const auto matchStamp = ++registry.m_current_match_stamp;
@@ -541,6 +542,7 @@ namespace gaia {
 				if (!is_semantic_is_term(comp))
 					continue;
 
+				hasSemanticIsEvent = true;
 				const auto target = world.get(comp.gen());
 				if (!world.valid(target))
 					continue;
@@ -576,13 +578,22 @@ namespace gaia {
 						continue;
 				}
 
-				bool matches = SharedDispatch::matches_direct_targets(obs, archetype, targets, pQueryInfo);
+				EntitySpan dispatchTargets = targets;
+				cnt::darray_ext<Entity, 32> filteredTargets;
+				if GAIA_UNLIKELY (hasSemanticIsEvent && SharedDispatch::obs_uses_semantic_is_or_inherit(world, obs)) {
+					SharedDispatch::filter_direct_is_targets({world, obs, entsAdded}, targets, filteredTargets);
+					if (filteredTargets.empty())
+						continue;
+					dispatchTargets = EntitySpan{filteredTargets.data(), filteredTargets.size()};
+				}
+
+				bool matches = SharedDispatch::matches_direct_targets(obs, archetype, dispatchTargets, pQueryInfo);
 				if (obs.plan.exec_kind() == ObserverPlan::ExecKind::DirectFast && obs.plan.is_fast_negative())
 					matches = true;
 
 				if (matches)
 					SharedDispatch::execute_targets(
-							world, obs, targets, obs.plan.hasNegativeTerm ? ObserverEvent::OnDel : ObserverEvent::OnAdd);
+							world, obs, dispatchTargets, obs.plan.hasNegativeTerm ? ObserverEvent::OnDel : ObserverEvent::OnAdd);
 			}
 		}
 
@@ -604,6 +615,7 @@ namespace gaia {
 					!SharedDispatch::has_inherited_terms(world, registry.m_observer_map_del, entsRemoved))
 				return;
 
+			bool hasSemanticIsEvent = false;
 			CandidateScope candidateScope(registry);
 			auto& relevantObservers = candidateScope.candidates();
 			const auto matchStamp = ++registry.m_current_match_stamp;
@@ -613,6 +625,7 @@ namespace gaia {
 				if (!is_semantic_is_term(comp))
 					continue;
 
+				hasSemanticIsEvent = true;
 				const auto target = world.get(comp.gen());
 				if (!world.valid(target))
 					continue;
@@ -646,13 +659,22 @@ namespace gaia {
 						continue;
 				}
 
-				bool matches = SharedDispatch::matches_direct_targets(obs, archetype, targets, pQueryInfo);
+				EntitySpan dispatchTargets = targets;
+				cnt::darray_ext<Entity, 32> filteredTargets;
+				if GAIA_UNLIKELY (hasSemanticIsEvent && SharedDispatch::obs_uses_semantic_is_or_inherit(world, obs)) {
+					SharedDispatch::filter_direct_is_targets({world, obs, entsRemoved}, targets, filteredTargets);
+					if (filteredTargets.empty())
+						continue;
+					dispatchTargets = EntitySpan{filteredTargets.data(), filteredTargets.size()};
+				}
+
+				bool matches = SharedDispatch::matches_direct_targets(obs, archetype, dispatchTargets, pQueryInfo);
 				if (obs.plan.exec_kind() == ObserverPlan::ExecKind::DirectFast && obs.plan.is_fast_negative())
 					matches = true;
 
 				if (matches)
 					SharedDispatch::execute_targets(
-							world, obs, targets, obs.plan.hasNegativeTerm ? ObserverEvent::OnAdd : ObserverEvent::OnDel);
+							world, obs, dispatchTargets, obs.plan.hasNegativeTerm ? ObserverEvent::OnAdd : ObserverEvent::OnDel);
 			}
 		}
 
@@ -848,19 +870,53 @@ namespace gaia {
 
 		template <typename Func>
 		void ObserverRegistry::SharedDispatch::each_inherited_term(World& world, Entity baseEntity, Func&& func) {
-			// Only plain component terms can be inherited through OnInstantiate.
 			auto collectTerms = [&](Entity entity) {
 				const auto* pEc = world.try_live_record(entity);
 				if (pEc == nullptr || pEc->pArchetype == nullptr)
 					return;
 
-				for (const auto id: pEc->pArchetype->ids_view()) {
-					if (id.pair() || is_wildcard(id))
+				const auto* pArchetype = pEc->pArchetype;
+				const auto ids = pArchetype->ids_view();
+				for (const auto id: ids) {
+					if (is_wildcard(id))
 						continue;
-					if (world.target(id, OnInstantiate) != Inherit)
+					if (id.pair() && id.id() == Is.id())
+						continue;
+					if (!world.id_uses_inherit_policy(id))
 						continue;
 
 					func(id);
+				}
+
+				if (const auto* pBases = pArchetype->base_index(); pBases != nullptr) {
+					GAIA_EACH(pBases->bases) {
+						const auto baseId = pBases->bases[i];
+						const auto derivedId = ids[pBases->compIdx[i]];
+						if (world.id_uses_inherit_policy(baseId) || world.id_uses_inherit_policy(derivedId))
+							func(baseId);
+					}
+				}
+
+				if (!world.m_sparseComponentsByComp.empty()) {
+					for (const auto& [compKey, store]: world.m_sparseComponentsByComp) {
+						const auto comp = compKey.entity();
+						if (!world.component_is_non_fragmenting(comp) || !world.id_uses_inherit_policy(comp))
+							continue;
+						if (store.func_has(store.pStore, entity))
+							func(comp);
+					}
+				}
+
+				if (!world.m_nonFragmentingRelationsByRel.empty()) {
+					for (const auto& [relKey, store]: world.m_nonFragmentingRelationsByRel) {
+						const auto rel = relKey.entity();
+						const auto tgt = store.target(entity);
+						if (tgt == EntityBad)
+							continue;
+						const auto pair = Pair(rel, tgt);
+						if (world.id_uses_inherit_policy(pair))
+							func(pair);
+					}
 				}
 			};
 
@@ -937,6 +993,112 @@ namespace gaia {
 			it.set_group_id(0);
 			it.set_comp_indices(0);
 			obs.exec(it, targets, event);
+		}
+
+		inline bool ObserverRegistry::SharedDispatch::obs_uses_semantic_is_or_inherit(
+				const World& world, const ObserverRuntimeData& obs) {
+			GAIA_FOR((uint32_t)obs.plan.termCount) {
+				const auto term = obs.queryTermIds[i];
+				const auto matchKind = obs.queryTermMatchKinds[i];
+				if (is_semantic_is_term(term, matchKind) || term_may_inherit(world, term, matchKind))
+					return true;
+			}
+			return false;
+		}
+
+		inline bool ObserverRegistry::SharedDispatch::entity_has_term_without_ids(
+				const World& world, Entity entity, const TermMatchDesc& desc, EntitySpan excludedIds) {
+			const auto* pEc = world.try_fetch_record(entity);
+			if (pEc == nullptr || pEc->pArchetype == nullptr)
+				return false;
+
+			const auto* pArchetype = pEc->pArchetype;
+			const auto archIds = pArchetype->ids_view();
+
+			if (is_semantic_is_term(desc.term, desc.matchKind)) {
+				const auto targetBase = world.try_get(desc.term.gen());
+				if (targetBase == EntityBad)
+					return false;
+				if (desc.matchKind == QueryMatchKind::Semantic && entity == targetBase)
+					return true;
+
+				for (const auto id: archIds) {
+					if (!is_semantic_is_term(id) || core::has(excludedIds, id))
+						continue;
+					const auto other = world.try_get(id.gen());
+					if (other != EntityBad && (other == targetBase || world.is(other, targetBase)))
+						return true;
+				}
+				return false;
+			}
+
+			if (!core::has(excludedIds, desc.term)) {
+				if (pArchetype->has_stored(desc.term))
+					return true;
+				if (const auto* pBases = pArchetype->base_index(); pBases != nullptr) {
+					const auto col = pBases->find(desc.term);
+					if (col != BadIndex && !core::has(excludedIds, archIds[col]))
+						return true;
+				}
+				if (world.has_direct_sparse_component_inter(entity, desc.term))
+					return true;
+				if (desc.term.pair() && world.has_direct(entity, desc.term))
+					return true;
+			}
+
+			if (!term_may_inherit(world, desc.term, desc.matchKind))
+				return false;
+
+			const bool inheritedPolicy = world.id_uses_inherit_policy(desc.term);
+			for (const auto id: archIds) {
+				if (!is_semantic_is_term(id) || core::has(excludedIds, id))
+					continue;
+				const auto other = world.try_get(id.gen());
+				if (other == EntityBad)
+					continue;
+				if (inheritedPolicy) {
+					if (world.has_inter(other, desc.term, true))
+						return true;
+				} else {
+					const auto* pOtherEc = world.try_live_record(other);
+					if (pOtherEc != nullptr && pOtherEc->pArchetype != nullptr &&
+							world.archetype_lends_through_derived(*pOtherEc->pArchetype, desc.term))
+						return true;
+					if (world.inherited_id_owner_through_derived(other, desc.term) != EntityBad)
+						return true;
+				}
+			}
+
+			return false;
+		}
+
+		inline void ObserverRegistry::SharedDispatch::filter_direct_is_targets(
+				const DirectIsFilterInput& input, EntitySpan targets, cnt::darray_ext<Entity, 32>& outTargets) {
+			outTargets.clear();
+			const auto termCnt = (uint32_t)input.obs.plan.termCount;
+			for (const auto entity: targets) {
+				bool transitioned = false;
+				GAIA_FOR(termCnt) {
+					const auto op = input.obs.queryTermOps[i];
+					if (op == QueryOpKind::Any)
+						continue;
+
+					const auto term = input.obs.queryTermIds[i];
+					const auto matchKind = input.obs.queryTermMatchKinds[i];
+					if (is_semantic_is_term(term, matchKind) || term_may_inherit(input.world, term, matchKind)) {
+						if (!entity_has_term_without_ids(input.world, entity, {term, matchKind}, input.excludedIds)) {
+							transitioned = true;
+							break;
+						}
+					} else if (core::has(input.excludedIds, term)) {
+						transitioned = true;
+						break;
+					}
+				}
+
+				if (transitioned)
+					outTargets.push_back(entity);
+			}
 		}
 
 		inline bool ObserverRegistry::SharedDispatch::matches_direct_targets(

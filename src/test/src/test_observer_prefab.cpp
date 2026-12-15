@@ -1436,4 +1436,170 @@ TEST_CASE("Observer - DiffDispatcher handles inherited components, transitive Is
 	}
 }
 
+namespace {
+	struct DirectObsInhBase {
+		GAIA_INHERITABLE();
+		int armor = 0;
+	};
+
+	struct DirectObsInhDerived {
+		int armor = 0;
+		int bonus = 0;
+	};
+} // namespace
+
+TEST_CASE("Observer - DirectDispatcher prevents duplicate/spurious inherited and diamond Is events and covers sparse/derived bases") {
+	SUBCASE("Direct override suppresses spurious OnAdd and OnDel on Is link/unlink") {
+		TestWorld twld;
+
+		const auto armorId = wld.add<DelOrderInheritArmor>().entity;
+		wld.add(armorId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto base = wld.prefab();
+		wld.add<DelOrderInheritArmor>(base, {10});
+
+		const auto e = wld.add();
+		wld.add<DelOrderInheritArmor>(e, {99});
+
+		uint32_t adds = 0;
+		uint32_t dels = 0;
+		wld.observer().event(ecs::ObserverEvent::OnAdd).all<DelOrderInheritArmor>().on_each([&](ecs::Iter& it) {
+			adds += it.size();
+		});
+		wld.observer().event(ecs::ObserverEvent::OnDel).all<DelOrderInheritArmor>().on_each([&](ecs::Iter& it) {
+			dels += it.size();
+		});
+
+		wld.as(e, base);
+		CHECK(adds == 0);
+		CHECK(dels == 0);
+
+		wld.del(e, ecs::Pair(ecs::Is, base));
+		CHECK(adds == 0);
+		CHECK(dels == 0);
+	}
+
+	SUBCASE("Diamond Is addition and removal fire OnAdd and OnDel exactly once") {
+		TestWorld twld;
+
+		const auto armorId = wld.add<DelOrderInheritArmor>().entity;
+		wld.add(armorId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto grandBase = wld.prefab();
+		wld.add<DelOrderInheritArmor>(grandBase, {25});
+		const auto base1 = wld.prefab();
+		const auto base2 = wld.prefab();
+		wld.as(base1, grandBase);
+		wld.as(base2, grandBase);
+
+		uint32_t armorAdds = 0;
+		uint32_t armorDels = 0;
+		uint32_t isAdds = 0;
+		uint32_t isDels = 0;
+		wld.observer().event(ecs::ObserverEvent::OnAdd).all<DelOrderInheritArmor>().on_each([&](ecs::Iter& it) {
+			armorAdds += it.size();
+		});
+		wld.observer().event(ecs::ObserverEvent::OnDel).all<DelOrderInheritArmor>().on_each([&](ecs::Iter& it) {
+			armorDels += it.size();
+		});
+		wld.observer().event(ecs::ObserverEvent::OnAdd).is(grandBase).on_each([&](ecs::Iter& it) {
+			isAdds += it.size();
+		});
+		wld.observer().event(ecs::ObserverEvent::OnDel).is(grandBase).on_each([&](ecs::Iter& it) {
+			isDels += it.size();
+		});
+
+		const auto child = wld.add();
+		wld.as(child, base1);
+		CHECK(armorAdds == 1);
+		CHECK(isAdds == 1);
+		CHECK(armorDels == 0);
+		CHECK(isDels == 0);
+
+		// Adding second diamond path must not fire duplicate OnAdd.
+		wld.as(child, base2);
+		CHECK(armorAdds == 1);
+		CHECK(isAdds == 1);
+
+		// Removing first diamond path must not fire spurious OnDel while base2 remains.
+		wld.del(child, ecs::Pair(ecs::Is, base1));
+		CHECK(armorDels == 0);
+		CHECK(isDels == 0);
+
+		// Removing last diamond path fires OnDel once.
+		wld.del(child, ecs::Pair(ecs::Is, base2));
+		CHECK(armorDels == 1);
+		CHECK(isDels == 1);
+	}
+
+	SUBCASE("DirectDispatcher fires OnAdd and OnDel for sparse DontFragment inherited components") {
+		TestWorld twld;
+
+		const auto dfId = wld.add<DelOrderDfSparse>().entity;
+		wld.add(dfId, ecs::DontFragment);
+		wld.add(dfId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto base = wld.prefab();
+		wld.add<DelOrderDfSparse>(base, {77});
+
+		uint32_t adds = 0;
+		uint32_t dels = 0;
+		wld.observer().event(ecs::ObserverEvent::OnAdd).all<DelOrderDfSparse>().on_each([&](ecs::Iter& it) {
+			adds += it.size();
+		});
+		wld.observer().event(ecs::ObserverEvent::OnDel).all<DelOrderDfSparse>().on_each([&](ecs::Iter& it) {
+			dels += it.size();
+		});
+
+		const auto child = wld.add();
+		wld.as(child, base);
+		CHECK(adds == 1);
+		CHECK(dels == 0);
+
+		wld.del(child, ecs::Pair(ecs::Is, base));
+		CHECK(adds == 1);
+		CHECK(dels == 1);
+
+		// Direct sparse override suppresses spurious OnAdd/OnDel on Is link/unlink.
+		const auto directOwner = wld.add();
+		wld.add<DelOrderDfSparse>(directOwner, {5});
+		adds = 0;
+		dels = 0;
+		wld.as(directOwner, base);
+		CHECK(adds == 0);
+		wld.del(directOwner, ecs::Pair(ecs::Is, base));
+		CHECK(dels == 0);
+	}
+
+	SUBCASE("DirectDispatcher fires OnAdd and OnDel for C++ derived-supplied inherited base") {
+		TestWorld twld;
+
+		const auto baseCompId = wld.add<DirectObsInhBase>().entity;
+		const auto derivedCompId = wld.add<DirectObsInhDerived>().entity;
+		wld.as(derivedCompId, baseCompId);
+		wld.add(derivedCompId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto proto = wld.prefab();
+		wld.add<DirectObsInhDerived>(proto, {30, 5});
+
+		uint32_t baseAdds = 0;
+		uint32_t baseDels = 0;
+		wld.observer().event(ecs::ObserverEvent::OnAdd).all<DirectObsInhBase>().on_each([&](ecs::Iter& it) {
+			baseAdds += it.size();
+		});
+		wld.observer().event(ecs::ObserverEvent::OnDel).all<DirectObsInhBase>().on_each([&](ecs::Iter& it) {
+			baseDels += it.size();
+		});
+
+		const auto child = wld.add();
+		wld.as(child, proto);
+		CHECK(baseAdds == 1);
+		CHECK(baseDels == 0);
+
+		wld.del(child, ecs::Pair(ecs::Is, proto));
+		CHECK(baseAdds == 1);
+		CHECK(baseDels == 1);
+	}
+}
+
 #endif

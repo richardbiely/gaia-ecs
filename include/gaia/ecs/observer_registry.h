@@ -363,6 +363,47 @@ namespace gaia {
 				//! \param event Logical event reported by the callback iterator.
 				static void execute_targets(World& world, ObserverRuntimeData& obs, EntitySpan targets, ObserverEvent event);
 
+				//! Term identity and match semantics used when evaluating direct `Is` transitions.
+				struct TermMatchDesc {
+					//! Queried component, entity, or pair id.
+					Entity term = EntityBad;
+					//! Match semantics configured for the term.
+					QueryMatchKind matchKind = QueryMatchKind::Semantic;
+				};
+
+				//! Parameters used to filter targets on direct observers during semantic `Is` mutations.
+				struct DirectIsFilterInput {
+					//! World owning entities and inheritance state.
+					const World& world;
+					//! Candidate observer runtime data.
+					const ObserverRuntimeData& obs;
+					//! Added or removed ids that triggered this mutation event.
+					EntitySpan excludedIds;
+				};
+
+				//! Returns whether an observer references any semantic `Is` or inheritable term.
+				//! \param world World owning inheritance metadata.
+				//! \param obs Observer runtime data to inspect.
+				//! \return True when semantic `Is` membership checks are needed for \a obs.
+				GAIA_NODISCARD static bool
+				obs_uses_semantic_is_or_inherit(const World& world, const ObserverRuntimeData& obs);
+
+				//! Returns whether \a entity satisfies \a desc using only direct ids and `Is` edges absent from \a excludedIds.
+				//! \param world World owning entity and inheritance state.
+				//! \param entity Entity being evaluated.
+				//! \param desc Term and match semantics to check.
+				//! \param excludedIds Ids being added or removed by the current mutation.
+				//! \return True when \a entity already/still satisfies \a desc independently of \a excludedIds.
+				GAIA_NODISCARD static bool entity_has_term_without_ids(
+						const World& world, Entity entity, const TermMatchDesc& desc, EntitySpan excludedIds);
+
+				//! Filters \a targets to entities whose membership in \a input.obs actually transitioned across \a input.excludedIds.
+				//! \param input World, observer, and mutated id context.
+				//! \param targets Candidate targets supplied to direct dispatch.
+				//! \param outTargets Receives targets that actually transitioned.
+				static void filter_direct_is_targets(
+						const DirectIsFilterInput& input, EntitySpan targets, cnt::darray_ext<Entity, 32>& outTargets);
+
 				//! Checks whether a direct observer plan accepts the changed entities.
 				//! \param obs Observer whose execution plan is evaluated.
 				//! \param archetype Archetype used for the query match.

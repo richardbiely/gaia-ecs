@@ -2427,6 +2427,8 @@ namespace gaia {
 #if GAIA_OBSERVERS_ENABLED
 				//! Pending non-fragmenting relation removals, with the archetype component limit reserved inline.
 				cnt::darray_ext<Entity, MAX_TERMS> tl_del_nonfragmenting_relations;
+				//! Pending semantic Is relation removals deferred until OnDel hooks and diff preparation complete.
+				cnt::darray_ext<Entity, 4> tl_del_is_relations;
 				//! Add-event diff contexts captured before relation bookkeeping is updated.
 				cnt::darray_ext<ObserverRegistry::DiffDispatchCtx, 4> tl_add_relation_diff_contexts;
 				//! Delete-event diff contexts captured before relation bookkeeping is updated.
@@ -2472,6 +2474,7 @@ namespace gaia {
 #if GAIA_OBSERVERS_ENABLED
 						,
 						tl_del_nonfragmenting_relations(GAIA_MOV(other.tl_del_nonfragmenting_relations)),
+						tl_del_is_relations(GAIA_MOV(other.tl_del_is_relations)),
 						tl_add_relation_diff_contexts(GAIA_MOV(other.tl_add_relation_diff_contexts)),
 						tl_del_relation_diff_contexts(GAIA_MOV(other.tl_del_relation_diff_contexts))
 #endif
@@ -2533,6 +2536,10 @@ namespace gaia {
 							obsRemoved
 #endif
 					);
+
+#if GAIA_OBSERVERS_ENABLED
+					flush_del_is_relations();
+#endif
 
 					// Now that we have the final archetype move the entity to it
 					m_world.move_entity_raw(m_entity, ec, *m_pArchetype);
@@ -2665,6 +2672,7 @@ namespace gaia {
 #if GAIA_OBSERVERS_ENABLED
 						if (hasOnDelObservers)
 							m_world.m_observers.on_del(m_world, *m_pArchetypeSrc, EntitySpan{tl_del_comps}, EntitySpan{&m_entity, 1});
+						flush_del_is_relations();
 						if (hasOnAddObservers)
 							m_world.m_observers.on_add(m_world, *m_pArchetypeSrc, EntitySpan{tl_new_comps}, EntitySpan{&m_entity, 1});
 						if (hasOnDelObservers)
@@ -3050,6 +3058,13 @@ namespace gaia {
 				}
 
 #if GAIA_OBSERVERS_ENABLED
+				//! Unlinks any deferred semantic Is relation removals after OnDel hooks and diff snapshots ran.
+				void flush_del_is_relations() {
+					for (auto pair: tl_del_is_relations)
+						unlink_is_relation(pair);
+					tl_del_is_relations.clear();
+				}
+
 				//! Finishes observer diffs captured before relation bookkeeping mutations.
 				void finish_relation_diff_contexts() {
 					for (auto& ctx: tl_del_relation_diff_contexts)
@@ -3913,9 +3928,17 @@ namespace gaia {
 #if GAIA_OBSERVERS_ENABLED
 					ObserverRegistry::DiffDispatchCtx relationDiffCtx{};
 					if constexpr (!IsBootstrap) {
-						if (entity.id() == Is.id())
+						if (entity.id() == Is.id()) {
+							if (!tl_del_is_relations.empty()) {
+								auto delDiffCtx = m_world.m_observers.prepare_diff(
+										m_world, ObserverEvent::OnDel, EntitySpan{tl_del_is_relations}, EntitySpan{&m_entity, 1});
+								flush_del_is_relations();
+								if (delDiffCtx.active)
+									tl_del_relation_diff_contexts.push_back(GAIA_MOV(delDiffCtx));
+							}
 							relationDiffCtx = m_world.m_observers.prepare_diff(
 									m_world, ObserverEvent::OnAdd, EntitySpan{&entity, 1}, EntitySpan{&m_entity, 1});
+						}
 					}
 #endif
 
@@ -4087,23 +4110,16 @@ namespace gaia {
 					if (!has_archetype_id(entity))
 						return;
 
-#if GAIA_OBSERVERS_ENABLED
-					ObserverRegistry::DiffDispatchCtx relationDiffCtx{};
-					if (entity.id() == Is.id())
-						relationDiffCtx = m_world.m_observers.prepare_diff(
-								m_world, ObserverEvent::OnDel, EntitySpan{&entity, 1}, EntitySpan{&m_entity, 1});
-#endif
-
 					invalidate_relation_change(entity);
 
 					try_set_flags(entity, false);
 					handle_DependsOn(entity, false);
-					unlink_is_relation(entity);
-
 #if GAIA_OBSERVERS_ENABLED
-					if (relationDiffCtx.active)
-						tl_del_relation_diff_contexts.push_back(GAIA_MOV(relationDiffCtx));
+					if (entity.id() == Is.id() && m_world.m_observers.has_on_del_observers())
+						tl_del_is_relations.push_back(entity);
+					else
 #endif
+						unlink_is_relation(entity);
 
 					del_sparse_pair_payload(entity);
 
