@@ -3812,7 +3812,7 @@ namespace gaia {
 			GAIA_ASSERT(idx < arr.size());
 
 			if (idx + 1 != arr.size())
-				arr[idx] = arr[arr.size() - 1];
+				arr[idx] = GAIA_MOV(arr[arr.size() - 1]);
 
 			arr.pop_back();
 		}
@@ -3830,7 +3830,7 @@ namespace gaia {
 				return;
 
 			if (idx + 1 != arr.size())
-				arr[idx] = arr[arr.size() - 1];
+				arr[idx] = GAIA_MOV(arr[arr.size() - 1]);
 
 			arr.pop_back();
 		}
