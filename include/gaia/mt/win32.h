@@ -15,6 +15,7 @@ struct _SECURITY_ATTRIBUTES;
 struct HINSTANCE__;
 
 extern "C" {
+__declspec(dllimport) void* __stdcall GetCurrentThread();
 __declspec(dllimport) void* __stdcall CreateSemaphoreExW(
 		_SECURITY_ATTRIBUTES* lpSemaphoreAttributes, long lInitialCount, long lMaximumCount, const wchar_t* lpName,
 		unsigned long dwFlags, unsigned long dwDesiredAccess);

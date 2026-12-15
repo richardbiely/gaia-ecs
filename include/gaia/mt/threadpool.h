@@ -1386,7 +1386,7 @@ namespace gaia {
 
 			void set_thread_priority([[maybe_unused]] uint32_t workerIdx, [[maybe_unused]] JobPriority priority) {
 #if GAIA_PLATFORM_WINDOWS
-				void* nativeHandle = (void*)m_workers[workerIdx - 1].native_handle();
+				void* nativeHandle = ::GetCurrentThread();
 
 				const auto setThreadInfo = win32::kernel32_func<win32::SetThreadInformationFunc>("SetThreadInformation");
 				if (setThreadInfo == nullptr)
@@ -1466,7 +1466,7 @@ namespace gaia {
 				GAIA_STRFMT(threadName, 16, "worker_%s_%u", workerKind, workerIdx);
 				GAIA_PROF_THREAD_NAME(threadName);
 #elif GAIA_PLATFORM_WINDOWS
-				void* nativeHandle = (void*)m_workers[workerIdx - 1].native_handle();
+				void* nativeHandle = ::GetCurrentThread();
 				const wchar_t* workerKindW = background ? L"BG" : prio == JobPriority::High ? L"HI" : L"LO";
 
 				const auto pSetThreadDescFunc = win32::kernel32_func<win32::SetThreadDescriptionFunc>("SetThreadDescription");
@@ -1486,7 +1486,7 @@ namespace gaia {
 				if (ret != 0)
 					GAIA_LOG_W("Issue setting name for worker %s thread %u!", workerKind, workerIdx);
 #elif GAIA_PLATFORM_LINUX || GAIA_PLATFORM_FREEBSD
-				auto nativeHandle = m_workers[workerIdx - 1];
+				auto nativeHandle = pthread_self();
 
 				// Linux limits thread names to 15 characters plus the terminator. Format the full name
 				// and cut it explicitly, so the limit is not left to a silently truncating snprintf.
