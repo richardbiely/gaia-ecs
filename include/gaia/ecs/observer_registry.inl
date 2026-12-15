@@ -705,17 +705,34 @@ namespace gaia {
 				return;
 
 			// OnSet is value based, so every target must still satisfy the complete query.
+			// Snapshot targets when dispatching multiple entities because targets may alias live chunk storage.
+			cnt::darray_ext<Entity, 32> targetSnapshot;
+			EntitySpan dispatchTargets = targets;
+			if (targets.size() > 1) {
+				targetSnapshot.reserve((uint32_t)targets.size());
+				for (auto entity: targets)
+					targetSnapshot.push_back(entity);
+				dispatchTargets = EntitySpan{targetSnapshot.data(), targetSnapshot.size()};
+			}
+
 			for (auto* pObs: relevantObservers) {
 				if (pObs == nullptr)
 					continue;
 
-				const auto* pObsEc = world.try_live_record(pObs->entity);
-				if (pObsEc == nullptr || !world.enabled(*pObsEc))
+				const auto obsEntity = pObs->entity;
+				const auto* pObsEc = world.try_live_record(obsEntity);
+				if (pObsEc == nullptr || !world.enabled(*pObsEc) || registry.data_try(obsEntity) == nullptr)
 					continue;
 
 				auto& obs = *pObs;
 				auto& queryInfo = obs.query.fetch();
-				for (auto entity: targets) {
+				GAIA_EACH(dispatchTargets) {
+					if (i > 0) {
+						const auto* pLiveObsEc = world.try_live_record(obsEntity);
+						if (pLiveObsEc == nullptr || !world.enabled(*pLiveObsEc) || registry.data_try(obsEntity) == nullptr)
+							break;
+					}
+					const auto entity = dispatchTargets[i];
 					const auto* pEc = world.try_live_record(entity);
 					if (pEc == nullptr || pEc->pArchetype == nullptr)
 						continue;

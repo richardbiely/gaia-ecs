@@ -2352,4 +2352,113 @@ TEST_CASE("Observer - monitor exact query membership transitions") {
 	}
 }
 
+TEST_CASE("Observer - self deletion, disable, and target deletion during multi-target dispatch") {
+	SUBCASE("Typed observer deleting itself on first target stops cleanly") {
+		TestWorld twld;
+
+		const auto proto = wld.add();
+		wld.add<Position>(proto, {7.0f, 8.0f, 9.0f});
+
+		ecs::Entity obsEntity = ecs::EntityBad;
+		uint32_t hits = 0;
+		auto obs = wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>();
+		obsEntity = obs.entity();
+		obs.on_each([&](ecs::Entity, const Position& p) {
+			CHECK(p.x == 7.0f);
+			++hits;
+			wld.del(obsEntity);
+		});
+
+		cnt::darray<ecs::Entity> clones;
+		wld.copy_ext_n(proto, 3, [&](ecs::Entity e) {
+			clones.push_back(e);
+		});
+		CHECK(clones.size() == 3);
+		CHECK(hits == 1);
+	}
+
+	SUBCASE("Observer disabling itself on first target skips remaining targets") {
+		TestWorld twld;
+
+		const auto proto = wld.add();
+		wld.add<Position>(proto, {3.0f, 4.0f, 5.0f});
+
+		ecs::Entity obsEntity = ecs::EntityBad;
+		uint32_t hits = 0;
+		auto obs = wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>();
+		obsEntity = obs.entity();
+		obs.on_each([&](ecs::Iter&) {
+			++hits;
+			wld.enable(obsEntity, false);
+		});
+
+		cnt::darray<ecs::Entity> clones;
+		wld.copy_ext_n(proto, 3, [&](ecs::Entity e) {
+			clones.push_back(e);
+		});
+		CHECK(clones.size() == 3);
+		CHECK(hits == 1);
+	}
+
+	SUBCASE("OnSet observer deleting itself or mutating/deleting targets during chunk write") {
+		TestWorld twld;
+
+		const auto e0 = wld.add();
+		const auto e1 = wld.add();
+		const auto e2 = wld.add();
+		wld.add<Position>(e0, {1.0f, 0.0f, 0.0f});
+		wld.add<Position>(e1, {2.0f, 0.0f, 0.0f});
+		wld.add<Position>(e2, {3.0f, 0.0f, 0.0f});
+
+		ecs::Entity selfDelObs = ecs::EntityBad;
+		uint32_t selfDelHits = 0;
+		auto obsA = wld.observer().event(ecs::ObserverEvent::OnSet).all<Position>();
+		selfDelObs = obsA.entity();
+		obsA.on_each([&](ecs::Entity, const Position&) {
+			++selfDelHits;
+			wld.del(selfDelObs);
+		});
+
+		cnt::darray<ecs::Entity> targetDelVisited;
+		wld.observer().event(ecs::ObserverEvent::OnSet).all<Position>().on_each([&](ecs::Entity e, const Position&) {
+			targetDelVisited.push_back(e);
+			if (e == e0)
+				wld.del(e1);
+		});
+
+		wld.query().all<Position&>().each([](Position& p) {
+			p.x += 10.0f;
+		});
+
+		CHECK(selfDelHits == 1);
+		CHECK(targetDelVisited.size() == 2);
+		CHECK(core::has(targetDelVisited, e0));
+		CHECK_FALSE(core::has(targetDelVisited, e1));
+		CHECK(core::has(targetDelVisited, e2));
+	}
+
+	SUBCASE("Writable observer deleting its own target does not corrupt adjacent rows") {
+		TestWorld twld;
+
+		const auto proto = wld.add();
+		wld.add<Position>(proto, {5.0f, 0.0f, 0.0f});
+
+		cnt::darray<ecs::Entity> seen;
+		wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position&>().on_each([&](ecs::Iter& it) {
+			auto pv = it.view_mut<Position>();
+			const auto ev = it.view<ecs::Entity>();
+			pv[0].x += 1.0f;
+			seen.push_back(ev[0]);
+			if (seen.size() == 1)
+				wld.del(ev[0]);
+		});
+
+		wld.copy_ext_n(proto, 2, [](ecs::Entity) {});
+		CHECK(seen.size() == 2);
+		CHECK_FALSE(wld.valid(seen[0]));
+		CHECK(wld.valid(seen[1]));
+		CHECK(wld.get<Position>(seen[1]).x == 6.0f);
+	}
+}
+
 #endif

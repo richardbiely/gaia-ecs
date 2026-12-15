@@ -97,7 +97,10 @@ namespace gaia {
 
 			ctx.on_each_func = [e = m_entity, func, execState, runDirectChunk, runMappedChunk,
 													invokeInherited](Iter& it) mutable {
-				auto& obs = it.world()->observers().data(e);
+				auto* pObs = it.world()->observers().data_try(e);
+				if (pObs == nullptr)
+					return;
+				auto& obs = *pObs;
 				auto& world = *it.world();
 				const auto entity = it.view<Entity>()[0];
 				auto& queryInfo = obs.query.fetch();

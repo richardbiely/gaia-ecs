@@ -18,6 +18,7 @@ namespace gaia {
 		//! Runtime storage for observer callbacks and dispatch indexes kept outside ECS component storage.
 		class ObserverRegistry {
 			friend class ObserverBuilder;
+			friend struct ObserverRuntimeData;
 
 			struct DiffObserverIndex {
 				//! Exact direct term to diff observer mapping.

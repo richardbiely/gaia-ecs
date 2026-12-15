@@ -68973,6 +68973,7 @@ namespace gaia {
 		//! Runtime storage for observer callbacks and dispatch indexes kept outside ECS component storage.
 		class ObserverRegistry {
 			friend class ObserverBuilder;
+			friend struct ObserverRuntimeData;
 
 			struct DiffObserverIndex {
 				//! Exact direct term to diff observer mapping.
@@ -90124,17 +90125,34 @@ namespace gaia {
 				return;
 
 			// OnSet is value based, so every target must still satisfy the complete query.
+			// Snapshot targets when dispatching multiple entities because targets may alias live chunk storage.
+			cnt::darray_ext<Entity, 32> targetSnapshot;
+			EntitySpan dispatchTargets = targets;
+			if (targets.size() > 1) {
+				targetSnapshot.reserve((uint32_t)targets.size());
+				for (auto entity: targets)
+					targetSnapshot.push_back(entity);
+				dispatchTargets = EntitySpan{targetSnapshot.data(), targetSnapshot.size()};
+			}
+
 			for (auto* pObs: relevantObservers) {
 				if (pObs == nullptr)
 					continue;
 
-				const auto* pObsEc = world.try_live_record(pObs->entity);
-				if (pObsEc == nullptr || !world.enabled(*pObsEc))
+				const auto obsEntity = pObs->entity;
+				const auto* pObsEc = world.try_live_record(obsEntity);
+				if (pObsEc == nullptr || !world.enabled(*pObsEc) || registry.data_try(obsEntity) == nullptr)
 					continue;
 
 				auto& obs = *pObs;
 				auto& queryInfo = obs.query.fetch();
-				for (auto entity: targets) {
+				GAIA_EACH(dispatchTargets) {
+					if (i > 0) {
+						const auto* pLiveObsEc = world.try_live_record(obsEntity);
+						if (pLiveObsEc == nullptr || !world.enabled(*pLiveObsEc) || registry.data_try(obsEntity) == nullptr)
+							break;
+					}
+					const auto entity = dispatchTargets[i];
 					const auto* pEc = world.try_live_record(entity);
 					if (pEc == nullptr || pEc->pArchetype == nullptr)
 						continue;
@@ -90917,38 +90935,72 @@ namespace gaia {
 			}
 		}
 
+		struct ObserverMovedWriteCtx {
+			Entity target = EntityBad;
+			std::span<const uint8_t> cachedIndices;
+			std::span<const Entity> termIds;
+		};
+
+		static void observer_finish_moved_iter_writes(World& world, Iter& it, const ObserverMovedWriteCtx& ctx) {
+			for (auto compIdx: it.touched_comp_indices()) {
+				GAIA_FOR(ctx.termIds.size()) {
+					if (ctx.cachedIndices[i] == compIdx && ctx.termIds[i] != EntityBad) {
+						world_finish_write(world, ctx.termIds[i], ctx.target);
+						break;
+					}
+				}
+			}
+
+			for (auto term: it.touched_terms()) {
+				if (term != EntityBad)
+					world_finish_write(world, term, ctx.target);
+			}
+		}
+
 		inline void ObserverRuntimeData::exec(Iter& iter, EntitySpan targets, ObserverEvent reportedEvent) {
+			if (targets.empty())
+				return;
+
+			auto* pWorld = iter.world();
+			ObserverRegistry::DispatchScope dispatchScope(pWorld->observers());
+
+			const auto obsEntity = entity;
 			const auto& queryInfo = query.fetch();
 			iter.set_query_access(&queryInfo.ctx().data);
 
 	#if GAIA_PROFILER_CPU
-			const auto name = entity_name(*queryInfo.world(), entity);
+			const auto name = entity_name(*queryInfo.world(), obsEntity);
 			const char* pScopeName = !name.empty() ? name.data() : sc_observer_query_func_str;
 			GAIA_PROF_SCOPE2(pScopeName);
 	#endif
 
-			auto* pWorld = iter.world();
 	#if GAIA_OBSERVERS_ENABLED && GAIA_ASSERT_ENABLED
 			pWorld->observer_callback_enter();
 	#endif
 			const auto queryIdCnt = (uint32_t)plan.termCount;
 			iter.event(reportedEvent);
-			const auto& termIds = queryTermIds;
+			const auto termIds = queryTermIds;
 			const auto terms = queryInfo.ctx().data.terms_view();
 			const QueryTerm* termsByField[MAX_ITEMS_IN_QUERY]{};
 			for (const auto& term: terms)
 				termsByField[term.fieldIndex] = &term;
 
 			const Archetype* pCachedArchetype = nullptr;
+			ArchetypeId cachedArchetypeId = ArchetypeIdBad;
 			uint8_t cachedIndices[ChunkHeader::MAX_COMPONENTS];
 			GAIA_FOR(ChunkHeader::MAX_COMPONENTS) {
 				cachedIndices[i] = 0xFF;
 			}
 
-			for (auto e: targets) {
-				const auto& ec = pWorld->fetch(e);
-				if (pCachedArchetype != ec.pArchetype) {
+			const auto exec_one = [&](Entity e, bool allowDeleteRequested) {
+				const auto* pEc = allowDeleteRequested ? pWorld->try_fetch_record(e) : pWorld->try_live_record(e);
+				if (pEc == nullptr || pEc->pArchetype == nullptr || pEc->pChunk == nullptr)
+					return;
+
+				const auto& ec = *pEc;
+				if (pCachedArchetype != ec.pArchetype || cachedArchetypeId != ec.pArchetype->id()) {
 					pCachedArchetype = ec.pArchetype;
+					cachedArchetypeId = ec.pArchetype->id();
 					GAIA_FOR(ChunkHeader::MAX_COMPONENTS) {
 						cachedIndices[i] = 0xFF;
 					}
@@ -90976,14 +91028,54 @@ namespace gaia {
 					}
 				}
 
+				auto* pPreChunk = ec.pChunk;
+				const auto preRow = ec.row;
 				iter.set_archetype(ec.pArchetype);
-				iter.set_chunk(ec.pChunk, ec.row, (uint16_t)(ec.row + 1));
+				iter.set_chunk(pPreChunk, preRow, (uint16_t)(preRow + 1));
 				iter.set_comp_indices(cachedIndices);
 				iter.set_term_ids(termIds.data());
 				iter.set_write_im(false);
 				on_each_func(iter);
-				observer_finish_iter_writes(iter);
+
+				if (!iter.touched_comp_indices().empty() || !iter.touched_terms().empty()) {
+					const auto* pPostEc = pWorld->try_fetch_record(e);
+					if (pPostEc != nullptr && pPostEc->pChunk == pPreChunk && pPostEc->row == preRow &&
+							pPostEc->pChunk != nullptr && preRow < pPostEc->pChunk->size() &&
+							pPostEc->pChunk->entity_view()[preRow] == e) {
+						observer_finish_iter_writes(iter);
+					} else if (pPostEc != nullptr && pWorld->valid(e)) {
+						observer_finish_moved_iter_writes(
+								*pWorld, iter,
+								ObserverMovedWriteCtx{
+										e, std::span<const uint8_t>{cachedIndices, queryIdCnt},
+										std::span<const Entity>{termIds.data(), queryIdCnt}});
+					}
+				}
 				iter.clear_touched_writes();
+			};
+
+			if (targets.size() == 1) {
+				const auto e = targets[0];
+				const bool allowDeleteRequested = reportedEvent == ObserverEvent::OnDel && !pWorld->valid(e);
+				exec_one(e, allowDeleteRequested);
+			} else {
+				struct SnapshotTarget {
+					Entity entity;
+					bool allowDeleteRequested;
+				};
+				cnt::darray_ext<SnapshotTarget, 32> targetSnapshot;
+				targetSnapshot.reserve((uint32_t)targets.size());
+				for (auto e: targets)
+					targetSnapshot.push_back({e, reportedEvent == ObserverEvent::OnDel && !pWorld->valid(e)});
+
+				GAIA_EACH(targetSnapshot) {
+					if (i > 0) {
+						const auto* pObsEc = pWorld->try_live_record(obsEntity);
+						if (pObsEc == nullptr || !pWorld->enabled(*pObsEc) || pWorld->observers().data_try(obsEntity) == nullptr)
+							break;
+					}
+					exec_one(targetSnapshot[i].entity, targetSnapshot[i].allowDeleteRequested);
+				}
 			}
 	#if GAIA_OBSERVERS_ENABLED && GAIA_ASSERT_ENABLED
 			pWorld->observer_callback_leave();
@@ -91512,8 +91604,13 @@ namespace gaia {
 			}
 
 			void exec(Iter& iter, EntitySpan targets) {
-				auto& ctx = runtime_data();
-				ctx.exec(iter, targets, data().event);
+				const auto* pObsEc = m_world.try_live_record(m_entity);
+				if (pObsEc == nullptr || !m_world.enabled(*pObsEc))
+					return;
+				auto* pCtx = m_world.observers().data_try(m_entity);
+				if (pCtx == nullptr)
+					return;
+				pCtx->exec(iter, targets, data().event);
 			}
 		};
 
@@ -91614,7 +91711,10 @@ namespace gaia {
 
 			ctx.on_each_func = [e = m_entity, func, execState, runDirectChunk, runMappedChunk,
 													invokeInherited](Iter& it) mutable {
-				auto& obs = it.world()->observers().data(e);
+				auto* pObs = it.world()->observers().data_try(e);
+				if (pObs == nullptr)
+					return;
+				auto& obs = *pObs;
 				auto& world = *it.world();
 				const auto entity = it.view<Entity>()[0];
 				auto& queryInfo = obs.query.fetch();
