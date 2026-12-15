@@ -853,6 +853,133 @@ TEST_CASE("Overriding inherited sparse and DontFragment components fires hooks, 
 	}
 }
 
+TEST_CASE("Deleting fragmenting sparse and DontFragment components") {
+	SUBCASE("Requires preserves fragmenting sparse payload when World::del rejects removal") {
+		TestWorld twld;
+		const auto fragComp = wld.add<PolicySparseFragVal>().entity;
+		const auto holder = wld.add();
+		wld.add(holder, ecs::Pair(ecs::Requires, fragComp));
+
+		const auto e = wld.add();
+		wld.add<PolicySparseFragVal>(e, {321});
+		wld.add(e, holder);
+
+		wld.del(e, fragComp);
+		CHECK(wld.has<PolicySparseFragVal>(e));
+		CHECK(wld.get<PolicySparseFragVal>(e).value == 321);
+
+		wld.del(e, holder);
+		wld.del(e, fragComp);
+		CHECK_FALSE(wld.has<PolicySparseFragVal>(e));
+	}
+
+	SUBCASE("World::del on DontFragment checks Requires, membership, and publishes change tracking") {
+		TestWorld twld;
+		const auto dfComp = wld.add<PolicySparseDfVal>().entity;
+		const auto holder = wld.add();
+		wld.add(holder, ecs::Pair(ecs::Requires, dfComp));
+
+		const auto owner = wld.add();
+		wld.add<PolicySparseDfVal>(owner, {10});
+		const auto emptyEnt = wld.add();
+
+		uint32_t delEvents = 0;
+#if GAIA_OBSERVERS_ENABLED
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnDel)
+				.all<PolicySparseDfVal>()
+				.on_each([&](ecs::Iter& it) {
+					delEvents += it.size();
+				})
+				.entity();
+#endif
+
+#if !GAIA_ASSERT_ENABLED
+		// Deleting an absent DontFragment component in Release must be a no-op and must not fire OnDel.
+		wld.del(emptyEnt, dfComp);
+		CHECK(delEvents == 0);
+#else
+		(void)emptyEnt;
+#endif
+
+		// Deleting a Requires-protected DontFragment component must be rejected.
+		const auto protectedEnt = wld.add();
+		wld.add<PolicySparseDfVal>(protectedEnt, {55});
+		wld.add(protectedEnt, holder);
+		wld.del(protectedEnt, dfComp);
+		CHECK(wld.has<PolicySparseDfVal>(protectedEnt));
+		CHECK(wld.get<PolicySparseDfVal>(protectedEnt).value == 55);
+		CHECK(delEvents == 0);
+
+		// Once unprotected, deleting updates change tracking and fires OnDel once.
+		wld.del(protectedEnt, holder);
+		wld.add<Position>(owner, {0, 0, 0});
+		wld.add<Position>(protectedEnt, {1, 2, 3});
+		auto qChanged = wld.query().all<Position>().all<PolicySparseDfVal>().changed<PolicySparseDfVal>();
+		uint32_t changedSeen = 0;
+		qChanged.each([&](ecs::Entity) {
+			++changedSeen;
+		});
+		CHECK(changedSeen == 2);
+		changedSeen = 0;
+		qChanged.each([&](ecs::Entity) {
+			++changedSeen;
+		});
+		CHECK(changedSeen == 0);
+
+		wld.del(protectedEnt, dfComp);
+		CHECK_FALSE(wld.has<PolicySparseDfVal>(protectedEnt));
+#if GAIA_OBSERVERS_ENABLED
+		CHECK(delEvents == 1);
+#endif
+		changedSeen = 0;
+		qChanged.each([&](ecs::Entity) {
+			++changedSeen;
+		});
+		CHECK(changedSeen == 1);
+	}
+
+	SUBCASE("EntityBuilder::del on DontFragment fires OnDel while payload is still readable") {
+		TestWorld twld;
+		const auto& dfItem = wld.add<PolicySparseDfVal>();
+
+		static int s_observedHookVal = 0;
+		s_observedHookVal = 0;
+#if GAIA_ENABLE_ADD_DEL_HOOKS
+		ecs::ComponentCache::hooks(dfItem).func_del = [](const ecs::World& w, const ecs::ComponentCacheItem&,
+																											ecs::Entity e) {
+			s_observedHookVal = w.get<PolicySparseDfVal>(e).value;
+		};
+#endif
+
+		int observedObsVal = 0;
+#if GAIA_OBSERVERS_ENABLED
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnDel)
+				.all<PolicySparseDfVal>()
+				.on_each([&](ecs::Iter& it) {
+					auto ents = it.view<ecs::Entity>();
+					GAIA_EACH(it) {
+						observedObsVal = wld.get<PolicySparseDfVal>(ents[i]).value;
+					}
+				})
+				.entity();
+#endif
+
+		const auto e = wld.add();
+		wld.add<PolicySparseDfVal>(e, {888});
+		wld.build(e).del<PolicySparseDfVal>().commit();
+
+		CHECK_FALSE(wld.has<PolicySparseDfVal>(e));
+#if GAIA_ENABLE_ADD_DEL_HOOKS
+		CHECK(s_observedHookVal == 888);
+#endif
+#if GAIA_OBSERVERS_ENABLED
+		CHECK(observedObsVal == 888);
+#endif
+	}
+}
+
 TEST_CASE("Entity copy") {
 	TestWorld twld;
 

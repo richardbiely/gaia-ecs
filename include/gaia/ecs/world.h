@@ -3934,14 +3934,20 @@ namespace gaia {
 							try_set_flags(entity, false);
 							handle_DependsOn(entity, false);
 #if GAIA_OBSERVERS_ENABLED
-							auto delDiffCtx = m_world.m_observers.prepare_diff(
-									m_world, ObserverEvent::OnDel, EntitySpan{&entity, 1}, EntitySpan{&m_entity, 1});
+							const bool hasOnDel = m_world.m_observers.has_on_del_observers();
+							auto delDiffCtx = hasOnDel ? m_world.m_observers.prepare_diff(
+																							 m_world, ObserverEvent::OnDel, EntitySpan{&entity, 1},
+																							 EntitySpan{&m_entity, 1})
+																				 : ObserverRegistry::DiffDispatchCtx{};
 #endif
+							// Notify hooks and observers before removing the payload so OnDel callbacks can still read it.
+							m_world.notify_inherited_del_dependents(m_entity, entity);
+							m_world.notify_del_single(m_entity, entity);
 							del_nonfragmenting_component_id(entity);
 							m_world.mark_non_fragmenting_membership_changed(m_entity, entity);
-							m_world.notify_del_single(m_entity, entity);
 #if GAIA_OBSERVERS_ENABLED
-							m_world.m_observers.finish_diff(m_world, GAIA_MOV(delDiffCtx));
+							if (hasOnDel)
+								m_world.m_observers.finish_diff(m_world, GAIA_MOV(delDiffCtx));
 #endif
 						}
 						return;
@@ -7765,29 +7771,41 @@ namespace gaia {
 			//! \param object Entity to delete
 			//! \warning It is expected both \a entity and \a object are valid. Undefined behavior otherwise.
 			void del(Entity entity, Entity object) {
-				if (!object.pair()) {
+				if (!object.pair() && component_is_non_fragmenting(object)) {
+					if GAIA_UNLIKELY (m_hasRequiresPolicy) {
+						EntityBuilder(*this, entity).del(object);
+						return;
+					}
+
 					const auto itSparseStore = m_sparseComponentsByComp.find(EntityLookupKey(object));
-					if (itSparseStore != m_sparseComponentsByComp.end()) {
-						if (!component_is_non_fragmenting(object)) {
-							{
-								EntityBuilder eb(*this, entity);
-								eb.del(object);
-							}
-							itSparseStore->second.func_del(itSparseStore->second.pStore, entity);
-							return;
-						}
-#if GAIA_OBSERVERS_ENABLED
-						auto delDiffCtx =
-								m_observers.prepare_diff(*this, ObserverEvent::OnDel, EntitySpan{&object, 1}, EntitySpan{&entity, 1});
-#endif
-						notify_inherited_del_dependents(entity, object);
-						notify_del_single(entity, object);
-						itSparseStore->second.func_del(itSparseStore->second.pStore, entity);
-#if GAIA_OBSERVERS_ENABLED
-						m_observers.finish_diff(*this, GAIA_MOV(delDiffCtx));
+					if (itSparseStore == m_sparseComponentsByComp.end() ||
+							!itSparseStore->second.func_has(itSparseStore->second.pStore, entity)) {
+#if GAIA_ASSERT_ENABLED
+						World::verify_del(*this, *fetch(entity).pArchetype, entity, object);
 #endif
 						return;
 					}
+
+					if GAIA_UNLIKELY (has_direct(object, Requires))
+						return;
+
+					if GAIA_UNLIKELY (object == entity)
+						EntityBuilder::set_flag(fetch(entity).flags, EntityContainerFlags::IsSingleton, false);
+#if GAIA_OBSERVERS_ENABLED
+					const bool hasOnDel = m_observers.has_on_del_observers();
+					auto delDiffCtx =
+							hasOnDel ? m_observers.prepare_diff(*this, ObserverEvent::OnDel, EntitySpan{&object, 1}, EntitySpan{&entity, 1})
+											 : ObserverRegistry::DiffDispatchCtx{};
+#endif
+					notify_inherited_del_dependents(entity, object);
+					notify_del_single(entity, object);
+					itSparseStore->second.func_del(itSparseStore->second.pStore, entity);
+					mark_non_fragmenting_membership_changed(entity, object);
+#if GAIA_OBSERVERS_ENABLED
+					if (hasOnDel)
+						m_observers.finish_diff(*this, GAIA_MOV(delDiffCtx));
+#endif
+					return;
 				}
 				EntityBuilder(*this, entity).del(object);
 			}
