@@ -5022,3 +5022,35 @@ TEST_CASE("Container lookup dispatches to const member functions") {
 	CHECK(core::find(Lookup{}, 3) == 3);
 	CHECK(core::find_if(Lookup{}, [](int i) { return i == 7; }) == 7);
 }
+
+namespace {
+	struct AddressProbe {
+		int value;
+		const AddressProbe* operator&() const = delete;
+	};
+
+	int address_function(int value) {
+		return value;
+	}
+} // namespace
+
+TEST_CASE("addressof supports cv-qualified objects, deleted operators and functions") {
+	static constexpr AddressProbe values[] = {{42}};
+#if GAIA_COMPILER_CLANG || GAIA_COMPILER_GCC || GAIA_COMPILER_MSVC
+	static_assert(core::addressof(values[0]) == values);
+#endif
+	const volatile AddressProbe& ref = values[0];
+	static_assert(std::is_same_v<decltype(core::addressof(ref)), const volatile AddressProbe*>);
+	CHECK(core::addressof(ref) == values);
+	static_assert(core::addressof(address_function) == &address_function);
+}
+
+TEST_CASE("addressof bypasses overloaded address operators") {
+	struct Value {
+		Value* operator&() {
+			return nullptr;
+		}
+	};
+	Value v;
+	CHECK(core::addressof(v) != nullptr);
+}

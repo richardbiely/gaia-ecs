@@ -1465,7 +1465,15 @@ namespace gaia {
 		//! \return Pointer to \a obj.
 		template <typename T>
 		constexpr T* addressof(T& obj) noexcept {
-			return &obj;
+#if GAIA_COMPILER_CLANG || GAIA_COMPILER_GCC || GAIA_COMPILER_MSVC
+			return __builtin_addressof(obj);
+#else
+			//! Classic Intel may lack the intrinsic. Functions cannot overload unary address-of.
+			if constexpr (std::is_function_v<T>)
+				return &obj;
+			else
+				return reinterpret_cast<T*>(&const_cast<char&>(reinterpret_cast<const volatile char&>(obj)));
+#endif
 		}
 
 		//! Rvalue overload is deleted to prevent taking the address of const rvalues.
