@@ -2150,7 +2150,7 @@ namespace tracy {
 	//! Profiling zone for mutex
 	#if !defined(GAIA_PROF_MUTEX_BASE)
 		#define GAIA_PROF_EXTRACT_MUTEX(name) (name).get_lock()
-		#define GAIA_PROF_MUTEX_BASE(type) LockableBaseExt<type>
+		#define GAIA_PROF_MUTEX_BASE(type) LockableBaseExt(type)
 		#define GAIA_PROF_LOCK_MARK(name) LockMark(name)
 	#endif
 	#if !defined(GAIA_PROF_MUTEX)
