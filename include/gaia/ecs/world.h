@@ -953,6 +953,8 @@ namespace gaia {
 
 			//! With every structural change world version changes
 			uint32_t m_worldVersion = 0;
+			//! Increments whenever entities change chunks/rows or chunks are deleted.
+			uint32_t m_structuralVersion = 0;
 			//! Increments whenever an entity enable bit changes.
 			uint32_t m_enabledHierarchyVersion = 0;
 			//! Increments whenever an archetype enters or leaves the deletion-request set.
@@ -10790,6 +10792,7 @@ namespace gaia {
 
 			friend uint32_t world_rel_version(const World& world, Entity relation);
 			friend uint32_t world_version(const World& world);
+			friend uint32_t world_structural_version(const World& world);
 			friend uint32_t world_archetype_delete_version(const World& world);
 			friend uint32_t world_entity_archetype_version(const World& world, Entity entity);
 
@@ -10971,6 +10974,7 @@ namespace gaia {
 				m_nextArchetypeId = 0;
 				m_defragLastArchetypeIdx = 0;
 				m_worldVersion = 0;
+				m_structuralVersion = 0;
 				m_enabledHierarchyVersion = 0;
 				m_archetypeDeleteVersion = 0;
 				init();
@@ -12588,6 +12592,7 @@ namespace gaia {
 					s.load(m_worldVersion);
 					if (s.failed())
 						return failLoad();
+					update_version(m_structuralVersion);
 				}
 
 				// Resolve entity and pair record locations before loading sparse stores so any failure
@@ -12902,6 +12907,7 @@ namespace gaia {
 #endif
 				archetype.del(&chunk);
 				update_version(m_worldVersion);
+				update_version(m_structuralVersion);
 				try_enqueue_archetype_for_deletion(archetype);
 			}
 
@@ -16910,6 +16916,7 @@ namespace gaia {
 
 			//! Invalidates all cached sorted queries after row-order changes.
 			void invalidate_sorted_queries() {
+				update_version(m_structuralVersion);
 				m_queryCache.invalidate_sorted_queries();
 			}
 
@@ -18604,6 +18611,12 @@ namespace gaia {
 			return world.m_worldVersion;
 		}
 
+		//! Returns the world's structural chunk/row version.
+		//! Increments whenever entities change chunks/rows or chunks are deleted.
+		inline uint32_t world_structural_version(const World& world) {
+			return world.m_structuralVersion;
+		}
+
 		//! Returns the version of the world's pending archetype-deletion set.
 		inline uint32_t world_archetype_delete_version(const World& world) {
 			return world.m_archetypeDeleteVersion;
@@ -19161,9 +19174,21 @@ namespace gaia {
 		//! \param id Component or pair id to fetch.
 		//! \return Pointer to inherited component data.
 		inline const void* world_query_inherited_arg_data_const_ptr(const World& world, Entity owner, Entity id) {
+			if (owner == EntityBad || !world.valid(owner))
+				return nullptr;
+
 			const auto& ec = world.fetch(owner);
-			const auto row = ec.row;
-			return ec.pChunk->comp_ptr(ec.pChunk->comp_idx_any(id), row);
+			if (ec.pChunk == nullptr)
+				return nullptr;
+
+			const auto compIdx = ec.pChunk->find_comp_idx(id);
+			if (compIdx == BadIndex)
+				return nullptr;
+
+			if (ec.pChunk->comp_ptr(compIdx) == nullptr)
+				return nullptr;
+
+			return ec.pChunk->comp_ptr(compIdx, ec.row);
 		}
 
 		//! Returns a direct query argument for \a entity using immediate-write access for mutable references.

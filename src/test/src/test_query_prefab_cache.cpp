@@ -3653,3 +3653,259 @@ TEST_CASE("Query - cached reverse index across repeated immediate add gc and des
 		CHECK(wld.query().all<Position>().all<Something>().count() == 0);
 	}
 }
+
+TEST_CASE("Query - inherited term data handles Any, Or, and Not without owner") {
+	struct InheritArmor {
+		int value;
+	};
+
+	auto run_case = [](bool useCached) {
+		TestWorld twld;
+
+		const auto armorComp = wld.add<InheritArmor>().entity;
+		wld.add(armorComp, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto prefab = wld.prefab();
+		wld.add<InheritArmor>(prefab, {50});
+
+		const auto instWithArmor = wld.instantiate(prefab);
+		wld.add<Position>(instWithArmor, {1.0f, 2.0f, 3.0f});
+
+		const auto plainNoArmor = wld.add();
+		wld.add<Position>(plainNoArmor, {4.0f, 5.0f, 6.0f});
+
+		// ALL + ANY inherited term: archetype without owner must leave cached pointer null without crashing.
+		{
+			auto qAny = useCached ? wld.query() : wld.uquery();
+			qAny.all<Position>().any<InheritArmor>();
+
+			uint32_t seenCount = 0;
+			int armorSum = 0;
+			qAny.each([&](ecs::Iter& it) {
+				const auto ents = it.view<ecs::Entity>();
+				if (it.size() > 0 && wld.has<InheritArmor>(ents[0])) {
+					const auto armor = it.view_any<InheritArmor>(1);
+					GAIA_EACH(it) {
+						CHECK(ents[i] == instWithArmor);
+						armorSum += armor[i].value;
+						++seenCount;
+					}
+				} else {
+					GAIA_EACH(it) {
+						CHECK(ents[i] == plainNoArmor);
+						++seenCount;
+					}
+				}
+			});
+			CHECK(seenCount == 2);
+			CHECK(armorSum == 50);
+		}
+
+		// OR with inherited term: archetype without owner must still iterate safely.
+		{
+			auto qOr = useCached ? wld.query() : wld.uquery();
+			qOr.or_<Position>().or_<InheritArmor>();
+
+			uint32_t seenCount = 0;
+			int armorSum = 0;
+			qOr.each([&](ecs::Iter& it) {
+				const auto ents = it.view<ecs::Entity>();
+				if (it.size() > 0 && wld.has<InheritArmor>(ents[0])) {
+					const auto armor = it.view_any<InheritArmor>(1);
+					GAIA_EACH(it) {
+						armorSum += armor[i].value;
+						++seenCount;
+					}
+				} else {
+					seenCount += it.size();
+				}
+			});
+			CHECK(seenCount == 2);
+			CHECK(armorSum == 50);
+		}
+
+		// ALL + NOT inherited term: Not terms must be skipped when building inherited data pointers.
+		{
+			auto qNo = useCached ? wld.query() : wld.uquery();
+			qNo.all<Position>().no<InheritArmor>();
+
+			cnt::darr<ecs::Entity> seen;
+			qNo.each([&](ecs::Entity e, const Position& p) {
+				(void)p;
+				seen.push_back(e);
+			});
+			CHECK(seen.size() == 1);
+			if (seen.size() == 1)
+				CHECK(seen[0] == plainNoArmor);
+		}
+
+		// Empty matched inherited archetype must not assert when rebuilding inherited data, and must recover when repopulated.
+		{
+			auto qAll = useCached ? wld.query() : wld.uquery();
+			qAll.all<Position>().all<InheritArmor>();
+			CHECK(qAll.count() == 1);
+
+			wld.del(instWithArmor);
+			wld.update();
+
+			uint32_t cntEmpty = 0;
+			qAll.each([&](const Position&, const InheritArmor&) {
+				++cntEmpty;
+			});
+			CHECK(cntEmpty == 0);
+
+			const auto instFresh = wld.instantiate(prefab);
+			wld.add<Position>(instFresh, {7.0f, 8.0f, 9.0f});
+			int hpRead = 0;
+			qAll.each([&](const Position&, const InheritArmor& a) {
+				hpRead += a.value;
+			});
+			CHECK(hpRead == 50);
+		}
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}
+
+TEST_CASE("Query - inherited cached pointers invalidate when owner moves, swaps rows, or frees chunk") {
+	struct InheritHealth {
+		int hp;
+	};
+
+	auto run_case = [](bool useCached) {
+		TestWorld twld;
+
+		const auto healthComp = wld.add<InheritHealth>().entity;
+		wld.add(healthComp, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		// Place prefabA (row 0) and prefabB (row 1) in the same archetype & chunk.
+		const auto prefabA = wld.prefab();
+		wld.add<InheritHealth>(prefabA, {100});
+		const auto prefabB = wld.prefab();
+		wld.add<InheritHealth>(prefabB, {200});
+
+		const auto instB = wld.instantiate(prefabB);
+		wld.add<Position>(instB, {1.0f, 0.0f, 0.0f});
+
+		// qAny exercises QueryInfo::archetypeInheritedData directly through the archetype cache.
+		auto qAny = useCached ? wld.query() : wld.uquery();
+		qAny.all<Position>().any<InheritHealth>();
+
+		// qAll exercises semantic ALL inherited reads across the same owner transitions.
+		auto qAll = useCached ? wld.query() : wld.uquery();
+		qAll.all<Position>().all<InheritHealth>();
+
+		auto read_hp_typed = [&]() {
+			int total = 0;
+			qAll.each([&](const Position&, const InheritHealth& h) {
+				total += h.hp;
+			});
+			return total;
+		};
+
+		auto read_hp_any_iter = [&]() {
+			int total = 0;
+			qAny.each([&](ecs::Iter& it) {
+				const auto health = it.view_any<InheritHealth>(1);
+				GAIA_EACH(it) {
+					total += health[i].hp;
+				}
+			});
+			return total;
+		};
+
+		CHECK(read_hp_typed() == 200);
+		CHECK(read_hp_any_iter() == 200);
+
+		const auto* pInstArch = ecs::world_entity_archetype(wld, instB);
+		CHECK(pInstArch != nullptr);
+		if (pInstArch == nullptr)
+			return;
+
+		if (useCached) {
+			auto& info = qAny.fetch();
+			const auto cached = info.try_inherited_data_view(pInstArch);
+			CHECK_FALSE(cached.empty());
+			if (!cached.empty())
+				CHECK(cached[1] == static_cast<const void*>(&wld.get<InheritHealth>(prefabB)));
+		}
+
+		// 1. Delete prefabA so prefabB swaps from row 1 -> row 0 in its chunk.
+		wld.del(prefabA);
+		wld.update();
+
+		if (useCached) {
+			auto& info = qAny.fetch();
+			CHECK(info.try_inherited_data_view(pInstArch).empty());
+		}
+
+		wld.set<InheritHealth>(prefabB) = {250};
+		CHECK(read_hp_typed() == 250);
+		CHECK(read_hp_any_iter() == 250);
+
+		if (useCached) {
+			auto& info = qAny.fetch();
+			const auto refreshed = info.try_inherited_data_view(pInstArch);
+			CHECK_FALSE(refreshed.empty());
+			if (!refreshed.empty())
+				CHECK(refreshed[1] == static_cast<const void*>(&wld.get<InheritHealth>(prefabB)));
+		}
+
+		// 2. Move prefabB to a new archetype and pump updates until del_empty_chunks() frees its old chunk.
+		wld.add<Scale>(prefabB, {2.0f, 2.0f, 2.0f});
+		GAIA_FOR(ecs::ChunkHeader::MAX_CHUNK_LIFESPAN + 2) {
+			wld.update();
+		}
+
+		if (useCached) {
+			auto& info = qAny.fetch();
+			CHECK(info.try_inherited_data_view(pInstArch).empty());
+		}
+
+		wld.set<InheritHealth>(prefabB) = {300};
+		CHECK(read_hp_typed() == 300);
+		CHECK(read_hp_any_iter() == 300);
+
+		if (useCached) {
+			auto& info = qAny.fetch();
+			const auto refreshed = info.try_inherited_data_view(pInstArch);
+			CHECK_FALSE(refreshed.empty());
+			if (!refreshed.empty())
+				CHECK(refreshed[1] == static_cast<const void*>(&wld.get<InheritHealth>(prefabB)));
+		}
+
+		// 3. Swap prefabB's row inside its chunk via enable/disable with a sibling prefab in the same chunk.
+		const auto prefabC = wld.prefab();
+		wld.add<InheritHealth>(prefabC, {400});
+		wld.add<Scale>(prefabC, {1.0f, 1.0f, 1.0f});
+
+		wld.enable(prefabB, false);
+		if (useCached) {
+			auto& info = qAny.fetch();
+			CHECK(info.try_inherited_data_view(pInstArch).empty());
+		}
+		wld.set<InheritHealth>(prefabB) = {350};
+		CHECK(read_hp_typed() == 350);
+		CHECK(read_hp_any_iter() == 350);
+
+		if (useCached) {
+			auto& info = qAny.fetch();
+			const auto refreshed = info.try_inherited_data_view(pInstArch);
+			CHECK_FALSE(refreshed.empty());
+			if (!refreshed.empty())
+				CHECK(refreshed[1] == static_cast<const void*>(&wld.get<InheritHealth>(prefabB)));
+		}
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}

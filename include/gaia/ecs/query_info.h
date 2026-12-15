@@ -26,6 +26,7 @@ namespace gaia {
 		class World;
 
 		uint32_t world_version(const World& world);
+		uint32_t world_structural_version(const World& world);
 		uint32_t world_archetype_delete_version(const World& world);
 		Entity world_query_first_inherited_owner(const World& world, const Archetype& archetype, Entity term);
 		const void* world_query_inherited_arg_data_const_ptr(const World& world, Entity owner, Entity id);
@@ -270,6 +271,8 @@ namespace gaia {
 					uint32_t directChunksDataFieldCount = 0;
 					//! Component-index mapping storage captured by DirectChunkEntry::pCompIndices pointers.
 					const void* directChunksCompIndicesData = nullptr;
+					//! World structural version at which archetypeInheritedData was last built.
+					uint32_t inheritedDataStructuralVersion = UINT32_MAX;
 					//! True when archetype membership is populated but component-index metadata
 					//! still needs to be built on demand.
 					bool compIndicesPending = false;
@@ -291,6 +294,7 @@ namespace gaia {
 						directChunksIdxTo = UINT32_MAX;
 						directChunksDataFieldCount = 0;
 						directChunksCompIndicesData = nullptr;
+						inheritedDataStructuralVersion = UINT32_MAX;
 						compIndicesPending = false;
 						inheritedDataPending = false;
 					}
@@ -309,6 +313,7 @@ namespace gaia {
 						directChunksIdxTo = UINT32_MAX;
 						directChunksDataFieldCount = 0;
 						directChunksCompIndicesData = nullptr;
+						inheritedDataStructuralVersion = UINT32_MAX;
 						compIndicesPending = false;
 						inheritedDataPending = false;
 					}
@@ -2007,12 +2012,16 @@ namespace gaia {
 			}
 
 			//! Rebuilds inherited-data payloads for matched archetypes when query terms require them.
+			//! Rebuilds cached inherited-term data pointers for matched archetypes when pending or structurally stale.
 			void ensure_inherited_data() {
-				if (!m_state.exec.inheritedDataPending)
+				const auto structuralVersion = world_structural_version(*world());
+				if (!m_state.exec.inheritedDataPending &&
+						m_state.exec.inheritedDataStructuralVersion == structuralVersion)
 					return;
 
 				if (!has_inherited_data_payload()) {
 					m_state.exec.archetypeInheritedData.clear();
+					m_state.exec.inheritedDataStructuralVersion = structuralVersion;
 					m_state.exec.inheritedDataPending = false;
 					return;
 				}
@@ -2022,6 +2031,7 @@ namespace gaia {
 				for (const auto* pArchetype: m_state.archetypeCache)
 					create_inherited_data(pArchetype);
 
+				m_state.exec.inheritedDataStructuralVersion = structuralVersion;
 				m_state.exec.inheritedDataPending = false;
 			}
 
@@ -2189,6 +2199,8 @@ namespace gaia {
 				const auto cnt = (uint32_t)terms.size();
 				GAIA_FOR(cnt) {
 					const auto& term = terms[i];
+					if (term.op == QueryOpKind::Not || term.op == QueryOpKind::Count)
+						continue;
 					if (term.src != EntityBad || term.entTrav != EntityBad || term_has_variables(term))
 						continue;
 					if (term.matchKind != QueryMatchKind::Semantic)
@@ -2204,7 +2216,8 @@ namespace gaia {
 						continue;
 
 					const auto owner = world_query_first_inherited_owner(*world(), *pArchetype, queryId);
-					GAIA_ASSERT(owner != EntityBad);
+					if (owner == EntityBad)
+						continue;
 					inheritedData.data[term.fieldIndex] = world_query_inherited_arg_data_const_ptr(*world(), owner, queryId);
 				}
 
@@ -2713,7 +2726,8 @@ namespace gaia {
 			//! \return Cached inherited-term data, or an empty view when unavailable.
 			//! \param pArchetype Matched archetype to look up.
 			InheritedTermDataView try_inherited_data_view(const Archetype* pArchetype) const {
-				if (!has_inherited_data_payload() || m_state.exec.inheritedDataPending)
+				if (!has_inherited_data_payload() || m_state.exec.inheritedDataPending ||
+						m_state.exec.inheritedDataStructuralVersion != world_structural_version(*world()))
 					return {};
 				const auto archetypeIdx = core::get_index(m_state.archetypeCache, pArchetype);
 				if (archetypeIdx == BadIndex)
