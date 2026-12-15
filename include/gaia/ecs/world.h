@@ -19501,6 +19501,21 @@ namespace gaia {
 			return !is_wildcard(term) && world.id_may_inherit(term);
 		}
 
+		inline bool query_term_uses_entity_filter(const World& world, const QueryTerm& term) {
+			if (term.src != EntityBad || term.entTrav != EntityBad || term_has_variables(term))
+				return false;
+
+			const auto id = term.id;
+			const bool isDirectIsTerm = term.matchKind != QueryMatchKind::Direct && id.pair() && id.id() == Is.id() &&
+																	!is_wildcard(id.gen()) && !is_variable((EntityId)id.gen());
+			const bool isInheritedTerm =
+					query_term_uses_potential_inherited_id_matching(term) && world_term_uses_inherit_policy(world, id);
+			const bool isNonFragmentingTerm =
+					(id.pair() && world_relation_uses_non_fragmenting_storage(world, pair_rel(world, id))) ||
+					(!id.pair() && world_component_is_non_fragmenting(world, id));
+			return isNonFragmentingTerm || isDirectIsTerm || isInheritedTerm;
+		}
+
 		//! Checks whether \a entity directly owns \a term without inheritance.
 		//! \param world World to query.
 		//! \param entity Entity to test.

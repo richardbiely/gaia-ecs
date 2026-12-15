@@ -873,6 +873,13 @@ namespace gaia {
 						 (!id.pair() || !is_variable((EntityId)id.gen()));
 		}
 
+		//! Returns whether a term is evaluated per entity after archetype matching rather than as a pure
+		//! archetype structural term.
+		//! \param world World providing component storage and inheritance policies.
+		//! \param term Compiled query term.
+		//! \return True for non-fragmenting direct terms, non-direct `(Is, target)` terms, and inherited terms.
+		GAIA_NODISCARD inline bool query_term_uses_entity_filter(const World& world, const QueryTerm& term);
+
 		//! Fixed-capacity compiled query-term sequence.
 		using QueryTermArray = cnt::sarray_ext<QueryTerm, MAX_ITEMS_IN_QUERY>;
 		//! Mutable view over compiled query terms.
@@ -1663,14 +1670,10 @@ namespace gaia {
 																				!term_has_variables(term) && term.matchKind != QueryMatchKind::Direct &&
 																				id.pair() && id.id() == Is.id() && !is_wildcard(id.gen()) &&
 																				!is_variable((EntityId)id.gen());
-						const bool isPotentialInheritedTerm = query_term_uses_potential_inherited_id_matching(term);
-						const bool isInheritedTerm = isPotentialInheritedTerm && world_term_uses_inherit_policy(*w, id);
+						const bool isInheritedTerm =
+								query_term_uses_potential_inherited_id_matching(term) && world_term_uses_inherit_policy(*w, id);
 						directTargetEvalAllTermsDirect &= !isDirectIsTerm && !isInheritedTerm;
-						const bool isNonFragmentingTerm =
-								term.src == EntityBad && term.entTrav == EntityBad && !term_has_variables(term) &&
-								((id.pair() && world_relation_uses_non_fragmenting_storage(*w, pair_rel(*w, id))) ||
-								 (!id.pair() && world_component_is_non_fragmenting(*w, id)));
-						hasEntityFilterTerms |= isNonFragmentingTerm || isDirectIsTerm || isInheritedTerm;
+						hasEntityFilterTerms |= query_term_uses_entity_filter(*w, term);
 					}
 
 					GAIA_FOR(cnt) {
@@ -1705,18 +1708,12 @@ namespace gaia {
 								hasOnlyDirectOrTerms = false;
 								break;
 						}
-						const bool isDirectIsTerm = term.src == EntityBad && term.entTrav == EntityBad &&
-																				!term_has_variables(term) && term.matchKind != QueryMatchKind::Direct &&
-																				id.pair() && id.id() == Is.id() && !is_wildcard(id.gen()) &&
-																				!is_variable((EntityId)id.gen());
 						const bool isPotentialInheritedTerm = query_term_uses_potential_inherited_id_matching(term);
-						const bool isInheritedTerm = isPotentialInheritedTerm && world_term_uses_inherit_policy(*w, id);
-						const bool isCachedInheritedDataTerm = isInheritedTerm && !world_component_uses_sparse_storage(*w, id);
-						const bool isNonFragmentingTerm =
-								term.src == EntityBad && term.entTrav == EntityBad && !term_has_variables(term) &&
-								((id.pair() && world_relation_uses_non_fragmenting_storage(*w, pair_rel(*w, id))) ||
-								 (!id.pair() && world_component_is_non_fragmenting(*w, id)));
-						canDirectCreateArchetypeMatch &= term.src == EntityBad;
+						const bool isCachedInheritedDataTerm =
+								isPotentialInheritedTerm && world_term_uses_inherit_policy(*w, id) &&
+								!world_component_uses_sparse_storage(*w, id);
+						const bool isEntityFilterTerm = query_term_uses_entity_filter(*w, term);
+						canDirectCreateArchetypeMatch &= term.src == EntityBad && !isEntityFilterTerm;
 						if (id.pair() && (is_wildcard(id.id()) || is_wildcard(id.gen())))
 							data.deps.set_dep_flag(DependencyHasWildcardTerms);
 						const bool hasDynamicRelationUsage =
@@ -1745,7 +1742,7 @@ namespace gaia {
 						if (isPotentialInheritedTerm)
 							data.deps.set_dep_flag(DependencyHasPotentialInheritedIdTerms);
 
-						if (isNonFragmentingTerm || isDirectIsTerm || isInheritedTerm) {
+						if (isEntityFilterTerm) {
 							data.deps.set_dep_flag(DependencyHasEntityFilterTerms);
 							if (isCachedInheritedDataTerm)
 								data.deps.set_dep_flag(DependencyHasInheritedDataTerms);

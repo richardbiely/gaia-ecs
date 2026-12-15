@@ -1277,6 +1277,12 @@ namespace gaia {
 						return;
 					}
 
+					if (!queryInfo.has_filters() && m_groupIdSet == 0 && can_use_direct_entity_seed_eval(queryInfo)) {
+						if ((queryInfo.ctx().data.flags & QueryCtx::QueryFlags::Recompile) != 0)
+							queryInfo.recompile();
+						return;
+					}
+
 					if (!uses_query_cache_storage()) {
 						queryInfo.ensure_matches_transient(
 								*m_entityToArchetypeMap, all_archetypes_view(), *m_entityToArchetypeMapVersions, m_varBindings,
@@ -5608,14 +5614,8 @@ namespace gaia {
 						if (term.src != EntityBad || term.entTrav != EntityBad || term_has_variables(term))
 							continue;
 
-						const auto id = term.id;
-						const bool isDirectIsTerm = uses_non_direct_is_matching(term);
-						const bool isInheritedTerm = uses_inherited_id_matching(world, term);
-						const bool isNonFragmentingTerm =
-								(id.pair() && world_relation_uses_non_fragmenting_storage(world, pair_rel(world, id))) ||
-								(!id.pair() && world_component_is_non_fragmenting(world, id));
-						const bool needsEntityFilter = isNonFragmentingTerm || isDirectIsTerm || isInheritedTerm ||
-																					 (hasEntityFilterTerms && term.op == QueryOpKind::Or);
+						const bool needsEntityFilter =
+								query_term_uses_entity_filter(world, term) || (hasEntityFilterTerms && term.op == QueryOpKind::Or);
 						if (!needsEntityFilter)
 							continue;
 

@@ -1983,3 +1983,159 @@ TEST_CASE("Prefab - child instantiation respects DontInherit policy") {
 	CHECK_FALSE(wld.has<Position>(childInstance));
 	CHECK(wld.has_direct(childInstance, ecs::Pair(ecs::Is, childPrefab)));
 }
+
+namespace {
+	struct InheritedArmor {
+		int rating = 0;
+	};
+} // namespace
+
+TEST_CASE("Query - inherited and semantic Is terms work on non-EntitySeed query paths") {
+	auto run_case = [](bool useCached) {
+		TestWorld twld;
+		auto make_query = [&](ecs::World& world) {
+			return useCached ? world.query() : world.uquery();
+		};
+
+		const auto armorEntity = wld.add<InheritedArmor>().entity;
+		wld.add(armorEntity, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto groupRel = wld.add();
+		const auto groupA = wld.add();
+		const auto groupB = wld.add();
+
+		const auto rootBase = wld.add();
+		const auto midBase = wld.add();
+		wld.as(midBase, rootBase);
+		wld.add<InheritedArmor>(midBase, {50});
+		wld.add<Position>(midBase, {20.0f, 0.0f, 0.0f});
+		wld.add(midBase, ecs::Pair(groupRel, groupA));
+
+		const auto directOnly = wld.add();
+		wld.add<InheritedArmor>(directOnly, {10});
+
+		const auto directWithPos = wld.add();
+		wld.add<InheritedArmor>(directWithPos, {30});
+		wld.add<Position>(directWithPos, {10.0f, 0.0f, 0.0f});
+		wld.add(directWithPos, ecs::Pair(groupRel, groupA));
+
+		const auto childInherited = wld.add();
+		wld.as(childInherited, midBase);
+		wld.add<Position>(childInherited, {30.0f, 0.0f, 0.0f});
+		wld.add(childInherited, ecs::Pair(groupRel, groupB));
+
+		const auto childNoPos = wld.add();
+		wld.as(childNoPos, midBase);
+
+		const auto rootOnlyWithPos = wld.add();
+		wld.as(rootOnlyWithPos, rootBase);
+		wld.add<Position>(rootOnlyWithPos, {40.0f, 0.0f, 0.0f});
+
+		const auto unrelated = wld.add();
+		wld.add<Position>(unrelated, {5.0f, 0.0f, 0.0f});
+		wld.add<Scale>(unrelated, {1.0f, 1.0f, 1.0f});
+
+		// Only InheritedArmor + any<Scale> (no EntitySeed because of any<Scale>)
+		auto qArmorAny = make_query(wld).all<InheritedArmor>().any<Scale>();
+		CHECK(qArmorAny.count() == 5);
+		expect_exact_entities(qArmorAny, {midBase, directOnly, directWithPos, childInherited, childNoPos});
+		{
+			int ratingSum = 0;
+			qArmorAny.each([&](ecs::Entity entity) {
+				ratingSum += wld.get<InheritedArmor>(entity).rating;
+			});
+			CHECK(ratingSum == (50 + 10 + 30 + 50 + 50));
+		}
+
+		// Registering a new inheriting archetype after initial matching must also appear.
+		const auto newChild = wld.add();
+		wld.as(newChild, midBase);
+		wld.add<Rotation>(newChild, {1.0f, 0.0f, 0.0f, 0.0f});
+		CHECK(qArmorAny.count() == 6);
+
+		// Structural Position + InheritedArmor + any<Scale>
+		auto qPosArmorAny = make_query(wld).all<Position>().all<InheritedArmor>().any<Scale>();
+		CHECK(qPosArmorAny.count() == 3);
+		expect_exact_entities(qPosArmorAny, {midBase, directWithPos, childInherited});
+
+		// Structural Position + InheritedArmor + sort_by<Position>
+		auto qPosArmorSorted = make_query(wld).all<Position>().all<InheritedArmor>().sort_by<Position>(
+				[](const ecs::World&, const void* a, const void* b) {
+					const auto& lhs = *static_cast<const Position*>(a);
+					const auto& rhs = *static_cast<const Position*>(b);
+					return lhs.x < rhs.x ? -1 : (lhs.x > rhs.x ? 1 : 0);
+				});
+		CHECK(qPosArmorSorted.count() == 3);
+		{
+			cnt::darray<ecs::Entity> sortedEntities;
+			qPosArmorSorted.each([&](ecs::Entity entity) {
+				sortedEntities.push_back(entity);
+			});
+			CHECK(sortedEntities.size() == 3);
+			if (sortedEntities.size() == 3) {
+				CHECK(sortedEntities[0] == directWithPos);
+				CHECK(sortedEntities[1] == midBase);
+				CHECK(sortedEntities[2] == childInherited);
+			}
+		}
+
+		// group_by on inherited query
+		auto qPosArmorGrouped = make_query(wld).all<Position>().all<InheritedArmor>().group_by(groupRel);
+		CHECK(qPosArmorGrouped.count() == 3);
+		CHECK(qPosArmorGrouped.group_id(groupA).count() == 2);
+		CHECK(qPosArmorGrouped.group_id(groupB).count() == 1);
+
+		// Semantic is(rootBase) and in(rootBase) with non-EntitySeed paths
+		auto qIsAny = make_query(wld).is(rootBase).any<Scale>();
+		CHECK(qIsAny.count() == 6);
+		expect_exact_entities(qIsAny, {rootBase, midBase, childInherited, childNoPos, newChild, rootOnlyWithPos});
+
+		auto qPosIsAny = make_query(wld).all<Position>().is(rootBase).any<Scale>();
+		CHECK(qPosIsAny.count() == 3);
+		expect_exact_entities(qPosIsAny, {midBase, childInherited, rootOnlyWithPos});
+
+		auto qPosInAny = make_query(wld).all<Position>().in(rootBase).any<Scale>();
+		CHECK(qPosInAny.count() == 3);
+		expect_exact_entities(qPosInAny, {midBase, childInherited, rootOnlyWithPos});
+
+		auto qPosInMidAny = make_query(wld).all<Position>().in(midBase).any<Scale>();
+		CHECK(qPosInMidAny.count() == 1);
+		expect_exact_entities(qPosInMidAny, {childInherited});
+
+		auto qPosIsSorted =
+				make_query(wld).all<Position>().is(rootBase).sort_by<Position>([](const ecs::World&, const void* a, const void* b) {
+					const auto& lhs = *static_cast<const Position*>(a);
+					const auto& rhs = *static_cast<const Position*>(b);
+					return lhs.x < rhs.x ? -1 : (lhs.x > rhs.x ? 1 : 0);
+				});
+		CHECK(qPosIsSorted.count() == 3);
+
+		// Exclusion and OR terms involving inherited and semantic Is terms
+		auto qPosNoArmorAny = make_query(wld).all<Position>().no<InheritedArmor>().any<Scale>();
+		CHECK(qPosNoArmorAny.count() == 2);
+		expect_exact_entities(qPosNoArmorAny, {rootOnlyWithPos, unrelated});
+
+		auto qPosNoIsAny = make_query(wld).all<Position>().no(ecs::Pair(ecs::Is, rootBase)).any<Scale>();
+		CHECK(qPosNoIsAny.count() == 2);
+		expect_exact_entities(qPosNoIsAny, {directWithPos, unrelated});
+
+		auto qPosOrArmorScale = make_query(wld).all<Position>().or_<InheritedArmor>().or_<Scale>();
+		CHECK(qPosOrArmorScale.count() == 4);
+		expect_exact_entities(qPosOrArmorScale, {midBase, directWithPos, childInherited, unrelated});
+
+		auto qArmorNoRotAny = make_query(wld).all<InheritedArmor>().no<Rotation>().any<Scale>();
+		CHECK(qArmorNoRotAny.count() == 5);
+		expect_exact_entities(qArmorNoRotAny, {midBase, directOnly, directWithPos, childInherited, childNoPos});
+
+		auto qIsNoRotAny = make_query(wld).is(rootBase).no<Rotation>().any<Scale>();
+		CHECK(qIsNoRotAny.count() == 5);
+		expect_exact_entities(qIsNoRotAny, {rootBase, midBase, childInherited, childNoPos, rootOnlyWithPos});
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}
