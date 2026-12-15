@@ -5093,3 +5093,17 @@ TEST_CASE("Small alignment requests work with named and unnamed allocations") {
 		mem::DefaultAllocator::free_alig("small", p);
 	}
 }
+
+TEST_CASE("AoS storage respects over-aligned elements on the heap") {
+	struct alignas(64) Value {
+		int n;
+	};
+	cnt::darray<Value> dynamic;
+	cnt::darray_ext<Value, 2> extended;
+	for (uint32_t n = 3; n < 20; ++n) {
+		dynamic.resize(n);
+		extended.resize(n);
+		CHECK((uintptr_t)dynamic.data() % alignof(Value) == 0);
+		CHECK((uintptr_t)extended.data() % alignof(Value) == 0);
+	}
+}

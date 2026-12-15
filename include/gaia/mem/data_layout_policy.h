@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include "gaia/config/config.h"
 
 #include <tuple>
@@ -197,7 +198,10 @@ namespace gaia {
 			template <typename Allocator>
 			GAIA_NODISCARD static uint8_t* alloc(size_t cnt) noexcept {
 				const auto bytes = get_min_byte_size(0, cnt);
-				return mem::AllocHelper::alloc<uint8_t, Allocator>(bytes);
+				if constexpr (alignof(ValueType) > alignof(std::max_align_t))
+					return mem::AllocHelper::alloc_alig<uint8_t, Allocator>(alignof(ValueType), bytes);
+				else
+					return mem::AllocHelper::alloc<uint8_t, Allocator>(bytes);
 			}
 
 			//! Destroys and releases an instrumented AoS value range.
@@ -211,7 +215,10 @@ namespace gaia {
 					return;
 				core::call_dtor_n((ValueType*)pData, cnt);
 				GAIA_MEM_SANI_DEL_BLOCK(sizeof(ValueType), pData, cap, cnt);
-				return mem::AllocHelper::free<Allocator>(pData);
+				if constexpr (alignof(ValueType) > alignof(std::max_align_t))
+					mem::AllocHelper::free_alig<Allocator>(pData);
+				else
+					mem::AllocHelper::free<Allocator>(pData);
 			}
 
 			//! Destroys and releases an AoS value range.
@@ -223,7 +230,10 @@ namespace gaia {
 				if (pData == nullptr)
 					return;
 				core::call_dtor_n((ValueType*)pData, cnt);
-				return mem::AllocHelper::free<Allocator>(pData);
+				if constexpr (alignof(ValueType) > alignof(std::max_align_t))
+					mem::AllocHelper::free_alig<Allocator>(pData);
+				else
+					mem::AllocHelper::free<Allocator>(pData);
 			}
 
 			//! Copies a value from an AoS span.
