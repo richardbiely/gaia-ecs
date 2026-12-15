@@ -510,6 +510,92 @@ TEST_CASE("EntityBuilder exclusive relation replacement") {
 #endif
 }
 
+TEST_CASE("EntityBuilder name and alias sequencing") {
+	SUBCASE("del_name followed by name on named entity") {
+		TestWorld twld;
+		const auto e = wld.add();
+		wld.name(e, "old_name");
+
+		auto b = wld.build(e);
+		b.del_name();
+		b.name("new_name");
+		b.commit();
+
+		CHECK(wld.name(e) == "new_name");
+		CHECK(wld.get("old_name") == ecs::EntityBad);
+		CHECK(wld.get("new_name") == e);
+	}
+
+	SUBCASE("name followed by del_name on unnamed entity") {
+		TestWorld twld;
+		const auto e = wld.add();
+
+		auto b = wld.build(e);
+		b.name("transient_name");
+		b.del_name();
+		b.commit();
+
+		CHECK(wld.name(e).empty());
+		CHECK(wld.get("transient_name") == ecs::EntityBad);
+		CHECK_FALSE(wld.has<ecs::EntityDesc>(e));
+	}
+
+	SUBCASE("del_alias followed by alias on aliased entity") {
+		TestWorld twld;
+		const auto e = wld.add();
+		wld.alias(e, "old_alias");
+
+		auto b = wld.build(e);
+		b.del_alias();
+		b.alias("new_alias");
+		b.commit();
+
+		CHECK(wld.alias(e) == "new_alias");
+		CHECK(wld.alias("old_alias") == ecs::EntityBad);
+		CHECK(wld.alias("new_alias") == e);
+	}
+
+	SUBCASE("alias followed by del_alias on unaliased entity") {
+		TestWorld twld;
+		const auto e = wld.add();
+
+		auto b = wld.build(e);
+		b.alias("transient_alias");
+		b.del_alias();
+		b.commit();
+
+		CHECK(wld.alias(e).empty());
+		CHECK(wld.alias("transient_alias") == ecs::EntityBad);
+		CHECK_FALSE(wld.has<ecs::EntityDesc>(e));
+	}
+
+	SUBCASE("mixed alias and name add/del preserves EntityDesc while one remains") {
+		TestWorld twld;
+		const auto e = wld.add();
+
+		auto b = wld.build(e);
+		b.alias("kept_alias");
+		b.name("dropped_name");
+		b.del_name();
+		b.commit();
+
+		CHECK(wld.name(e).empty());
+		CHECK(wld.get("dropped_name") == ecs::EntityBad);
+		CHECK(wld.alias(e) == "kept_alias");
+		CHECK(wld.alias("kept_alias") == e);
+
+		auto b2 = wld.build(e);
+		b2.name("added_name");
+		b2.del_alias();
+		b2.commit();
+
+		CHECK(wld.alias(e).empty());
+		CHECK(wld.alias("kept_alias") == ecs::EntityBad);
+		CHECK(wld.name(e) == "added_name");
+		CHECK(wld.get("added_name") == e);
+	}
+}
+
 TEST_CASE("Entity copy") {
 	TestWorld twld;
 

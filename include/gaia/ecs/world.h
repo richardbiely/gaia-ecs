@@ -2586,32 +2586,35 @@ namespace gaia {
 					if (m_entity.pair())
 						return;
 
-					// The following block is essentially the same as this but without the archetype pointer access:
-					// const auto compIdx = core::get_index(m_pArchetypeSrc->ids_view(), GAIA_ID(EntityDesc));
-					const auto compIdx = core::get_index(m_pChunkSrc->ids_view(), GAIA_ID(EntityDesc));
-					if (compIdx == BadIndex)
-						return;
-
-					{
-						const auto* pDesc = reinterpret_cast<const EntityDesc*>(m_pChunkSrc->comp_ptr(compIdx, m_rowSrc));
-						GAIA_ASSERT(core::check_alignment(pDesc));
-						if (pDesc->name == nullptr)
-							return;
+					bool removed = false;
+					if (m_targetNameKey.str() != nullptr) {
+						del_name_inter(m_targetNameKey);
+						m_targetNameKey = {};
+						removed = true;
 					}
 
-					// TODO: Trigger the hooks/observers manually here? I do not like essentially calling comp_ptr twice here.
-					//       The second one could be replaced with const cast + emit.
-					//  No need to update version, commit() will do it
-					auto* pDesc = reinterpret_cast<EntityDesc*>(m_pChunkSrc->comp_ptr_mut_gen<false>(compIdx, m_rowSrc));
-					del_name_inter(EntityNameLookupKey(pDesc->name, pDesc->name_len, 0));
+					bool hasAlias = m_targetAliasKey.str() != nullptr;
+					const auto compIdx = core::get_index(m_pChunkSrc->ids_view(), GAIA_ID(EntityDesc));
+					if (compIdx != BadIndex) {
+						// No need to update version, commit() will do it.
+						auto* pDesc = reinterpret_cast<EntityDesc*>(m_pChunkSrc->comp_ptr_mut_gen<false>(compIdx, m_rowSrc));
+						GAIA_ASSERT(core::check_alignment(pDesc));
+						if (pDesc->name != nullptr) {
+							del_name_inter(EntityNameLookupKey(pDesc->name, pDesc->name_len, 0));
+							pDesc->name = nullptr;
+							pDesc->name_len = 0;
+							removed = true;
+						}
+						if (pDesc->alias != nullptr)
+							hasAlias = true;
+					}
+
+					if (!removed)
+						return;
+
 					m_world.invalidate_scope_path_cache();
-
-					pDesc->name = nullptr;
-					pDesc->name_len = 0;
-					if (pDesc->alias == nullptr)
+					if (!hasAlias && m_pArchetype->has<EntityDesc>())
 						del_inter(GAIA_ID(EntityDesc));
-
-					m_targetNameKey = {};
 				}
 
 				//! Removes any alias associated with the entity
@@ -2619,31 +2622,34 @@ namespace gaia {
 					if (m_entity.pair())
 						return;
 
-					// The following block is essentially the same as this but without the archetype pointer access:
-					// const auto compIdx = core::get_index(m_pArchetypeSrc->ids_view(), GAIA_ID(EntityDesc));
-					const auto compIdx = core::get_index(m_pChunkSrc->ids_view(), GAIA_ID(EntityDesc));
-					if (compIdx == BadIndex)
-						return;
-
-					{
-						const auto* pDesc = reinterpret_cast<const EntityDesc*>(m_pChunkSrc->comp_ptr(compIdx, m_rowSrc));
-						GAIA_ASSERT(core::check_alignment(pDesc));
-						if (pDesc->alias == nullptr)
-							return;
+					bool removed = false;
+					if (m_targetAliasKey.str() != nullptr) {
+						del_alias_inter(m_targetAliasKey);
+						m_targetAliasKey = {};
+						removed = true;
 					}
 
-					// TODO: Trigger the hooks/observers manually here? I do not like essentially calling comp_ptr twice here.
-					//       The second one could be replaced with const cast + emit.
-					//  No need to update version, commit() will do it
-					auto* pDesc = reinterpret_cast<EntityDesc*>(m_pChunkSrc->comp_ptr_mut_gen<false>(compIdx, m_rowSrc));
-					del_alias_inter(EntityNameLookupKey(pDesc->alias, pDesc->alias_len, 0));
+					bool hasName = m_targetNameKey.str() != nullptr;
+					const auto compIdx = core::get_index(m_pChunkSrc->ids_view(), GAIA_ID(EntityDesc));
+					if (compIdx != BadIndex) {
+						// No need to update version, commit() will do it.
+						auto* pDesc = reinterpret_cast<EntityDesc*>(m_pChunkSrc->comp_ptr_mut_gen<false>(compIdx, m_rowSrc));
+						GAIA_ASSERT(core::check_alignment(pDesc));
+						if (pDesc->alias != nullptr) {
+							del_alias_inter(EntityNameLookupKey(pDesc->alias, pDesc->alias_len, 0));
+							pDesc->alias = nullptr;
+							pDesc->alias_len = 0;
+							removed = true;
+						}
+						if (pDesc->name != nullptr)
+							hasName = true;
+					}
 
-					pDesc->alias = nullptr;
-					pDesc->alias_len = 0;
-					if (pDesc->name == nullptr)
+					if (!removed)
+						return;
+
+					if (!hasName && m_pArchetype->has<EntityDesc>())
 						del_inter(GAIA_ID(EntityDesc));
-
-					m_targetAliasKey = {};
 				}
 
 				//! Prepares an archetype movement by following the "add" edge of the current archetype.
@@ -4076,6 +4082,7 @@ namespace gaia {
 						// If we already had some name, remove the pair from the map first.
 						if (m_targetNameKey.str() != nullptr) {
 							del_name_inter(m_targetNameKey);
+							m_targetNameKey = {};
 						} else {
 							const auto compIdx = core::get_index(m_pArchetypeSrc->ids_view(), GAIA_ID(EntityDesc));
 							if (compIdx != BadIndex) {
@@ -4084,12 +4091,14 @@ namespace gaia {
 								if (pDesc->name != nullptr) {
 									del_name_inter(EntityNameLookupKey(pDesc->name, pDesc->name_len, 0));
 									pDesc->name = nullptr;
+									pDesc->name_len = 0;
 								}
-							} else {
-								// Make sure EntityDesc is added to the entity.
-								add_inter(GAIA_ID(EntityDesc));
 							}
 						}
+
+						// Ensure EntityDesc is present in the pending archetype (even if del_name()/del_alias() removed it).
+						if (!m_pArchetype->has<EntityDesc>())
+							add_inter(GAIA_ID(EntityDesc));
 
 						// Insert the new pair
 						it = m_world.m_nameToEntity.emplace(key, m_entity).first;
@@ -4167,6 +4176,7 @@ namespace gaia {
 						// If we already had some alias, remove the pair from the map first.
 						if (m_targetAliasKey.str() != nullptr) {
 							del_alias_inter(m_targetAliasKey);
+							m_targetAliasKey = {};
 						} else {
 							const auto compIdx = core::get_index(m_pArchetypeSrc->ids_view(), GAIA_ID(EntityDesc));
 							if (compIdx != BadIndex) {
@@ -4175,12 +4185,14 @@ namespace gaia {
 								if (pDesc->alias != nullptr) {
 									del_alias_inter(EntityNameLookupKey(pDesc->alias, pDesc->alias_len, 0));
 									pDesc->alias = nullptr;
+									pDesc->alias_len = 0;
 								}
-							} else {
-								// Make sure EntityDesc is added to the entity.
-								add_inter(GAIA_ID(EntityDesc));
 							}
 						}
+
+						// Ensure EntityDesc is present in the pending archetype (even if del_name()/del_alias() removed it).
+						if (!m_pArchetype->has<EntityDesc>())
+							add_inter(GAIA_ID(EntityDesc));
 
 						it = m_world.m_aliasToEntity.emplace(key, m_entity).first;
 					} else {
