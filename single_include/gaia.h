@@ -45506,6 +45506,12 @@ namespace gaia {
 				static auto sview_mut(ChunkIterImpl& self, uint32_t termIdx);
 				template <typename T>
 				static auto sview_any_mut(ChunkIterImpl& self, uint32_t termIdx);
+
+			private:
+				template <typename T>
+				static auto view_any_mapped_impl(const ChunkIterImpl& self, uint32_t termIdx, const IterTermDesc& desc);
+				template <typename T, bool TrackWrite>
+				static auto view_any_mut_impl(ChunkIterImpl& self);
 			};
 
 			struct BfsChunkRun {
@@ -45757,10 +45763,11 @@ namespace gaia {
 				const void* pStore = nullptr;
 				Entity id = EntityBad;
 				uint32_t cnt = 0;
+				Entity singleEntity = EntityBad;
 
 				GAIA_NODISCARD decltype(auto) operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
-					const auto entity = pEntities[idx];
+					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
 					if (world_typed_sparse_store_has<U>(pStore, entity))
 						return world_typed_sparse_store_get<U>(pStore, entity);
 					return world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
@@ -45783,10 +45790,11 @@ namespace gaia {
 				void* pStore = nullptr;
 				Entity id = EntityBad;
 				uint32_t cnt = 0;
+				Entity singleEntity = EntityBad;
 
 				GAIA_NODISCARD decltype(auto) operator[](size_t idx) {
 					GAIA_ASSERT(idx < cnt);
-					const auto entity = pEntities[idx];
+					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
 					if (world_typed_sparse_store_has<U>(pStore, entity))
 						return world_typed_sparse_store_mut<U>(pStore, entity);
 					return world_query_entity_arg_by_id_raw<U&>(*pWorld, entity, id);
@@ -45794,7 +45802,7 @@ namespace gaia {
 
 				GAIA_NODISCARD decltype(auto) operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
-					const auto entity = pEntities[idx];
+					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
 					if (world_typed_sparse_store_has<U>(pStore, entity))
 						return world_typed_sparse_store_get<U>(pStore, entity);
 					return world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
@@ -45853,7 +45861,11 @@ namespace gaia {
 					if (direct)
 						pData = reinterpret_cast<const U*>(pChunk->comp_ptr(compIdx, rowBase));
 
-					EntityTermViewGet view{pData, nullptr, pWorld, id, cnt, pDataInherited, nullptr, EntityBad, false};
+					EntityTermViewGet view{pData,		(pData == nullptr && pDataInherited == nullptr) ? pEntities : nullptr,
+																 pWorld,	id,
+																 cnt,			pDataInherited,
+																 nullptr, EntityBad,
+																 false};
 					if constexpr (mem::is_strided_aos_v<U>) {
 						if (direct)
 							view.stride = pChunk->comp_stride(compIdx);
@@ -45900,9 +45912,14 @@ namespace gaia {
 				//! Distance between values in bytes. Read only for inheritable bases, whose values can sit in the wider
 				//! column of a derived component. Other types index the column as an array of U.
 				uint16_t stride = (uint16_t)sizeof(U);
+				bool isSingle = false;
 
 				static EntityTermViewSet pointer(U* pData, uint32_t cnt) {
 					return {pData, nullptr, nullptr, EntityBad, cnt, true};
+				}
+
+				static EntityTermViewSet single(U* pData, uint32_t cnt) {
+					return {pData, nullptr, nullptr, EntityBad, cnt, true, (uint16_t)sizeof(U), true};
 				}
 
 				static EntityTermViewSet
@@ -45913,6 +45930,8 @@ namespace gaia {
 				GAIA_NODISCARD decltype(auto) operator[](size_t idx) {
 					GAIA_ASSERT(idx < cnt);
 					if (pData != nullptr) {
+						if (isSingle)
+							return *pData;
 						if constexpr (mem::is_strided_aos_v<U>)
 							return *(U*)(void*)((uint8_t*)pData + idx * stride);
 						else
@@ -45977,16 +45996,19 @@ namespace gaia {
 				World* pWorld = nullptr;
 				Entity id = EntityBad;
 				uint32_t idx = 0;
+				Entity singleEntity = EntityBad;
 
 				GAIA_NODISCARD operator U() const {
-					return world_query_entity_arg_by_id<const U&>(*pWorld, pEntities[idx], id);
+					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
+					return world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
 				}
 
 				SoATermRowWriteProxyEntity& operator=(const U& value) {
+					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
 					if constexpr (WriteIm)
-						world_query_entity_arg_by_id<U&>(*pWorld, pEntities[idx], id) = value;
+						world_query_entity_arg_by_id<U&>(*pWorld, entity, id) = value;
 					else
-						world_query_entity_arg_by_id_raw<U&>(*pWorld, pEntities[idx], id) = value;
+						world_query_entity_arg_by_id_raw<U&>(*pWorld, entity, id) = value;
 					return *this;
 				}
 			};
@@ -46022,10 +46044,12 @@ namespace gaia {
 				World* pWorld = nullptr;
 				Entity id = EntityBad;
 				uint32_t cnt = 0;
+				Entity singleEntity = EntityBad;
 
 				GAIA_NODISCARD value_type operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
-					const U value = world_query_entity_arg_by_id<const U&>(*pWorld, pEntities[idx], id);
+					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
+					const U value = world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
 					return std::get<Item>(meta::struct_to_tuple(value));
 				}
 
@@ -46072,21 +46096,23 @@ namespace gaia {
 					World* pWorld = nullptr;
 					Entity id = EntityBad;
 					uint32_t idx = 0;
+					Entity singleEntity = EntityBad;
 
 					GAIA_NODISCARD operator value_type() const {
-						const U value = world_query_entity_arg_by_id<const U&>(*pWorld, pEntities[idx], id);
+						const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
+						const U value = world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
 						return std::get<Item>(meta::struct_to_tuple(value));
 					}
 
 					ElementProxy& operator=(const value_type& value) {
-						auto data = world_query_entity_arg_by_id<const U&>(*pWorld, pEntities[idx], id);
+						const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
+						auto data = world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
 						auto tuple = meta::struct_to_tuple(data);
 						std::get<Item>(tuple) = value;
 						if constexpr (WriteIm)
-							world_query_entity_arg_by_id<U&>(*pWorld, pEntities[idx], id) = meta::tuple_to_struct<U>(GAIA_MOV(tuple));
+							world_query_entity_arg_by_id<U&>(*pWorld, entity, id) = meta::tuple_to_struct<U>(GAIA_MOV(tuple));
 						else
-							world_query_entity_arg_by_id_raw<U&>(*pWorld, pEntities[idx], id) =
-									meta::tuple_to_struct<U>(GAIA_MOV(tuple));
+							world_query_entity_arg_by_id_raw<U&>(*pWorld, entity, id) = meta::tuple_to_struct<U>(GAIA_MOV(tuple));
 						return *this;
 					}
 
@@ -46119,10 +46145,11 @@ namespace gaia {
 				World* pWorld = nullptr;
 				Entity id = EntityBad;
 				uint32_t cnt = 0;
+				Entity singleEntity = EntityBad;
 
 				GAIA_NODISCARD ElementProxy operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
-					return ElementProxy{pEntities, pWorld, id, (uint32_t)idx};
+					return ElementProxy{pEntities, pWorld, id, (uint32_t)idx, singleEntity};
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
@@ -46166,15 +46193,17 @@ namespace gaia {
 				World* pWorld = nullptr;
 				Entity id = EntityBad;
 				uint32_t cnt = 0;
+				Entity singleEntity = EntityBad;
 
 				GAIA_NODISCARD U operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
-					return world_query_entity_arg_by_id<const U&>(*pWorld, pEntities[idx], id);
+					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
+					return world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
 				}
 
 				template <size_t Item>
 				GAIA_NODISCARD auto get() const {
-					return SoATermFieldReadProxyEntity<U, Item>{pEntities, pWorld, id, cnt};
+					return SoATermFieldReadProxyEntity<U, Item>{pEntities, pWorld, id, cnt, singleEntity};
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
@@ -46230,25 +46259,27 @@ namespace gaia {
 				World* pWorld = nullptr;
 				Entity id = EntityBad;
 				uint32_t cnt = 0;
+				Entity singleEntity = EntityBad;
 
 				GAIA_NODISCARD auto operator[](size_t idx) {
 					GAIA_ASSERT(idx < cnt);
-					return SoATermRowWriteProxyEntity<U, WriteIm>{pEntities, pWorld, id, (uint32_t)idx};
+					return SoATermRowWriteProxyEntity<U, WriteIm>{pEntities, pWorld, id, (uint32_t)idx, singleEntity};
 				}
 
 				GAIA_NODISCARD U operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
-					return world_query_entity_arg_by_id<const U&>(*pWorld, pEntities[idx], id);
+					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
+					return world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
 				}
 
 				template <size_t Item>
 				GAIA_NODISCARD auto get() const {
-					return SoATermFieldReadProxyEntity<U, Item>{pEntities, pWorld, id, cnt};
+					return SoATermFieldReadProxyEntity<U, Item>{pEntities, pWorld, id, cnt, singleEntity};
 				}
 
 				template <size_t Item>
 				GAIA_NODISCARD auto set() {
-					return SoATermFieldWriteProxyEntity<U, Item, WriteIm>{pEntities, pWorld, id, cnt};
+					return SoATermFieldWriteProxyEntity<U, Item, WriteIm>{pEntities, pWorld, id, cnt, singleEntity};
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
@@ -46267,23 +46298,24 @@ namespace gaia {
 				Entity id = EntityBad;
 				uint32_t idx = 0;
 				bool writeIm = true;
+				Entity singleEntity = EntityBad;
 
 				GAIA_NODISCARD operator U() const {
 					if (pData != nullptr)
 						return (U)SoATermRowWriteProxyPointer<U>{pData, dataSize, idx};
 
 					if (writeIm)
-						return (U)SoATermRowWriteProxyEntity<U, true>{pEntities, pWorld, id, idx};
-					return (U)SoATermRowWriteProxyEntity<U, false>{pEntities, pWorld, id, idx};
+						return (U)SoATermRowWriteProxyEntity<U, true>{pEntities, pWorld, id, idx, singleEntity};
+					return (U)SoATermRowWriteProxyEntity<U, false>{pEntities, pWorld, id, idx, singleEntity};
 				}
 
 				SoATermRowWriteProxy& operator=(const U& value) {
 					if (pData != nullptr) {
 						SoATermRowWriteProxyPointer<U>{pData, dataSize, idx} = value;
 					} else if (writeIm)
-						SoATermRowWriteProxyEntity<U, true>{pEntities, pWorld, id, idx} = value;
+						SoATermRowWriteProxyEntity<U, true>{pEntities, pWorld, id, idx, singleEntity} = value;
 					else
-						SoATermRowWriteProxyEntity<U, false>{pEntities, pWorld, id, idx} = value;
+						SoATermRowWriteProxyEntity<U, false>{pEntities, pWorld, id, idx, singleEntity} = value;
 					return *this;
 				}
 			};
@@ -46299,13 +46331,14 @@ namespace gaia {
 				World* pWorld = nullptr;
 				Entity id = EntityBad;
 				uint32_t cnt = 0;
+				Entity singleEntity = EntityBad;
 
 				GAIA_NODISCARD value_type operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
 					if (pData != nullptr)
 						return SoATermFieldReadProxyPointer<U, Item>{pData, cnt}[idx];
 
-					return SoATermFieldReadProxyEntity<U, Item>{pEntities, pWorld, id, cnt}[idx];
+					return SoATermFieldReadProxyEntity<U, Item>{pEntities, pWorld, id, cnt, singleEntity}[idx];
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
@@ -46325,6 +46358,7 @@ namespace gaia {
 				Entity id = EntityBad;
 				uint32_t cnt = 0;
 				bool writeIm = true;
+				Entity singleEntity = EntityBad;
 
 				//! Proxy representing a single writable SoA field element in the runtime fallback path only.
 				//! Direct chunk-backed paths should use SoATermFieldWriteProxyPointer, which returns raw field references.
@@ -46335,14 +46369,15 @@ namespace gaia {
 					Entity id = EntityBad;
 					uint32_t idx = 0;
 					bool writeIm = true;
+					Entity singleEntity = EntityBad;
 
 					GAIA_NODISCARD operator value_type() const {
 						if (pData != nullptr)
 							return SoATermFieldWriteProxyPointer<U, Item>{pData, idx + 1}[idx];
 
 						if (writeIm)
-							return SoATermFieldWriteProxyEntity<U, Item, true>{pEntities, pWorld, id, idx + 1}[idx];
-						return SoATermFieldWriteProxyEntity<U, Item, false>{pEntities, pWorld, id, idx + 1}[idx];
+							return SoATermFieldWriteProxyEntity<U, Item, true>{pEntities, pWorld, id, idx + 1, singleEntity}[idx];
+						return SoATermFieldWriteProxyEntity<U, Item, false>{pEntities, pWorld, id, idx + 1, singleEntity}[idx];
 					}
 
 					ElementProxy& operator=(const value_type& value) {
@@ -46352,9 +46387,9 @@ namespace gaia {
 						}
 
 						if (writeIm)
-							SoATermFieldWriteProxyEntity<U, Item, true>{pEntities, pWorld, id, idx + 1}[idx] = value;
+							SoATermFieldWriteProxyEntity<U, Item, true>{pEntities, pWorld, id, idx + 1, singleEntity}[idx] = value;
 						else
-							SoATermFieldWriteProxyEntity<U, Item, false>{pEntities, pWorld, id, idx + 1}[idx] = value;
+							SoATermFieldWriteProxyEntity<U, Item, false>{pEntities, pWorld, id, idx + 1, singleEntity}[idx] = value;
 						return *this;
 					}
 
@@ -46385,7 +46420,7 @@ namespace gaia {
 
 				GAIA_NODISCARD ElementProxy operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
-					return ElementProxy{pData, pEntities, pWorld, id, (uint32_t)idx, writeIm};
+					return ElementProxy{pData, pEntities, pWorld, id, (uint32_t)idx, writeIm, singleEntity};
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
@@ -46404,13 +46439,14 @@ namespace gaia {
 				Entity id = EntityBad;
 				uint32_t idxBase = 0;
 				uint32_t cnt = 0;
+				Entity singleEntity = EntityBad;
 
 				GAIA_NODISCARD U operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
 					if (pData != nullptr)
 						return SoATermViewGetPointer<U>{pData, dataSize, idxBase, cnt}[idx];
 
-					return SoATermViewGetEntity<U>{pEntities, pWorld, id, cnt}[idx];
+					return SoATermViewGetEntity<U>{pEntities, pWorld, id, cnt, singleEntity}[idx];
 				}
 
 				template <size_t Item>
@@ -46420,8 +46456,9 @@ namespace gaia {
 						return SoATermFieldReadProxy<U, Item>{field.pData, nullptr, pWorld, id, cnt};
 					}
 
-					const auto field = SoATermViewGetEntity<U>{pEntities, pWorld, id, cnt}.template get<Item>();
-					return SoATermFieldReadProxy<U, Item>{nullptr, field.pEntities, field.pWorld, field.id, field.cnt};
+					const auto field = SoATermViewGetEntity<U>{pEntities, pWorld, id, cnt, singleEntity}.template get<Item>();
+					return SoATermFieldReadProxy<U, Item>{nullptr,	field.pEntities, field.pWorld,
+																								field.id, field.cnt,			 singleEntity};
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
@@ -46441,10 +46478,12 @@ namespace gaia {
 				uint32_t idxBase = 0;
 				uint32_t cnt = 0;
 				bool writeIm = true;
+				Entity singleEntity = EntityBad;
 
 				GAIA_NODISCARD auto operator[](size_t idx) {
 					GAIA_ASSERT(idx < cnt);
-					return SoATermRowWriteProxy<U>{pData, dataSize, pEntities, pWorld, id, idxBase + (uint32_t)idx, writeIm};
+					return SoATermRowWriteProxy<U>{pData,		dataSize,		 pEntities, pWorld, id, idxBase + (uint32_t)idx,
+																				 writeIm, singleEntity};
 				}
 
 				GAIA_NODISCARD U operator[](size_t idx) const {
@@ -46452,7 +46491,7 @@ namespace gaia {
 					if (pData != nullptr)
 						return SoATermViewSetPointer<U>{pData, dataSize, idxBase, cnt}[idx];
 
-					return SoATermViewSetEntity<U, true>{pEntities, pWorld, id, cnt}[idx];
+					return SoATermViewSetEntity<U, true>{pEntities, pWorld, id, cnt, singleEntity}[idx];
 				}
 
 				template <size_t Item>
@@ -46462,8 +46501,10 @@ namespace gaia {
 						return SoATermFieldReadProxy<U, Item>{field.pData, nullptr, pWorld, id, cnt};
 					}
 
-					const auto field = SoATermViewSetEntity<U, true>{pEntities, pWorld, id, cnt}.template get<Item>();
-					return SoATermFieldReadProxy<U, Item>{nullptr, field.pEntities, field.pWorld, field.id, field.cnt};
+					const auto field =
+							SoATermViewSetEntity<U, true>{pEntities, pWorld, id, cnt, singleEntity}.template get<Item>();
+					return SoATermFieldReadProxy<U, Item>{nullptr,	field.pEntities, field.pWorld,
+																								field.id, field.cnt,			 singleEntity};
 				}
 
 				template <size_t Item>
@@ -46474,12 +46515,16 @@ namespace gaia {
 					}
 
 					if (writeIm) {
-						const auto field = SoATermViewSetEntity<U, true>{pEntities, pWorld, id, cnt}.template set<Item>();
-						return SoATermFieldWriteProxy<U, Item>{nullptr, field.pEntities, field.pWorld, field.id, field.cnt, true};
+						const auto field =
+								SoATermViewSetEntity<U, true>{pEntities, pWorld, id, cnt, singleEntity}.template set<Item>();
+						return SoATermFieldWriteProxy<U, Item>{nullptr, field.pEntities, field.pWorld, field.id, field.cnt,
+																									 true,		singleEntity};
 					}
 
-					const auto field = SoATermViewSetEntity<U, false>{pEntities, pWorld, id, cnt}.template set<Item>();
-					return SoATermFieldWriteProxy<U, Item>{nullptr, field.pEntities, field.pWorld, field.id, field.cnt, false};
+					const auto field =
+							SoATermViewSetEntity<U, false>{pEntities, pWorld, id, cnt, singleEntity}.template set<Item>();
+					return SoATermFieldWriteProxy<U, Item>{nullptr,		field.pEntities, field.pWorld, field.id,
+																								 field.cnt, false,					 singleEntity};
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
@@ -46501,10 +46546,8 @@ namespace gaia {
 				Chunk* m_pChunk = nullptr;
 				//! ChunkHeader::MAX_COMPONENTS values for component indices mapping for the parent archetype
 				const uint8_t* m_pCompIndices = nullptr;
-#if GAIA_ASSERT_ENABLED
-				//! Query access declarations used only to validate payload access in assertion-enabled builds.
+				//! Query term declarations used for validation and `.src(...)` payload resolution.
 				const QueryCtx::Data* m_pQueryAccess = nullptr;
-#endif
 				//! Optional inherited term data view for exact semantic self-source terms.
 				InheritedTermDataView m_inheritedData;
 				//! Optional per-term ids used by one-row direct iterators when a term resolves semantically.
@@ -46603,12 +46646,12 @@ namespace gaia {
 					m_pCompIndices = pCompIndices;
 				}
 
-#if GAIA_ASSERT_ENABLED
-				//! Binds query access declarations without adding state to assertion-disabled iterators.
+				//! Binds compiled query term metadata for access validation and fixed-source payload resolution.
 				//! \param pQueryAccess Compiled query access metadata, or nullptr outside query execution.
 				void set_query_access(const QueryCtx::Data* pQueryAccess) {
 					m_pQueryAccess = pQueryAccess;
 				}
+#if GAIA_ASSERT_ENABLED
 
 				//! Rejects out-of-range query field indices and payload access through an explicitly presence-only query field.
 				//! \param termIdx Authored query field index.
@@ -46846,6 +46889,59 @@ namespace gaia {
 					return cmd_buffer_mt_get(*pWorld);
 				}
 
+				GAIA_NODISCARD IterTermDesc resolved_term_desc(IterTermDesc desc) const {
+					if (!desc.storageKnown && !desc.isEntity && desc.termId != EntityBad)
+						desc.usesSparseStorage = world_component_uses_sparse_storage(*world(), desc.termId);
+
+					return desc;
+				}
+
+				GAIA_NODISCARD uint32_t find_term_idx(Entity termId) const {
+					if (m_pTermIdMapping == nullptr || termId == EntityBad)
+						return BadIndex;
+
+					if (m_pQueryAccess != nullptr) {
+						const auto terms = m_pQueryAccess->terms_view();
+						for (const auto& term: terms) {
+							if (term.op != QueryOpKind::Not && m_pTermIdMapping[term.fieldIndex] == termId)
+								return term.fieldIndex;
+						}
+						return BadIndex;
+					}
+
+					GAIA_FOR(ChunkHeader::MAX_COMPONENTS) {
+						if (m_pTermIdMapping[i] == EntityBad)
+							break;
+						if (m_pTermIdMapping[i] == termId)
+							return i;
+					}
+					return BadIndex;
+				}
+
+				GAIA_NODISCARD static Entity resolve_fixed_term_src(const QueryCtx::Data& data, Entity termId) {
+					if (termId == EntityBad || (data.flags & QueryCtx::QueryFlags::HasSourceTerms) == 0)
+						return EntityBad;
+
+					const auto terms = data.terms_view();
+					Entity fixedSrc = EntityBad;
+					for (const auto& term: terms) {
+						if (term.op == QueryOpKind::Not || term.id != termId)
+							continue;
+						if (query_term_maps_to_current_archetype(term))
+							return EntityBad;
+						if (fixedSrc == EntityBad && term.src != EntityBad && term.entTrav == EntityBad && !is_variable(term.src))
+							fixedSrc = term.src;
+					}
+					return fixedSrc;
+				}
+
+				GAIA_NODISCARD Entity resolve_fixed_term_src(Entity termId) const {
+					if (m_pQueryAccess == nullptr)
+						return EntityBad;
+
+					return resolve_fixed_term_src(*m_pQueryAccess, termId);
+				}
+
 				GAIA_NODISCARD IterTermDesc resolved_term_desc(uint32_t termIdx, IterTermDesc desc) const {
 					if (m_pTermIdMapping != nullptr) {
 						const auto mappedTermId = m_pTermIdMapping[termIdx];
@@ -46853,10 +46949,7 @@ namespace gaia {
 							desc.termId = mappedTermId;
 					}
 
-					if (!desc.storageKnown && !desc.isEntity && desc.termId != EntityBad)
-						desc.usesSparseStorage = world_component_uses_sparse_storage(*world(), desc.termId);
-
-					return desc;
+					return resolved_term_desc(desc);
 				}
 
 				void touch_comp_idx(uint8_t compIdx) {
@@ -46889,7 +46982,10 @@ namespace gaia {
 						return true;
 					if (desc.usesSparseStorage)
 						return touch_term(desc.termId);
-					touch_comp_idx((uint8_t)m_pChunk->comp_idx_any(desc.termId));
+					const auto compIdx = m_pChunk->find_comp_idx(desc.termId);
+					if (compIdx == BadIndex)
+						return touch_term(desc.termId);
+					touch_comp_idx((uint8_t)compIdx);
 					return true;
 				}
 
@@ -47829,53 +47925,20 @@ namespace gaia {
 					desc.termId = world_query_arg_id<Arg>(*const_cast<World*>(self.world()));
 					desc.isEntity = false;
 					desc.usesSparseStorage = uses_ct_sparse_storage_v<Arg>;
-					desc.storageKnown = true;
+					desc.storageKnown = desc.usesSparseStorage;
 				}
 				return desc;
 			}
 
 			template <typename T>
-			auto ChunkIterTypedOps::view_any(const ChunkIterImpl& self) {
-#if GAIA_ASSERT_ENABLED
-				self.assert_term_access(ChunkIterTypedOps::template term_desc<T>(self).termId);
-#endif
-				using U = typename actual_type_t<T>::Type;
-				if constexpr (std::is_same_v<U, Entity> || mem::is_soa_layout_v<U>)
-					return self.m_pChunk->template view<T>(self.from(), self.to());
-				else if constexpr (uses_ct_sparse_storage_v<T>) {
-					const auto desc = ChunkIterTypedOps::template term_desc<T>(self);
-					auto* pWorld = const_cast<World*>(self.world());
-					return EntityTermViewGetSparse<U>{
-							self.m_pChunk->entity_view().data() + self.from(), pWorld,
-							world_typed_sparse_store_ptr<U>(*pWorld, desc.termId), desc.termId, self.size()};
-				} else {
-					const auto desc = ChunkIterTypedOps::template term_desc<T>(self);
-					const auto id = desc.usesSparseStorage ? desc.termId : EntityBad;
-
-					if (id != EntityBad)
-						return EntityTermViewGet<U>::entity(
-								self.m_pChunk->entity_view().data() + self.from(), const_cast<World*>(self.world()), id, self.size());
-
-					const auto chunkView = self.m_pChunk->template view<T>(self.from(), self.to());
-					auto view = EntityTermViewGet<U>::pointer(reinterpret_cast<const U*>(chunkView.data()), self.size());
-					if constexpr (mem::is_strided_aos_v<U>)
-						view.stride = (uint16_t)chunkView.stride();
-					return view;
-				}
-			}
-
-			template <typename T>
-			auto ChunkIterTypedOps::view_any(ChunkIterImpl& self, uint32_t termIdx) {
-#if GAIA_ASSERT_ENABLED
-				self.assert_term_access(termIdx, ChunkIterTypedOps::template term_desc<T>(self).termId);
-#endif
+			auto
+			ChunkIterTypedOps::view_any_mapped_impl(const ChunkIterImpl& self, uint32_t termIdx, const IterTermDesc& desc) {
 				using U = typename actual_type_t<T>::Type;
 
 				if constexpr (mem::is_soa_layout_v<U>) {
 					const auto compIdx = self.m_pCompIndices[termIdx];
 					if (compIdx == 0xFF) {
 						const auto* pEntities = self.m_pChunk->entity_view().data() + self.from();
-						const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
 						GAIA_ASSERT(desc.termId != EntityBad);
 						return SoATermViewGet<U>{nullptr,			0, pEntities,	 const_cast<World*>(self.world()),
 																		 desc.termId, 0, self.size()};
@@ -47890,14 +47953,7 @@ namespace gaia {
 							EntityBad,
 							self.from(),
 							self.size()};
-				} else if constexpr (uses_ct_sparse_storage_v<T>) {
-					const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
-					auto* pWorld = const_cast<World*>(self.world());
-					return EntityTermViewGetSparse<U>{
-							self.m_pChunk->entity_view().data() + self.from(), pWorld,
-							world_typed_sparse_store_ptr<U>(*pWorld, desc.termId), desc.termId, self.size()};
 				} else {
-					const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
 					const auto compIdx = self.m_pCompIndices[termIdx];
 					if (desc.usesSparseStorage)
 						return EntityTermViewGet<U>::entity(
@@ -47927,6 +47983,102 @@ namespace gaia {
 					if constexpr (mem::is_strided_aos_v<U>)
 						view.stride = self.m_pChunk->comp_stride(compIdx);
 					return view;
+				}
+			}
+
+			template <typename T>
+			auto ChunkIterTypedOps::view_any(const ChunkIterImpl& self) {
+#if GAIA_ASSERT_ENABLED
+				self.assert_term_access(ChunkIterTypedOps::template term_desc<T>(self).termId);
+#endif
+				using U = typename actual_type_t<T>::Type;
+				if constexpr (std::is_same_v<U, Entity>)
+					return self.m_pChunk->template view<T>(self.from(), self.to());
+				else if constexpr (uses_ct_sparse_storage_v<T>) {
+					const auto desc = ChunkIterTypedOps::template term_desc<T>(self);
+					const auto srcEntity = self.resolve_fixed_term_src(desc.termId);
+					auto* pWorld = const_cast<World*>(self.world());
+					return EntityTermViewGetSparse<U>{
+							self.m_pChunk->entity_view().data() + self.from(),
+							pWorld,
+							world_typed_sparse_store_ptr<U>(*pWorld, desc.termId),
+							desc.termId,
+							self.size(),
+							srcEntity};
+				} else if constexpr (mem::is_soa_layout_v<U>) {
+					const auto desc = self.resolved_term_desc(ChunkIterTypedOps::template term_desc<T>(self));
+					auto* pWorld = const_cast<World*>(self.world());
+					const auto srcEntity = self.resolve_fixed_term_src(desc.termId);
+					if (srcEntity != EntityBad)
+						return SoATermViewGet<U>{nullptr, 0, nullptr, pWorld, desc.termId, 0, self.size(), srcEntity};
+
+					const auto termIdx = self.find_term_idx(desc.termId);
+					if (termIdx != BadIndex && self.m_pCompIndices != nullptr)
+						return view_any_mapped_impl<T>(self, termIdx, desc);
+
+					const auto compIdx = self.m_pChunk->find_comp_idx(desc.termId);
+					if (compIdx != BadIndex)
+						return SoATermViewGet<U>{self.m_pChunk->comp_ptr(compIdx),
+																		 self.m_pChunk->capacity(),
+																		 nullptr,
+																		 pWorld,
+																		 EntityBad,
+																		 self.from(),
+																		 self.size()};
+
+					return SoATermViewGet<U>{
+							nullptr, 0, self.m_pChunk->entity_view().data() + self.from(), pWorld, desc.termId, 0, self.size()};
+				} else {
+					const auto desc = self.resolved_term_desc(ChunkIterTypedOps::template term_desc<T>(self));
+					auto* pWorld = const_cast<World*>(self.world());
+					const auto srcEntity = self.resolve_fixed_term_src(desc.termId);
+					if (srcEntity != EntityBad)
+						return EntityTermViewGet<U>::inherited(
+								world_query_inherited_arg_data_const<U>(*pWorld, srcEntity, desc.termId), self.size());
+
+					const auto termIdx = self.find_term_idx(desc.termId);
+					if (termIdx != BadIndex && self.m_pCompIndices != nullptr)
+						return view_any_mapped_impl<T>(self, termIdx, desc);
+
+					if (desc.usesSparseStorage)
+						return EntityTermViewGet<U>::entity(
+								self.m_pChunk->entity_view().data() + self.from(), pWorld, desc.termId, self.size());
+
+					const auto compIdx = self.m_pChunk->find_comp_idx(desc.termId);
+					if (compIdx != BadIndex) {
+						auto* pData = reinterpret_cast<const U*>(self.m_pChunk->comp_ptr_mut(compIdx, self.from()));
+						auto view = EntityTermViewGet<U>::pointer(pData, self.size());
+						if constexpr (mem::is_strided_aos_v<U>)
+							view.stride = self.m_pChunk->comp_stride((uint8_t)compIdx);
+						return view;
+					}
+
+					if (world_term_uses_inherit_policy(*pWorld, desc.termId)) {
+						return EntityTermViewGet<U>::entity_chunk_stable(
+								self.m_pChunk->entity_view().data() + self.from(), self.m_pChunk, pWorld, desc.termId, self.from(),
+								self.size());
+					}
+					return EntityTermViewGet<U>::entity(
+							self.m_pChunk->entity_view().data() + self.from(), pWorld, desc.termId, self.size());
+				}
+			}
+
+			template <typename T>
+			auto ChunkIterTypedOps::view_any(ChunkIterImpl& self, uint32_t termIdx) {
+#if GAIA_ASSERT_ENABLED
+				self.assert_term_access(termIdx, ChunkIterTypedOps::template term_desc<T>(self).termId);
+#endif
+				using U = typename actual_type_t<T>::Type;
+
+				if constexpr (uses_ct_sparse_storage_v<T>) {
+					const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
+					auto* pWorld = const_cast<World*>(self.world());
+					return EntityTermViewGetSparse<U>{
+							self.m_pChunk->entity_view().data() + self.from(), pWorld,
+							world_typed_sparse_store_ptr<U>(*pWorld, desc.termId), desc.termId, self.size()};
+				} else {
+					const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
+					return view_any_mapped_impl<T>(self, termIdx, desc);
 				}
 			}
 
@@ -47971,48 +48123,162 @@ namespace gaia {
 				}
 			}
 
-			template <typename T>
-			auto ChunkIterTypedOps::view_any_mut(ChunkIterImpl& self) {
+			template <typename T, bool TrackWrite>
+			auto ChunkIterTypedOps::view_any_mut_impl(ChunkIterImpl& self) {
 #if GAIA_ASSERT_ENABLED
 				self.assert_term_access(ChunkIterTypedOps::template term_desc<T>(self).termId);
 #endif
 				using U = typename actual_type_t<T>::Type;
 				static_assert(!std::is_same_v<U, Entity>, "Modifying chunk entities via view_mut is forbidden");
-				if constexpr (mem::is_soa_layout_v<U>) {
-					const auto desc = ChunkIterTypedOps::template term_desc<T>(self);
-					const bool tracked = self.touch_term_desc(desc);
-					GAIA_ASSERT(tracked);
-					(void)tracked;
-					if (self.m_writeIm)
-						return self.m_pChunk->template view_mut<T>(self.from(), self.to());
-					return self.m_pChunk->template sview_mut<T>(self.from(), self.to());
-				} else if constexpr (uses_ct_sparse_storage_v<T>) {
-					const auto desc = ChunkIterTypedOps::template term_desc<T>(self);
-					if (!self.touch_term(desc.termId))
-						return EntityTermViewSetSparse<U>{};
-					auto* pWorld = const_cast<World*>(self.world());
-					return EntityTermViewSetSparse<U>{
-							self.entity_snapshot(), pWorld, world_typed_sparse_store_ptr<U>(*pWorld, desc.termId), desc.termId,
-							self.size()};
-				} else {
-					const auto desc = ChunkIterTypedOps::template term_desc<T>(self);
-					const auto id = desc.usesSparseStorage ? desc.termId : EntityBad;
+				const bool writeIm = TrackWrite ? self.m_writeIm : false;
 
-					if (id != EntityBad) {
-						if (!self.touch_term(id))
-							return self.template entity_view_set_empty<U>(self.m_writeIm);
-						return self.template entity_view_set<U>(id, self.m_writeIm);
+				if constexpr (mem::is_soa_layout_v<U>) {
+					const auto desc = self.resolved_term_desc(ChunkIterTypedOps::template term_desc<T>(self));
+					auto* pWorld = const_cast<World*>(self.world());
+					const auto srcEntity = self.resolve_fixed_term_src(desc.termId);
+					if (srcEntity != EntityBad) {
+						if constexpr (TrackWrite) {
+							if (!self.touch_term(desc.termId))
+								return self.template entity_soa_view_set_empty<U>(writeIm);
+						}
+						return SoATermViewSet<U>{nullptr, 0, nullptr, pWorld, desc.termId, 0, self.size(), writeIm, srcEntity};
 					}
 
-					if (!self.touch_term_desc(desc))
-						return self.template entity_view_set_empty<U>(self.m_writeIm);
-					const auto chunkView = self.m_writeIm ? self.m_pChunk->template view_mut<T>(self.from(), self.to())
-																								: self.m_pChunk->template sview_mut<T>(self.from(), self.to());
-					auto view = EntityTermViewSet<U>::pointer(reinterpret_cast<U*>(chunkView.data()), self.size());
+					const auto termIdx = self.find_term_idx(desc.termId);
+					if (termIdx != BadIndex && self.m_pCompIndices != nullptr) {
+						const auto mappedCompIdx = self.m_pCompIndices[termIdx];
+						if (mappedCompIdx == 0xFF) {
+							if constexpr (TrackWrite) {
+								if (!self.touch_term(desc.termId))
+									return self.template entity_soa_view_set_empty<U>(writeIm);
+							}
+							return self.template entity_soa_view_set<U>(desc.termId, writeIm);
+						}
+
+						if constexpr (TrackWrite) {
+							self.touch_comp_idx(mappedCompIdx);
+							if (self.m_writeIm)
+								self.m_pChunk->update_world_version(mappedCompIdx);
+						}
+						return SoATermViewSet<U>{
+								self.m_pChunk->comp_ptr_mut(mappedCompIdx),
+								self.m_pChunk->capacity(),
+								nullptr,
+								pWorld,
+								EntityBad,
+								self.from(),
+								self.size(),
+								writeIm};
+					}
+
+					const auto compIdx = self.m_pChunk->find_comp_idx(desc.termId);
+					if (compIdx == BadIndex) {
+						if constexpr (TrackWrite) {
+							if (!self.touch_term(desc.termId))
+								return self.template entity_soa_view_set_empty<U>(writeIm);
+						}
+						return self.template entity_soa_view_set<U>(desc.termId, writeIm);
+					}
+
+					if constexpr (TrackWrite) {
+						self.touch_comp_idx((uint8_t)compIdx);
+						if (self.m_writeIm)
+							self.m_pChunk->update_world_version((uint16_t)compIdx);
+					}
+					return SoATermViewSet<U>{
+							self.m_pChunk->comp_ptr_mut(compIdx),
+							self.m_pChunk->capacity(),
+							nullptr,
+							pWorld,
+							EntityBad,
+							self.from(),
+							self.size(),
+							writeIm};
+				} else if constexpr (uses_ct_sparse_storage_v<T>) {
+					const auto desc = ChunkIterTypedOps::template term_desc<T>(self);
+					if constexpr (TrackWrite) {
+						if (!self.touch_term(desc.termId))
+							return EntityTermViewSetSparse<U>{};
+					}
+					const auto srcEntity = self.resolve_fixed_term_src(desc.termId);
+					auto* pWorld = const_cast<World*>(self.world());
+					return EntityTermViewSetSparse<U>{
+							srcEntity != EntityBad ? nullptr : self.entity_snapshot(),
+							pWorld,
+							world_typed_sparse_store_ptr<U>(*pWorld, desc.termId),
+							desc.termId,
+							self.size(),
+							srcEntity};
+				} else {
+					const auto desc = self.resolved_term_desc(ChunkIterTypedOps::template term_desc<T>(self));
+					auto* pWorld = const_cast<World*>(self.world());
+					const auto srcEntity = self.resolve_fixed_term_src(desc.termId);
+					if (srcEntity != EntityBad) {
+						if constexpr (TrackWrite) {
+							if (!self.touch_term(desc.termId))
+								return self.template entity_view_set_empty<U>(writeIm);
+						}
+						auto* pData = writeIm ? &world_query_entity_arg_by_id<U&>(*pWorld, srcEntity, desc.termId)
+																	: &world_query_entity_arg_by_id_raw<U&>(*pWorld, srcEntity, desc.termId);
+						return EntityTermViewSet<U>::single(pData, self.size());
+					}
+
+					const auto termIdx = self.find_term_idx(desc.termId);
+					if (termIdx != BadIndex && self.m_pCompIndices != nullptr) {
+						const auto mappedCompIdx = self.m_pCompIndices[termIdx];
+						if (desc.usesSparseStorage || mappedCompIdx == 0xFF) {
+							if constexpr (TrackWrite) {
+								if (!self.touch_term(desc.termId))
+									return self.template entity_view_set_empty<U>(writeIm);
+							}
+							return self.template entity_view_set<U>(desc.termId, writeIm);
+						}
+
+						if constexpr (TrackWrite) {
+							self.touch_comp_idx(mappedCompIdx);
+							if (self.m_writeIm)
+								self.m_pChunk->update_world_version(mappedCompIdx);
+						}
+						auto* pData = reinterpret_cast<U*>(self.m_pChunk->comp_ptr_mut(mappedCompIdx, self.from()));
+						auto view = EntityTermViewSet<U>::pointer(pData, self.size());
+						if constexpr (mem::is_strided_aos_v<U>)
+							view.stride = self.m_pChunk->comp_stride(mappedCompIdx);
+						return view;
+					}
+
+					if (desc.usesSparseStorage) {
+						if constexpr (TrackWrite) {
+							if (!self.touch_term(desc.termId))
+								return self.template entity_view_set_empty<U>(writeIm);
+						}
+						return self.template entity_view_set<U>(desc.termId, writeIm);
+					}
+
+					const auto compIdx = self.m_pChunk->find_comp_idx(desc.termId);
+					if (compIdx == BadIndex) {
+						if constexpr (TrackWrite) {
+							if (!self.touch_term(desc.termId))
+								return self.template entity_view_set_empty<U>(writeIm);
+						}
+						return self.template entity_view_set<U>(desc.termId, writeIm);
+					}
+
+					if constexpr (TrackWrite) {
+						self.touch_comp_idx((uint8_t)compIdx);
+						if (self.m_writeIm)
+							self.m_pChunk->update_world_version((uint16_t)compIdx);
+					}
+					auto* pData = reinterpret_cast<U*>(self.m_pChunk->comp_ptr_mut(compIdx, self.from()));
+					auto view = EntityTermViewSet<U>::pointer(pData, self.size());
 					if constexpr (mem::is_strided_aos_v<U>)
-						view.stride = (uint16_t)chunkView.stride();
+						view.stride = self.m_pChunk->comp_stride((uint8_t)compIdx);
 					return view;
 				}
+			}
+
+			template <typename T>
+			auto ChunkIterTypedOps::view_any_mut(ChunkIterImpl& self) {
+				return view_any_mut_impl<T, true>(self);
 			}
 
 			template <typename T>
@@ -48132,32 +48398,7 @@ namespace gaia {
 
 			template <typename T>
 			auto ChunkIterTypedOps::sview_any_mut(ChunkIterImpl& self) {
-#if GAIA_ASSERT_ENABLED
-				self.assert_term_access(ChunkIterTypedOps::template term_desc<T>(self).termId);
-#endif
-				using U = typename actual_type_t<T>::Type;
-				static_assert(!std::is_same_v<U, Entity>, "Modifying chunk entities via sview_mut is forbidden");
-				if constexpr (mem::is_soa_layout_v<U>)
-					return self.m_pChunk->template sview_mut<T>(self.from(), self.to());
-				else if constexpr (uses_ct_sparse_storage_v<T>) {
-					const auto desc = ChunkIterTypedOps::template term_desc<T>(self);
-					auto* pWorld = const_cast<World*>(self.world());
-					return EntityTermViewSetSparse<U>{
-							self.entity_snapshot(), pWorld, world_typed_sparse_store_ptr<U>(*pWorld, desc.termId), desc.termId,
-							self.size()};
-				} else {
-					const auto desc = ChunkIterTypedOps::template term_desc<T>(self);
-					const auto id = desc.usesSparseStorage ? desc.termId : EntityBad;
-
-					if (id != EntityBad)
-						return self.template entity_view_set<U>(id, false);
-
-					const auto chunkView = self.m_pChunk->template sview_mut<T>(self.from(), self.to());
-					auto view = EntityTermViewSet<U>::pointer(reinterpret_cast<U*>(chunkView.data()), self.size());
-					if constexpr (mem::is_strided_aos_v<U>)
-						view.stride = (uint16_t)chunkView.stride();
-					return view;
-				}
+				return view_any_mut_impl<T, false>(self);
 			}
 
 			template <typename T>
@@ -53947,7 +54188,20 @@ namespace gaia {
 					}
 
 					const auto& ctxData = m_plan.ctx.data;
-					const auto compIdx = comp_idx<MAX_ITEMS_IN_QUERY>(ctxData.terms.data(), id, EntityBad);
+					uint32_t compIdx = BadIndex;
+					GAIA_FOR(ctxData.idsCnt) {
+						const auto& term = ctxData.terms[i];
+						if (term.id != id)
+							continue;
+						if (term.src == EntityBad) {
+							compIdx = i;
+							break;
+						}
+						if (compIdx == BadIndex && term.entTrav == EntityBad && !is_variable(term.src))
+							compIdx = i;
+					}
+					if (compIdx == BadIndex)
+						return false;
 
 					if (op != ctxData.terms[compIdx].op)
 						return false;
@@ -60423,8 +60677,13 @@ namespace gaia {
 					auto& world = *it.world();
 					GAIA_EACH(terms) {
 						const auto term = terms[i];
+						const auto srcEntity = it.resolve_fixed_term_src(term);
+						if (srcEntity != EntityBad) {
+							world_finish_write(world, term, srcEntity);
+							continue;
+						}
 						if (!world_component_uses_sparse_storage(world, term)) {
-							const auto compIdx = core::get_index(it.chunk()->ids_view(), term);
+							const auto compIdx = it.chunk()->find_comp_idx(term);
 							if (compIdx != BadIndex) {
 								const_cast<Chunk*>(it.chunk())->finish_write(compIdx, it.row_begin(), it.row_end());
 								continue;
@@ -60777,6 +61036,8 @@ namespace gaia {
 					//! Empty for cached ranges, whose pinned query already owns field mappings.
 					cnt::darray<QueryJobFieldMapping> fieldMappings;
 					cnt::darray<QueryJobArgData> argData;
+					//! Compiled query access metadata used to resolve fixed-source terms on workers.
+					const QueryCtx::Data* pQueryAccess = nullptr;
 
 					GAIA_USE_SMALLBLOCK(QueryJobCtx)
 				};
@@ -60799,6 +61060,7 @@ namespace gaia {
 					auto func = ctx.func;
 					Iter it;
 					it.init_query_state(ctx.pWorld, iter_mode_constraints<TMode>(), false);
+					it.set_query_access(ctx.pQueryAccess);
 
 					const Archetype* pLastArchetype = nullptr;
 					const uint8_t* pLastIndices = nullptr;
@@ -60879,7 +61141,8 @@ namespace gaia {
 					auto* pWorld = m_storage.world();
 					lock(*pWorld);
 
-					auto* pCtx = new QueryJobCtx<Func, TMode>{this, pWorld, {}, GAIA_MOV(func), {}, {}, {}};
+					auto* pCtx =
+							new QueryJobCtx<Func, TMode>{this, pWorld, {}, GAIA_MOV(func), {}, {}, {}, &queryInfo.ctx().data};
 					pCtx->batches.resize(m_batches.size());
 
 					// Materialize field mappings on the coordinator, never through fetch() on a worker.
@@ -62027,7 +62290,7 @@ namespace gaia {
 					void (*runDirectFastChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&) = nullptr;
 					void (*runDirectChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&) = nullptr;
 					void (*runMappedChunk)(QueryImpl&, const QueryInfo&, Iter&, void*, const TypedQueryExecState&) = nullptr;
-					void (*invokeInherited)(World&, Entity, const Entity*, void*) = nullptr;
+					void (*invokeInherited)(World&, Entity, const TypedQueryExecState&, void*) = nullptr;
 					bool needsInheritedArgIds = false;
 				};
 
@@ -62161,9 +62424,7 @@ namespace gaia {
 
 					Iter it;
 					it.init_query_state(queryInfo.world(), constraints, false);
-#if GAIA_ASSERT_ENABLED
 					it.set_query_access(&queryInfo.ctx().data);
-#endif
 
 					//! Direct dense plans already encode expensive process gates. When no cached archetype can require
 					//! prefab filtering and no depth-order barrier cache can prune, only deletion state remains dynamic.
@@ -62264,17 +62525,13 @@ namespace gaia {
 					void* pFunc;
 					void* pCtx;
 					void (*invoke)(void*, Iter&);
-#if GAIA_ASSERT_ENABLED
-					//! Access metadata used only to validate callback payload requests.
+					//! Access metadata used to validate payload requests and resolve fixed-source terms.
 					const QueryCtx::Data* pQueryAccess = nullptr;
-#endif
 
 					void operator()(Iter& it) const {
 						GAIA_PROF_SCOPE(query_func);
 						it.ctx(pCtx);
-#if GAIA_ASSERT_ENABLED
 						it.set_query_access(pQueryAccess);
-#endif
 						invoke(pFunc, it);
 					}
 				};
@@ -62302,6 +62559,7 @@ namespace gaia {
 					void operator()(Iter& it) const {
 						GAIA_PROF_SCOPE(query_func);
 						it.ctx(pSelf->ctx());
+						it.set_query_access(&pQueryInfo->ctx().data);
 						runChunk(*pSelf, *pQueryInfo, it, pFunc, *pState);
 					}
 				};
@@ -62345,9 +62603,7 @@ namespace gaia {
 						QueryInfo& queryInfo, const QueryPlan& plan, QueryExecType execType, void* pFunc,
 						void (*invoke)(void*, Iter&), Constraints constraints) {
 					RuntimeIterCallback cb{pFunc, m_ctx, invoke};
-#if GAIA_ASSERT_ENABLED
 					cb.pQueryAccess = &queryInfo.ctx().data;
-#endif
 
 					if (plan.mode == QueryPlanMode::EntitySeed) {
 						each_direct_iter_inter(queryInfo, constraints, cb);
@@ -63224,9 +63480,7 @@ namespace gaia {
 						const auto& chunks = pArchetype->chunks();
 						Iter it;
 						it.init_query_state(queryInfo.world(), constraints, false);
-#if GAIA_ASSERT_ENABLED
 						it.set_query_access(&queryInfo.ctx().data);
-#endif
 						it.set_archetype(pArchetype);
 
 						if (!hasEntityFilters) {
@@ -63517,9 +63771,7 @@ namespace gaia {
 						const auto& chunks = pArchetype->chunks();
 						Iter it;
 						it.init_query_state(queryInfo.world(), constraints, false);
-#if GAIA_ASSERT_ENABLED
 						it.set_query_access(&queryInfo.ctx().data);
-#endif
 						it.set_archetype(pArchetype);
 
 						if (!hasEntityFilters) {
@@ -63579,9 +63831,7 @@ namespace gaia {
 					GAIA_ASSERT(ec.pArchetype != nullptr);
 					GAIA_ASSERT(ec.pChunk != nullptr);
 					GAIA_ASSERT(ec.row < ec.pChunk->size());
-#if GAIA_ASSERT_ENABLED
 					it.set_query_access(&queryInfo.ctx().data);
-#endif
 
 					if (ec.pArchetype != pLastArchetype) {
 						GAIA_FOR(ChunkHeader::MAX_COMPONENTS) {
@@ -63645,6 +63895,7 @@ namespace gaia {
 					auto& world = *queryInfo.world();
 					Iter it;
 					it.init_query_state(&world, constraints, false);
+					it.set_query_access(&queryInfo.ctx().data);
 					const Archetype* pLastArchetype = nullptr;
 					uint8_t indices[ChunkHeader::MAX_COMPONENTS];
 					Entity termIds[ChunkHeader::MAX_COMPONENTS];
@@ -63760,6 +64011,7 @@ namespace gaia {
 					auto& walkData = ensure_each_walk_data();
 					Iter it;
 					it.init_query_state(&world, constraints, false);
+					it.set_query_access(&queryInfo.ctx().data);
 					if (!walkData.cachedRuns.empty()) {
 						each_chunk_runs_iter(queryInfo, walkData.cachedRuns, constraints, func);
 						return;
@@ -63855,15 +64107,12 @@ namespace gaia {
 				//! \param constraints Constraints applied while selecting direct entities and constructing iterator views.
 				//! \param pFunc Opaque storage for the typed callback object.
 				//! \param state Prepared typed-argument bindings and write metadata.
-				//! \param runDirectChunk Executes \p pFunc for a prepared direct chunk or entity iterator.
-				//! \param needsInheritedArgIds Whether inherited arguments require per-entity id resolution.
-				//! \param invokeInherited Executes \p pFunc with inherited argument ids resolved for one entity.
+				//! \param ops Erased direct, mapped, and inherited execution dispatchers.
 				//! \note Writable execution snapshots seed entities before invoking callbacks so structural changes cannot
 				//! invalidate traversal.
 				void each_direct_inter(
 						QueryInfo& queryInfo, Constraints constraints, void* pFunc, const TypedQueryExecState& state,
-						void (*runDirectChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&), bool needsInheritedArgIds,
-						void (*invokeInherited)(World&, Entity, const Entity*, void*));
+						const TypedQueryErasedOps& ops);
 
 				//! \cond INTERNAL
 				template <bool UseFilters, typename ContainerOut>
@@ -64929,9 +65178,7 @@ namespace gaia {
 							[&](Iter& it) {
 								GAIA_PROF_SCOPE(query_func_a);
 								it.ctx(m_ctx);
-#if GAIA_ASSERT_ENABLED
 								it.set_query_access(&queryInfo.ctx().data);
-#endif
 								func(it);
 							},
 							constraints);
@@ -65816,7 +66063,9 @@ namespace gaia {
 		struct TypedQueryExecState {
 			uint32_t argCount = 0;
 			Entity argIds[MAX_ITEMS_IN_QUERY]{};
+			Entity srcEntities[MAX_ITEMS_IN_QUERY]{};
 			bool writeFlags[MAX_ITEMS_IN_QUERY]{};
+			bool sparseFlags[MAX_ITEMS_IN_QUERY]{};
 			void* sparseStores[MAX_ITEMS_IN_QUERY]{};
 			uint32_t firstWriteArg = MAX_ITEMS_IN_QUERY;
 			bool hasWriteArgs = false;
@@ -65824,6 +66073,8 @@ namespace gaia {
 			bool canUseDirectChunkEval = false;
 			bool canUseSparseChunkEval = false;
 			bool hasInheritedTerms = false;
+			bool hasFixedSrcTerms = false;
+			bool hasSparseArgs = false;
 		};
 
 		struct TypedQueryArgMeta {
@@ -65843,8 +66094,10 @@ namespace gaia {
 				return TypedQueryArgMeta{EntityBad, isWrite, true, false, false};
 			else {
 				using FT = typename component_type_t<Arg>::TypeFull;
+				const auto termId = world_query_arg_id<Arg>(world);
 				return TypedQueryArgMeta{
-						world_query_arg_id<Arg>(world), isWrite, false, is_pair<FT>::value, uses_ct_sparse_storage_v<Arg>};
+						termId, isWrite, false, is_pair<FT>::value,
+						uses_ct_sparse_storage_v<Arg> || world_component_uses_sparse_storage(world, termId)};
 			}
 		}
 
@@ -65865,7 +66118,7 @@ namespace gaia {
 				TypedQueryExecState& state, World& world, core::func_type_list<T...>, std::index_sequence<I...>) {
 			(([&]() {
 				 using U = typename actual_type_t<T>::Type;
-				 if constexpr (uses_ct_sparse_storage_v<T>)
+				 if constexpr (uses_ct_sparse_storage_v<T> && !std::is_empty_v<U>)
 					 state.sparseStores[I] = world_typed_sparse_store_ptr<U>(world, state.argIds[I]);
 			 }()),
 			 ...);
@@ -65889,23 +66142,29 @@ namespace gaia {
 
 		template <typename... T, typename Func, size_t... I>
 		inline void invoke_typed_query_args_by_id(
-				World& world, [[maybe_unused]] Entity entity, [[maybe_unused]] const Entity* pArgIds, Func& func,
+				World& world, [[maybe_unused]] Entity entity, [[maybe_unused]] const TypedQueryExecState& state, Func& func,
 				std::index_sequence<I...>) {
 			func(([&]() -> decltype(auto) {
 				using Arg = std::remove_cv_t<std::remove_reference_t<T>>;
 				if constexpr (std::is_same_v<Arg, Entity>)
 					return entity;
-				else if constexpr (std::is_lvalue_reference_v<T> && !std::is_const_v<std::remove_reference_t<T>>)
-					return world_query_entity_arg_by_id_raw<T>(world, entity, pArgIds[I]);
-				else
-					return world_query_entity_arg_by_id<T>(world, entity, pArgIds[I]);
+				else {
+					auto target = entity;
+					if GAIA_UNLIKELY (state.hasFixedSrcTerms && state.srcEntities[I] != EntityBad)
+						target = state.srcEntities[I];
+					if constexpr (std::is_lvalue_reference_v<T> && !std::is_const_v<std::remove_reference_t<T>>)
+						return world_query_entity_arg_by_id_raw<T>(world, target, state.argIds[I]);
+					else
+						return world_query_entity_arg_by_id<T>(world, target, state.argIds[I]);
+				}
 			}())...);
 		}
 
 		template <typename Func, typename... T>
-		inline void invoke_typed_query_args_by_id_erased(World& world, Entity entity, const Entity* pArgIds, void* pFunc) {
+		inline void
+		invoke_typed_query_args_by_id_erased(World& world, Entity entity, const TypedQueryExecState& state, void* pFunc) {
 			auto& func = *static_cast<Func*>(pFunc);
-			invoke_typed_query_args_by_id<T...>(world, entity, pArgIds, func, std::index_sequence_for<T...>{});
+			invoke_typed_query_args_by_id<T...>(world, entity, state, func, std::index_sequence_for<T...>{});
 		}
 
 		template <typename Func, typename... T>
@@ -65918,23 +66177,27 @@ namespace gaia {
 				return;
 
 			Entity seenTerms[ChunkHeader::MAX_COMPONENTS]{};
+			Entity seenTargets[ChunkHeader::MAX_COMPONENTS]{};
 			uint32_t seenCnt = 0;
-			const auto finish_term = [&](Entity term, bool sparseStoreBound) {
+			const auto finish_term = [&](Entity term, Entity target, bool sparseStoreBound) {
 				GAIA_FOR(seenCnt) {
-					if (seenTerms[i] == term)
+					if (seenTerms[i] == term && seenTargets[i] == target)
 						return;
 				}
 
-				seenTerms[seenCnt++] = term;
+				seenTerms[seenCnt] = term;
+				seenTargets[seenCnt++] = target;
 				if (sparseStoreBound)
-					world_notify_on_set_entity(world, term, entity);
+					world_notify_on_set_entity(world, term, target);
 				else
-					world_finish_write(world, term, entity);
+					world_finish_write(world, term, target);
 			};
 
 			for (uint32_t i = state.firstWriteArg; i < state.argCount; ++i) {
-				if (state.writeFlags[i] && state.argIds[i] != EntityBad)
-					finish_term(state.argIds[i], state.sparseStores[i] != nullptr);
+				if (state.writeFlags[i] && state.argIds[i] != EntityBad) {
+					const auto target = state.srcEntities[i] != EntityBad ? state.srcEntities[i] : entity;
+					finish_term(state.argIds[i], target, target == entity && state.sparseStores[i] != nullptr);
+				}
 			}
 		}
 		//! \endcond
@@ -65957,20 +66220,29 @@ namespace gaia {
 #endif
 					state.argIds[i] = pMetas[i].termId;
 					state.writeFlags[i] = pMetas[i].isWrite;
+					state.sparseFlags[i] = pMetas[i].usesSparseStorage;
+					if (!pMetas[i].isEntity) {
+						state.srcEntities[i] = ChunkIterImpl::resolve_fixed_term_src(queryInfo.ctx().data, pMetas[i].termId);
+						if (state.srcEntities[i] != EntityBad)
+							state.hasFixedSrcTerms = true;
+					}
 					if (pMetas[i].isWrite) {
 						state.hasWriteArgs = true;
 						if (state.firstWriteArg == MAX_ITEMS_IN_QUERY)
 							state.firstWriteArg = (uint32_t)i;
 					}
-					state.needsInheritedArgIds = state.needsInheritedArgIds || !pMetas[i].isEntity;
+					state.needsInheritedArgIds =
+							state.needsInheritedArgIds || (!pMetas[i].isEntity && state.srcEntities[i] == EntityBad);
 					hasSparseArgs = hasSparseArgs || pMetas[i].usesSparseStorage;
 					directChunkDescs[i] = {pMetas[i].termId, pMetas[i].isEntity, pMetas[i].isPair, pMetas[i].usesSparseStorage};
 				}
 
-				state.canUseDirectChunkEval =
-						QueryImpl::can_use_direct_chunk_term_eval_descs(world, queryInfo, directChunkDescs, argCount);
-				state.canUseSparseChunkEval = hasSparseArgs && QueryImpl::can_use_sparse_chunk_term_eval_descs(
-																													 world, queryInfo, directChunkDescs, argCount);
+				state.hasSparseArgs = hasSparseArgs;
+				state.canUseDirectChunkEval = !state.hasFixedSrcTerms && QueryImpl::can_use_direct_chunk_term_eval_descs(
+																																		 world, queryInfo, directChunkDescs, argCount);
+				state.canUseSparseChunkEval =
+						!state.hasFixedSrcTerms && hasSparseArgs &&
+						QueryImpl::can_use_sparse_chunk_term_eval_descs(world, queryInfo, directChunkDescs, argCount);
 				if (state.needsInheritedArgIds)
 					state.hasInheritedTerms = queryInfo.has_potential_inherited_id_terms();
 				return state;
@@ -66250,9 +66522,7 @@ namespace gaia {
 					std::span<const BfsChunkRun> runs, const TypedQueryExecState& state) {
 				Iter it;
 				it.init_query_state(&world, constraints, false);
-#if GAIA_ASSERT_ENABLED
 				it.set_query_access(&queryInfo.ctx().data);
-#endif
 				const Archetype* pLastArchetype = nullptr;
 				uint8_t indices[ChunkHeader::MAX_COMPONENTS];
 				Entity termIds[ChunkHeader::MAX_COMPONENTS];
@@ -66286,9 +66556,7 @@ namespace gaia {
 				auto& walkData = ensure_each_walk_data();
 				Iter it;
 				it.init_query_state(&world, constraints, false);
-#if GAIA_ASSERT_ENABLED
 				it.set_query_access(&queryInfo.ctx().data);
-#endif
 				if (!walkData.cachedRuns.empty()) {
 					const auto& runs = walkData.cachedRuns;
 					const Archetype* pLastArchetype = nullptr;
@@ -66315,15 +66583,64 @@ namespace gaia {
 				}
 			}
 
+			inline void finish_fixed_src_writes(World& world, const TypedQueryExecState& state, bool* pNonSrcWriteFlags) {
+				Entity finishedTerms[MAX_ITEMS_IN_QUERY]{};
+				Entity finishedTargets[MAX_ITEMS_IN_QUERY]{};
+				uint32_t finishedCnt = 0;
+
+				GAIA_FOR(state.argCount) {
+					pNonSrcWriteFlags[i] = false;
+					if (!state.writeFlags[i] || state.argIds[i] == EntityBad)
+						continue;
+
+					const auto srcEntity = state.srcEntities[i];
+					if (srcEntity == EntityBad) {
+						pNonSrcWriteFlags[i] = true;
+						continue;
+					}
+
+					bool seen = false;
+					GAIA_FOR_(finishedCnt, j) {
+						if (finishedTerms[j] == state.argIds[i] && finishedTargets[j] == srcEntity) {
+							seen = true;
+							break;
+						}
+					}
+					if (!seen) {
+						finishedTerms[finishedCnt] = state.argIds[i];
+						finishedTargets[finishedCnt++] = srcEntity;
+						world_finish_write(world, state.argIds[i], srcEntity);
+					}
+				}
+			}
+
 			inline void finish_typed_iter_state(QueryImpl& query, Iter& it, const TypedQueryExecState& state) {
-				query.finish_typed_iter_writes_runtime(it, state.argIds, state.writeFlags, state.argCount, state.firstWriteArg);
+				if (!state.hasFixedSrcTerms) {
+					query.finish_typed_iter_writes_runtime(
+							it, state.argIds, state.writeFlags, state.argCount, state.firstWriteArg);
+				} else if (state.hasWriteArgs) {
+					bool nonSrcWrites[MAX_ITEMS_IN_QUERY]{};
+					finish_fixed_src_writes(*it.world(), state, nonSrcWrites);
+					query.finish_typed_iter_writes_runtime(it, state.argIds, nonSrcWrites, state.argCount, state.firstWriteArg);
+				}
 				it.clear_touched_writes();
 			}
 
 			inline void finish_typed_chunk_state(
 					World& world, Chunk* pChunk, uint16_t from, uint16_t to, const TypedQueryExecState& state) {
+				if (!state.hasFixedSrcTerms) {
+					QueryImpl::finish_typed_chunk_writes_runtime(
+							world, pChunk, from, to, state.argIds, state.writeFlags, state.argCount, state.firstWriteArg,
+							state.sparseStores);
+					return;
+				}
+				if (!state.hasWriteArgs)
+					return;
+
+				bool nonSrcWrites[MAX_ITEMS_IN_QUERY]{};
+				finish_fixed_src_writes(world, state, nonSrcWrites);
 				QueryImpl::finish_typed_chunk_writes_runtime(
-						world, pChunk, from, to, state.argIds, state.writeFlags, state.argCount, state.firstWriteArg,
+						world, pChunk, from, to, state.argIds, nonSrcWrites, state.argCount, state.firstWriteArg,
 						state.sparseStores);
 			}
 
@@ -66464,11 +66781,10 @@ namespace gaia {
 					return;
 				}
 
-				const auto dataView = it.template view<ContainerItemType>();
+				const auto dataView = it.template view_auto_any<ContainerItemType>();
 				if (!hasEntityFilters) {
 					GAIA_FOR(cnt) {
-						const auto idx = it.template acc_index<ContainerItemType>(i);
-						auto tmp = dataView[idx];
+						auto tmp = dataView[i];
 						outArray.push_back(tmp);
 					}
 					return;
@@ -66478,8 +66794,7 @@ namespace gaia {
 				GAIA_FOR(cnt) {
 					if (!QueryImpl::match_entity_filters(*queryInfo.world(), entities[i], queryInfo))
 						continue;
-					const auto idx = it.template acc_index<ContainerItemType>(i);
-					auto tmp = dataView[idx];
+					auto tmp = dataView[i];
 					outArray.push_back(tmp);
 				}
 			}
@@ -66566,8 +66881,11 @@ namespace gaia {
 					auto compIdx = uint8_t(0xFF);
 					if (it.comp_indices() != nullptr && fieldIdx < ChunkHeader::MAX_COMPONENTS)
 						compIdx = it.comp_indices()[fieldIdx];
-					else if (!usesSparseStorage)
-						compIdx = (uint8_t)pChunk->comp_idx_any(term);
+					else if (!usesSparseStorage) {
+						const auto foundIdx = pChunk->find_comp_idx(term);
+						if (foundIdx != BadIndex)
+							compIdx = (uint8_t)foundIdx;
+					}
 
 					if (compIdx != 0xFF && !usesSparseStorage) {
 						pChunk->finish_write(compIdx, it.row_begin(), it.row_end());
@@ -66831,21 +67149,24 @@ namespace gaia {
 				using UOriginal = typename actual_type_t<T>::TypeOriginal;
 				if constexpr (std::is_same_v<U, Entity>)
 					return entity;
-				else if constexpr (uses_ct_sparse_storage_v<T>) {
-					if constexpr (core::is_mut_v<UOriginal>) {
-						if (auto* pValue = world_typed_sparse_store_try_mut<U>(state.sparseStores[argIdx], entity);
-								pValue != nullptr)
-							return *pValue;
-					} else {
-						if (const auto* pValue = world_typed_sparse_store_try_get<U>(state.sparseStores[argIdx], entity);
-								pValue != nullptr)
-							return *pValue;
+				else {
+					const auto target = state.srcEntities[argIdx] != EntityBad ? state.srcEntities[argIdx] : entity;
+					if constexpr (uses_ct_sparse_storage_v<T>) {
+						if constexpr (core::is_mut_v<UOriginal>) {
+							if (auto* pValue = world_typed_sparse_store_try_mut<U>(state.sparseStores[argIdx], target);
+									pValue != nullptr)
+								return *pValue;
+						} else {
+							if (const auto* pValue = world_typed_sparse_store_try_get<U>(state.sparseStores[argIdx], target);
+									pValue != nullptr)
+								return *pValue;
+						}
 					}
+					if constexpr (core::is_mut_v<UOriginal>)
+						return world_query_entity_arg_by_id_raw<T>(world, target, state.argIds[argIdx]);
+					else
+						return world_query_entity_arg_by_id<T>(world, target, state.argIds[argIdx]);
 				}
-				if constexpr (core::is_mut_v<UOriginal>)
-					return world_query_entity_arg_by_id_raw<T>(world, entity, state.argIds[argIdx]);
-				else
-					return world_query_entity_arg_by_id<T>(world, entity, state.argIds[argIdx]);
 			}
 
 			template <typename Func, typename... T, size_t... I>
@@ -67208,9 +67529,7 @@ namespace gaia {
 				lock(*m_storage.world());
 				Iter it;
 				it.init_query_state(queryInfo.world(), Constraints::EnabledOnly, false);
-#if GAIA_ASSERT_ENABLED
 				it.set_query_access(&queryInfo.ctx().data);
-#endif
 				const Archetype* pLastArchetype = nullptr;
 				for (uint32_t i = plan.idxFrom; i < plan.idxTo; ++i) {
 					const auto* pArchetype = cacheView[i];
@@ -67261,9 +67580,7 @@ namespace gaia {
 				lock(*m_storage.world());
 				Iter it;
 				it.init_query_state(queryInfo.world(), Constraints::EnabledOnly, false);
-#if GAIA_ASSERT_ENABLED
 				it.set_query_access(&queryInfo.ctx().data);
-#endif
 				const Archetype* pLastArchetype = nullptr;
 
 				for (uint32_t i = plan.idxFrom; i < plan.idxTo; ++i) {
@@ -67315,9 +67632,7 @@ namespace gaia {
 
 				if (plan.mode == QueryPlanMode::EntitySeed) {
 					GAIA_PROF_SCOPE(query_func);
-					each_direct_inter(
-							queryInfo, Constraints::EnabledOnly, pFunc, state, ops.runDirectChunk, ops.needsInheritedArgIds,
-							ops.invokeInherited);
+					each_direct_inter(queryInfo, Constraints::EnabledOnly, pFunc, state, ops);
 					return;
 				}
 
@@ -67549,9 +67864,10 @@ namespace gaia {
 				QueryImpl::QueryJobArgData out{};
 				using U = typename actual_type_t<T>::Type;
 				if constexpr (!std::is_same_v<U, Entity>) {
-					auto owner = entity;
+					const bool isFixedSrc = state.srcEntities[index] != EntityBad;
+					auto owner = isFixedSrc ? state.srcEntities[index] : entity;
 					if (!world.has_direct(owner, state.argIds[index])) {
-						const auto inherited = detail::world_inherited_id_owner(world, entity, state.argIds[index]);
+						const auto inherited = detail::world_inherited_id_owner(world, owner, state.argIds[index]);
 						if (inherited != EntityBad)
 							owner = inherited;
 					}
@@ -67561,8 +67877,11 @@ namespace gaia {
 					out.row = ec.row;
 					if constexpr (uses_ct_sparse_storage_v<T>)
 						out.sparseData = world_typed_sparse_store_try_get<U>(state.sparseStores[index], owner);
-					else
-						out.rowRelative = owner == entity;
+					else if (state.sparseFlags[index]) {
+						if constexpr (!std::is_empty_v<U> && !mem::is_soa_layout_v<U>)
+							out.sparseData = &world_query_entity_arg_by_id_raw<const U&>(world, owner, state.argIds[index]);
+					} else
+						out.rowRelative = !isFixedSrc && owner == entity;
 				}
 
 				return out;
@@ -67587,7 +67906,7 @@ namespace gaia {
 				const auto entities = batch.pChunk->entity_view();
 				(([&]() {
 					 out[start + I] = prepare_job_typed_arg<T>(world, entities[batch.from], state, I);
-					 if constexpr (uses_ct_sparse_storage_v<T>) {
+					 if (state.srcEntities[I] == EntityBad && (uses_ct_sparse_storage_v<T> || state.sparseFlags[I])) {
 						 const bool perRow =
 								 world.has(state.argIds[I], DontFragment) || world.has_direct(entities[batch.from], state.argIds[I]);
 						 if (perRow && batch.to - batch.from > 1) {
@@ -67609,6 +67928,9 @@ namespace gaia {
 			template <typename Batch>
 			GAIA_NODISCARD inline bool batches_have_all_typed_args_direct(
 					const World& world, const TypedQueryExecState& state, std::span<const Batch> batches) {
+				if (state.hasFixedSrcTerms)
+					return false;
+
 				for (uint32_t i = 0; i < state.argCount; ++i) {
 					const auto argId = state.argIds[i];
 					if (argId == EntityBad)
@@ -67654,6 +67976,16 @@ namespace gaia {
 						return *static_cast<U*>(const_cast<void*>(arg.sparseData));
 					else
 						return *static_cast<const U*>(arg.sparseData);
+				} else if constexpr (!mem::is_soa_layout_v<U>) {
+					if (arg.sparseData != nullptr) {
+						if constexpr (core::is_mut_v<Original>)
+							return *static_cast<U*>(const_cast<void*>(arg.sparseData));
+						else
+							return *static_cast<const U*>(arg.sparseData);
+					}
+					const auto row = (uint16_t)(arg.row + (arg.rowRelative ? rowOffset : 0));
+					auto view = arg.chunk->template sview_auto<T>(row, (uint16_t)(row + 1));
+					return typed_direct_chunk_arg_at<T>(view, 0, row);
 				} else {
 					const auto row = (uint16_t)(arg.row + (arg.rowRelative ? rowOffset : 0));
 					auto view = arg.chunk->template sview_auto<T>(row, (uint16_t)(row + 1));
@@ -67778,13 +68110,15 @@ namespace gaia {
 							for (uint32_t row = batch.from; row < batch.to; ++row) {
 								const auto entity = batch.pChunk->entity_view()[row];
 								for (uint32_t i = 0; i < typedState->argCount; ++i) {
-									if (typedState->writeFlags[i] &&
-											!world_has_entity_term_direct(*m_storage.world(), entity, typedState->argIds[i])) {
-
-										m_batches.clear();
-										if (status != nullptr)
-											*status = QueryJobStatus::MissingOverride;
-										return {};
+									if (typedState->writeFlags[i]) {
+										const Entity ownerCheck =
+												typedState->srcEntities[i] != EntityBad ? typedState->srcEntities[i] : entity;
+										if (!world_has_entity_term_direct(*m_storage.world(), ownerCheck, typedState->argIds[i])) {
+											m_batches.clear();
+											if (status != nullptr)
+												*status = QueryJobStatus::MissingOverride;
+											return {};
+										}
 									}
 								}
 							}
@@ -67825,11 +68159,7 @@ namespace gaia {
 					return addPrepared(
 							[func = GAIA_MOV(func), pInfo = &queryInfo, ctx = m_ctx](Iter& it, const QueryJobArgData*) mutable {
 								it.ctx(ctx);
-#if GAIA_ASSERT_ENABLED
 								it.set_query_access(&pInfo->ctx().data);
-#else
-								(void)pInfo;
-#endif
 								func(it);
 							});
 				} else {
@@ -67841,25 +68171,26 @@ namespace gaia {
 					const auto argCount = init_typed_query_arg_metas(metas, *m_storage.world(), InputArgs{});
 					auto state = build_typed_query_exec_state(*m_storage.world(), queryInfo, metas, argCount);
 
-					if constexpr (typed_query_arg_list_uses_sparse_storage_v<InputArgs>)
+					if (state.hasSparseArgs)
 						bind_typed_sparse_stores(state, *m_storage.world(), InputArgs{});
 
+					const bool needsPreparedArgs = state.hasInheritedTerms || state.hasFixedSrcTerms || state.hasSparseArgs;
 					return addPrepared(
 							[func = GAIA_MOV(func), pInfo = &queryInfo, ctx = m_ctx, state](Iter& it, const QueryJobArgData* args) mutable {
 								it.ctx(ctx);
-#if GAIA_ASSERT_ENABLED
 								it.set_query_access(&pInfo->ctx().data);
-#else
-								(void)pInfo;
-#endif
 								if (args != nullptr) {
 									run_job_typed_args(it, func, args, InputArgs{});
 									finish_typed_chunk_state(*it.world(), const_cast<Chunk*>(it.chunk()), it.row_begin(), it.row_end(), state);
 								} else run_prepared_typed_chunk(it, func, state, InputArgs{});
 							},
-							&state, state.hasInheritedTerms ? +[](World& world, const ChunkBatch& batch, const TypedQueryExecState& bound, cnt::darray<QueryJobArgData>& out) {
-								prepare_job_typed_args(world, batch, bound, out, InputArgs{});
-							} : nullptr);
+							&state,
+							needsPreparedArgs
+									? +[](World& world, const ChunkBatch& batch, const TypedQueryExecState& bound,
+												cnt::darray<QueryJobArgData>& out) {
+											prepare_job_typed_args(world, batch, bound, out, InputArgs{});
+										}
+									: nullptr);
 				}
 			}
 
@@ -67884,6 +68215,7 @@ namespace gaia {
 					void (*runMappedChunk)(QueryImpl&, const QueryInfo&, Iter&, void*, const TypedQueryExecState&)) {
 				auto& queryInfo = fetch();
 				it.ctx(m_ctx);
+				it.set_query_access(&queryInfo.ctx().data);
 				if (state.canUseDirectChunkEval) {
 					runDirectFastChunk(*this, it, pFunc, state);
 					finish_typed_chunk_state(*it.world(), const_cast<Chunk*>(it.chunk()), it.row_begin(), it.row_end(), state);
@@ -67893,8 +68225,7 @@ namespace gaia {
 
 			inline void QueryImpl::each_direct_inter(
 					QueryInfo& queryInfo, Constraints constraints, void* pFunc, const TypedQueryExecState& state,
-					void (*runDirectChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&), bool needsInheritedArgIds,
-					void (*invokeInherited)(World&, Entity, const Entity*, void*)) {
+					const TypedQueryErasedOps& ops) {
 				auto& world = *queryInfo.world();
 				const auto plan = direct_entity_seed_plan(world, queryInfo);
 				const bool hasWriteTerms = queryInfo.ctx().data.readWriteMask != 0;
@@ -67906,12 +68237,15 @@ namespace gaia {
 					it.set_constraints(constraints);
 					init_direct_entity_iter(queryInfo, world, entity, it, indices, termIds);
 					it.ctx(m_ctx);
-					runDirectChunk(*this, it, pFunc, state);
+					if (state.canUseDirectChunkEval)
+						ops.runDirectChunk(*this, it, pFunc, state);
+					else
+						ops.runMappedChunk(*this, queryInfo, it, pFunc, state);
 				};
 
 				auto exec_entity = [&](Entity entity) {
-					if (needsInheritedArgIds && state.hasInheritedTerms) {
-						invokeInherited(world, entity, state.argIds, pFunc);
+					if (ops.needsInheritedArgIds && state.hasInheritedTerms) {
+						ops.invokeInherited(world, entity, state, pFunc);
 						finish_typed_query_args_by_id(world, entity, state);
 						return;
 					}
@@ -67931,9 +68265,7 @@ namespace gaia {
 							if (state.canUseDirectChunkEval) {
 								Iter it;
 								it.init_query_state(&world, constraints, false);
-#if GAIA_ASSERT_ENABLED
 								it.set_query_access(&queryInfo.ctx().data);
-#endif
 								const Archetype* pLastArchetype = nullptr;
 								for (const auto& run: runs) {
 									if (run.pArchetype != pLastArchetype) {
@@ -67943,14 +68275,12 @@ namespace gaia {
 									it.set_chunk(run.pChunk, run.from, run.to);
 									it.set_group_id(0);
 									it.ctx(m_ctx);
-									runDirectChunk(*this, it, pFunc, state);
+									ops.runDirectChunk(*this, it, pFunc, state);
 								}
 							} else {
 								Iter it;
 								it.init_query_state(&world, constraints, false);
-#if GAIA_ASSERT_ENABLED
 								it.set_query_access(&queryInfo.ctx().data);
-#endif
 								const Archetype* pLastArchetype = nullptr;
 								uint8_t indices[ChunkHeader::MAX_COMPONENTS];
 								Entity termIds[ChunkHeader::MAX_COMPONENTS];
@@ -67960,7 +68290,7 @@ namespace gaia {
 									it.set_chunk(run.pChunk, run.from, run.to);
 									it.set_group_id(0);
 									it.ctx(m_ctx);
-									runDirectChunk(*this, it, pFunc, state);
+									ops.runMappedChunk(*this, queryInfo, it, pFunc, state);
 								}
 							}
 						} else {
@@ -68017,8 +68347,11 @@ namespace gaia {
 
 				using InputArgs = decltype(core::func_args(&Func::operator()));
 				GAIA_ASSERT(typed_query_args_match_query(queryInfo, InputArgs{}));
-				GAIA_ASSERT(can_use_direct_target_eval(queryInfo));
-				if (!can_use_direct_target_eval(queryInfo))
+				const bool canWalkTyped = can_use_direct_target_eval(queryInfo) ||
+																	((queryInfo.ctx().data.flags & QueryCtx::QueryFlags::HasVariableTerms) == 0 &&
+																	 !queryInfo.ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasTraversalTerms));
+				GAIA_ASSERT(canWalkTyped);
+				if (!canWalkTyped)
 					return;
 
 				auto& world = *queryInfo.world();
@@ -68035,19 +68368,23 @@ namespace gaia {
 			template <bool UseFilters, typename ContainerOut>
 			inline void QueryImpl::arr_inter(QueryInfo& queryInfo, ContainerOut& outArray, Constraints constraints) {
 				using ContainerItemType = typename ContainerOut::value_type;
+				auto& world = *queryInfo.world();
+				const auto meta = typed_query_arg_meta<ContainerItemType>(world);
+				const auto srcEntity =
+						meta.isEntity ? EntityBad : ChunkIterImpl::resolve_fixed_term_src(queryInfo.ctx().data, meta.termId);
+
 				if constexpr (!UseFilters) {
 					if (m_groupIdSet == 0 && can_use_direct_entity_seed_eval(queryInfo)) {
-						auto& world = *queryInfo.world();
 						const auto plan = direct_entity_seed_plan(world, queryInfo);
 						if (plan.preferOrSeed) {
 							each_direct_or_union(world, queryInfo, constraints, [&](Entity entity) {
-								typed_arr_push(world, entity, outArray);
+								typed_arr_push(world, srcEntity != EntityBad ? srcEntity : entity, outArray);
 							});
 							return;
 						}
 
 						(void)each_direct_all_seed(world, queryInfo, plan, constraints, [&](Entity entity) {
-							typed_arr_push(world, entity, outArray);
+							typed_arr_push(world, srcEntity != EntityBad ? srcEntity : entity, outArray);
 							return true;
 						});
 
@@ -68055,15 +68392,12 @@ namespace gaia {
 					}
 				}
 
-				auto& world = *queryInfo.world();
-				const auto meta = typed_query_arg_meta<ContainerItemType>(world);
 				const DirectChunkArgEvalDesc desc{meta.termId, meta.isEntity, meta.isPair, meta.usesSparseStorage};
 				Iter it;
 				it.init_query_state(queryInfo.world(), constraints, false);
-#if GAIA_ASSERT_ENABLED
 				it.set_query_access(&queryInfo.ctx().data);
-#endif
-				const bool canUseDirectChunkEval = !UseFilters && !queryInfo.has_entity_filter_terms() &&
+				const bool canUseDirectChunkEval = !UseFilters && srcEntity == EntityBad &&
+																					 !queryInfo.has_entity_filter_terms() &&
 																					 can_use_direct_chunk_term_eval_descs(world, queryInfo, &desc, 1) &&
 																					 can_use_direct_chunk_iteration_fastpath(queryInfo);
 				const auto cacheView = queryInfo.cache_archetype_view();
@@ -90243,9 +90577,7 @@ namespace gaia {
 
 		inline void ObserverRuntimeData::exec(Iter& iter, EntitySpan targets, ObserverEvent reportedEvent) {
 			const auto& queryInfo = query.fetch();
-	#if GAIA_ASSERT_ENABLED
 			iter.set_query_access(&queryInfo.ctx().data);
-	#endif
 
 	#if GAIA_PROFILER_CPU
 			const auto name = entity_name(*queryInfo.world(), entity);
@@ -90945,7 +91277,7 @@ namespace gaia {
 				const auto entity = it.view<Entity>()[0];
 				auto& queryInfo = obs.query.fetch();
 				if (execState.hasInheritedTerms) {
-					invokeInherited(world, entity, execState.argIds, &func);
+					invokeInherited(world, entity, execState, &func);
 					finish_typed_query_args_by_id(world, entity, execState);
 					return;
 				}
@@ -91944,7 +92276,7 @@ namespace gaia {
 			ops.needsInheritedArgIds = execState.needsInheritedArgIds;
 
 			const bool needsTypedEntityAccess =
-					execState.hasInheritedTerms || typed_query_arg_list_uses_sparse_storage_v<InputArgs>;
+					execState.hasInheritedTerms || execState.hasFixedSrcTerms || execState.hasSparseArgs;
 			if (needsTypedEntityAccess) {
 				runtime.on_each_func = [func, execState, ops](const SystemRuntimeData::RunArgs& args) mutable {
 					auto& query = *args.pQuery;
@@ -97385,19 +97717,22 @@ namespace gaia {
 			}
 
 			const auto termId = id != EntityBad ? id : world_query_arg_id<Arg>(world);
-			direct = chunk.has(termId);
 			compIdx = BadIndex;
 			pDataInherited = nullptr;
-
-			if (direct) {
-				compIdx = chunk.comp_idx_any(termId);
-				GAIA_ASSERT(compIdx != BadIndex);
+			if (world_component_uses_sparse_storage(world, termId) || world_component_is_non_fragmenting(world, termId)) {
+				direct = false;
 				return;
 			}
 
+			compIdx = chunk.find_comp_idx(termId);
+			direct = compIdx != BadIndex;
+			if (direct)
+				return;
+
 			const auto owner = world.inherited_id_owner(pEntities[0], termId);
 			GAIA_ASSERT(owner != EntityBad);
-			pDataInherited = &world.template get<Arg>(owner, termId);
+			if (owner != EntityBad)
+				pDataInherited = &world.template get<Arg>(owner, termId);
 		}
 
 		//! Returns a cached const query argument while reusing per-archetype direct/inherited state.
@@ -97420,6 +97755,9 @@ namespace gaia {
 			const auto termId = id != EntityBad ? id : world_query_arg_id<Arg>(world);
 			const auto& ec = world.fetch(entity);
 			if (ec.pArchetype != pLastArchetype) {
+				if (world_component_uses_sparse_storage(world, termId) || world_component_is_non_fragmenting(world, termId))
+					return world.template get<Arg>(entity, termId);
+
 				pLastArchetype = ec.pArchetype;
 				cachedDirect = ec.pArchetype->has(termId);
 				cachedOwner = EntityBad;
@@ -98557,10 +98895,13 @@ namespace gaia {
 						for (uint32_t row = batch.from; row < batch.to; ++row) {
 							const auto entity = entities[row];
 							for (uint32_t i = 0; i < typedState->argCount; ++i) {
-								if (typedState->writeFlags[i] &&
-										!world_has_entity_term_direct(*m_pWorld, entity, typedState->argIds[i])) {
-									query.m_batches.clear();
-									return QueryJobStatus::MissingOverride;
+								if (typedState->writeFlags[i]) {
+									const Entity ownerCheck =
+											typedState->srcEntities[i] != EntityBad ? typedState->srcEntities[i] : entity;
+									if (!world_has_entity_term_direct(*m_pWorld, ownerCheck, typedState->argIds[i])) {
+										query.m_batches.clear();
+										return QueryJobStatus::MissingOverride;
+									}
 								}
 							}
 						}
@@ -98669,11 +99010,12 @@ namespace gaia {
 					TypedQueryArgMeta metas[MAX_ITEMS_IN_QUERY]{};
 					const auto argCount = init_typed_query_arg_metas(metas, *query.m_storage.world(), InputArgs{});
 					auto state = detail::build_typed_query_exec_state(*query.m_storage.world(), queryInfo, metas, argCount);
-					if constexpr (typed_query_arg_list_uses_sparse_storage_v<InputArgs>)
+					if (state.hasSparseArgs)
 						bind_typed_sparse_stores(state, *query.m_storage.world(), InputArgs{});
 
+					const bool needsPreparedArgs = state.hasInheritedTerms || state.hasFixedSrcTerms || state.hasSparseArgs;
 					auto prepareArgsFn =
-							state.hasInheritedTerms
+							needsPreparedArgs
 									? +[](World& world, const QueryImpl::ChunkBatch& batch, const TypedQueryExecState& bound,
 												cnt::darray<QueryImpl::QueryJobArgData>& out) {
 											detail::prepare_job_typed_args(world, batch, bound, out, InputArgs{});
@@ -98766,9 +99108,7 @@ namespace gaia {
 				Iter it;
 				it.init_query_state(m_pWorld, m_constraints, false);
 				it.ctx(m_pUserCtx);
-#if GAIA_ASSERT_ENABLED
 				it.set_query_access(m_pQueryData);
-#endif
 				const Archetype* pLastArchetype = nullptr;
 				const uint8_t* pLastIndices = nullptr;
 				const Entity* pLastTermIds = nullptr;

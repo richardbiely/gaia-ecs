@@ -2670,8 +2670,13 @@ namespace gaia {
 					auto& world = *it.world();
 					GAIA_EACH(terms) {
 						const auto term = terms[i];
+						const auto srcEntity = it.resolve_fixed_term_src(term);
+						if (srcEntity != EntityBad) {
+							world_finish_write(world, term, srcEntity);
+							continue;
+						}
 						if (!world_component_uses_sparse_storage(world, term)) {
-							const auto compIdx = core::get_index(it.chunk()->ids_view(), term);
+							const auto compIdx = it.chunk()->find_comp_idx(term);
 							if (compIdx != BadIndex) {
 								const_cast<Chunk*>(it.chunk())->finish_write(compIdx, it.row_begin(), it.row_end());
 								continue;
@@ -3025,6 +3030,8 @@ namespace gaia {
 					//! Empty for cached ranges, whose pinned query already owns field mappings.
 					cnt::darray<QueryJobFieldMapping> fieldMappings;
 					cnt::darray<QueryJobArgData> argData;
+					//! Compiled query access metadata used to resolve fixed-source terms on workers.
+					const QueryCtx::Data* pQueryAccess = nullptr;
 
 					GAIA_USE_SMALLBLOCK(QueryJobCtx)
 				};
@@ -3047,6 +3054,7 @@ namespace gaia {
 					auto func = ctx.func;
 					Iter it;
 					it.init_query_state(ctx.pWorld, iter_mode_constraints<TMode>(), false);
+					it.set_query_access(ctx.pQueryAccess);
 
 					const Archetype* pLastArchetype = nullptr;
 					const uint8_t* pLastIndices = nullptr;
@@ -3127,7 +3135,7 @@ namespace gaia {
 					auto* pWorld = m_storage.world();
 					lock(*pWorld);
 
-					auto* pCtx = new QueryJobCtx<Func, TMode>{this, pWorld, {}, GAIA_MOV(func), {}, {}, {}};
+					auto* pCtx = new QueryJobCtx<Func, TMode>{this, pWorld, {}, GAIA_MOV(func), {}, {}, {}, &queryInfo.ctx().data};
 					pCtx->batches.resize(m_batches.size());
 
 					// Materialize field mappings on the coordinator, never through fetch() on a worker.
@@ -4276,7 +4284,7 @@ namespace gaia {
 					void (*runDirectFastChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&) = nullptr;
 					void (*runDirectChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&) = nullptr;
 					void (*runMappedChunk)(QueryImpl&, const QueryInfo&, Iter&, void*, const TypedQueryExecState&) = nullptr;
-					void (*invokeInherited)(World&, Entity, const Entity*, void*) = nullptr;
+					void (*invokeInherited)(World&, Entity, const TypedQueryExecState&, void*) = nullptr;
 					bool needsInheritedArgIds = false;
 				};
 
@@ -4410,9 +4418,7 @@ namespace gaia {
 
 					Iter it;
 					it.init_query_state(queryInfo.world(), constraints, false);
-#if GAIA_ASSERT_ENABLED
 					it.set_query_access(&queryInfo.ctx().data);
-#endif
 
 					//! Direct dense plans already encode expensive process gates. When no cached archetype can require
 					//! prefab filtering and no depth-order barrier cache can prune, only deletion state remains dynamic.
@@ -4513,17 +4519,13 @@ namespace gaia {
 					void* pFunc;
 					void* pCtx;
 					void (*invoke)(void*, Iter&);
-#if GAIA_ASSERT_ENABLED
-					//! Access metadata used only to validate callback payload requests.
+					//! Access metadata used to validate payload requests and resolve fixed-source terms.
 					const QueryCtx::Data* pQueryAccess = nullptr;
-#endif
 
 					void operator()(Iter& it) const {
 						GAIA_PROF_SCOPE(query_func);
 						it.ctx(pCtx);
-#if GAIA_ASSERT_ENABLED
 						it.set_query_access(pQueryAccess);
-#endif
 						invoke(pFunc, it);
 					}
 				};
@@ -4551,6 +4553,7 @@ namespace gaia {
 					void operator()(Iter& it) const {
 						GAIA_PROF_SCOPE(query_func);
 						it.ctx(pSelf->ctx());
+						it.set_query_access(&pQueryInfo->ctx().data);
 						runChunk(*pSelf, *pQueryInfo, it, pFunc, *pState);
 					}
 				};
@@ -4594,9 +4597,7 @@ namespace gaia {
 						QueryInfo& queryInfo, const QueryPlan& plan, QueryExecType execType, void* pFunc,
 						void (*invoke)(void*, Iter&), Constraints constraints) {
 					RuntimeIterCallback cb{pFunc, m_ctx, invoke};
-#if GAIA_ASSERT_ENABLED
 					cb.pQueryAccess = &queryInfo.ctx().data;
-#endif
 
 					if (plan.mode == QueryPlanMode::EntitySeed) {
 						each_direct_iter_inter(queryInfo, constraints, cb);
@@ -5473,9 +5474,7 @@ namespace gaia {
 						const auto& chunks = pArchetype->chunks();
 						Iter it;
 						it.init_query_state(queryInfo.world(), constraints, false);
-#if GAIA_ASSERT_ENABLED
 						it.set_query_access(&queryInfo.ctx().data);
-#endif
 						it.set_archetype(pArchetype);
 
 						if (!hasEntityFilters) {
@@ -5766,9 +5765,7 @@ namespace gaia {
 						const auto& chunks = pArchetype->chunks();
 						Iter it;
 						it.init_query_state(queryInfo.world(), constraints, false);
-#if GAIA_ASSERT_ENABLED
 						it.set_query_access(&queryInfo.ctx().data);
-#endif
 						it.set_archetype(pArchetype);
 
 						if (!hasEntityFilters) {
@@ -5828,9 +5825,7 @@ namespace gaia {
 					GAIA_ASSERT(ec.pArchetype != nullptr);
 					GAIA_ASSERT(ec.pChunk != nullptr);
 					GAIA_ASSERT(ec.row < ec.pChunk->size());
-#if GAIA_ASSERT_ENABLED
 					it.set_query_access(&queryInfo.ctx().data);
-#endif
 
 					if (ec.pArchetype != pLastArchetype) {
 						GAIA_FOR(ChunkHeader::MAX_COMPONENTS) {
@@ -5894,6 +5889,7 @@ namespace gaia {
 					auto& world = *queryInfo.world();
 					Iter it;
 					it.init_query_state(&world, constraints, false);
+					it.set_query_access(&queryInfo.ctx().data);
 					const Archetype* pLastArchetype = nullptr;
 					uint8_t indices[ChunkHeader::MAX_COMPONENTS];
 					Entity termIds[ChunkHeader::MAX_COMPONENTS];
@@ -6009,6 +6005,7 @@ namespace gaia {
 					auto& walkData = ensure_each_walk_data();
 					Iter it;
 					it.init_query_state(&world, constraints, false);
+					it.set_query_access(&queryInfo.ctx().data);
 					if (!walkData.cachedRuns.empty()) {
 						each_chunk_runs_iter(queryInfo, walkData.cachedRuns, constraints, func);
 						return;
@@ -6104,15 +6101,12 @@ namespace gaia {
 				//! \param constraints Constraints applied while selecting direct entities and constructing iterator views.
 				//! \param pFunc Opaque storage for the typed callback object.
 				//! \param state Prepared typed-argument bindings and write metadata.
-				//! \param runDirectChunk Executes \p pFunc for a prepared direct chunk or entity iterator.
-				//! \param needsInheritedArgIds Whether inherited arguments require per-entity id resolution.
-				//! \param invokeInherited Executes \p pFunc with inherited argument ids resolved for one entity.
+				//! \param ops Erased direct, mapped, and inherited execution dispatchers.
 				//! \note Writable execution snapshots seed entities before invoking callbacks so structural changes cannot
 				//! invalidate traversal.
 				void each_direct_inter(
 						QueryInfo& queryInfo, Constraints constraints, void* pFunc, const TypedQueryExecState& state,
-						void (*runDirectChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&), bool needsInheritedArgIds,
-						void (*invokeInherited)(World&, Entity, const Entity*, void*));
+						const TypedQueryErasedOps& ops);
 
 				//! \cond INTERNAL
 				template <bool UseFilters, typename ContainerOut>
@@ -7177,9 +7171,7 @@ namespace gaia {
 							[&](Iter& it) {
 								GAIA_PROF_SCOPE(query_func_a);
 								it.ctx(m_ctx);
-#if GAIA_ASSERT_ENABLED
 								it.set_query_access(&queryInfo.ctx().data);
-#endif
 								func(it);
 							},
 							constraints);

@@ -2380,3 +2380,419 @@ TEST_CASE("Query - direct term helpers and queries on inherited DontFragment and
 		run_case(false);
 	}
 }
+
+namespace {
+	struct ViewSrcConfig {
+		int scale = 0;
+	};
+
+	struct ViewRuntimeDfValue {
+		int value = 0;
+	};
+
+	struct ViewDenseInheritValue {
+		int value = 0;
+	};
+
+	struct ViewInhBase {
+		GAIA_INHERITABLE();
+		int hp = 0;
+	};
+
+	struct ViewInhDerived {
+		int hp = 0;
+		int extra = 0;
+		double pad[2]{};
+	};
+} // namespace
+
+TEST_CASE("Query - unindexed views and arr resolve src, inherited, derived, and runtime DontFragment") {
+	auto make_query = [](TestWorld& twld, bool cached) {
+		return cached ? twld.m_w.query() : twld.m_w.uquery();
+	};
+	auto sortPosX = []([[maybe_unused]] const ecs::World& world, const void* pData0, const void* pData1) {
+		const auto& lhs = *static_cast<const Position*>(pData0);
+		const auto& rhs = *static_cast<const Position*>(pData1);
+		return lhs.x < rhs.x ? -1 : (lhs.x > rhs.x ? 1 : 0);
+	};
+
+	auto run_case = [&](bool cached) {
+		SUBCASE("Fixed src components across Iter views, typed mapped/sorted/parallel/traversal paths, and arr") {
+			TestWorld twld;
+			const auto travRel = wld.add();
+			const auto cfg = wld.add();
+			const auto rtDfCfgId = wld.add<ViewRuntimeDfValue>().entity;
+			wld.add(rtDfCfgId, ecs::DontFragment);
+
+			const auto srcCfgOpt = ecs::QueryTermOptions{}.src(cfg);
+			wld.add<ViewSrcConfig>(cfg, {17});
+			wld.add<PositionSparse>(cfg, {5.0f, 6.0f, 7.0f});
+			wld.add<ViewRuntimeDfValue>(cfg, {41});
+			wld.add<PositionSoA>(cfg, {8.0f, 9.0f, 10.0f});
+
+			const auto root = wld.add();
+			wld.add<Position>(root, {2.0f, 0.0f, 0.0f});
+			wld.add<DfInheritTag>(root);
+
+			const auto child = wld.add();
+			wld.add<Position>(child, {1.0f, 0.0f, 0.0f});
+			wld.add<DfInheritTag>(child);
+			wld.add(child, ecs::Pair(travRel, root));
+
+			// EntitySeed path with .src(cfg)
+			int seedCfgSum = 0;
+			make_query(twld, cached)
+					.all<DfInheritTag>()
+					.all<ViewSrcConfig>(srcCfgOpt)
+					.each([&](const ViewSrcConfig& c) {
+						seedCfgSum += c.scale;
+					});
+			CHECK(seedCfgSum == 34);
+
+			cnt::darray<ViewSrcConfig> seedArr;
+			make_query(twld, cached).all<DfInheritTag>().all<ViewSrcConfig>(srcCfgOpt).arr(seedArr);
+			CHECK(seedArr.size() == 2);
+			CHECK(seedArr[0].scale == 17);
+			CHECK(seedArr[1].scale == 17);
+
+			// Mapped Iter::view_any + typed each
+			int mappedSum = 0;
+			make_query(twld, cached)
+					.all<Position>()
+					.all<ViewSrcConfig>(srcCfgOpt)
+					.all<PositionSparse>(srcCfgOpt)
+					.all<ViewRuntimeDfValue>(srcCfgOpt)
+					.any<Scale>()
+					.each([&](ecs::Iter& it) {
+						const auto pv = it.view_any<Position>();
+						const auto cv = it.view_any<ViewSrcConfig>();
+						const auto sv = it.view_any<PositionSparse>();
+						const auto dv = it.view_any<ViewRuntimeDfValue>();
+						GAIA_FOR(it.size()) {
+							CHECK(pv[i].x > 0.0f);
+							CHECK(cv[i].scale == 17);
+							CHECK(sv[i].x == 5.0f);
+							CHECK(dv[i].value == 41);
+							mappedSum += cv[i].scale + dv[i].value;
+						}
+					});
+			CHECK(mappedSum == 2 * (17 + 41));
+
+			// Sorted typed each
+			cnt::darray<float> sortedXs;
+			make_query(twld, cached)
+					.all<Position>()
+					.all<ViewSrcConfig>(srcCfgOpt)
+					.sort_by<Position>(sortPosX)
+					.each([&](const Position& p, const ViewSrcConfig& c) {
+						sortedXs.push_back(p.x);
+						CHECK(c.scale == 17);
+					});
+			CHECK(sortedXs.size() == 2);
+			CHECK(sortedXs[0] == 1.0f);
+			CHECK(sortedXs[1] == 2.0f);
+
+			// Parallel with dense/sparse/runtime-DF .src(cfg)
+			std::atomic<int> parSum{0};
+			make_query(twld, cached)
+					.all<Position>()
+					.all<ViewSrcConfig>(srcCfgOpt)
+					.all<PositionSparse>(srcCfgOpt)
+					.all<ViewRuntimeDfValue>(srcCfgOpt)
+					.each(
+							[&](const Position&, const ViewSrcConfig& c, const PositionSparse& sp, const ViewRuntimeDfValue& df) {
+								CHECK(c.scale == 17);
+								CHECK(sp.x == 5.0f);
+								CHECK(df.value == 41);
+								parSum.fetch_add(c.scale + df.value, std::memory_order_relaxed);
+							},
+							ecs::QueryExecType::Parallel);
+			CHECK(parSum.load() == 2 * (17 + 41));
+
+			// Traversal mapped typed each
+			int travSum = 0;
+			auto qTrav = make_query(twld, cached).all<Position>().all<ViewSrcConfig>(srcCfgOpt);
+			qTrav.order_by(travRel, ecs::TravOrder::Down).each([&](const Position&, const ViewSrcConfig& c) {
+				travSum += c.scale;
+			});
+			CHECK(travSum == 34);
+
+			// Writable .src(cfg) via Iter::view_any_mut / sview_any_mut / typed each notifies only cfg
+			uint32_t cfgSetCount = 0;
+			uint32_t rowSetCount = 0;
+			wld.observer()
+					.event(ecs::ObserverEvent::OnSet)
+					.all<ViewSrcConfig>()
+					.on_each([&](ecs::Iter& it) {
+						const auto ev = it.view<ecs::Entity>();
+						GAIA_FOR(it.size()) {
+							if (ev[i] == cfg)
+								++cfgSetCount;
+							else
+								++rowSetCount;
+						}
+					});
+			make_query(twld, cached)
+					.all<Position>()
+					.all<ViewSrcConfig&>(srcCfgOpt)
+					.any<Scale>()
+					.each([&](ecs::Iter& it) {
+						auto cv = it.view_any_mut<ViewSrcConfig>();
+						cv[0].scale += 3;
+					});
+			// root and child live in distinct archetypes because child also has (travRel, root).
+			CHECK(wld.get<ViewSrcConfig>(cfg).scale == 23);
+			CHECK(cfgSetCount == 2);
+			CHECK(rowSetCount == 0);
+
+			make_query(twld, cached)
+					.all<Position>()
+					.all<ViewSrcConfig&>(srcCfgOpt)
+					.any<Scale>()
+					.each([&](ecs::Iter& it) {
+						auto cv = it.sview_any_mut<ViewSrcConfig>();
+						cv[0].scale += 1;
+					});
+			CHECK(wld.get<ViewSrcConfig>(cfg).scale == 25);
+			CHECK(cfgSetCount == 2);
+			CHECK(rowSetCount == 0);
+
+			make_query(twld, cached)
+					.all<Position>()
+					.all<ViewSrcConfig&>(srcCfgOpt)
+					.each([&](const Position&, ViewSrcConfig& c) {
+						++c.scale;
+					});
+			CHECK(wld.get<ViewSrcConfig>(cfg).scale == 27);
+			CHECK(cfgSetCount == 4);
+			CHECK(rowSetCount == 0);
+
+			// SoA .src(cfg) via view_any, view_any_mut, and arr
+			make_query(twld, cached)
+					.all<Position>()
+					.all<PositionSoA&>(srcCfgOpt)
+					.any<Scale>()
+					.each([&](ecs::Iter& it) {
+						auto soaMut = it.view_any_mut<PositionSoA>();
+						const auto v = (PositionSoA)soaMut[0];
+						CHECK(v.x >= 8.0f);
+						soaMut[0] = PositionSoA{v.x + 1.0f, v.y, v.z};
+					});
+			CHECK(wld.get<PositionSoA>(cfg).x == 10.0f);
+
+			cnt::darray<PositionSoA> soaArr;
+			make_query(twld, cached).all<Position>().all<PositionSoA>(srcCfgOpt).any<Scale>().arr(soaArr);
+			CHECK(soaArr.size() == 2);
+			CHECK(soaArr[0].x == 10.0f);
+
+			// arr() for dense, sparse, runtime DontFragment .src(cfg)
+			cnt::darray<ViewSrcConfig> cfgArr;
+			cnt::darray<PositionSparse> spArr;
+			cnt::darray<ViewRuntimeDfValue> dfArr;
+			auto qCfgArr = make_query(twld, cached)
+											 .all<Position>()
+											 .all<ViewSrcConfig>(srcCfgOpt)
+											 .all<PositionSparse>(srcCfgOpt)
+											 .all<ViewRuntimeDfValue>(srcCfgOpt)
+											 .any<Scale>();
+			qCfgArr.arr(cfgArr);
+			qCfgArr.arr(spArr);
+			qCfgArr.arr(dfArr);
+			CHECK(cfgArr.size() == 2);
+			CHECK(cfgArr[0].scale == 27);
+			CHECK(spArr.size() == 2);
+			CHECK(spArr[0].x == 5.0f);
+			CHECK(dfArr.size() == 2);
+			CHECK(dfArr[0].value == 41);
+		}
+
+		SUBCASE("Inherited dense and runtime DontFragment resolve per entity across shared archetype") {
+			TestWorld twld;
+			const auto travRel = wld.add();
+			const auto rtArmorId = wld.add<ViewRuntimeDfValue>().entity;
+			const auto denseArmorId = wld.add<ViewDenseInheritValue>().entity;
+			wld.add(rtArmorId, ecs::DontFragment);
+			wld.add(rtArmorId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+			wld.add(denseArmorId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+			const auto cfg = wld.add();
+			const auto srcCfgOpt = ecs::QueryTermOptions{}.src(cfg);
+			wld.add<ViewSrcConfig>(cfg, {5});
+
+			const auto base1 = wld.prefab();
+			wld.add<ViewRuntimeDfValue>(base1, {10});
+			wld.add<ViewDenseInheritValue>(base1, {100});
+
+			const auto base2 = wld.prefab();
+			wld.add<ViewRuntimeDfValue>(base2, {20});
+			wld.add<ViewDenseInheritValue>(base2, {200});
+
+			// All three instances share the exact {Position} archetype (plus travRel on inst2/instOverride).
+			const auto inst1 = wld.add();
+			wld.add<Position>(inst1, {1.0f, 0.0f, 0.0f});
+			wld.as(inst1, base1);
+
+			const auto instOverride = wld.add();
+			wld.add<Position>(instOverride, {2.0f, 0.0f, 0.0f});
+			wld.as(instOverride, base1);
+			wld.add<ViewRuntimeDfValue>(instOverride, {99});
+			wld.add<ViewDenseInheritValue>(instOverride, {999});
+
+			const auto inst2 = wld.add();
+			wld.add<Position>(inst2, {3.0f, 0.0f, 0.0f});
+			wld.as(inst2, base2);
+
+			wld.add(instOverride, ecs::Pair(travRel, inst1));
+			wld.add(inst2, ecs::Pair(travRel, inst1));
+
+			// Mapped typed each (via .any<Scale>()) + unindexed view_any<T>()
+			int rtSum = 0;
+			int denseSum = 0;
+			make_query(twld, cached)
+					.all<Position>()
+					.all<ViewRuntimeDfValue>()
+					.all<ViewDenseInheritValue>()
+					.any<Scale>()
+					.each([&](const Position&, const ViewRuntimeDfValue& rt, const ViewDenseInheritValue& dn) {
+						rtSum += rt.value;
+						denseSum += dn.value;
+					});
+			CHECK(rtSum == 10 + 99 + 20);
+			CHECK(denseSum == 100 + 999 + 200);
+
+			int viewSum = 0;
+			make_query(twld, cached)
+					.all<Position>()
+					.all<ViewRuntimeDfValue>()
+					.all<ViewDenseInheritValue>()
+					.any<Scale>()
+					.each([&](ecs::Iter& it) {
+						const auto rv = it.view_any<ViewRuntimeDfValue>();
+						const auto dv = it.view_any<ViewDenseInheritValue>();
+						GAIA_FOR(it.size()) {
+							viewSum += rv[i].value + dv[i].value;
+						}
+					});
+			CHECK(viewSum == (10 + 99 + 20) + (100 + 999 + 200));
+
+			// Parallel & QueryWork with inherited + runtime DontFragment + .src(cfg)
+			std::atomic<int> parSum{0};
+			make_query(twld, cached)
+					.all<Position>()
+					.all<ViewRuntimeDfValue>()
+					.all<ViewDenseInheritValue>()
+					.all<ViewSrcConfig>(srcCfgOpt)
+					.any<Scale>()
+					.each(
+							[&](const Position&, const ViewRuntimeDfValue& rt, const ViewDenseInheritValue& dn,
+									const ViewSrcConfig& c) {
+								parSum.fetch_add(rt.value + dn.value + c.scale, std::memory_order_relaxed);
+							},
+							ecs::QueryExecType::Parallel);
+			CHECK(parSum.load() == (10 + 99 + 20) + (100 + 999 + 200) + 3 * 5);
+
+			if (cached) {
+				int workSum = 0;
+				ecs::ExecPool pool(wld, 2);
+				ecs::ExecScope scope(wld, {&pool, false});
+				ecs::QueryWork work;
+				auto qWork = wld.query()
+												 .all<Position>()
+												 .all<ViewRuntimeDfValue>()
+												 .all<ViewDenseInheritValue>()
+												 .all<ViewSrcConfig>(srcCfgOpt)
+												 .any<Scale>();
+				auto workFunc = [&](const Position&, const ViewRuntimeDfValue& rt, const ViewDenseInheritValue& dn,
+														const ViewSrcConfig& c) {
+					workSum += rt.value + dn.value + c.scale;
+				};
+				CHECK(work.prepare_typed<decltype(workFunc)>(qWork) == ecs::QueryJobStatus::Ready);
+				work.run_range({0, work.batch_cnt()}, pool.worker(0), workFunc);
+				CHECK(scope.commit());
+				CHECK(workSum == (10 + 99 + 20) + (100 + 999 + 200) + 3 * 5);
+			}
+
+			// Traversal + sorted paths
+			int travSum = 0;
+			make_query(twld, cached)
+					.all<Position>()
+					.all<ViewRuntimeDfValue>()
+					.order_by(travRel, ecs::TravOrder::Down)
+					.each([&](const Position&, const ViewRuntimeDfValue& rt) {
+						travSum += rt.value;
+					});
+			CHECK(travSum == 10 + 99 + 20);
+
+			int sortedSum = 0;
+			make_query(twld, cached)
+					.all<Position>()
+					.all<ViewRuntimeDfValue>()
+					.sort_by<Position>(sortPosX)
+					.each([&](const Position&, const ViewRuntimeDfValue& rt) {
+						sortedSum += rt.value;
+					});
+			CHECK(sortedSum == 10 + 99 + 20);
+
+			// arr() on inherited dense & runtime DontFragment
+			cnt::darray<ViewRuntimeDfValue> rtArr;
+			cnt::darray<ViewDenseInheritValue> dnArr;
+			auto qArr =
+					make_query(twld, cached).all<Position>().all<ViewRuntimeDfValue>().all<ViewDenseInheritValue>().any<Scale>();
+			qArr.arr(rtArr);
+			qArr.arr(dnArr);
+			CHECK(rtArr.size() == 3);
+			CHECK(dnArr.size() == 3);
+			int arrRtSum = 0;
+			for (const auto& r: rtArr)
+				arrRtSum += r.value;
+			int arrDnSum = 0;
+			for (const auto& d: dnArr)
+				arrDnSum += d.value;
+			CHECK(arrRtSum == 10 + 99 + 20);
+			CHECK(arrDnSum == 100 + 999 + 200);
+		}
+
+		SUBCASE("C++ component inheritance works via unindexed view_any, view_any_mut, and arr") {
+			TestWorld twld;
+			const auto baseId = wld.add<ViewInhBase>().entity;
+			const auto derivedId = wld.add<ViewInhDerived>().entity;
+			wld.as(derivedId, baseId);
+
+			const auto eDerived = wld.add();
+			wld.add<ViewInhDerived>(eDerived, {45, 7, {}});
+
+			const auto eDirect = wld.add();
+			wld.add<ViewInhBase>(eDirect, {15});
+
+			make_query(twld, cached).all<ViewInhBase&>().any<Scale>().each([&](ecs::Iter& it) {
+				auto bv = it.view_any_mut<ViewInhBase>();
+				GAIA_FOR(it.size()) {
+					bv[i].hp += 5;
+				}
+			});
+			CHECK(wld.get<ViewInhDerived>(eDerived).hp == 50);
+			CHECK(wld.get<ViewInhBase>(eDirect).hp == 20);
+
+			int sum = 0;
+			make_query(twld, cached).all<ViewInhBase>().any<Scale>().each([&](ecs::Iter& it) {
+				const auto bv = it.view_any<ViewInhBase>();
+				GAIA_FOR(it.size()) {
+					sum += bv[i].hp;
+				}
+			});
+			CHECK(sum == 70);
+
+			cnt::darray<ViewInhBase> arr;
+			make_query(twld, cached).all<ViewInhBase>().any<Scale>().arr(arr);
+			CHECK(arr.size() == 2);
+			CHECK(arr[0].hp + arr[1].hp == 70);
+		}
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}

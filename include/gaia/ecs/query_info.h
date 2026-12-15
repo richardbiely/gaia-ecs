@@ -934,7 +934,20 @@ namespace gaia {
 					}
 
 					const auto& ctxData = m_plan.ctx.data;
-					const auto compIdx = comp_idx<MAX_ITEMS_IN_QUERY>(ctxData.terms.data(), id, EntityBad);
+					uint32_t compIdx = BadIndex;
+					GAIA_FOR(ctxData.idsCnt) {
+						const auto& term = ctxData.terms[i];
+						if (term.id != id)
+							continue;
+						if (term.src == EntityBad) {
+							compIdx = i;
+							break;
+						}
+						if (compIdx == BadIndex && term.entTrav == EntityBad && !is_variable(term.src))
+							compIdx = i;
+					}
+					if (compIdx == BadIndex)
+						return false;
 
 					if (op != ctxData.terms[compIdx].op)
 						return false;

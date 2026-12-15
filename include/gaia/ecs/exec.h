@@ -885,10 +885,13 @@ namespace gaia {
 						for (uint32_t row = batch.from; row < batch.to; ++row) {
 							const auto entity = entities[row];
 							for (uint32_t i = 0; i < typedState->argCount; ++i) {
-								if (typedState->writeFlags[i] &&
-										!world_has_entity_term_direct(*m_pWorld, entity, typedState->argIds[i])) {
-									query.m_batches.clear();
-									return QueryJobStatus::MissingOverride;
+								if (typedState->writeFlags[i]) {
+									const Entity ownerCheck =
+											typedState->srcEntities[i] != EntityBad ? typedState->srcEntities[i] : entity;
+									if (!world_has_entity_term_direct(*m_pWorld, ownerCheck, typedState->argIds[i])) {
+										query.m_batches.clear();
+										return QueryJobStatus::MissingOverride;
+									}
 								}
 							}
 						}
@@ -997,11 +1000,12 @@ namespace gaia {
 					TypedQueryArgMeta metas[MAX_ITEMS_IN_QUERY]{};
 					const auto argCount = init_typed_query_arg_metas(metas, *query.m_storage.world(), InputArgs{});
 					auto state = detail::build_typed_query_exec_state(*query.m_storage.world(), queryInfo, metas, argCount);
-					if constexpr (typed_query_arg_list_uses_sparse_storage_v<InputArgs>)
+					if (state.hasSparseArgs)
 						bind_typed_sparse_stores(state, *query.m_storage.world(), InputArgs{});
 
+					const bool needsPreparedArgs = state.hasInheritedTerms || state.hasFixedSrcTerms || state.hasSparseArgs;
 					auto prepareArgsFn =
-							state.hasInheritedTerms
+							needsPreparedArgs
 									? +[](World& world, const QueryImpl::ChunkBatch& batch, const TypedQueryExecState& bound,
 												cnt::darray<QueryImpl::QueryJobArgData>& out) {
 											detail::prepare_job_typed_args(world, batch, bound, out, InputArgs{});
@@ -1093,9 +1097,7 @@ namespace gaia {
 				Iter it;
 				it.init_query_state(m_pWorld, m_constraints, false);
 				it.ctx(m_pUserCtx);
-#if GAIA_ASSERT_ENABLED
 				it.set_query_access(m_pQueryData);
-#endif
 				const Archetype* pLastArchetype = nullptr;
 				const uint8_t* pLastIndices = nullptr;
 				const Entity* pLastTermIds = nullptr;

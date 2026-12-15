@@ -180,7 +180,7 @@ namespace gaia {
 			ops.needsInheritedArgIds = execState.needsInheritedArgIds;
 
 			const bool needsTypedEntityAccess =
-					execState.hasInheritedTerms || typed_query_arg_list_uses_sparse_storage_v<InputArgs>;
+					execState.hasInheritedTerms || execState.hasFixedSrcTerms || execState.hasSparseArgs;
 			if (needsTypedEntityAccess) {
 				runtime.on_each_func = [func, execState, ops](const SystemRuntimeData::RunArgs& args) mutable {
 					auto& query = *args.pQuery;

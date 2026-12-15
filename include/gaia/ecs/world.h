@@ -20601,19 +20601,22 @@ namespace gaia {
 			}
 
 			const auto termId = id != EntityBad ? id : world_query_arg_id<Arg>(world);
-			direct = chunk.has(termId);
 			compIdx = BadIndex;
 			pDataInherited = nullptr;
-
-			if (direct) {
-				compIdx = chunk.comp_idx_any(termId);
-				GAIA_ASSERT(compIdx != BadIndex);
+			if (world_component_uses_sparse_storage(world, termId) || world_component_is_non_fragmenting(world, termId)) {
+				direct = false;
 				return;
 			}
 
+			compIdx = chunk.find_comp_idx(termId);
+			direct = compIdx != BadIndex;
+			if (direct)
+				return;
+
 			const auto owner = world.inherited_id_owner(pEntities[0], termId);
 			GAIA_ASSERT(owner != EntityBad);
-			pDataInherited = &world.template get<Arg>(owner, termId);
+			if (owner != EntityBad)
+				pDataInherited = &world.template get<Arg>(owner, termId);
 		}
 
 		//! Returns a cached const query argument while reusing per-archetype direct/inherited state.
@@ -20636,6 +20639,9 @@ namespace gaia {
 			const auto termId = id != EntityBad ? id : world_query_arg_id<Arg>(world);
 			const auto& ec = world.fetch(entity);
 			if (ec.pArchetype != pLastArchetype) {
+				if (world_component_uses_sparse_storage(world, termId) || world_component_is_non_fragmenting(world, termId))
+					return world.template get<Arg>(entity, termId);
+
 				pLastArchetype = ec.pArchetype;
 				cachedDirect = ec.pArchetype->has(termId);
 				cachedOwner = EntityBad;
