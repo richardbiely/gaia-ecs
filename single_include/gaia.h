@@ -5036,9 +5036,14 @@ namespace gaia {
 						constexpr int nEmpty = search_max_empty_brace<T, 0, MaxSupported + 1>();
 						if constexpr (nEmpty > MaxSupported)
 							return -1;
-						else if constexpr (nEmpty > 0)
-							return nEmpty;
-						else
+						else if constexpr (nEmpty > 0) {
+							// Guard against default-constructible aggregates whose later members have default member
+							// initializers (non-default-constructible) or explicit default constructors, where `{}` stops early.
+							if constexpr (is_braced_any<T, (size_t)(nEmpty + 1)>::value)
+								return detect_struct_member_count_fallback<T>();
+							else
+								return nEmpty;
+						} else
 							return detect_struct_member_count_fallback<T>();
 					} else {
 						return detect_struct_member_count_fallback<T>();
