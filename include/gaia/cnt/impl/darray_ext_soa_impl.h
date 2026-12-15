@@ -872,7 +872,7 @@ namespace gaia {
 			template <size_t Item>
 			auto view_mut() noexcept {
 				return mem::data_view_policy<T::gaia_Data_Layout, T>::template set<Item>(
-						std::span<uint8_t>{GAIA_ACC((uint8_t*)m_pData), capacity()});
+						std::span<uint8_t>{GAIA_ACC((uint8_t*)m_pData), capacity()}).subspan(0, size());
 			}
 
 			//! Returns a read-only view of one structure-of-arrays member.
@@ -881,7 +881,7 @@ namespace gaia {
 			template <size_t Item>
 			auto view() const noexcept {
 				return mem::data_view_policy<T::gaia_Data_Layout, T>::template get<Item>(
-						std::span<const uint8_t>{GAIA_ACC((const uint8_t*)m_pData), capacity()});
+						std::span<const uint8_t>{GAIA_ACC((const uint8_t*)m_pData), capacity()}).subspan(0, size());
 			}
 		};
 
