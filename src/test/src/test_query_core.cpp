@@ -8261,3 +8261,55 @@ TEST_CASE("Query - reordered typed callback parameters finalize writes on the wr
 		run_case(false);
 	}
 }
+
+struct ChainVarRelOne {};
+struct ChainVarRelTwo {};
+
+TEST_CASE("Query - chained string add() calls allocate distinct variable slots without aliasing") {
+	auto run_case = [](bool useCached) {
+		TestWorld twld;
+		auto make_query = [&](ecs::World& world) {
+			return useCached ? world.query() : world.uquery();
+		};
+
+		const auto relOne = wld.add<ChainVarRelOne>().entity;
+		const auto relTwo = wld.add<ChainVarRelTwo>().entity;
+
+		const auto tgtA = wld.add();
+		const auto tgtB = wld.add();
+
+		const auto eDistinct = wld.add();
+		wld.add(eDistinct, ecs::Pair(relOne, tgtA));
+		wld.add(eDistinct, ecs::Pair(relTwo, tgtB));
+
+		const auto eSame = wld.add();
+		wld.add(eSame, ecs::Pair(relOne, tgtA));
+		wld.add(eSame, ecs::Pair(relTwo, tgtA));
+
+		// Chained distinct variables ($a and $b) must map to distinct variable slots.
+		auto qDistinct = make_query(wld).add("(ChainVarRelOne, $a)").add("(ChainVarRelTwo, $b)");
+		CHECK(qDistinct.count() == 2);
+		expect_exact_entities(qDistinct, {eDistinct, eSame});
+
+		// Reusing $a across chained add() calls must share the same variable slot.
+		auto qShared = make_query(wld).add("(ChainVarRelOne, $a)").add("(ChainVarRelTwo, $a)");
+		CHECK(qShared.count() == 1);
+		expect_exact_entities(qShared, {eSame});
+
+		// Pre-bound Var0 via set_var must not be aliased by a subsequent string variable allocation.
+		auto qPreBound = make_query(wld).all(ecs::Pair(relOne, ecs::Var0)).set_var(ecs::Var0, tgtA).add("(ChainVarRelTwo, $b)");
+		CHECK(qPreBound.count() == 2);
+		expect_exact_entities(qPreBound, {eDistinct, eSame});
+
+		qPreBound.set_var("b", tgtB);
+		CHECK(qPreBound.count() == 1);
+		expect_exact_entities(qPreBound, {eDistinct});
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}

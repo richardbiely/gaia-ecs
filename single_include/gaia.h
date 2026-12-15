@@ -64358,8 +64358,6 @@ namespace gaia {
 					uint32_t exp0 = 0;
 					uint32_t parentDepth = 0;
 
-					cnt::sarray<util::str_view, MaxVarCnt> varNames{};
-					uint32_t varNamesCnt = 0;
 					auto is_this_expr = [](std::span<const char> exprRaw) {
 						auto expr = util::trim(exprRaw);
 						return expr.size() == 5 && expr[0] == '$' && expr[1] == 't' && expr[2] == 'h' && expr[3] == 'i' &&
@@ -64381,21 +64379,18 @@ namespace gaia {
 						if (namedVar != EntityBad)
 							return namedVar;
 
-						GAIA_FOR(varNamesCnt) {
-							if (varNames[i].size() != varName.size())
-								continue;
-							if (varNames[i].size() > 0 && memcmp(varNames[i].data(), varName.data(), varName.size()) != 0)
-								continue;
-							return query_var_entity(i);
+						const uint8_t usedMask = (uint8_t)(m_varNamesMask | m_varBindingsMask);
+						uint32_t idx = MaxVarCnt;
+						GAIA_FOR(MaxVarCnt) {
+							if ((usedMask & (uint8_t(1) << i)) == 0) {
+								idx = i;
+								break;
+							}
 						}
-
-						if (varNamesCnt >= varNames.size()) {
+						if (idx >= MaxVarCnt) {
 							GAIA_ASSERT2(false, "Too many query variables in expression");
 							return EntityBad;
 						}
-
-						const auto idx = varNamesCnt++;
-						varNames[idx] = varName;
 
 						const auto varEntity = query_var_entity(idx);
 						(void)set_var_name_internal(varEntity, varName);
