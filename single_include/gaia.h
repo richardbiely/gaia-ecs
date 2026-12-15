@@ -6994,7 +6994,7 @@ namespace gaia {
 			}
 
 			template <typename T>
-			void copy_element_aos(T* GAIA_RESTRICT dst, const T* GAIA_RESTRICT src, uint32_t idxDst, uint32_t idxSrc) {
+			void copy_element_aos(T* dst, const T* src, uint32_t idxDst, uint32_t idxSrc) {
 				GAIA_MSVC_WARNING_PUSH()
 				GAIA_MSVC_WARNING_DISABLE(6385)
 
@@ -7038,8 +7038,7 @@ namespace gaia {
 
 			template <typename T>
 			void copy_element_soa(
-					uint8_t* GAIA_RESTRICT dst, const uint8_t* GAIA_RESTRICT src, uint32_t idxDst, uint32_t idxSrc,
-					uint32_t sizeDst, uint32_t sizeSrc) {
+					uint8_t* dst, const uint8_t* src, uint32_t idxDst, uint32_t idxSrc, uint32_t sizeDst, uint32_t sizeSrc) {
 				GAIA_MSVC_WARNING_PUSH()
 				GAIA_MSVC_WARNING_DISABLE(6385)
 
@@ -7089,7 +7088,7 @@ namespace gaia {
 			}
 
 			template <typename T>
-			void move_element_aos(T* GAIA_RESTRICT dst, T* GAIA_RESTRICT src, uint32_t idxDst, uint32_t idxSrc) {
+			void move_element_aos(T* dst, T* src, uint32_t idxDst, uint32_t idxSrc) {
 				GAIA_MSVC_WARNING_PUSH()
 				GAIA_MSVC_WARNING_DISABLE(6385)
 
@@ -7503,7 +7502,7 @@ namespace gaia {
 			}
 		}
 
-		//! Move or copy \a cnt elements of type \a T from the address pointed to by \a src to \a dst.
+		//! Exchanges two live elements, including within one buffer.
 		//! \tparam T Data type
 		//! \tparam SOA Structure of Arrays if true. Array of Structures otherwise.
 		//! \param[out] dst Destination pointer
@@ -7514,26 +7513,34 @@ namespace gaia {
 		//! \param sizeDst Number of elements in destination
 		template <typename T, bool SOA = mem::is_soa_layout_v<T>>
 		void swap_elements(
-				uint8_t* GAIA_RESTRICT dst, uint8_t* GAIA_RESTRICT src, uint32_t idxDst, uint32_t idxSrc,
-				[[maybe_unused]] uint32_t sizeDst, [[maybe_unused]] uint32_t sizeSrc) {
+				uint8_t* dst, uint8_t* src, uint32_t idxDst, uint32_t idxSrc, [[maybe_unused]] uint32_t sizeDst,
+				[[maybe_unused]] uint32_t sizeSrc) {
 			if GAIA_UNLIKELY (src == dst && idxSrc == idxDst)
 				return;
 
 			if constexpr (!SOA) {
-				if constexpr (is_movable<T>()) {
-					auto* l = (T*)src;
-					auto* r = (T*)dst;
-					T tmp;
-					detail::move_element_aos<T>(&tmp, l, 0, idxSrc);
+				auto* l = (T*)src;
+				auto* r = (T*)dst;
+				if constexpr (std::is_move_constructible_v<T>) {
+					T tmp(GAIA_MOV(l[idxSrc]));
 					detail::move_element_aos<T>(l, r, idxSrc, idxDst);
-					detail::move_element_aos<T>(r, &tmp, idxDst, 0);
-				} else {
-					auto* l = (T*)src;
-					auto* r = (T*)dst;
-					T tmp;
-					detail::copy_element_aos<T>(&tmp, l, 0, idxSrc);
+					detail::move_element_aos<T>(r, core::addressof(tmp), idxDst, 0);
+				} else if constexpr (std::is_copy_constructible_v<T>) {
+					T tmp(l[idxSrc]);
 					detail::copy_element_aos<T>(l, r, idxSrc, idxDst);
-					detail::copy_element_aos<T>(r, &tmp, idxDst, 0);
+					detail::copy_element_aos<T>(r, core::addressof(tmp), idxDst, 0);
+				} else {
+					//! Assignment-only elements still need a live temporary.
+					T tmp{};
+					if constexpr (std::is_move_assignable_v<T>) {
+						tmp = GAIA_MOV(l[idxSrc]);
+						l[idxSrc] = GAIA_MOV(r[idxDst]);
+						r[idxDst] = GAIA_MOV(tmp);
+					} else {
+						tmp = l[idxSrc];
+						l[idxSrc] = r[idxDst];
+						r[idxDst] = tmp;
+					}
 				}
 			} else {
 				T tmp = mem::data_view_policy_soa_get<T::gaia_Data_Layout, T>{std::span{(const uint8_t*)src, sizeSrc}}[idxSrc];

@@ -5217,3 +5217,24 @@ TEST_CASE("AoS transfers support construction without assignment or a default co
 	CHECK(b.n == 7);
 	core::call_dtor(raw);
 }
+
+TEST_CASE("swap_elements supports elements in the same allocation") {
+	int a[] = {1, 2};
+	auto* bytes = (uint8_t*)a;
+	mem::swap_elements<int>(bytes, bytes, 0, 1, 2, 2);
+	mem::swap_elements<int>(bytes, bytes, 1, 1, 2, 2);
+	CHECK(a[0] == 2);
+	CHECK(a[1] == 1);
+
+	struct AssignmentOnly {
+		int value = 0;
+		AssignmentOnly() = default;
+		AssignmentOnly(const AssignmentOnly&) = delete;
+		AssignmentOnly& operator=(const AssignmentOnly&) = default;
+	};
+	AssignmentOnly pair[2];
+	pair[0].value = 42;
+	mem::swap_elements<AssignmentOnly>((uint8_t*)pair, (uint8_t*)pair, 0, 1, 2, 2);
+	CHECK(pair[0].value == 0);
+	CHECK(pair[1].value == 42);
+}
