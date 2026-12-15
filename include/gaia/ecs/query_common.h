@@ -21,6 +21,7 @@ namespace gaia {
 	namespace ecs {
 		class World;
 		class Archetype;
+		class Chunk;
 		//! Read-only component-data pointers for every query field of one matched archetype.
 		using InheritedTermDataView = std::span<const void* const>;
 		GAIA_NODISCARD uint32_t world_rel_version(const World& world, Entity relation);
@@ -46,7 +47,19 @@ namespace gaia {
 		GAIA_NODISCARD bool world_entity_enabled(const World& world, Entity entity);
 		GAIA_NODISCARD bool world_entity_prefab(const World& world, Entity entity);
 		GAIA_NODISCARD const Archetype* world_entity_archetype(const World& world, Entity entity);
+		//! Half-open chunk row range `[from, to)` used when finalizing sparse chunk writes.
+		struct SparseChunkWriteRange {
+			//! First written row index.
+			uint16_t from = 0;
+			//! One-past-last written row index.
+			uint16_t to = 0;
+		};
+
 		void world_finish_write(World& world, Entity term, Entity entity);
+		void world_finish_sparse_write(World& world, Entity term, Entity entity);
+		void world_finish_sparse_chunk_write(World& world, Chunk& chunk, Entity term, SparseChunkWriteRange range);
+		GAIA_NODISCARD bool
+		world_chunk_inherited_term_changed(const World& world, const Chunk& chunk, Entity term, uint32_t queryVersion);
 		GAIA_NODISCARD uint32_t world_component_index_bucket_size(const World& world, Entity term);
 		GAIA_NODISCARD uint32_t world_component_index_comp_idx(const World& world, const Archetype& archetype, Entity term);
 		GAIA_NODISCARD uint32_t
@@ -2059,7 +2072,7 @@ namespace gaia {
 					++compIdx;
 
 				GAIA_ASSERT(compIdx < idsCnt);
-				ctxData.changedFields[i] = compIdx < idsCnt ? (uint8_t)compIdx : (uint8_t)0xFF;
+				ctxData.changedFields[i] = compIdx < idsCnt ? ctxData.terms[compIdx].fieldIndex : (uint8_t)0xFF;
 			}
 		}
 

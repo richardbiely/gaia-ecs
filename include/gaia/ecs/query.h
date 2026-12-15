@@ -2527,9 +2527,14 @@ namespace gaia {
 
 					// This is the hot path for most change-filter queries.
 					if (filteredCnt == 1) {
-						const auto compIdx = core::get_index(ids, filtered[0]);
-						if (compIdx != BadIndex && chunk.changed(queryVersion, compIdx))
+						const auto comp = filtered[0];
+						const auto compIdx = chunk.find_comp_idx(comp);
+						if (compIdx != BadIndex) {
+							if (chunk.changed(queryVersion, compIdx))
+								return true;
+						} else if (world_chunk_inherited_term_changed(*queryInfo.world(), chunk, comp, queryVersion)) {
 							return true;
+						}
 
 						return chunk.entity_order_changed(changedWorldVersion);
 					}
@@ -2546,11 +2551,14 @@ namespace gaia {
 						}
 
 						// Fallback for queries where change-filters are not monotonic in chunk column order
-						// (e.g. OR-driven layouts).
+						// (e.g. OR-driven layouts) or resolved through derived component inheritance.
 						if (compIdx == BadIndex)
-							compIdx = core::get_index(ids, comp);
-						if (compIdx == BadIndex)
+							compIdx = chunk.find_comp_idx(comp);
+						if (compIdx == BadIndex) {
+							if (world_chunk_inherited_term_changed(*queryInfo.world(), chunk, comp, queryVersion))
+								return true;
 							continue;
+						}
 
 						if (chunk.changed(queryVersion, compIdx))
 							return true;

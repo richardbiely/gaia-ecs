@@ -175,7 +175,7 @@ namespace gaia {
 				seenTerms[seenCnt] = term;
 				seenTargets[seenCnt++] = target;
 				if (sparseStoreBound)
-					world_notify_on_set_entity(world, term, target);
+					world_finish_sparse_write(world, term, target);
 				else
 					world_finish_write(world, term, target);
 			};

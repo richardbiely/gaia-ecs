@@ -43313,6 +43313,7 @@ namespace gaia {
 	namespace ecs {
 		class World;
 		class Archetype;
+		class Chunk;
 		//! Read-only component-data pointers for every query field of one matched archetype.
 		using InheritedTermDataView = std::span<const void* const>;
 		GAIA_NODISCARD uint32_t world_rel_version(const World& world, Entity relation);
@@ -43338,7 +43339,19 @@ namespace gaia {
 		GAIA_NODISCARD bool world_entity_enabled(const World& world, Entity entity);
 		GAIA_NODISCARD bool world_entity_prefab(const World& world, Entity entity);
 		GAIA_NODISCARD const Archetype* world_entity_archetype(const World& world, Entity entity);
+		//! Half-open chunk row range `[from, to)` used when finalizing sparse chunk writes.
+		struct SparseChunkWriteRange {
+			//! First written row index.
+			uint16_t from = 0;
+			//! One-past-last written row index.
+			uint16_t to = 0;
+		};
+
 		void world_finish_write(World& world, Entity term, Entity entity);
+		void world_finish_sparse_write(World& world, Entity term, Entity entity);
+		void world_finish_sparse_chunk_write(World& world, Chunk& chunk, Entity term, SparseChunkWriteRange range);
+		GAIA_NODISCARD bool
+		world_chunk_inherited_term_changed(const World& world, const Chunk& chunk, Entity term, uint32_t queryVersion);
 		GAIA_NODISCARD uint32_t world_component_index_bucket_size(const World& world, Entity term);
 		GAIA_NODISCARD uint32_t world_component_index_comp_idx(const World& world, const Archetype& archetype, Entity term);
 		GAIA_NODISCARD uint32_t
@@ -45350,7 +45363,7 @@ namespace gaia {
 					++compIdx;
 
 				GAIA_ASSERT(compIdx < idsCnt);
-				ctxData.changedFields[i] = compIdx < idsCnt ? (uint8_t)compIdx : (uint8_t)0xFF;
+				ctxData.changedFields[i] = compIdx < idsCnt ? ctxData.terms[compIdx].fieldIndex : (uint8_t)0xFF;
 			}
 		}
 
@@ -60606,9 +60619,14 @@ namespace gaia {
 
 					// This is the hot path for most change-filter queries.
 					if (filteredCnt == 1) {
-						const auto compIdx = core::get_index(ids, filtered[0]);
-						if (compIdx != BadIndex && chunk.changed(queryVersion, compIdx))
+						const auto comp = filtered[0];
+						const auto compIdx = chunk.find_comp_idx(comp);
+						if (compIdx != BadIndex) {
+							if (chunk.changed(queryVersion, compIdx))
+								return true;
+						} else if (world_chunk_inherited_term_changed(*queryInfo.world(), chunk, comp, queryVersion)) {
 							return true;
+						}
 
 						return chunk.entity_order_changed(changedWorldVersion);
 					}
@@ -60625,11 +60643,14 @@ namespace gaia {
 						}
 
 						// Fallback for queries where change-filters are not monotonic in chunk column order
-						// (e.g. OR-driven layouts).
+						// (e.g. OR-driven layouts) or resolved through derived component inheritance.
 						if (compIdx == BadIndex)
-							compIdx = core::get_index(ids, comp);
-						if (compIdx == BadIndex)
+							compIdx = chunk.find_comp_idx(comp);
+						if (compIdx == BadIndex) {
+							if (world_chunk_inherited_term_changed(*queryInfo.world(), chunk, comp, queryVersion))
+								return true;
 							continue;
+						}
 
 						if (chunk.changed(queryVersion, compIdx))
 							return true;
@@ -66343,7 +66364,7 @@ namespace gaia {
 				seenTerms[seenCnt] = term;
 				seenTargets[seenCnt++] = target;
 				if (sparseStoreBound)
-					world_notify_on_set_entity(world, term, target);
+					world_finish_sparse_write(world, term, target);
 				else
 					world_finish_write(world, term, target);
 			};
@@ -66980,8 +67001,7 @@ namespace gaia {
 
 					seenTerms[seenCnt++] = term;
 					if (sparseStoreBound) {
-						for (uint16_t row = from; row < to; ++row)
-							world_notify_on_set_entity(world, term, entities[row]);
+						world_finish_sparse_chunk_write(world, *pChunk, term, {from, to});
 						return;
 					}
 					if (!world_component_uses_sparse_storage(world, term)) {
@@ -68639,8 +68659,12 @@ namespace gaia {
 				}
 #endif
 				const auto entCnt = count(constraints);
-				if (entCnt == 0)
+				if (entCnt == 0) {
+					auto& queryInfo = fetch();
+					if (queryInfo.has_filters())
+						m_changedWorldVersion = *m_worldVersion;
 					return;
+				}
 
 				outArray.reserve(entCnt);
 				auto& queryInfo = fetch();
@@ -68649,6 +68673,7 @@ namespace gaia {
 				const bool hasFilters = queryInfo.has_filters();
 				if (hasFilters) {
 					arr_inter<true>(queryInfo, outArray, constraints);
+					m_changedWorldVersion = *m_worldVersion;
 				} else {
 					arr_inter<false>(queryInfo, outArray, constraints);
 				}
@@ -70925,6 +70950,10 @@ namespace gaia {
 			template <typename T>
 			friend decltype(auto) world_query_entity_arg_by_id_raw(World& world, Entity entity, Entity id);
 			friend void world_finish_write(World& world, Entity term, Entity entity);
+			friend void world_finish_sparse_write(World& world, Entity term, Entity entity);
+			friend void world_finish_sparse_chunk_write(World& world, Chunk& chunk, Entity term, SparseChunkWriteRange range);
+			friend bool
+			world_chunk_inherited_term_changed(const World& world, const Chunk& chunk, Entity term, uint32_t queryVersion);
 
 			ser::bin_stream m_stream;
 			ser::serializer m_serializer{};
@@ -97635,6 +97664,36 @@ namespace gaia {
 			}
 		} // namespace detail
 
+		//! Returns whether an inherited component \a term changed on the ancestor supplying it to \a chunk.
+		//! \param world World owning the chunk and ancestor entities.
+		//! \param chunk Chunk whose entities inherit \a term.
+		//! \param term Component or pair id tracked by a changed filter.
+		//! \param queryVersion World version captured by the previous query pass.
+		//! \return True when the inherited owner's stored version is newer than \a queryVersion.
+		inline bool
+		world_chunk_inherited_term_changed(const World& world, const Chunk& chunk, Entity term, uint32_t queryVersion) {
+			if (chunk.empty() || world.m_entityToAsTargets.empty())
+				return false;
+
+			const auto firstEntity = chunk.entity_view()[0];
+			if (world.m_entityToAsTargets.find(EntityLookupKey(firstEntity)) == world.m_entityToAsTargets.end())
+				return false;
+
+			const auto owner = world.inherited_id_owner(firstEntity, term);
+			if (owner == EntityBad)
+				return false;
+
+			const auto& ownerEc = world.fetch(owner);
+			if (ownerEc.pChunk == nullptr)
+				return false;
+
+			const auto ownerCompIdx = ownerEc.pChunk->find_comp_idx(term);
+			if (ownerCompIdx != BadIndex)
+				return ownerEc.pChunk->changed(queryVersion, ownerCompIdx);
+
+			return ownerEc.pChunk->entity_order_changed(queryVersion);
+		}
+
 		inline Entity world_query_first_inherited_owner(const World& world, const Archetype& archetype, Entity term) {
 			const auto& chunks = archetype.chunks();
 			const Chunk* pFirstChunk = nullptr;
@@ -98237,6 +98296,49 @@ namespace gaia {
 		//! Finalizes one cursor-backed component write.
 		inline void world_finish_write(World& world, Entity term, Entity entity) {
 			world.finish_write(entity, term);
+		}
+
+		//! Finalizes a single-entity write to a bound sparse component store.
+		//! \param world World owning the entity.
+		//! \param term Sparse component entity that was written.
+		//! \param entity Entity whose sparse payload was written.
+		inline void world_finish_sparse_write(World& world, Entity term, Entity entity) {
+			if (world.tearing_down() || !world.valid(entity))
+				return;
+
+			if (!world.frozen())
+				::gaia::ecs::update_version(world.m_worldVersion);
+			world.mark_sparse_component_write(entity, term);
+			world_notify_on_set_entity(world, term, entity);
+		}
+
+		//! Finalizes a chunk-range write to a bound sparse component store.
+		//! Updates chunk change-filter state once per chunk and dispatches OnSet observers.
+		//! \param world World owning the chunk.
+		//! \param chunk Chunk containing the written entities.
+		//! \param term Sparse component entity that was written.
+		//! \param range Half-open row range `[from, to)` written in \a chunk.
+		inline void world_finish_sparse_chunk_write(World& world, Chunk& chunk, Entity term, SparseChunkWriteRange range) {
+			if (world.tearing_down() || range.from >= range.to)
+				return;
+
+			if (!world.frozen())
+				::gaia::ecs::update_version(world.m_worldVersion);
+
+			const auto compIdx = chunk.find_comp_idx(term);
+			if (compIdx != BadIndex)
+				chunk.update_world_version(compIdx);
+			else
+				chunk.update_entity_order_version();
+
+			if GAIA_UNLIKELY (!world.m_srcEntityVersions.empty() && !world.frozen()) {
+				const auto entities = chunk.entity_view();
+				const auto endRow = core::get_min(range.to, (uint16_t)entities.size());
+				for (uint16_t row = range.from; row < endRow; ++row)
+					world.bump_src_entity_versions_for_mutation(entities[row]);
+			}
+
+			world_notify_on_set(world, term, chunk, range.from, range.to);
 		}
 
 	} // namespace ecs

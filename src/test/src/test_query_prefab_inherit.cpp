@@ -3056,3 +3056,188 @@ TEST_CASE("QueryCache - updates for derived archetypes, OnInstantiate policy tog
 		CHECK(qSparse.count() == 0);
 	}
 }
+
+TEST_CASE("Query - changed() tracks bound sparse typed each, arr consumption, derived fallbacks, and inherited owners") {
+	auto make_query = [](TestWorld& twld, bool cached) {
+		return cached ? twld.m_w.query() : twld.m_w.uquery();
+	};
+
+	auto run_case = [&](bool cached) {
+		SUBCASE("Bound sparse typed each marks changed() for both fragmenting and DontFragment sparse storage") {
+			TestWorld twld;
+			const auto e0 = wld.add();
+			wld.add<Position>(e0, {1.0f, 0.0f, 0.0f});
+			wld.add<PositionSparse>(e0, {10.0f, 0.0f, 0.0f});
+			wld.add<DfInheritArmor>(e0, {20});
+
+			auto qChangedFrag = make_query(twld, cached).all<Position>().all<PositionSparse>().changed<PositionSparse>();
+			auto qChangedDf = make_query(twld, cached).all<Position>().all<DfInheritArmor>().changed<DfInheritArmor>();
+
+			// Consume initial creation changes.
+			uint32_t seenFrag = 0;
+			qChangedFrag.each([&](ecs::Entity) {
+				++seenFrag;
+			});
+			CHECK(seenFrag == 1);
+			CHECK(qChangedFrag.count() == 0);
+
+			uint32_t seenDf = 0;
+			qChangedDf.each([&](ecs::Entity) {
+				++seenDf;
+			});
+			CHECK(seenDf == 1);
+			CHECK(qChangedDf.count() == 0);
+
+			// Mutate via bound sparse-store typed each (chunk path and EntitySeed path).
+			make_query(twld, cached).all<Position>().all<PositionSparse&>().each([](const Position&, PositionSparse& sp) {
+				sp.x += 1.0f;
+			});
+			CHECK(qChangedFrag.count() == 1);
+			seenFrag = 0;
+			qChangedFrag.each([&](ecs::Entity) {
+				++seenFrag;
+			});
+			CHECK(seenFrag == 1);
+			CHECK(qChangedFrag.count() == 0);
+
+			make_query(twld, cached).all<DfInheritArmor&>().each([](DfInheritArmor& a) {
+				a.value += 5;
+			});
+			CHECK(qChangedDf.count() == 1);
+			seenDf = 0;
+			qChangedDf.each([&](ecs::Entity) {
+				++seenDf;
+			});
+			CHECK(seenDf == 1);
+			CHECK(qChangedDf.count() == 0);
+
+			// Also verify mapped bound sparse typed each (.any<Scale>()).
+			make_query(twld, cached)
+					.all<Position>()
+					.all<PositionSparse&>()
+					.any<Scale>()
+					.each([](const Position&, PositionSparse& sp) {
+						sp.x += 2.0f;
+					});
+			CHECK(qChangedFrag.count() == 1);
+		}
+
+		SUBCASE("Query::arr() consumes changed() state after returning changed entities") {
+			TestWorld twld;
+			const auto e0 = wld.add();
+			wld.add<Position>(e0, {1.0f, 2.0f, 3.0f});
+
+			auto qChanged = make_query(twld, cached).all<Position>().changed<Position>();
+			cnt::darray<ecs::Entity> out;
+			qChanged.arr(out);
+			CHECK(out.size() == 1);
+			CHECK(out[0] == e0);
+
+			// Repeated arr() without any write must now be empty.
+			out.clear();
+			qChanged.arr(out);
+			CHECK(out.empty());
+			CHECK(qChanged.count() == 0);
+
+			// After another write, arr() returns the entity once and consumes again.
+			wld.set<Position>(e0) = {4.0f, 5.0f, 6.0f};
+			qChanged.arr(out);
+			CHECK(out.size() == 1);
+			CHECK(out[0] == e0);
+
+			out.clear();
+			qChanged.arr(out);
+			CHECK(out.empty());
+		}
+
+		SUBCASE("changed() detects modifications on inherited owners (dense and DontFragment)") {
+			TestWorld twld;
+			const auto denseId = wld.add<ViewDenseInheritValue>().entity;
+			const auto dfId = wld.add<DfInheritArmor>().entity;
+			wld.add(denseId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+			wld.add(dfId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+			const auto base = wld.prefab();
+			wld.add<ViewDenseInheritValue>(base, {10});
+			wld.add<DfInheritArmor>(base, {20});
+
+			const auto child = wld.add();
+			wld.add<Position>(child, {1.0f, 0.0f, 0.0f});
+			wld.as(child, base);
+
+			auto qDense =
+					make_query(twld, cached).all<Position>().all<ViewDenseInheritValue>().changed<ViewDenseInheritValue>();
+			auto qDf = make_query(twld, cached).all<Position>().all<DfInheritArmor>().changed<DfInheritArmor>();
+
+			// Consume initial state.
+			cnt::darray<ecs::Entity> seen;
+			qDense.arr(seen);
+			CHECK(seen.size() == 1);
+			CHECK(seen[0] == child);
+			CHECK(qDense.count() == 0);
+
+			seen.clear();
+			qDf.arr(seen);
+			CHECK(seen.size() == 1);
+			CHECK(seen[0] == child);
+			CHECK(qDf.count() == 0);
+
+			// Modifying the base updates changed() for inheriting children.
+			wld.set<ViewDenseInheritValue>(base) = {99};
+			CHECK(qDense.count() == 1);
+			seen.clear();
+			qDense.arr(seen);
+			CHECK(seen.size() == 1);
+			CHECK(seen[0] == child);
+			CHECK(qDense.count() == 0);
+
+			wld.set<DfInheritArmor>(base) = {88};
+			CHECK(qDf.count() == 1);
+			seen.clear();
+			qDf.arr(seen);
+			CHECK(seen.size() == 1);
+			CHECK(seen[0] == child);
+			CHECK(qDf.count() == 0);
+		}
+
+		SUBCASE("changed() resolves C++ derived component columns on source-term fallback") {
+			TestWorld twld;
+			const auto baseId = wld.add<ViewInhBase>().entity;
+			const auto derivedId = wld.add<ViewInhDerived>().entity;
+			wld.as(derivedId, baseId);
+
+			const auto cfg = wld.add();
+			wld.add<ViewSrcConfig>(cfg, {7});
+			const auto srcCfgOpt = ecs::QueryTermOptions{}.src(cfg);
+
+			const auto eDerived = wld.add();
+			wld.add<ViewInhDerived>(eDerived, {12, 1, {}});
+
+			auto qChanged = make_query(twld, cached)
+													.all<ViewInhBase>()
+													.all<ViewSrcConfig>(srcCfgOpt)
+													.changed<ViewInhBase>();
+			cnt::darray<ecs::Entity> seen;
+			qChanged.arr(seen);
+			CHECK(seen.size() == 1);
+			CHECK(seen[0] == eDerived);
+			CHECK(qChanged.count() == 0);
+
+			// Mutate ViewInhDerived directly: changed<ViewInhBase>() must detect it via derived column fallback.
+			wld.set<ViewInhDerived>(eDerived) = {25, 2, {}};
+			CHECK(qChanged.count() == 1);
+			seen.clear();
+			qChanged.arr(seen);
+			CHECK(seen.size() == 1);
+			CHECK(seen[0] == eDerived);
+			CHECK(qChanged.count() == 0);
+		}
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}

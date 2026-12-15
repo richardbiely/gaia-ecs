@@ -625,8 +625,7 @@ namespace gaia {
 
 					seenTerms[seenCnt++] = term;
 					if (sparseStoreBound) {
-						for (uint16_t row = from; row < to; ++row)
-							world_notify_on_set_entity(world, term, entities[row]);
+						world_finish_sparse_chunk_write(world, *pChunk, term, {from, to});
 						return;
 					}
 					if (!world_component_uses_sparse_storage(world, term)) {
@@ -2284,8 +2283,12 @@ namespace gaia {
 				}
 #endif
 				const auto entCnt = count(constraints);
-				if (entCnt == 0)
+				if (entCnt == 0) {
+					auto& queryInfo = fetch();
+					if (queryInfo.has_filters())
+						m_changedWorldVersion = *m_worldVersion;
 					return;
+				}
 
 				outArray.reserve(entCnt);
 				auto& queryInfo = fetch();
@@ -2294,6 +2297,7 @@ namespace gaia {
 				const bool hasFilters = queryInfo.has_filters();
 				if (hasFilters) {
 					arr_inter<true>(queryInfo, outArray, constraints);
+					m_changedWorldVersion = *m_worldVersion;
 				} else {
 					arr_inter<false>(queryInfo, outArray, constraints);
 				}
