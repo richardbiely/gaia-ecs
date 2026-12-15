@@ -63035,6 +63035,8 @@ namespace gaia {
 				can_use_direct_seed_run_cache(const World& world, const QueryInfo& queryInfo, const QueryTerm& seedTerm) {
 					if (!(uses_non_direct_is_matching(seedTerm) || uses_inherited_id_matching(world, seedTerm)))
 						return false;
+					if (is_non_fragmenting_direct_term(world, seedTerm))
+						return false;
 
 					for (const auto& term: queryInfo.ctx().data.terms_view()) {
 						if (term.src != EntityBad || term.entTrav != EntityBad || term_has_variables(term))
@@ -63134,9 +63136,17 @@ namespace gaia {
 					const Archetype* pLastSingleAllArchetype = nullptr;
 					bool lastSingleAllMatch = false;
 					bool seedImpliesSingleAllTerm = false;
+					const bool singleAllIsSemanticIs =
+							evalPlan.pSingleAllTerm != nullptr && uses_non_direct_is_matching(*evalPlan.pSingleAllTerm);
+					const Entity singleAllIsTarget =
+							singleAllIsSemanticIs ? pair_tgt(world, evalPlan.pSingleAllTerm->id) : EntityBad;
+					const bool singleAllCanCacheByArchetype =
+							evalPlan.pSingleAllTerm != nullptr &&
+							(singleAllIsSemanticIs || (uses_inherited_id_matching(world, *evalPlan.pSingleAllTerm) &&
+																				 !is_non_fragmenting_direct_term(world, *evalPlan.pSingleAllTerm)));
 					if (evalPlan.pSingleAllTerm != nullptr && uses_non_direct_is_matching(*pSeedTerm) &&
-							(uses_non_direct_is_matching(*evalPlan.pSingleAllTerm) ||
-							 uses_inherited_id_matching(world, *evalPlan.pSingleAllTerm))) {
+							(singleAllIsSemanticIs ||
+							 (!evalPlan.pSingleAllTerm->id.pair() && uses_inherited_id_matching(world, *evalPlan.pSingleAllTerm)))) {
 						const auto seedTarget = pair_tgt(world, pSeedTerm->id);
 						if (seedTarget != EntityBad)
 							seedImpliesSingleAllTerm = match_entity_term(world, seedTarget, *evalPlan.pSingleAllTerm);
@@ -63153,8 +63163,9 @@ namespace gaia {
 						if (evalPlan.pSingleAllTerm != nullptr) {
 							if (seedImpliesSingleAllTerm)
 								return func(entity);
-							if (uses_non_direct_is_matching(*evalPlan.pSingleAllTerm) ||
-									uses_inherited_id_matching(world, *evalPlan.pSingleAllTerm)) {
+							if (singleAllIsSemanticIs && singleAllIsTarget != EntityBad && entity == singleAllIsTarget)
+								return func(entity);
+							if (singleAllCanCacheByArchetype) {
 								const auto* pArchetype = world_entity_archetype(world, entity);
 								if (pArchetype != pLastSingleAllArchetype) {
 									lastSingleAllMatch = match_entity_term(world, entity, *evalPlan.pSingleAllTerm);
@@ -63196,13 +63207,16 @@ namespace gaia {
 					for (const auto& term: queryInfo.ctx().data.terms_view()) {
 						if (term.src != EntityBad || term.entTrav != EntityBad || term_has_variables(term))
 							return false;
-						if (seedInfo.seededFromAll && term.id == seedInfo.seededAllTerm && term.op == QueryOpKind::All)
+						if (seedInfo.seededFromAll && term.id == seedInfo.seededAllTerm &&
+								term.matchKind == seedInfo.seededAllMatchKind && term.op == QueryOpKind::All)
 							continue;
 						if (seedInfo.seededFromOr && term.op == QueryOpKind::Or)
 							continue;
 						if (term.op != QueryOpKind::All && term.op != QueryOpKind::Not)
 							return false;
 						if (is_non_fragmenting_direct_term(world, term))
+							return false;
+						if (uses_non_direct_is_matching(term))
 							return false;
 						if (uses_inherited_id_matching(world, term))
 							return false;

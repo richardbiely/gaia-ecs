@@ -2796,3 +2796,125 @@ TEST_CASE("Query - unindexed views and arr resolve src, inherited, derived, and 
 		run_case(false);
 	}
 }
+
+TEST_CASE("Query - per-entity is(base) and sparse inherited predicates are not conflated by shared archetype") {
+	auto make_query = [](TestWorld& twld, bool cached) {
+		return cached ? twld.m_w.query() : twld.m_w.uquery();
+	};
+
+	auto run_case = [&](bool cached) {
+		SUBCASE("all<DFTag>().is(base) with base and unrelated entity in the same archetype") {
+			TestWorld twld;
+			const auto base = wld.add();
+			wld.add<Position>(base, {1.0f, 0.0f, 0.0f});
+			wld.add<DfInheritTag>(base);
+
+			// Unrelated entity sharing the exact {Position} archetype with base.
+			const auto other = wld.add();
+			wld.add<Position>(other, {2.0f, 0.0f, 0.0f});
+			wld.add<DfInheritTag>(other);
+
+			// Give base enough descendants so is(base) has more entities than DfInheritTag,
+			// forcing direct-seed planning to seed from DfInheritTag and filter by is(base).
+			GAIA_FOR(8) {
+				const auto desc = wld.add();
+				wld.as(desc, base);
+			}
+
+			auto q = make_query(twld, cached).all<DfInheritTag>().is(base);
+			CHECK(q.count() == 1);
+			CHECK_FALSE(q.empty());
+			expect_exact_entities(q, {base});
+
+			uint32_t visited = 0;
+			q.each([&](ecs::Entity e) {
+				CHECK(e == base);
+				++visited;
+			});
+			CHECK(visited == 1);
+		}
+
+		SUBCASE("all<DFTag>().is(base) when unrelated entity precedes base in seed order") {
+			TestWorld twld;
+			const auto other = wld.add();
+			wld.add<Position>(other, {1.0f, 0.0f, 0.0f});
+			wld.add<DfInheritTag>(other);
+
+			const auto base = wld.add();
+			wld.add<Position>(base, {2.0f, 0.0f, 0.0f});
+			wld.add<DfInheritTag>(base);
+
+			GAIA_FOR(8) {
+				const auto desc = wld.add();
+				wld.as(desc, base);
+			}
+
+			auto q = make_query(twld, cached).all<DfInheritTag>().is(base);
+			CHECK(q.count() == 1);
+			expect_exact_entities(q, {base});
+		}
+
+		SUBCASE("all<DFTag>().all<SparseInherited>() with owner and unrelated entity in the same archetype") {
+			TestWorld twld;
+			const auto armorId = wld.add<DfInheritArmor>().entity;
+			wld.add(armorId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+			const auto owner = wld.add();
+			wld.add<Position>(owner, {1.0f, 0.0f, 0.0f});
+			wld.add<DfInheritTag>(owner);
+			wld.add<DfInheritArmor>(owner, {42});
+
+			const auto other = wld.add();
+			wld.add<Position>(other, {2.0f, 0.0f, 0.0f});
+			wld.add<DfInheritTag>(other);
+
+			// Give owner many descendants so DfInheritArmor has more matching entities than DfInheritTag.
+			GAIA_FOR(8) {
+				const auto desc = wld.add();
+				wld.as(desc, owner);
+			}
+
+			auto q = make_query(twld, cached).all<DfInheritTag>().all<DfInheritArmor>();
+			CHECK(q.count() == 1);
+			expect_exact_entities(q, {owner});
+
+			int sum = 0;
+			q.each([&](const DfInheritArmor& a) {
+				sum += a.value;
+			});
+			CHECK(sum == 42);
+		}
+
+		SUBCASE("is(base) paired with exclusive inherited relation respects child override") {
+			TestWorld twld;
+			const auto rel = wld.add();
+			wld.add(rel, ecs::Exclusive);
+			wld.add(rel, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+			const auto tgtA = wld.add();
+			const auto tgtB = wld.add();
+			const auto pairA = ecs::Pair(rel, tgtA);
+			const auto pairB = ecs::Pair(rel, tgtB);
+
+			const auto base = wld.add();
+			wld.add(base, pairA);
+
+			const auto childKeep = wld.add();
+			wld.as(childKeep, base);
+
+			const auto childOverride = wld.add();
+			wld.as(childOverride, base);
+			wld.add(childOverride, pairB);
+
+			auto q = make_query(twld, cached).is(base).all(pairA);
+			CHECK(q.count() == 2);
+			expect_exact_entities(q, {base, childKeep});
+		}
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}
