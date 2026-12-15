@@ -222,7 +222,7 @@ namespace gaia {
 		template <typename... Args>
 		constexpr unsigned get_args_size(std::tuple<Args...> const& tuple) {
 			(void)tuple;
-			return (sizeof(Args) + ...);
+			return (0U + ... + (unsigned)sizeof(Args));
 		}
 
 		//----------------------------------------------------------------------
