@@ -245,6 +245,79 @@ TEST_CASE("Entity - EntityBad") {
 	CHECK(e.entity());
 }
 
+struct TrackedNamedCopyComp {
+	static inline int64_t live = 0;
+	static inline int64_t ctors = 0;
+	static inline int64_t dtors = 0;
+
+	int value = 11;
+
+	TrackedNamedCopyComp() {
+		++live;
+		++ctors;
+	}
+	explicit TrackedNamedCopyComp(int v): value(v) {
+		++live;
+		++ctors;
+	}
+	TrackedNamedCopyComp(const TrackedNamedCopyComp& other): value(other.value) {
+		++live;
+		++ctors;
+	}
+	TrackedNamedCopyComp(TrackedNamedCopyComp&& other) noexcept: value(other.value) {
+		++live;
+		++ctors;
+	}
+	TrackedNamedCopyComp& operator=(const TrackedNamedCopyComp& other) {
+		value = other.value;
+		return *this;
+	}
+	TrackedNamedCopyComp& operator=(TrackedNamedCopyComp&& other) noexcept {
+		value = other.value;
+		return *this;
+	}
+	~TrackedNamedCopyComp() {
+		--live;
+		++dtors;
+	}
+};
+
+TEST_CASE("Entity copy - named entity with non-trivial component does not double-construct") {
+	TrackedNamedCopyComp::live = 0;
+	TrackedNamedCopyComp::ctors = 0;
+	TrackedNamedCopyComp::dtors = 0;
+
+	{
+		TestWorld twld;
+		const auto src = wld.add();
+		wld.name(src, "named_src");
+		wld.add<TrackedNamedCopyComp>(src, TrackedNamedCopyComp(42));
+		CHECK(TrackedNamedCopyComp::live == 1);
+
+		const auto ctorsBeforeCopy = TrackedNamedCopyComp::ctors;
+
+		const auto dstCopy = wld.copy(src);
+		CHECK(wld.name(dstCopy).empty());
+		CHECK(wld.get<TrackedNamedCopyComp>(dstCopy).value == 42);
+		CHECK(TrackedNamedCopyComp::live == 2);
+		CHECK(TrackedNamedCopyComp::ctors == ctorsBeforeCopy + 1);
+
+		const auto dstCopyExt = wld.copy_ext(src);
+		CHECK(wld.name(dstCopyExt).empty());
+		CHECK(wld.get<TrackedNamedCopyComp>(dstCopyExt).value == 42);
+		CHECK(TrackedNamedCopyComp::live == 3);
+		CHECK(TrackedNamedCopyComp::ctors == ctorsBeforeCopy + 2);
+
+		wld.del(dstCopy);
+		wld.del(dstCopyExt);
+		twld.update();
+		CHECK(TrackedNamedCopyComp::live == 1);
+	}
+
+	CHECK(TrackedNamedCopyComp::live == 0);
+	CHECK(TrackedNamedCopyComp::ctors == TrackedNamedCopyComp::dtors);
+}
+
 TEST_CASE("Entity copy") {
 	TestWorld twld;
 

@@ -75306,12 +75306,14 @@ namespace gaia {
 				cnt::darray_ext<Entity, 16> addHookIds;
 				collect_copy_add_hook_ids(srcEntity, *pDstArchetype, EntitySpan{nonfragmentingPairs}, addHookIds);
 
-				dstEntity = add(*pDstArchetype, true, false);
 				if (hasEntityDesc) {
+					dstEntity = add_uninit(*pDstArchetype);
 					auto& ecDst = m_recs.entities[dstEntity.id()];
 					Chunk::copy_foreign_entity_data(pSrcChunk, srcRow, ecDst.pChunk, ecDst.row);
-				} else
+				} else {
+					dstEntity = add(*pDstArchetype, true, false);
 					Chunk::copy_entity_data(srcEntity, dstEntity, m_recs);
+				}
 
 				copy_all_sparse_entity_data(srcEntity, dstEntity);
 				copy_nonfragmenting_relation_pairs(dstEntity, EntitySpan{nonfragmentingPairs});
@@ -75390,12 +75392,15 @@ namespace gaia {
 				auto addDiffCtx = m_observers.prepare_diff_add_new(*this, EntitySpan{pAddedIds, observedIdCount});
 	#endif
 
-				const auto dstEntity = add(*pDstArchetype, true, false);
+				Entity dstEntity;
 				if (hasEntityDesc) {
+					dstEntity = add_uninit(*pDstArchetype);
 					auto& ecDst = m_recs.entities[dstEntity.id()];
 					Chunk::copy_foreign_entity_data(pSrcChunk, srcRow, ecDst.pChunk, ecDst.row);
-				} else
+				} else {
+					dstEntity = add(*pDstArchetype, true, false);
 					Chunk::copy_entity_data(srcEntity, dstEntity, m_recs);
+				}
 
 				(void)copy_all_sparse_entity_data(srcEntity, dstEntity);
 				copy_nonfragmenting_relation_pairs(dstEntity, EntitySpan{nonfragmentingPairs});
@@ -86854,8 +86859,10 @@ namespace gaia {
 			}
 
 			//! Assigns an entity to a given archetype.
-			//! \param archetype Archetype the entity should inherit
+			//! \tparam CallCtors True to default-construct component columns on the allocated row.
 			//! \param entity Entity
+			//! \param archetype Archetype the entity should inherit
+			template <bool CallCtors = true>
 			void assign_entity(Entity entity, Archetype& archetype) {
 				GAIA_ASSERT(!entity.pair());
 #if GAIA_ASSERT_ENABLED
@@ -86867,8 +86874,10 @@ namespace gaia {
 				pChunk->update_versions();
 				archetype.try_update_free_chunk_idx();
 
-				// Call constructors for components on the newly added entity if necessary
-				pChunk->call_ctors(pChunk->size() - 1, 1);
+				if constexpr (CallCtors) {
+					// Call constructors for components on the newly added entity if necessary
+					pChunk->call_ctors(pChunk->size() - 1, 1);
+				}
 
 #if GAIA_ASSERT_ENABLED
 				const auto& ec = m_recs.entities[entity.id()];
@@ -86952,7 +86961,18 @@ namespace gaia {
 			GAIA_NODISCARD Entity add(Archetype& archetype, bool isEntity, bool isPair) {
 				EntityContainerCtx ctx{isEntity, isPair};
 				const auto entity = m_recs.entities.alloc(&ctx);
-				assign_entity(entity, archetype);
+				assign_entity<true>(entity, archetype);
+				return entity;
+			}
+
+			//! Creates a new ordinary entity in \a archetype without running component constructors.
+			//! The caller must initialize every table component column on the allocated row (e.g. via placement copy).
+			//! \param archetype Archetype the entity should inherit.
+			//! \return New entity.
+			GAIA_NODISCARD Entity add_uninit(Archetype& archetype) {
+				EntityContainerCtx ctx{true, false};
+				const auto entity = m_recs.entities.alloc(&ctx);
+				assign_entity<false>(entity, archetype);
 				return entity;
 			}
 
