@@ -1804,13 +1804,16 @@ namespace gaia {
 				m_header.pBases = pBases;
 			}
 
-			//! Returns the internal index of a component based on the provided \a entity.
+			//! Returns the internal index of a component based on the provided \a entity starting at \a offset.
 			//! \param entity Component
-			//! \param offset Component offset
-			//! \return Component index if the component was found. -1 otherwise.
-			//! \warning The component id must be present in the array.
+			//! \param offset Starting component column offset (must be < cntEntities)
+			//! \return Component index if the component was found. BadIndex otherwise.
+			//! \warning The component id must be present in the array at or after \a offset.
 			GAIA_NODISCARD uint32_t comp_idx(Entity entity, uint32_t offset) const {
-				return ecs::comp_idx({m_records.pCompEntities + offset, m_header.count - offset}, entity);
+				GAIA_ASSERT(offset < m_header.cntEntities);
+				const auto idx =
+						ecs::comp_idx({m_records.pCompEntities + offset, (size_t)m_header.cntEntities - offset}, entity);
+				return idx != BadIndex ? offset + idx : BadIndex;
 			}
 
 			//----------------------------------------------------------------------

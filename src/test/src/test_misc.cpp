@@ -4898,6 +4898,46 @@ TEST_CASE("Component helpers") {
 	CHECK(ecs::comp_idx(ecs::EntitySpan{comps.data(), comps.size()}, scl) == 2);
 }
 
+TEST_CASE("Chunk::comp_idx with offset") {
+	TestWorld twld;
+	const auto p = wld.add<Position>().entity;
+	const auto r = wld.add<Rotation>().entity;
+	const auto s = wld.add<Scale>().entity;
+	const auto a = wld.add<Acceleration>().entity;
+
+	// count (1) < cntEntities (4) and count (1) < offset (2, 3)
+	const auto eSingle = wld.add();
+	wld.build(eSingle).add<Position>().add<Rotation>().add<Scale>().add<Acceleration>().commit();
+	const auto* pChunkSingle = wld.fetch(eSingle).pChunk;
+	const auto idsSingle = pChunkSingle->ids_view();
+	CHECK(idsSingle.size() == 4);
+	GAIA_FOR((uint32_t)idsSingle.size()) {
+		CHECK(pChunkSingle->comp_idx(idsSingle[i], 0) == i);
+		CHECK(pChunkSingle->comp_idx(idsSingle[i], i) == i);
+	}
+	CHECK(pChunkSingle->comp_idx(p, 0) == pChunkSingle->comp_idx(p));
+	CHECK(pChunkSingle->comp_idx(r, 1) == pChunkSingle->comp_idx(r));
+	CHECK(pChunkSingle->comp_idx(s, 2) == pChunkSingle->comp_idx(s));
+	CHECK(pChunkSingle->comp_idx(a, 3) == pChunkSingle->comp_idx(a));
+
+	// count (16) > cntEntities (2)
+	const auto eFirst = wld.add();
+	wld.build(eFirst).add<Position>().add<Rotation>().commit();
+	GAIA_FOR(15) {
+		const auto e = wld.add();
+		wld.build(e).add<Position>().add<Rotation>().commit();
+	}
+	const auto* pChunkMany = wld.fetch(eFirst).pChunk;
+	const auto idsMany = pChunkMany->ids_view();
+	CHECK(pChunkMany->size() == 16);
+	CHECK(idsMany.size() == 2);
+	CHECK(pChunkMany->comp_idx(idsMany[1], 1) == 1);
+#if !GAIA_ASSERT_ENABLED
+	CHECK(pChunkMany->comp_idx(s, 0) == BadIndex);
+	CHECK(pChunkMany->comp_idx(idsMany[0], 1) == BadIndex);
+#endif
+}
+
 #if GAIA_ECS_AUTO_COMPONENT_REGISTRATION
 TEST_CASE("Typed APIs - auto component registration is enabled") {
 #else
