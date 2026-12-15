@@ -931,6 +931,14 @@ namespace gaia {
 				return *pData;
 			}
 
+			//! Returns whether \a term may be satisfied via semantic `Is` inheritance.
+			//! \param world World owning the term and inheritance metadata.
+			//! \param term Query term to inspect.
+			//! \param matchKind Match semantics configured for the term.
+			//! \return True when \a term can match entities through semantic `Is` inheritance.
+			GAIA_NODISCARD static bool
+			term_may_inherit(const World& world, Entity term, QueryMatchKind matchKind = QueryMatchKind::Semantic);
+
 			//! Marks a concrete term when observers were registered before the term existed.
 			//! \param world World that owns the new term.
 			//! \param term Newly available component or concrete pair term.

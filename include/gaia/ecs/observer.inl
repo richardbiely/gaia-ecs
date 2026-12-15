@@ -438,10 +438,11 @@ namespace gaia {
 				}
 
 				// Fixed local terms can use the entities supplied by the structural mutation.
-				// Semantic Is terms can affect inheriting entities, so keep those on the
-				// conservative global path.
+				// Semantic Is terms and inherited-policy terms can affect inheriting descendants,
+				// so keep those on the conservative global path.
+				const bool termMayInherit = ObserverRegistry::term_may_inherit(m_world, term, options.matchKind);
 				if (!requires_diff_dispatch(term, options) &&
-						(!term.pair() || term.id() != Is.id() || options.matchKind == QueryMatchKind::Direct))
+						(!term.pair() || term.id() != Is.id() || options.matchKind == QueryMatchKind::Direct) && !termMayInherit)
 					return;
 
 				mark_unsupported();
@@ -458,6 +459,12 @@ namespace gaia {
 				if (data.plan.termCount == 0)
 					return;
 
+				if (data.plan.uses_diff_dispatch()) {
+					const bool diffEnabled = data.plan.diff.enabled;
+					data.plan.diff = {};
+					data.plan.diff.enabled = diffEnabled;
+				}
+
 				// Terms are registered as they are added to the builder. Rebuild those indexes
 				// when the mode is selected later so fluent-call order does not change behavior.
 				const auto terms = data.query.fetch().ctx().data.terms_view();
@@ -471,8 +478,9 @@ namespace gaia {
 
 					m_world.observers().add(m_world, term.id, m_entity, term.op, term.matchKind);
 					if (data.plan.uses_diff_dispatch())
-						m_world.observers().add_diff_observer_term(m_world, m_entity, term.op, term.id, options);
+						register_diff_term_index(data, term.op, term.id, options);
 				}
+				data.plan.refresh_exec_kind();
 			}
 
 		public:

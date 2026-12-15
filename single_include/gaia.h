@@ -69899,6 +69899,14 @@ namespace gaia {
 				return *pData;
 			}
 
+			//! Returns whether \a term may be satisfied via semantic `Is` inheritance.
+			//! \param world World owning the term and inheritance metadata.
+			//! \param term Query term to inspect.
+			//! \param matchKind Match semantics configured for the term.
+			//! \return True when \a term can match entities through semantic `Is` inheritance.
+			GAIA_NODISCARD static bool
+			term_may_inherit(const World& world, Entity term, QueryMatchKind matchKind = QueryMatchKind::Semantic);
+
 			//! Marks a concrete term when observers were registered before the term existed.
 			//! \param world World that owns the new term.
 			//! \param term Newly available component or concrete pair term.
@@ -74946,11 +74954,23 @@ namespace gaia {
 					if (!has_archetype_id(entity))
 						return;
 
+#if GAIA_OBSERVERS_ENABLED
+					ObserverRegistry::DiffDispatchCtx relationDiffCtx{};
+					if (entity.id() == Is.id())
+						relationDiffCtx = m_world.m_observers.prepare_diff(
+								m_world, ObserverEvent::OnDel, EntitySpan{&entity, 1}, EntitySpan{&m_entity, 1});
+#endif
+
 					invalidate_relation_change(entity);
 
 					try_set_flags(entity, false);
 					handle_DependsOn(entity, false);
 					unlink_is_relation(entity);
+
+#if GAIA_OBSERVERS_ENABLED
+					if (relationDiffCtx.active)
+						tl_del_relation_diff_contexts.push_back(GAIA_MOV(relationDiffCtx));
+#endif
 
 					del_sparse_pair_payload(entity);
 
@@ -89538,10 +89558,12 @@ namespace gaia {
 
 			const auto& leftData = left.data;
 			const auto& rightData = right.data;
+			constexpr uint16_t RelevantFlagsMask = QueryCtx::QueryFlags::MatchPrefab | QueryCtx::QueryFlags::OrderGroups;
 			if (leftData.idsCnt != rightData.idsCnt || leftData.changedCnt != rightData.changedCnt ||
 					leftData.readWriteMask != rightData.readWriteMask || leftData.cacheSrcTrav != rightData.cacheSrcTrav ||
 					leftData.sortBy != rightData.sortBy || leftData.sortByFunc != rightData.sortByFunc ||
-					leftData.groupBy != rightData.groupBy || leftData.groupByFunc != rightData.groupByFunc)
+					leftData.groupBy != rightData.groupBy || leftData.groupByFunc != rightData.groupByFunc ||
+					(leftData.flags & RelevantFlagsMask) != (rightData.flags & RelevantFlagsMask))
 				return false;
 
 			GAIA_FOR(leftData.idsCnt) {
@@ -90412,6 +90434,12 @@ namespace gaia {
 			return matchKind != QueryMatchKind::Direct && term.pair() && term.id() == Is.id() && !is_wildcard(term.gen());
 		}
 
+		inline bool ObserverRegistry::term_may_inherit(const World& world, Entity term, QueryMatchKind matchKind) {
+			if (term == EntityBad || term == All || matchKind == QueryMatchKind::Direct)
+				return false;
+			return world.id_may_inherit(term) || world.term_wildcard_may_inherit(term);
+		}
+
 		inline void ObserverRegistry::mark_term_observed(World& world, Entity term, bool observed) {
 			auto& ec = world.fetch(term);
 			const bool wasObserved = (ec.flags & EntityContainerFlags::IsObserved) != 0;
@@ -90731,6 +90759,15 @@ namespace gaia {
 
 				if (term != EntityBad && term != All && options.entSrc != EntityBad) {
 					add_observer_to_map_unique(index.sourceTerm, term, observer);
+					registered = true;
+				}
+
+				if (is_semantic_is_term(term, options.matchKind)) {
+					add_observer_to_map_unique(index.traversalRelation, Is, observer);
+					registered = true;
+				} else if (term_may_inherit(world, term, options.matchKind)) {
+					add_observer_to_map_unique(index.sourceTerm, term, observer);
+					add_observer_to_map_unique(index.traversalRelation, Is, observer);
 					registered = true;
 				}
 
@@ -91350,10 +91387,11 @@ namespace gaia {
 				}
 
 				// Fixed local terms can use the entities supplied by the structural mutation.
-				// Semantic Is terms can affect inheriting entities, so keep those on the
-				// conservative global path.
+				// Semantic Is terms and inherited-policy terms can affect inheriting descendants,
+				// so keep those on the conservative global path.
+				const bool termMayInherit = ObserverRegistry::term_may_inherit(m_world, term, options.matchKind);
 				if (!requires_diff_dispatch(term, options) &&
-						(!term.pair() || term.id() != Is.id() || options.matchKind == QueryMatchKind::Direct))
+						(!term.pair() || term.id() != Is.id() || options.matchKind == QueryMatchKind::Direct) && !termMayInherit)
 					return;
 
 				mark_unsupported();
@@ -91370,6 +91408,12 @@ namespace gaia {
 				if (data.plan.termCount == 0)
 					return;
 
+				if (data.plan.uses_diff_dispatch()) {
+					const bool diffEnabled = data.plan.diff.enabled;
+					data.plan.diff = {};
+					data.plan.diff.enabled = diffEnabled;
+				}
+
 				// Terms are registered as they are added to the builder. Rebuild those indexes
 				// when the mode is selected later so fluent-call order does not change behavior.
 				const auto terms = data.query.fetch().ctx().data.terms_view();
@@ -91383,8 +91427,9 @@ namespace gaia {
 
 					m_world.observers().add(m_world, term.id, m_entity, term.op, term.matchKind);
 					if (data.plan.uses_diff_dispatch())
-						m_world.observers().add_diff_observer_term(m_world, m_entity, term.op, term.id, options);
+						register_diff_term_index(data, term.op, term.id, options);
 				}
+				data.plan.refresh_exec_kind();
 			}
 
 		public:

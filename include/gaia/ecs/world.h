@@ -4087,11 +4087,23 @@ namespace gaia {
 					if (!has_archetype_id(entity))
 						return;
 
+#if GAIA_OBSERVERS_ENABLED
+					ObserverRegistry::DiffDispatchCtx relationDiffCtx{};
+					if (entity.id() == Is.id())
+						relationDiffCtx = m_world.m_observers.prepare_diff(
+								m_world, ObserverEvent::OnDel, EntitySpan{&entity, 1}, EntitySpan{&m_entity, 1});
+#endif
+
 					invalidate_relation_change(entity);
 
 					try_set_flags(entity, false);
 					handle_DependsOn(entity, false);
 					unlink_is_relation(entity);
+
+#if GAIA_OBSERVERS_ENABLED
+					if (relationDiffCtx.active)
+						tl_del_relation_diff_contexts.push_back(GAIA_MOV(relationDiffCtx));
+#endif
 
 					del_sparse_pair_payload(entity);
 

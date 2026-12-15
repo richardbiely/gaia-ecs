@@ -1307,4 +1307,133 @@ TEST_CASE("Observer - deleting entity fires monitor and filtered OnDel for Is, i
 	}
 }
 
+TEST_CASE("Observer - DiffDispatcher handles inherited components, transitive Is, fluent monitor order, and MatchPrefab") {
+	SUBCASE("Monitor on inherited component tracks Is link/unlink and ancestor component add/del") {
+		TestWorld twld;
+
+		const auto armorId = wld.add<DelOrderInheritArmor>().entity;
+		wld.add(armorId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto base = wld.prefab();
+		wld.add<DelOrderInheritArmor>(base, {50});
+
+		uint32_t addedBefore = 0;
+		uint32_t removedBefore = 0;
+		wld.observer().monitor().all<DelOrderInheritArmor>().on_each([&](ecs::Iter& it) {
+			if (it.event() == ecs::ObserverEvent::OnAdd)
+				addedBefore += it.size();
+			else if (it.event() == ecs::ObserverEvent::OnDel)
+				removedBefore += it.size();
+		});
+
+		uint32_t addedAfter = 0;
+		uint32_t removedAfter = 0;
+		wld.observer().all<DelOrderInheritArmor>().monitor().on_each([&](ecs::Iter& it) {
+			if (it.event() == ecs::ObserverEvent::OnAdd)
+				addedAfter += it.size();
+			else if (it.event() == ecs::ObserverEvent::OnDel)
+				removedAfter += it.size();
+		});
+
+		const auto child = wld.add();
+		wld.as(child, base);
+		CHECK(addedBefore == 1);
+		CHECK(addedAfter == 1);
+		CHECK(removedBefore == 0);
+		CHECK(removedAfter == 0);
+
+		wld.del(child, ecs::Pair(ecs::Is, base));
+		CHECK(removedBefore == 1);
+		CHECK(removedAfter == 1);
+
+		// Ancestor mutation propagates to existing inheriting descendant.
+		const auto base2 = wld.prefab();
+		const auto child2 = wld.add();
+		wld.as(child2, base2);
+		CHECK(addedBefore == 1);
+		CHECK(addedAfter == 1);
+
+		wld.add<DelOrderInheritArmor>(base2, {75});
+		CHECK(addedBefore == 2);
+		CHECK(addedAfter == 2);
+
+		wld.del<DelOrderInheritArmor>(base2);
+		CHECK(removedBefore == 2);
+		CHECK(removedAfter == 2);
+	}
+
+	SUBCASE("Transitive is(grandBase) monitor works in both fluent orders") {
+		TestWorld twld;
+
+		const auto grandBase = wld.prefab();
+		const auto mid = wld.prefab();
+
+		uint32_t addOrderA = 0;
+		uint32_t delOrderA = 0;
+		wld.observer().monitor().is(grandBase).on_each([&](ecs::Iter& it) {
+			if (it.event() == ecs::ObserverEvent::OnAdd)
+				addOrderA += it.size();
+			else if (it.event() == ecs::ObserverEvent::OnDel)
+				delOrderA += it.size();
+		});
+
+		uint32_t addOrderB = 0;
+		uint32_t delOrderB = 0;
+		wld.observer().is(grandBase).monitor().on_each([&](ecs::Iter& it) {
+			if (it.event() == ecs::ObserverEvent::OnAdd)
+				addOrderB += it.size();
+			else if (it.event() == ecs::ObserverEvent::OnDel)
+				delOrderB += it.size();
+		});
+
+		const auto child = wld.add();
+		wld.as(child, mid);
+		CHECK(addOrderA == 0);
+		CHECK(addOrderB == 0);
+
+		// Linking mid -> grandBase transitively brings child into is(grandBase).
+		wld.as(mid, grandBase);
+		CHECK(addOrderA == 1);
+		CHECK(addOrderB == 1);
+
+		// Linking a second child directly to mid also brings it into is(grandBase).
+		const auto child2 = wld.add();
+		wld.as(child2, mid);
+		CHECK(addOrderA == 2);
+		CHECK(addOrderB == 2);
+
+		// Unlinking mid -> grandBase removes both child and child2 from is(grandBase).
+		wld.del(mid, ecs::Pair(ecs::Is, grandBase));
+		CHECK(delOrderA == 2);
+		CHECK(delOrderB == 2);
+	}
+
+	SUBCASE("Sibling MatchPrefab and non-prefab monitors do not share match cache") {
+		TestWorld twld;
+
+		uint32_t nonPrefabCnt = 0;
+		uint32_t prefabCnt = 0;
+
+		wld.observer().monitor().all<Position>().on_each([&](ecs::Iter& it) {
+			if (it.event() == ecs::ObserverEvent::OnAdd)
+				nonPrefabCnt += it.size();
+		});
+
+		wld.observer().match_prefab().monitor().all<Position>().on_each([&](ecs::Iter& it) {
+			if (it.event() == ecs::ObserverEvent::OnAdd)
+				prefabCnt += it.size();
+		});
+
+		const auto prefab = wld.prefab();
+		wld.add<Position>(prefab, {1.0f, 2.0f, 3.0f});
+		CHECK(nonPrefabCnt == 0);
+		CHECK(prefabCnt == 1);
+
+		const auto regular = wld.add();
+		wld.add<Position>(regular, {4.0f, 5.0f, 6.0f});
+		CHECK(nonPrefabCnt == 1);
+		CHECK(prefabCnt == 2);
+	}
+}
+
 #endif

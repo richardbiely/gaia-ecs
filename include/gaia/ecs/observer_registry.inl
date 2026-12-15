@@ -100,10 +100,12 @@ namespace gaia {
 
 			const auto& leftData = left.data;
 			const auto& rightData = right.data;
+			constexpr uint16_t RelevantFlagsMask = QueryCtx::QueryFlags::MatchPrefab | QueryCtx::QueryFlags::OrderGroups;
 			if (leftData.idsCnt != rightData.idsCnt || leftData.changedCnt != rightData.changedCnt ||
 					leftData.readWriteMask != rightData.readWriteMask || leftData.cacheSrcTrav != rightData.cacheSrcTrav ||
 					leftData.sortBy != rightData.sortBy || leftData.sortByFunc != rightData.sortByFunc ||
-					leftData.groupBy != rightData.groupBy || leftData.groupByFunc != rightData.groupByFunc)
+					leftData.groupBy != rightData.groupBy || leftData.groupByFunc != rightData.groupByFunc ||
+					(leftData.flags & RelevantFlagsMask) != (rightData.flags & RelevantFlagsMask))
 				return false;
 
 			GAIA_FOR(leftData.idsCnt) {
@@ -974,6 +976,12 @@ namespace gaia {
 			return matchKind != QueryMatchKind::Direct && term.pair() && term.id() == Is.id() && !is_wildcard(term.gen());
 		}
 
+		inline bool ObserverRegistry::term_may_inherit(const World& world, Entity term, QueryMatchKind matchKind) {
+			if (term == EntityBad || term == All || matchKind == QueryMatchKind::Direct)
+				return false;
+			return world.id_may_inherit(term) || world.term_wildcard_may_inherit(term);
+		}
+
 		inline void ObserverRegistry::mark_term_observed(World& world, Entity term, bool observed) {
 			auto& ec = world.fetch(term);
 			const bool wasObserved = (ec.flags & EntityContainerFlags::IsObserved) != 0;
@@ -1293,6 +1301,15 @@ namespace gaia {
 
 				if (term != EntityBad && term != All && options.entSrc != EntityBad) {
 					add_observer_to_map_unique(index.sourceTerm, term, observer);
+					registered = true;
+				}
+
+				if (is_semantic_is_term(term, options.matchKind)) {
+					add_observer_to_map_unique(index.traversalRelation, Is, observer);
+					registered = true;
+				} else if (term_may_inherit(world, term, options.matchKind)) {
+					add_observer_to_map_unique(index.sourceTerm, term, observer);
+					add_observer_to_map_unique(index.traversalRelation, Is, observer);
 					registered = true;
 				}
 
