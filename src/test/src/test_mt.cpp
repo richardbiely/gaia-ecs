@@ -5376,3 +5376,23 @@ TEST_CASE("Multithreading - Worker completion wakes a waiter on an unstaffed que
 	}
 }
 #endif
+
+TEST_CASE("Multithreading - Stealing during repeated mixed priority startup") {
+	auto& tp = mt::ThreadPool::get();
+	tp.set_background_workers(1);
+	std::atomic_uint32_t count{0};
+	GAIA_FOR(12) {
+		tp.set_max_workers(5, i % 5);
+		mt::Job high, low;
+		high.func = [&] { ++count; };
+		low.priority = mt::JobPriority::Low;
+		low.func = [&] { ++count; };
+		const auto a = tp.sched(GAIA_MOV(high));
+		const auto b = tp.sched(GAIA_MOV(low));
+		tp.wait(a);
+		tp.wait(b);
+	}
+	CHECK(count.load() == 24);
+	tp.set_background_workers(0);
+	tp.set_max_workers(tp.hw_thread_cnt(), tp.hw_thread_cnt());
+}

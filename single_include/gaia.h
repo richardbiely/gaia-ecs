@@ -31431,7 +31431,7 @@ namespace gaia {
 					if (m_workerThreadsCnt[(uint32_t)targetPrio] == 0) {
 						if (m_jobQueue[(uint32_t)targetPrio].try_pop(outHandle))
 							return true;
-						if (try_steal_external(targetPrio, outHandle))
+						if (try_steal_job(BadWorkerIdx, targetPrio, outHandle))
 							return true;
 					}
 					return false;
@@ -31883,55 +31883,30 @@ namespace gaia {
 				}
 			}
 
-			//! Attempts to steal work from worker-local queues of the requested priority class.
-			//! \param ctx Worker requesting more work.
+			//! Search only the frame queues in this priority class. The counts and all queues
+			//! are initialized before any thread starts. A peer's context flags may still be
+			//! under construction when a worker first tries to steal.
+			//! \param workerIdx Queue to skip, or BadWorkerIdx for an external waiter.
 			//! \param prio Priority class to search.
 			//! \param[out] jobHandle Receives the stolen job handle when one is available.
-			//! \return True when a valid job was obtained. False otherwise.
-			GAIA_NODISCARD bool try_steal_job(ThreadCtx& ctx, JobPriority prio, JobHandle& jobHandle) {
-				const auto workerCnt = m_workersCtxCnt;
-				for (uint32_t i = 0; i < workerCnt;) {
-					// Keep stealing within the same priority class and skip our own queue
-					if (i == ctx.workerIdx || m_workersCtx[i].background || m_workersCtx[i].prio != prio) {
+			//! \return True when a valid job was obtained.
+			GAIA_NODISCARD bool try_steal_job(uint32_t workerIdx, JobPriority prio, JobHandle& jobHandle) {
+				//! High includes the main thread. Low follows High, then background workers.
+				const auto first = prio == JobPriority::High ? 0U : m_workersCnt[0];
+				const auto end = first + m_workersCnt[(uint32_t)prio];
+				for (uint32_t i = first; i < end;) {
+					if (i == workerIdx) {
 						++i;
 						continue;
 					}
 
-					const auto res = m_workersCtx[i].jobQueue.try_steal(jobHandle);
-					// Race condition, try again from the same context
-					if (!res)
+					//! Retry a contested queue. A successful steal can still return an empty handle.
+					if (!m_workersCtx[i].jobQueue.try_steal(jobHandle))
 						continue;
-
-					// Stealing can return true if the queue is empty.
-					// We return right away only if we receive a valid handle which means
-					// when there was an idle job in the queue.
 					if (jobHandle != (JobHandle)JobNull_t{})
 						return true;
-
 					++i;
 				}
-
-				return false;
-			}
-
-			GAIA_NODISCARD bool try_steal_external(JobPriority prio, JobHandle& jobHandle) {
-				const auto workerCnt = m_workersCtxCnt;
-				for (uint32_t i = 0; i < workerCnt;) {
-					if (m_workersCtx[i].background || m_workersCtx[i].prio != prio) {
-						++i;
-						continue;
-					}
-
-					const auto res = m_workersCtx[i].jobQueue.try_steal(jobHandle);
-					if (!res)
-						continue;
-
-					if (jobHandle != (JobHandle)JobNull_t{})
-						return true;
-
-					++i;
-				}
-
 				return false;
 			}
 
@@ -31944,7 +31919,7 @@ namespace gaia {
 				if (m_jobQueue[(uint32_t)prio].try_pop(jobHandle))
 					return true;
 
-				return try_steal_job(ctx, prio, jobHandle);
+				return try_steal_job(ctx.workerIdx, prio, jobHandle);
 			}
 
 			//! Attempts to fetch background work.
