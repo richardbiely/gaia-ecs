@@ -2918,3 +2918,141 @@ TEST_CASE("Query - per-entity is(base) and sparse inherited predicates are not c
 		run_case(false);
 	}
 }
+
+TEST_CASE("QueryCache - updates for derived archetypes, OnInstantiate policy toggles, and inherited owners") {
+	SUBCASE("VM-matched cached queries register newly created C++ derived archetypes") {
+		TestWorld twld;
+		const auto baseId = wld.add<ViewInhBase>().entity;
+		const auto derivedId = wld.add<ViewInhDerived>().entity;
+		wld.as(derivedId, baseId);
+
+		const auto rel = wld.add();
+		const auto tgt = wld.add();
+
+		// Prime cached queries BEFORE any ViewInhDerived archetype exists.
+		// Using wildcard pair / OR terms forces VM matching in QueryInfo::register_archetype().
+		auto qPair = wld.query().all<ViewInhBase>().all(ecs::Pair(rel, ecs::All));
+		auto qOr = wld.query().all<ViewInhBase>().or_<Position>().or_<Acceleration>();
+		CHECK(qPair.count() == 0);
+		CHECK(qOr.count() == 0);
+
+		const auto eDerived = wld.add();
+		wld.add<ViewInhDerived>(eDerived, {77, 3, {}});
+		wld.add<Position>(eDerived, {1.0f, 0.0f, 0.0f});
+		wld.add(eDerived, ecs::Pair(rel, tgt));
+
+		CHECK(qPair.count() == 1);
+		expect_exact_entities(qPair, {eDerived});
+		int pairHp = 0;
+		qPair.each([&](const ViewInhBase& b) {
+			pairHp += b.hp;
+		});
+		CHECK(pairHp == 77);
+
+		CHECK(qOr.count() == 1);
+		expect_exact_entities(qOr, {eDerived});
+	}
+
+	SUBCASE("Cached queries refresh when OnInstantiate Inherit policy is toggled on components and relations") {
+		TestWorld twld;
+		const auto armorId = wld.add<ViewDenseInheritValue>().entity;
+		const auto rel = wld.add();
+		const auto tgt = wld.add();
+		const auto pair = ecs::Pair(rel, tgt);
+
+		const auto base = wld.prefab();
+		wld.add<ViewDenseInheritValue>(base, {33});
+		wld.add(base, pair);
+
+		const auto inst = wld.add();
+		wld.add<Position>(inst, {1.0f, 0.0f, 0.0f});
+		wld.as(inst, base);
+
+		auto qComp = wld.query().all<Position>().all<ViewDenseInheritValue>().any<Scale>();
+		auto qRel = wld.query().all<Position>().all(pair).any<Scale>();
+		auto qRelWild = wld.query().all<Position>().all(ecs::Pair(rel, ecs::All)).any<Scale>();
+
+		// Initially neither armorId nor rel has (OnInstantiate, Inherit).
+		CHECK(qComp.count() == 0);
+		CHECK(qRel.count() == 0);
+		CHECK(qRelWild.count() == 0);
+
+		// Enable (OnInstantiate, Inherit) while queries are already cached.
+		wld.add(armorId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+		wld.add(rel, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		CHECK(qComp.count() == 1);
+		expect_exact_entities(qComp, {inst});
+		int sum = 0;
+		qComp.each([&](const Position&, const ViewDenseInheritValue& v) {
+			sum += v.value;
+		});
+		CHECK(sum == 33);
+		CHECK(qRel.count() == 1);
+		CHECK(qRelWild.count() == 1);
+
+		// Disable (OnInstantiate, Inherit) while queries are still cached.
+		wld.del(armorId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+		wld.del(rel, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		CHECK(qComp.count() == 0);
+		CHECK(qRel.count() == 0);
+		CHECK(qRelWild.count() == 0);
+	}
+
+	SUBCASE("Cached queries invalidate on transitive Is edits and owner component/archetype changes") {
+		TestWorld twld;
+		const auto armorId = wld.add<ViewDenseInheritValue>().entity;
+		const auto dfArmorId = wld.add<DfInheritArmor>().entity;
+		wld.add(armorId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+		wld.add(dfArmorId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto grandBase = wld.prefab();
+		wld.add<ViewDenseInheritValue>(grandBase, {50});
+		wld.add<DfInheritArmor>(grandBase, {70});
+
+		const auto mid = wld.prefab();
+		const auto child = wld.add();
+		wld.add<Position>(child, {1.0f, 0.0f, 0.0f});
+		wld.as(child, mid);
+
+		auto qDense = wld.query().all<Position>().all<ViewDenseInheritValue>().any<Scale>();
+		auto qSparse = wld.query().all<Position>().all<DfInheritArmor>().any<Scale>();
+		CHECK(qDense.count() == 0);
+		CHECK(qSparse.count() == 0);
+
+		// Link mid -> grandBase without changing child's archetype.
+		wld.as(mid, grandBase);
+		CHECK(qDense.count() == 1);
+		CHECK(qSparse.count() == 1);
+		int denseVal = 0;
+		qDense.each([&](const Position&, const ViewDenseInheritValue& v) {
+			denseVal = v.value;
+		});
+		CHECK(denseVal == 50);
+
+		// Move grandBase to a different archetype while child keeps inheriting ViewDenseInheritValue.
+		wld.add<Acceleration>(grandBase, {1.0f, 2.0f, 3.0f});
+		wld.set<ViewDenseInheritValue>(grandBase) = {55};
+		denseVal = 0;
+		qDense.each([&](const Position&, const ViewDenseInheritValue& v) {
+			denseVal = v.value;
+		});
+		CHECK(denseVal == 55);
+
+		// Unlink mid -> grandBase without changing child's archetype.
+		wld.del(mid, ecs::Pair(ecs::Is, grandBase));
+		CHECK(qDense.count() == 0);
+		CHECK(qSparse.count() == 0);
+
+		// Add and remove inherited component directly on mid while qDense/qSparse are cached.
+		wld.add<ViewDenseInheritValue>(mid, {88});
+		wld.add<DfInheritArmor>(mid, {99});
+		CHECK(qDense.count() == 1);
+		CHECK(qSparse.count() == 1);
+		wld.del<ViewDenseInheritValue>(mid);
+		wld.del<DfInheritArmor>(mid);
+		CHECK(qDense.count() == 0);
+		CHECK(qSparse.count() == 0);
+	}
+}

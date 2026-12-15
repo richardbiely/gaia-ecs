@@ -1104,8 +1104,9 @@ namespace gaia {
 			void recompile() {
 				GAIA_PROF_SCOPE(queryinfo::recompile);
 
-				// Compile the opcodes
-				m_plan.vm.create_opcodes(m_plan.ctx);
+				// Re-classify terms and rebuild opcodes because policy changes can move terms
+				// between structural archetype filters and per-entity filters.
+				m_plan.vm.compile(m_plan.ctx);
 			}
 
 			//! Returns the query cache policy selected during compilation.
@@ -1665,6 +1666,14 @@ namespace gaia {
 					addLookupUnique(Pair(All, tgt), ComponentIndexBad, 1);
 					addLookupUnique(Pair(rel, All), ComponentIndexBad, 1);
 					addLookupUnique(Pair(All, All), ComponentIndexBad, 1);
+				}
+
+				// Derived components expose their inheritable bases to queries selecting those bases.
+				if (const auto* pBases = archetype.base_index()) {
+					const auto baseCnt = (uint32_t)pBases->bases.size();
+					GAIA_FOR(baseCnt) {
+						addLookupUnique(pBases->bases[i], pBases->compIdx[i], 1);
+					}
 				}
 
 				auto lastMatchedArchetypeIdx_All = GAIA_MOV(ctxData.lastMatchedArchetypeIdx_All);

@@ -3714,9 +3714,15 @@ namespace gaia {
 				void compile(
 						const EntityToArchetypeMap& entityToArchetypeMap, std::span<const Archetype*> allArchetypes,
 						QueryCtx& queryCtx) {
-					GAIA_PROF_SCOPE(vm::compile);
 					(void)entityToArchetypeMap;
 					(void)allArchetypes;
+					compile(queryCtx);
+				}
+
+				//! Transforms query terms and dependency metadata into virtual machine opcodes.
+				//! \param queryCtx Query definition and dependency metadata to compile.
+				void compile(QueryCtx& queryCtx) {
+					GAIA_PROF_SCOPE(vm::compile);
 
 					m_compCtx.ids_all.clear();
 					m_compCtx.ids_or.clear();

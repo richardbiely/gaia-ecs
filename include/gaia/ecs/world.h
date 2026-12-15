@@ -635,11 +635,17 @@ namespace gaia {
 			//! chunk-granular entity-order signal used by non-fragmenting sparse payload writes.
 			//! \param entity Entity whose membership changed.
 			//! \param term Non-fragmenting component entity.
-			void mark_non_fragmenting_membership_changed(Entity entity, [[maybe_unused]] Entity term) {
+			void mark_non_fragmenting_membership_changed(Entity entity, Entity term) {
 				if (tearing_down())
 					return;
 
 				::gaia::ecs::update_version(m_worldVersion);
+				if GAIA_UNLIKELY (
+						!m_entityToAsRelations.empty() &&
+						m_entityToAsRelations.find(EntityLookupKey(entity)) != m_entityToAsRelations.end()) {
+					if (id_uses_inherit_policy(term))
+						invalidate_queries_for_inherited_term(term);
+				}
 				// Non-fragmenting components never have an archetype column, so publish directly to
 				// the chunk entity-order version without scanning ec.pChunk->ids_view().
 				const auto& ec = fetch(entity);
@@ -2061,6 +2067,15 @@ namespace gaia {
 				if (store.set(source, target)) {
 					invalidate_relation_caches(relation);
 					bump_src_entity_versions_for_mutation(source);
+					if GAIA_UNLIKELY (relation == OnInstantiate)
+						m_queryCache.refresh_queries_for_inherit_policy(source);
+					else if GAIA_UNLIKELY (
+							!m_entityToAsRelations.empty() &&
+							m_entityToAsRelations.find(EntityLookupKey(source)) != m_entityToAsRelations.end()) {
+						const Entity pair = Pair(relation, target);
+						if (id_uses_inherit_policy(pair))
+							invalidate_queries_for_inherited_term(pair);
+					}
 				}
 			}
 
@@ -2084,6 +2099,7 @@ namespace gaia {
 					return false;
 
 				auto& store = itStore->second;
+				const auto prevTarget = store.target(source);
 				if (!store.remove(source, target))
 					return false;
 
@@ -2092,6 +2108,15 @@ namespace gaia {
 
 				invalidate_relation_caches(relation);
 				bump_src_entity_versions_for_mutation(source);
+				if GAIA_UNLIKELY (relation == OnInstantiate)
+					m_queryCache.refresh_queries_for_inherit_policy(source);
+				else if GAIA_UNLIKELY (
+						prevTarget != EntityBad && !m_entityToAsRelations.empty() &&
+						m_entityToAsRelations.find(EntityLookupKey(source)) != m_entityToAsRelations.end()) {
+					const Entity pair = Pair(relation, prevTarget);
+					if (id_uses_inherit_policy(pair))
+						invalidate_queries_for_inherited_term(pair);
+				}
 
 				return true;
 			}
@@ -16331,7 +16356,7 @@ namespace gaia {
 					return;
 
 				for (auto targetKey: removedTargets) {
-					invalidate_queries_for_structural_entity(EntityLookupKey(Pair{Is, targetKey.entity()}));
+					invalidate_queries_for_entity(Pair{Is, targetKey.entity()});
 					itTargets->second.erase(targetKey);
 
 					const auto itRelations = m_entityToAsRelations.find(targetKey);
@@ -17319,6 +17344,13 @@ namespace gaia {
 				ec.pEntity = &pDstChunk->entity_view()[dstRow];
 				if (archetypeChanged)
 					bump_src_entity_versions_for_mutation(entity);
+				if GAIA_UNLIKELY (
+						!m_entityToAsRelations.empty() &&
+						m_entityToAsRelations.find(EntityLookupKey(entity)) != m_entityToAsRelations.end()) {
+					invalidate_queries_for_inherited_archetype(srcArchetype);
+					if (archetypeChanged)
+						invalidate_queries_for_inherited_archetype(dstArchetype);
+				}
 
 				// Make the enabled state in the new chunk match the original state
 				dstArchetype.enable_entity(pDstChunk, dstRow, wasEnabled, m_recs);
@@ -18006,6 +18038,74 @@ namespace gaia {
 				m_queryCache.invalidate_conflicting_sorted_queries(skipHandle, archetypes);
 			}
 
+			//! Invalidates cached queries structurally affected by an inherited component or pair \a term.
+			//! \param term Inherited component entity or exact pair.
+			void invalidate_queries_for_inherited_term(Entity term) {
+				invalidate_queries_for_structural_entity(EntityLookupKey(term));
+				if (!term.pair())
+					return;
+
+				const auto rel = Entity((EntityId)term.id(), 0, false, false);
+				const auto tgt = Entity((EntityId)term.gen(), 0, false, false);
+				invalidate_queries_for_structural_entity(EntityLookupKey(Pair(rel, All)));
+				invalidate_queries_for_structural_entity(EntityLookupKey(Pair(All, tgt)));
+				invalidate_queries_for_structural_entity(EntityLookupKey(Pair(All, All)));
+			}
+
+			//! Invalidates cached queries for every inherited term stored on \a archetype.
+			//! \param archetype Archetype belonging to an inheritance owner.
+			void invalidate_queries_for_inherited_archetype(const Archetype& archetype) {
+				const auto* pOnInstStore = nonfragmenting_relation_store(OnInstantiate);
+				if (pOnInstStore == nullptr)
+					return;
+				const auto* pInheritSources = pOnInstStore->sources(Inherit);
+				if (pInheritSources == nullptr || pInheritSources->empty())
+					return;
+
+				for (const auto id: archetype.ids_view()) {
+					if (id_uses_inherit_policy(id))
+						invalidate_queries_for_inherited_term(id);
+				}
+				if (const auto* pBases = archetype.base_index()) {
+					for (const auto base: pBases->bases) {
+						if (id_uses_inherit_policy(base))
+							invalidate_queries_for_structural_entity(EntityLookupKey(base));
+					}
+				}
+			}
+
+			//! Invalidates cached queries for every inherited term directly owned by \a owner.
+			//! \param owner Entity acting as an `Is` inheritance source.
+			void invalidate_queries_for_inherited_owner(Entity owner) {
+				const auto* pOnInstStore = nonfragmenting_relation_store(OnInstantiate);
+				if (pOnInstStore == nullptr)
+					return;
+
+				const auto* pInheritSources = pOnInstStore->sources(Inherit);
+				if (pInheritSources == nullptr || pInheritSources->empty())
+					return;
+
+				if (const auto* pRec = try_live_record(owner); pRec != nullptr && pRec->pArchetype != nullptr)
+					invalidate_queries_for_inherited_archetype(*pRec->pArchetype);
+
+				for (const auto src: *pInheritSources) {
+					if (src.pair()) {
+						const auto rel = try_get(src.id());
+						if (rel != EntityBad && relation_uses_non_fragmenting_storage(rel) && has_direct(owner, src))
+							invalidate_queries_for_inherited_term(src);
+						continue;
+					}
+					if (component_is_non_fragmenting(src) && has_direct(owner, src))
+						invalidate_queries_for_inherited_term(src);
+					if (relation_uses_non_fragmenting_storage(src)) {
+						if (const auto* pRelStore = nonfragmenting_relation_store(src)) {
+							if (const auto tgt = pRelStore->target(owner); tgt != EntityBad)
+								invalidate_queries_for_inherited_term(Pair(src, tgt));
+						}
+					}
+				}
+			}
+
 			//! Invalidates semantic `Is` queries affected by removing or changing \a is_pair.
 			//! \param is_pair `Is` pair
 			void invalidate_queries_for_entity(Pair is_pair) {
@@ -18024,8 +18124,9 @@ namespace gaia {
 
 				auto e = is_pair.second();
 				as_up_trav<false>(e, [&](Entity target) {
-					// Invalidate all queries that contain  everything in our path.
+					// Invalidate all queries that contain everything in our path and inherited terms lent by target.
 					invalidate_queries_for_structural_entity(EntityLookupKey(Pair{Is, target}));
+					invalidate_queries_for_inherited_owner(target);
 				});
 			}
 

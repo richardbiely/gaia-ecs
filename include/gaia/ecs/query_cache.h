@@ -535,6 +535,51 @@ namespace gaia {
 				}
 			}
 
+			//! Refreshes and invalidates cached queries whose compiled metadata depends on the OnInstantiate policy of \a source.
+			//! \param source Component entity, relation entity, or exact pair whose OnInstantiate policy changed.
+			void refresh_queries_for_inherit_policy(Entity source) {
+				if (m_queryArr.empty() || source == EntityBad)
+					return;
+
+				const auto matchesSource = [source](Entity termId) {
+					if (termId == source)
+						return true;
+					if (!termId.pair())
+						return false;
+					if (source.pair()) {
+						const bool relMatch = termId.id() == All.id() || termId.id() == source.id();
+						const bool tgtMatch = termId.gen() == All.id() || termId.gen() == source.gen();
+						return relMatch && tgtMatch;
+					}
+					return termId.id() == All.id() || termId.id() == source.id();
+				};
+
+				for (auto& info: m_queryArr) {
+					if (info.refs() == 0)
+						continue;
+
+					bool affected = false;
+					for (const auto& term: info.ctx().data.terms_view()) {
+						if (matchesSource(term.id)) {
+							affected = true;
+							break;
+						}
+					}
+					if (!affected)
+						continue;
+
+					const auto handle = QueryInfo::handle(info);
+					del_create_to_query_pairs(info.ctx(), handle);
+					del_rel_to_query_pairs(info.ctx(), handle);
+					info.ctx().refresh();
+					info.ctx().data.flags |= QueryCtx::QueryFlags::Recompile;
+					add_create_to_query_pairs(info.ctx(), handle);
+					add_rel_to_query_pairs(info.ctx(), handle);
+					info.invalidate(QueryInfo::InvalidationKind::All);
+					m_syncDirty = true;
+				}
+			}
+
 			//! Invalidates every live cached query so its matches and sort order rebuild on next use.
 			void invalidate_all() {
 				if (m_queryArr.empty())
