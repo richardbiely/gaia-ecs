@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "gaia/cnt/darray.h"
+#include "gaia/cnt/set.h"
 #include "gaia/core/utility.h"
 #include "gaia/ecs/id.h"
 #include "gaia/ecs/sched.h"
@@ -79,8 +80,6 @@ namespace gaia {
 				cnt::darray<Entity> entityStack;
 				//! Item indices sorted by entity id.
 				cnt::darray<uint32_t> entityIndices;
-				//! Item indices sorted inside the active group.
-				cnt::darray<uint32_t> sortedGroupIndices;
 				//! Primary dependency target per item.
 				cnt::darray<uint32_t> primaryTargets;
 				//! First child index per target item.
@@ -91,8 +90,6 @@ namespace gaia {
 				cnt::darray<uint32_t> sortedPhases;
 				//! Primary dependency target per phase.
 				cnt::darray<uint32_t> primaryPhases;
-				//! Reused group item indices.
-				cnt::darray<uint32_t> groupIndices;
 				//! Direct child count per target item.
 				cnt::darray<uint32_t> childCounts;
 				//! Item indices sorted by final deterministic key.
@@ -105,6 +102,14 @@ namespace gaia {
 				cnt::darray<uint8_t> states;
 				//! Visit states for the final topological pass.
 				cnt::darray<uint8_t> visited;
+				//! Target deduplication stamps indexed by active item or phase index.
+				cnt::darray<uint32_t> targetSeenStamp;
+				//! Breadth-first queue of inactive or empty nodes traversed for transitive DependsOn edges.
+				cnt::darray<Entity> inactiveQueue;
+				//! Visited set guarding cycles while traversing inactive or empty DependsOn subgraphs.
+				cnt::set<EntityLookupKey> inactiveVisited;
+				//! Monotonic stamp value for \a targetSeenStamp.
+				uint32_t targetSeenGen = 0;
 				//! True while an active systems_run() frame owns this scratch instance.
 				bool inUse = false;
 			};

@@ -3022,3 +3022,160 @@ TEST_CASE("System - semantic Is cached runs refresh after descendant changes") {
 	CHECK(hitsRemoved == 1);
 	CHECK(sumRemoved == doctest::Approx(2.0f));
 }
+
+TEST_CASE("System - transitive DependsOn ordering holds across empty phases") {
+	TestWorld twld;
+	const auto e = wld.add();
+	wld.add<Position>(e, {0.0f, 0.0f, 0.0f});
+
+	// Create PhaseC first so entity-id tie-breaking would invert PhaseA -> PhaseB -> PhaseC.
+	const auto phaseC = wld.add();
+	const auto phaseB = wld.add();
+	const auto phaseD = wld.add();
+	const auto phaseA = wld.add();
+
+	wld.add(phaseA, {ecs::DependsOn, phaseB});
+	wld.add(phaseB, {ecs::DependsOn, phaseD});
+	wld.add(phaseD, {ecs::DependsOn, phaseC});
+
+	cnt::darr<char> order;
+	wld.system().phase(phaseA).all<Position>().on_each([&](Position) {
+		order.push_back('A');
+	});
+	wld.system().phase(phaseC).all<Position>().on_each([&](Position) {
+		order.push_back('C');
+	});
+
+	wld.systems_run();
+	CHECK(order.size() == 2);
+	if (order.size() == 2) {
+		CHECK(order[0] == 'A');
+		CHECK(order[1] == 'C');
+	}
+
+	// A phase whose systems are all disabled acts like an empty phase for transitive ordering.
+	auto sysB = wld.system().phase(phaseB).all<Position>().on_each([&](Position) {
+		order.push_back('B');
+	});
+	wld.enable(sysB.entity(), false);
+	order.clear();
+	wld.systems_run();
+	CHECK(order.size() == 2);
+	if (order.size() == 2) {
+		CHECK(order[0] == 'A');
+		CHECK(order[1] == 'C');
+	}
+
+	// Cycles passing through empty phases must terminate deterministically.
+	wld.add(phaseD, {ecs::DependsOn, phaseA});
+	order.clear();
+	wld.systems_run();
+	CHECK(order.size() == 2);
+}
+
+TEST_CASE("System - transitive DependsOn ordering holds across disabled systems") {
+	SUBCASE("unphased serial and parallel systems") {
+		for (const auto mode: {ecs::QueryExecType::Default, ecs::QueryExecType::Parallel}) {
+			TestWorld twld;
+			const auto e = wld.add();
+			wld.add<Position>(e, {0.0f, 0.0f, 0.0f});
+
+			// Create S3 first so entity-id order would put S3 before S1 without transitive edges.
+			cnt::darr<uint32_t> order;
+			auto s3 = wld.system().all<Position>().mode(mode).on_each([&](Position) {
+				order.push_back(3);
+			});
+			auto s2a = wld.system().all<Position>().mode(mode).on_each([&](Position) {
+				order.push_back(21);
+			});
+			auto s2b = wld.system().all<Position>().mode(mode).on_each([&](Position) {
+				order.push_back(22);
+			});
+			auto s1 = wld.system().all<Position>().mode(mode).on_each([&](Position) {
+				order.push_back(1);
+			});
+
+			wld.add(s1.entity(), {ecs::DependsOn, s2a.entity()});
+			wld.add(s1.entity(), {ecs::DependsOn, s2b.entity()});
+			wld.add(s2a.entity(), {ecs::DependsOn, s3.entity()});
+			wld.add(s2b.entity(), {ecs::DependsOn, s3.entity()});
+			wld.enable(s2a.entity(), false);
+			wld.enable(s2b.entity(), false);
+
+			wld.systems_run();
+			CHECK(order.size() == 2);
+			if (order.size() == 2) {
+				CHECK(order[0] == 1);
+				CHECK(order[1] == 3);
+			}
+
+			// Cycles through disabled systems remain safe and deterministic.
+			wld.add(s2a.entity(), {ecs::DependsOn, s1.entity()});
+			order.clear();
+			wld.systems_run();
+			CHECK(order.size() == 2);
+		}
+	}
+
+	SUBCASE("phased systems via systems_run() and systems_run(phase)") {
+		TestWorld twld;
+		const auto e = wld.add();
+		wld.add<Position>(e, {0.0f, 0.0f, 0.0f});
+
+		const auto phase = wld.add();
+		const auto otherPhase = wld.add();
+		wld.add(phase, {ecs::DependsOn, otherPhase});
+
+		cnt::darr<uint32_t> order;
+		auto s3 = wld.system().phase(phase).all<Position>().on_each([&](Position) {
+			order.push_back(3);
+		});
+		auto s2 = wld.system().phase(phase).all<Position>().on_each([&](Position) {
+			order.push_back(2);
+		});
+		auto s1 = wld.system().phase(phase).all<Position>().on_each([&](Position) {
+			order.push_back(1);
+		});
+		auto sOther = wld.system().phase(otherPhase).all<Position>().on_each([&](Position) {
+			order.push_back(9);
+		});
+
+		wld.add(s1.entity(), {ecs::DependsOn, s2.entity()});
+		wld.add(s2.entity(), {ecs::DependsOn, s3.entity()});
+		wld.enable(s2.entity(), false);
+
+		// Also verify disabled cross-phase systems do not bridge intra-phase ordering.
+		auto p3 = wld.system().phase(phase).all<Position>().on_each([&](Position) {
+			order.push_back(30);
+		});
+		auto pCross = wld.system().phase(otherPhase).all<Position>().on_each([&](Position) {
+			order.push_back(20);
+		});
+		auto p1 = wld.system().phase(phase).all<Position>().on_each([&](Position) {
+			order.push_back(10);
+		});
+		wld.add(p1.entity(), {ecs::DependsOn, pCross.entity()});
+		wld.add(pCross.entity(), {ecs::DependsOn, p3.entity()});
+		wld.enable(pCross.entity(), false);
+		wld.enable(sOther.entity(), false);
+
+		wld.systems_run(phase);
+		CHECK(order.size() == 4);
+		if (order.size() == 4) {
+			CHECK(order[0] == 1);
+			CHECK(order[1] == 3);
+			CHECK(order[2] == 30);
+			CHECK(order[3] == 10);
+		}
+
+		order.clear();
+		wld.systems_run();
+		CHECK(order.size() == 4);
+		if (order.size() == 4) {
+			CHECK(order[0] == 1);
+			CHECK(order[1] == 3);
+			CHECK(order[2] == 30);
+			CHECK(order[3] == 10);
+		}
+	}
+}

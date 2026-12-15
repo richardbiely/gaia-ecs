@@ -18194,7 +18194,7 @@ namespace gaia {
 				world.targets(entity, DependsOn, [&](Entity target) {
 					if (target == skipTarget)
 						return;
-					const auto targetDepth = system_schedule_dep_depth(world, target, EntityBad, stack) + 1;
+					const auto targetDepth = system_schedule_dep_depth(world, target, skipTarget, stack) + 1;
 					if (targetDepth > depth)
 						depth = targetDepth;
 				});
@@ -18309,36 +18309,20 @@ namespace gaia {
 				return lhs.phase == rhs.phase;
 			}
 
-			//! Selects the primary DependsOn target inside one scheduling group.
-			//! \param world World containing the system entities.
-			//! \param items All collected scheduling keys.
-			//! \param entityIndices Item indices sorted by system entity id.
-			//! \param itemIdx Child item whose primary target is requested.
-			//! \return Item index in \a items or UINT32_MAX when no collected target matches.
-			GAIA_NODISCARD inline uint32_t system_schedule_primary_target_idx(
-					World& world, const cnt::darray<SystemScheduleItem>& items, const cnt::darray<uint32_t>& entityIndices,
-					uint32_t itemIdx) {
-				uint32_t bestIdx = UINT32_MAX;
-				uint32_t bestDepth = 0;
-				const auto& item = items[itemIdx];
-				world.targets(item.entity, DependsOn, [&](Entity target) {
-					if (target == item.phase)
-						return;
-
-					const auto targetIdx = system_schedule_find_item_by_entity(items, entityIndices, target);
-					if (targetIdx == UINT32_MAX)
-						return;
-					if (!system_schedule_same_group(item, items[targetIdx]))
-						return;
-
-					const auto targetDepth = items[targetIdx].systemDepth;
-					if (bestIdx == UINT32_MAX || targetDepth > bestDepth ||
-							(targetDepth == bestDepth && entity_schedule_less(items[targetIdx].entity, items[bestIdx].entity))) {
-						bestIdx = targetIdx;
-						bestDepth = targetDepth;
-					}
-				});
-				return bestIdx;
+			//! Advances and returns a non-zero target deduplication stamp for \a count entries.
+			//! \param scratch Reusable scheduler scratch storage.
+			//! \param count Number of active schedule entries that can be stamped.
+			//! \return Non-zero stamp value unique for the current node's edge emission pass.
+			GAIA_NODISCARD inline uint32_t
+			system_schedule_next_seen_stamp(SystemScheduleScratch& scratch, uint32_t count) {
+				if (scratch.targetSeenStamp.size() < count)
+					scratch.targetSeenStamp.resize(count, 0);
+				if (++scratch.targetSeenGen == 0) {
+					for (auto& stamp: scratch.targetSeenStamp)
+						stamp = 0;
+					scratch.targetSeenGen = 1;
+				}
+				return scratch.targetSeenGen;
 			}
 
 			//! Assigns deterministic postorder keys inside one system scheduling group.
@@ -18361,36 +18345,37 @@ namespace gaia {
 				states[itemIdx] = 2;
 			}
 
-			//! Assigns compact order keys to systems inside one phase/system group.
-			//! \param world World containing the system entities.
+			//! Assigns compact order keys to active systems from prebuilt intra-group dependency edges.
 			//! \param items All collected scheduling keys.
-			//! \param groupIndices Item indices that form one phase/system group.
 			//! \param entityIndices Item indices sorted by system entity id.
-			inline void system_schedule_assign_group_orders(
-					World& world, cnt::darray<SystemScheduleItem>& items, const cnt::darray<uint32_t>& groupIndices,
-					const cnt::darray<uint32_t>& entityIndices, SystemScheduleScratch& scratch) {
-				auto& sortedGroupIndices = scratch.sortedGroupIndices;
+			//! \param scratch Reusable scheduler scratch storage holding prebuilt intra-group edges.
+			inline void system_schedule_assign_system_orders(
+					cnt::darray<SystemScheduleItem>& items, const cnt::darray<uint32_t>& entityIndices,
+					SystemScheduleScratch& scratch) {
 				auto& primaryTargets = scratch.primaryTargets;
 				auto& firstChildren = scratch.firstChildren;
 				auto& nextSiblings = scratch.nextSiblings;
 				auto& states = scratch.states;
 
-				sortedGroupIndices = groupIndices;
-				core::sort(sortedGroupIndices, [&](uint32_t lhs, uint32_t rhs) {
-					return entity_schedule_less(items[lhs].entity, items[rhs].entity);
-				});
-
 				primaryTargets.clear();
 				primaryTargets.resize(items.size(), UINT32_MAX);
-				for (auto itemIdx: groupIndices)
-					primaryTargets[itemIdx] = system_schedule_primary_target_idx(world, items, entityIndices, itemIdx);
+				for (const auto& edge: scratch.edges) {
+					auto& bestIdx = primaryTargets[edge.child];
+					const auto targetIdx = edge.target;
+					const auto targetDepth = items[targetIdx].systemDepth;
+					if (bestIdx == UINT32_MAX || targetDepth > items[bestIdx].systemDepth ||
+							(targetDepth == items[bestIdx].systemDepth &&
+							 entity_schedule_less(items[targetIdx].entity, items[bestIdx].entity))) {
+						bestIdx = targetIdx;
+					}
+				}
 
 				firstChildren.clear();
 				nextSiblings.clear();
 				firstChildren.resize(items.size(), UINT32_MAX);
 				nextSiblings.resize(items.size(), UINT32_MAX);
-				for (uint32_t i = sortedGroupIndices.size(); i > 0; --i) {
-					const auto itemIdx = sortedGroupIndices[i - 1];
+				for (uint32_t i = entityIndices.size(); i > 0; --i) {
+					const auto itemIdx = entityIndices[i - 1];
 					const auto targetIdx = primaryTargets[itemIdx];
 					if (targetIdx == UINT32_MAX)
 						continue;
@@ -18402,14 +18387,13 @@ namespace gaia {
 				states.resize(items.size(), 0);
 
 				uint32_t order = 0;
-				for (auto itemIdx: sortedGroupIndices) {
-					if (states[itemIdx] == 0 && primaryTargets[itemIdx] == UINT32_MAX) {
+				for (auto itemIdx: entityIndices) {
+					if (states[itemIdx] == 0 && primaryTargets[itemIdx] == UINT32_MAX)
 						system_schedule_visit_primary_children(items, firstChildren, nextSiblings, states, itemIdx, order);
-					}
 				}
 
 				// Remaining items are in a DependsOn cycle. The cycle is invalid, but the update stays deterministic.
-				for (auto itemIdx: sortedGroupIndices) {
+				for (auto itemIdx: entityIndices) {
 					if (states[itemIdx] == 0) {
 						items[itemIdx].systemOrder = order++;
 						states[itemIdx] = 2;
@@ -18428,30 +18412,6 @@ namespace gaia {
 						return i;
 				}
 				return UINT32_MAX;
-			}
-
-			//! Selects the primary DependsOn target among collected phases.
-			//! \param world World containing the phase entities.
-			//! \param phases Collected phase keys.
-			//! \param phaseIdx Phase index whose primary target is requested.
-			//! \return Phase index or UINT32_MAX when no collected target matches.
-			GAIA_NODISCARD inline uint32_t system_schedule_primary_phase_idx(
-					World& world, const cnt::darray<SystemPhaseScheduleItem>& phases, uint32_t phaseIdx) {
-				uint32_t bestIdx = UINT32_MAX;
-				uint32_t bestDepth = 0;
-				world.targets(phases[phaseIdx].phase, DependsOn, [&](Entity target) {
-					const auto targetIdx = system_schedule_find_phase(phases, target);
-					if (targetIdx == UINT32_MAX)
-						return;
-
-					const auto targetDepth = phases[targetIdx].depth;
-					if (bestIdx == UINT32_MAX || targetDepth > bestDepth ||
-							(targetDepth == bestDepth && entity_schedule_less(phases[targetIdx].phase, phases[bestIdx].phase))) {
-						bestIdx = targetIdx;
-						bestDepth = targetDepth;
-					}
-				});
-				return bestIdx;
 			}
 
 			//! Assigns deterministic postorder keys below one collected phase.
@@ -18474,6 +18434,80 @@ namespace gaia {
 				states[phaseIdx] = 2;
 			}
 
+			//! Adds one explicit direct dependency edge.
+			//! \param edges Output edge list.
+			//! \param childCounts Direct child count per target item.
+			//! \param childIdx Item index that must run first.
+			//! \param targetIdx Item index that must run after \a childIdx.
+			inline void system_schedule_add_edge(
+					cnt::darray<SystemScheduleEdge>& edges, cnt::darray<uint32_t>& childCounts, uint32_t childIdx,
+					uint32_t targetIdx) {
+				SystemScheduleEdge edge{};
+				edge.child = childIdx;
+				edge.target = targetIdx;
+				edges.push_back(edge);
+				++childCounts[targetIdx];
+			}
+
+			//! Builds direct and transitive phase dependency edges across empty or inactive phases.
+			//! \param world World containing the phase entities.
+			//! \param phases Active phases collected for the current run.
+			//! \param scratch Reusable scheduler scratch receiving \a edges and \a childCounts.
+			inline void system_schedule_build_phase_edges(
+					World& world, const cnt::darray<SystemPhaseScheduleItem>& phases, SystemScheduleScratch& scratch) {
+				auto& edges = scratch.edges;
+				auto& childCounts = scratch.childCounts;
+				auto& inactiveQueue = scratch.inactiveQueue;
+				auto& inactiveVisited = scratch.inactiveVisited;
+
+				edges.clear();
+				childCounts.clear();
+				childCounts.resize(phases.size(), 0);
+				inactiveQueue.clear();
+
+				// Build phase edges from DependsOn pairs, walking through any intermediate phases with no
+				// active systems so transitive phase ordering is preserved.
+				for (uint32_t phaseIdx = 0; phaseIdx < phases.size(); ++phaseIdx) {
+					const uint32_t seenMark = system_schedule_next_seen_stamp(scratch, phases.size());
+					auto try_emit_target = [&](Entity target) -> bool {
+						const auto targetIdx = system_schedule_find_phase(phases, target);
+						if (targetIdx == UINT32_MAX)
+							return false;
+						if (targetIdx != phaseIdx && scratch.targetSeenStamp[targetIdx] != seenMark) {
+							scratch.targetSeenStamp[targetIdx] = seenMark;
+							system_schedule_add_edge(edges, childCounts, phaseIdx, targetIdx);
+						}
+						return true;
+					};
+
+					world.targets(phases[phaseIdx].phase, DependsOn, [&](Entity target) {
+						if (!try_emit_target(target))
+							inactiveQueue.push_back(target);
+					});
+
+					if (inactiveQueue.empty())
+						continue;
+
+					if (!inactiveVisited.empty())
+						inactiveVisited.clear();
+					inactiveVisited.insert(EntityLookupKey(phases[phaseIdx].phase));
+
+					for (uint32_t qIdx = 0; qIdx < inactiveQueue.size(); ++qIdx) {
+						const auto curr = inactiveQueue[qIdx];
+						if (!inactiveVisited.insert(EntityLookupKey(curr)).second)
+							continue;
+
+						world.targets(curr, DependsOn, [&](Entity next) {
+							if (try_emit_target(next))
+								return;
+							if (!inactiveVisited.contains(EntityLookupKey(next)))
+								inactiveQueue.push_back(next);
+						});
+					}
+					inactiveQueue.clear();
+				}
+			}
+
 			//! Assigns deterministic order keys to collected phases.
 			//! \param world World containing the phase entities.
 			//! \param phases Phase keys to update.
@@ -18483,8 +18517,9 @@ namespace gaia {
 				// Phase ordering has two layers:
 				// 1. A cheap DFS postorder over each phase's primary DependsOn target. This gives stable depth/path
 				//    keys and a deterministic fallback for cycles.
-				// 2. A direct DependsOn topological pass. This preserves all explicit phase targets, including
-				//    multi-target dependencies that the primary-target path cannot represent by itself.
+				// 2. A DependsOn topological pass (including transitive edges across empty phases). This preserves
+				//    all explicit phase targets, including multi-target dependencies that the primary-target path
+				//    cannot represent by itself.
 				auto& sortedPhases = scratch.sortedPhases;
 				auto& primaryPhases = scratch.primaryPhases;
 				auto& firstChildren = scratch.firstChildren;
@@ -18501,12 +18536,25 @@ namespace gaia {
 					return entity_schedule_less(phases[lhs].phase, phases[rhs].phase);
 				});
 
-				// Collapse each phase's dependency path to one primary target for the DFS ordering key. Direct
-				// multi-target dependencies are handled later by the topological pass.
+				system_schedule_build_phase_edges(world, phases, scratch);
+
+				auto& edges = scratch.edges;
+				auto& childCounts = scratch.childCounts;
+
+				// Collapse each phase's active dependency targets to one primary target for the DFS ordering key.
+				// Multi-target dependencies are handled by the topological pass below.
 				primaryPhases.clear();
 				primaryPhases.resize(phases.size(), UINT32_MAX);
-				for (uint32_t i = 0; i < phases.size(); ++i)
-					primaryPhases[i] = system_schedule_primary_phase_idx(world, phases, i);
+				for (const auto& edge: edges) {
+					auto& bestIdx = primaryPhases[edge.child];
+					const auto targetIdx = edge.target;
+					const auto targetDepth = phases[targetIdx].depth;
+					if (bestIdx == UINT32_MAX || targetDepth > phases[bestIdx].depth ||
+							(targetDepth == phases[bestIdx].depth &&
+							 entity_schedule_less(phases[targetIdx].phase, phases[bestIdx].phase))) {
+						bestIdx = targetIdx;
+					}
+				}
 
 				// Build primary-target adjacency once, then walk it instead of repeatedly scanning all phases for
 				// children. Reverse insertion preserves sorted child traversal.
@@ -18543,32 +18591,11 @@ namespace gaia {
 					}
 				}
 
-				auto& edges = scratch.edges;
-				auto& childCounts = scratch.childCounts;
 				auto& firstEdges = scratch.firstEdges;
 				auto& readyNext = scratch.readyNext;
 				auto& ordered = scratch.sortedIndices;
 				auto& visited = scratch.visited;
 
-				edges.clear();
-				childCounts.clear();
-				childCounts.resize(phases.size(), 0);
-
-				// Build explicit phase edges from the actual DependsOn pairs. We count incoming children per
-				// target so a phase becomes ready only after all phases depending on it have been emitted.
-				for (uint32_t phaseIdx = 0; phaseIdx < phases.size(); ++phaseIdx) {
-					world.targets(phases[phaseIdx].phase, DependsOn, [&](Entity target) {
-						const auto targetIdx = system_schedule_find_phase(phases, target);
-						if (targetIdx == UINT32_MAX || targetIdx == phaseIdx)
-							return;
-
-						SystemScheduleEdge edge{};
-						edge.child = phaseIdx;
-						edge.target = targetIdx;
-						edges.push_back(edge);
-						++childCounts[targetIdx];
-					});
-				}
 				if (edges.empty())
 					return;
 
@@ -18643,16 +18670,14 @@ namespace gaia {
 					phases[ordered[i]].order = i;
 			}
 
-			//! Assigns compact deterministic order keys to all collected schedule items.
+			//! Assigns depth and phase ordering keys to all collected schedule items.
 			//! \param world World containing the system entities.
 			//! \param items Scheduling keys to update.
-			//! \param entityIndices Item indices sorted by system entity id.
-			inline void system_schedule_assign_order_keys(
-					World& world, cnt::darray<SystemScheduleItem>& items, const cnt::darray<uint32_t>& entityIndices,
-					SystemScheduleScratch& scratch) {
+			//! \param scratch Reusable scheduler scratch storage owned by the world.
+			inline void system_schedule_assign_phase_and_depth_keys(
+					World& world, cnt::darray<SystemScheduleItem>& items, SystemScheduleScratch& scratch) {
 				auto& stack = scratch.entityStack;
 				auto& phases = scratch.phases;
-				auto& groupIndices = scratch.groupIndices;
 
 				for (auto& item: items) {
 					stack.clear();
@@ -18679,25 +18704,6 @@ namespace gaia {
 						continue;
 					item.phaseOrder = phases[phaseIdx].order;
 					item.phaseDepth = phases[phaseIdx].depth;
-				}
-
-				groupIndices.clear();
-				groupIndices.reserve(items.size());
-				for (uint32_t i = 0; i < items.size(); ++i) {
-					if (!items[i].hasPhase)
-						groupIndices.push_back(i);
-				}
-				if (!groupIndices.empty())
-					system_schedule_assign_group_orders(world, items, groupIndices, entityIndices, scratch);
-
-				for (auto& phase: phases) {
-					groupIndices.clear();
-					for (uint32_t i = 0; i < items.size(); ++i) {
-						if (items[i].phase == phase.phase)
-							groupIndices.push_back(i);
-					}
-					if (!groupIndices.empty())
-						system_schedule_assign_group_orders(world, items, groupIndices, entityIndices, scratch);
 				}
 			}
 
@@ -18729,44 +18735,74 @@ namespace gaia {
 				return entity_schedule_less(lhs.entity, rhs.entity);
 			}
 
-			//! Adds one explicit direct dependency edge.
-			//! \param edges Output edge list.
-			//! \param childCounts Direct child count per target item.
-			//! \param childIdx Item index that must run first.
-			//! \param targetIdx Item index that must run after \a childIdx.
-			inline void system_schedule_add_edge(
-					cnt::darray<SystemScheduleEdge>& edges, cnt::darray<uint32_t>& childCounts, uint32_t childIdx,
-					uint32_t targetIdx) {
-				SystemScheduleEdge edge{};
-				edge.child = childIdx;
-				edge.target = targetIdx;
-				edges.push_back(edge);
-				++childCounts[targetIdx];
-			}
-
-			//! Builds explicit direct dependency edges between collected scheduling items.
+			//! Builds direct and transitive intra-group dependency edges across disabled or inactive entities.
 			//! \param world World containing the system entities.
 			//! \param items Scheduling keys to inspect.
 			//! \param entityIndices Item indices sorted by system entity id.
-			//! \param edges Output edge list.
-			//! \param childCounts Output direct child count per target item.
+			//! \param scratch Reusable scheduler scratch receiving \a edges and \a childCounts.
 			inline void system_schedule_build_edges(
 					World& world, const cnt::darray<SystemScheduleItem>& items, const cnt::darray<uint32_t>& entityIndices,
-					cnt::darray<SystemScheduleEdge>& edges, cnt::darray<uint32_t>& childCounts) {
+					SystemScheduleScratch& scratch) {
+				auto& edges = scratch.edges;
+				auto& childCounts = scratch.childCounts;
+				auto& inactiveQueue = scratch.inactiveQueue;
+				auto& inactiveVisited = scratch.inactiveVisited;
+
+				edges.clear();
+				childCounts.clear();
 				childCounts.resize(items.size(), 0);
+				edges.reserve(items.size());
+				inactiveQueue.clear();
+
 				for (uint32_t childIdx = 0; childIdx < items.size(); ++childIdx) {
 					const auto& child = items[childIdx];
+					const uint32_t seenMark = system_schedule_next_seen_stamp(scratch, items.size());
+
+					auto try_emit_target = [&](Entity target) -> bool {
+						const auto targetIdx = system_schedule_find_item_by_entity(items, entityIndices, target);
+						if (targetIdx == UINT32_MAX)
+							return false;
+						if (targetIdx != childIdx && system_schedule_same_group(child, items[targetIdx]) &&
+								scratch.targetSeenStamp[targetIdx] != seenMark) {
+							scratch.targetSeenStamp[targetIdx] = seenMark;
+							system_schedule_add_edge(edges, childCounts, childIdx, targetIdx);
+						}
+						return true;
+					};
+
 					world.targets(child.entity, DependsOn, [&](Entity target) {
 						if (target == child.phase)
 							return;
-						const auto targetIdx = system_schedule_find_item_by_entity(items, entityIndices, target);
-						if (targetIdx == UINT32_MAX || targetIdx == childIdx)
-							return;
-						if (!system_schedule_same_group(child, items[targetIdx]))
-							return;
-
-						system_schedule_add_edge(edges, childCounts, childIdx, targetIdx);
+						if (!try_emit_target(target))
+							inactiveQueue.push_back(target);
 					});
+
+					if (inactiveQueue.empty())
+						continue;
+
+					if (!inactiveVisited.empty())
+						inactiveVisited.clear();
+					inactiveVisited.insert(EntityLookupKey(child.entity));
+
+					for (uint32_t qIdx = 0; qIdx < inactiveQueue.size(); ++qIdx) {
+						const auto curr = inactiveQueue[qIdx];
+						if (!inactiveVisited.insert(EntityLookupKey(curr)).second)
+							continue;
+
+						const auto currPhase = system_phase(world, curr);
+						if (currPhase != EntityBad && (!child.hasPhase || currPhase != child.phase))
+							continue;
+
+						world.targets(curr, DependsOn, [&](Entity next) {
+							if (next == child.phase || (currPhase != EntityBad && next == currPhase))
+								return;
+							if (try_emit_target(next))
+								return;
+							if (!inactiveVisited.contains(EntityLookupKey(next)))
+								inactiveQueue.push_back(next);
+						});
+					}
+					inactiveQueue.clear();
 				}
 			}
 
@@ -18787,11 +18823,13 @@ namespace gaia {
 
 			//! Orders system scheduling keys with a deterministic child-before-target pass.
 			//!
-			//! Direct DependsOn edges are respected first. The compact order keys provide deterministic subtree-like
-			//! tie-breaking. Invalid cycles fall back to the same deterministic order so release updates keep running.
+			//! Direct and transitive DependsOn edges are respected first. The compact order keys provide deterministic
+			//! subtree-like tie-breaking. Invalid cycles fall back to the same deterministic order so release updates keep
+			//! running.
 			//!
 			//! \param world World containing the system entities.
 			//! \param items Scheduling keys to reorder.
+			//! \param scratch Reusable scheduler scratch storage owned by the world.
 			inline void order_system_schedule_items(
 					World& world, cnt::darray<SystemScheduleItem>& items, SystemScheduleScratch& scratch) {
 				auto& entityIndices = scratch.entityIndices;
@@ -18804,12 +18842,10 @@ namespace gaia {
 				auto& readyNext = scratch.readyNext;
 
 				system_schedule_entity_indices(items, entityIndices);
-				system_schedule_assign_order_keys(world, items, entityIndices, scratch);
+				system_schedule_assign_phase_and_depth_keys(world, items, scratch);
+				system_schedule_build_edges(world, items, entityIndices, scratch);
+				system_schedule_assign_system_orders(items, entityIndices, scratch);
 
-				edges.clear();
-				childCounts.clear();
-				edges.reserve(items.size());
-				system_schedule_build_edges(world, items, entityIndices, edges, childCounts);
 				if (edges.empty()) {
 					core::sort(items, [](const SystemScheduleItem& lhs, const SystemScheduleItem& rhs) {
 						return system_schedule_less(lhs, rhs);
