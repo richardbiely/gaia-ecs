@@ -30319,9 +30319,9 @@ namespace gaia {
 					m_handle = nullptr;
 				}
 #elif GAIA_PLATFORM_APPLE
-				// NOTE: Dispatch objects are reference counted.
-				//       They are automatically released when no longer used.
-				// -> dispatch_release(m_handle);
+	#if !OS_OBJECT_USE_OBJC || !__has_feature(objc_arc)
+				dispatch_release(m_handle);
+	#endif
 #else
 				[[maybe_unused]] int ret = sem_destroy(&m_handle);
 				GAIA_ASSERT(ret == 0);
