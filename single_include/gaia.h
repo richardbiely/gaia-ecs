@@ -26299,6 +26299,15 @@ namespace gaia {
 				return size() == len && (len == 0 || memcmp(data(), lit, len) == 0);
 			}
 
+			//! Compares this string with literal \a lit for inequality.
+			//! \tparam N Number of characters in the literal including the trailing null terminator.
+			//! \param lit Literal to compare with.
+			//! \return True when lengths or contents differ.
+			template <size_t N>
+			GAIA_NODISCARD bool operator!=(const char (&lit)[N]) const {
+				return !operator==(lit);
+			}
+
 			//! Compares this string with view \a other for exact byte equality.
 			//! \param other View to compare with.
 			//! \return True when lengths and contents are equal.
@@ -26306,11 +26315,25 @@ namespace gaia {
 				return size() == other.size() && (size() == 0 || memcmp(data(), other.data(), size()) == 0);
 			}
 
+			//! Compares this string with view \a other for inequality.
+			//! \param other View to compare with.
+			//! \return True when lengths or contents differ.
+			GAIA_NODISCARD bool operator!=(str_view other) const {
+				return !operator==(other);
+			}
+
 			//! Compares this string with string \a other for exact byte equality.
 			//! \param other String to compare with.
 			//! \return True when lengths and contents are equal.
 			GAIA_NODISCARD bool operator==(const str& other) const {
 				return operator==(other.view());
+			}
+
+			//! Compares this string with string \a other for inequality.
+			//! \param other String to compare with.
+			//! \return True when lengths or contents differ.
+			GAIA_NODISCARD bool operator!=(const str& other) const {
+				return !operator==(other);
 			}
 
 			//! Finds the first occurrence of substring \a value starting at index \a pos.
