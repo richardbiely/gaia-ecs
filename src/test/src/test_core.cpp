@@ -5009,3 +5009,16 @@ static_assert(!core::is_pow2(0U));
 static_assert(!core::is_pow2(INT32_MIN));
 static_assert(!core::is_pow2(-2));
 static_assert(core::is_pow2(1U << 31));
+
+TEST_CASE("Container lookup dispatches to const member functions") {
+	struct Lookup {
+		int find(int key) const {
+			return key;
+		}
+		int find_if(bool (*predicate)(int)) const {
+			return predicate(7) ? 7 : 0;
+		}
+	};
+	CHECK(core::find(Lookup{}, 3) == 3);
+	CHECK(core::find_if(Lookup{}, [](int i) { return i == 7; }) == 7);
+}

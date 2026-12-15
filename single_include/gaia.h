@@ -3609,7 +3609,7 @@ namespace gaia {
 		//! \return Iterator returned by the container lookup or `arr.end()` when no match is found.
 		template <typename C, typename V>
 		constexpr auto find(const C& arr, const V& item) {
-			if constexpr (has_func_find<C>::value)
+			if constexpr (has_func_find<const C&, const V&>::value)
 				return arr.find(item);
 			else
 				return core::find(arr.begin(), arr.end(), item);
@@ -3655,8 +3655,8 @@ namespace gaia {
 		//! \return Iterator returned by the container lookup or `arr.end()` when no match is found.
 		template <typename UnaryPredicate, typename C>
 		constexpr auto find_if(const C& arr, UnaryPredicate predicate) {
-			if constexpr (has_func_find_if<C, UnaryPredicate>::value)
-				return arr.find_id(predicate);
+			if constexpr (has_func_find_if<const C&, UnaryPredicate&>::value)
+				return arr.find_if(predicate);
 			else
 				return core::find_if(arr.begin(), arr.end(), predicate);
 		}
