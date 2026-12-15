@@ -5434,7 +5434,7 @@ namespace gaia {
 		#define GAIA_MEM_FREE_A(ptr) ::_aligned_free(ptr)
 	#else
 		#define GAIA_MEM_ALLC_A(size, alig) ::aligned_alloc(alig, size)
-		#define GAIA_MEM_FREE_A(ptr) ::aligned_free(ptr)
+		#define GAIA_MEM_FREE_A(ptr) ::free(ptr)
 	#endif
 #else
 	#define GAIA_MEM_ALLC(size) ::malloc(size)
