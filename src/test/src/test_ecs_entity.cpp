@@ -380,6 +380,79 @@ TEST_CASE("Entity copy and add_n link Is relations") {
 	CHECK(qGrand.count() == 3);
 }
 
+TEST_CASE("Is traversal deduplicates diamond DAGs") {
+	TestWorld twld;
+
+	const auto posComp = wld.add<Position>().entity;
+	wld.add(posComp, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+	const auto root = wld.add();
+	const auto left = wld.add();
+	const auto right = wld.add();
+	const auto leaf = wld.add();
+
+	wld.add<Position>(root, {7.0f, 8.0f, 9.0f});
+	wld.as(left, root);
+	wld.as(right, root);
+	wld.as(leaf, left);
+	wld.as(leaf, right);
+
+	// Diamond: root <- {left, right} <- leaf. Query and each() must visit leaf exactly once.
+	auto q = wld.query().is(root);
+	CHECK(q.count() == 4);
+
+	uint32_t visitedCount = 0;
+	uint32_t leafVisits = 0;
+	q.each([&](ecs::Entity e) {
+		++visitedCount;
+		if (e == leaf)
+			++leafVisits;
+	});
+	CHECK(visitedCount == 4);
+	CHECK(leafVisits == 1);
+
+	// Upward targets traversal from leaf must visit root only once.
+	uint32_t rootVisits = 0;
+	uint32_t totalTargets = 0;
+	wld.as_targets_trav(leaf, [&](ecs::Entity target) {
+		++totalTargets;
+		if (target == root)
+			++rootVisits;
+	});
+	CHECK(totalTargets == 3);
+	CHECK(rootVisits == 1);
+
+	// Downward relations traversal from root must visit leaf only once.
+	uint32_t leafRelVisits = 0;
+	uint32_t totalRels = 0;
+	wld.as_relations_trav(root, [&](ecs::Entity rel) {
+		++totalRels;
+		if (rel == leaf)
+			++leafRelVisits;
+	});
+	CHECK(totalRels == 3);
+	CHECK(leafRelVisits == 1);
+
+#if GAIA_OBSERVERS_ENABLED
+	// Deleting the inherited component on root must notify OnDel for leaf only once.
+	uint32_t leafOnDelCount = 0;
+	(void)wld.observer()
+			.event(ecs::ObserverEvent::OnDel)
+			.all<Position>()
+			.on_each([&](ecs::Iter& it) {
+				auto ents = it.view<ecs::Entity>();
+				GAIA_EACH(it) {
+					if (ents[i] == leaf)
+						++leafOnDelCount;
+				}
+			})
+			.entity();
+
+	wld.del<Position>(root);
+	CHECK(leafOnDelCount == 1);
+#endif
+}
+
 TEST_CASE("Entity copy") {
 	TestWorld twld;
 

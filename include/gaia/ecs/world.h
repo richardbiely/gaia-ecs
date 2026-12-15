@@ -924,6 +924,9 @@ namespace gaia {
 			};
 			//! Fallback entity-visit scratch used only during process teardown after TLS destruction.
 			mutable EntityVisitScratch m_entityVisitScratch;
+			//! Separate visit-stamp scratch for Is traversal caches so they never collide with active callers
+			//! (such as delete-cascade collection) that hold a stamp on m_entityVisitScratch.
+			mutable EntityVisitScratch m_isVisitScratch;
 			//! Fallback relation-traversal scratch used only during process teardown after TLS destruction.
 			mutable cnt::darray<Entity> m_frozenRelScratchFallback;
 
@@ -9358,11 +9361,27 @@ namespace gaia {
 				if (it == m_entityToAsRelations.end())
 					return cache;
 
+				const auto& direct = it->second;
+				if (direct.size() == 1) {
+					const auto singleKey = *direct.begin();
+					if (singleKey.entity() != target && m_entityToAsRelations.find(singleKey) == m_entityToAsRelations.end()) {
+						cache.push_back(singleKey.entity());
+						return cache;
+					}
+				}
+
+				const auto visitStamp = next_is_visit_stamp();
+				if (!target.pair())
+					(void)try_mark_is_visited(target, visitStamp);
+
 				//! Small inline traversal stack for the common shallow inheritance case.
 				cnt::darray_ext<EntityLookupKey, 32> stack;
-				stack.reserve((uint32_t)it->second.size());
-				for (auto relation: it->second)
-					stack.push_back(relation);
+				stack.reserve((uint32_t)direct.size());
+				for (auto relationKey: direct) {
+					const auto relation = relationKey.entity();
+					if (relation.pair() ? !core::has(cache, relation) : try_mark_is_visited(relation, visitStamp))
+						stack.push_back(relationKey);
+				}
 
 				while (!stack.empty()) {
 					const auto relationKey = stack.back();
@@ -9375,8 +9394,11 @@ namespace gaia {
 					if (itChild == m_entityToAsRelations.end())
 						continue;
 
-					for (auto childRelation: itChild->second)
-						stack.push_back(childRelation);
+					for (auto childKey: itChild->second) {
+						const auto child = childKey.entity();
+						if (child.pair() ? !core::has(cache, child) : try_mark_is_visited(child, visitStamp))
+							stack.push_back(childKey);
+					}
 				}
 
 				return cache;
@@ -9397,11 +9419,27 @@ namespace gaia {
 				if (it == m_entityToAsTargets.end())
 					return cache;
 
+				const auto& direct = it->second;
+				if (direct.size() == 1) {
+					const auto singleKey = *direct.begin();
+					if (singleKey.entity() != relation && m_entityToAsTargets.find(singleKey) == m_entityToAsTargets.end()) {
+						cache.push_back(singleKey.entity());
+						return cache;
+					}
+				}
+
+				const auto visitStamp = next_is_visit_stamp();
+				if (!relation.pair())
+					(void)try_mark_is_visited(relation, visitStamp);
+
 				//! Small inline traversal stack for the common shallow inheritance case.
 				cnt::darray_ext<EntityLookupKey, 16> stack;
-				stack.reserve((uint32_t)it->second.size());
-				for (auto target: it->second)
-					stack.push_back(target);
+				stack.reserve((uint32_t)direct.size());
+				for (auto targetKey: direct) {
+					const auto target = targetKey.entity();
+					if (target.pair() ? !core::has(cache, target) : try_mark_is_visited(target, visitStamp))
+						stack.push_back(targetKey);
+				}
 
 				while (!stack.empty()) {
 					const auto targetKey = stack.back();
@@ -9414,8 +9452,11 @@ namespace gaia {
 					if (itChild == m_entityToAsTargets.end())
 						continue;
 
-					for (auto childTarget: itChild->second)
-						stack.push_back(childTarget);
+					for (auto childKey: itChild->second) {
+						const auto child = childKey.entity();
+						if (child.pair() ? !core::has(cache, child) : try_mark_is_visited(child, visitStamp))
+							stack.push_back(childKey);
+					}
 				}
 
 				return cache;
@@ -10064,6 +10105,65 @@ namespace gaia {
 			GAIA_NODISCARD bool try_mark_entity_visited(Entity entity, uint64_t stamp) const {
 				GAIA_ASSERT(!entity.pair());
 				auto& scratch = entity_visit_scratch();
+				if (entity.id() >= scratch.stamps.size())
+					scratch.stamps.resize(m_recs.entities.size(), 0, cnt::ResizePolicy::Scale);
+
+				auto& slot = scratch.stamps[entity.id()];
+				if (slot == stamp)
+					return false;
+
+				slot = stamp;
+				return true;
+			}
+
+			//! Tracks whether the calling thread's Is-visit scratch has been destroyed during thread exit.
+			//! \return Reference to the thread-local destruction flag.
+			static bool& is_visit_scratch_destroyed() {
+				static thread_local bool destroyed = false;
+				return destroyed;
+			}
+
+			//! Thread-local wrapper that marks TLS destruction on thread exit.
+			struct ThreadIsVisitScratch: EntityVisitScratch {
+				~ThreadIsVisitScratch() {
+					is_visit_scratch_destroyed() = true;
+				}
+			};
+
+			//! Returns the calling thread's Is-traversal visit scratch, falling back to World storage after TLS exit.
+			//! Kept independent of entity_visit_scratch() so outer entity traversals can query Is caches safely.
+			//! \return Scratch storage reference.
+			EntityVisitScratch& is_visit_scratch() const {
+				if GAIA_UNLIKELY (is_visit_scratch_destroyed())
+					return m_isVisitScratch;
+				static thread_local ThreadIsVisitScratch s;
+				return s;
+			}
+
+			//! Allocates a nonzero stamp for deduplicating one Is traversal cache build.
+			//! \return Fresh traversal stamp.
+			GAIA_NODISCARD uint64_t next_is_visit_stamp() const {
+				auto& scratch = is_visit_scratch();
+				++scratch.stamp;
+				if (scratch.stamp != 0)
+					return scratch.stamp;
+
+				const auto cnt = (uint32_t)scratch.stamps.size();
+				GAIA_FOR(cnt) {
+					scratch.stamps[i] = 0;
+				}
+
+				scratch.stamp = 1;
+				return scratch.stamp;
+			}
+
+			//! Marks an ordinary entity visited for the current Is traversal cache build.
+			//! \param entity Ordinary entity to mark.
+			//! \param stamp Current traversal stamp.
+			//! \return True when this call marked the entity for the first time.
+			GAIA_NODISCARD bool try_mark_is_visited(Entity entity, uint64_t stamp) const {
+				GAIA_ASSERT(!entity.pair());
+				auto& scratch = is_visit_scratch();
 				if (entity.id() >= scratch.stamps.size())
 					scratch.stamps.resize(m_recs.entities.size(), 0, cnt::ResizePolicy::Scale);
 
