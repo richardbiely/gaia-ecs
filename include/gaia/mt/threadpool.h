@@ -40,11 +40,6 @@
 	#define GAIA_THREAD_PLATFORM GAIA_THREAD_PTHREAD
 #endif
 
-#if GAIA_PLATFORM_WINDOWS
-	#include <malloc.h>
-#else
-	#include <alloca.h>
-#endif
 #include <atomic>
 #include <thread>
 
@@ -1311,8 +1306,8 @@ namespace gaia {
 					ret = pthread_attr_setschedpolicy(&attr, SCHED_OTHER);
 					if (ret != 0) {
 						GAIA_LOG_W(
-								"pthread_attr_setschedpolicy SCHED_RR failed for worker thread %u [prio=%u]. ErrCode = %d", workerIdx,
-								(uint32_t)prio, ret);
+								"pthread_attr_setschedpolicy SCHED_OTHER failed for worker thread %u [prio=%u]. ErrCode = %d",
+								workerIdx, (uint32_t)prio, ret);
 					}
 
 					int prioMax = core::get_min(38, sched_get_priority_max(SCHED_OTHER));
