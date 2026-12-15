@@ -214,6 +214,22 @@ TEST_CASE("Entity - valid/has") {
 	wld.del(e);
 	CHECK_FALSE(wld.valid(e));
 	CHECK_FALSE(wld.has(e));
+
+	wld.update();
+	CHECK_FALSE(wld.valid(e));
+	CHECK_FALSE(wld.has(e));
+
+	auto eRecycled = wld.add();
+	CHECK(eRecycled.id() == e.id());
+	CHECK(eRecycled.gen() != e.gen());
+	CHECK(wld.valid(eRecycled));
+	CHECK(wld.has(eRecycled));
+	CHECK_FALSE(wld.valid(e));
+	CHECK_FALSE(wld.has(e));
+
+	const ecs::Entity wrongKind(eRecycled.id(), eRecycled.gen(), !eRecycled.entity(), false);
+	CHECK_FALSE(wld.valid(wrongKind));
+	CHECK_FALSE(wld.has(wrongKind));
 }
 
 TEST_CASE("Entity - EntityBad") {

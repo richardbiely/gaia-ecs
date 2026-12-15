@@ -8395,7 +8395,7 @@ namespace gaia {
 
 					// Index of the entity must fit inside the chunk
 					const auto& ec = m_recs.entities[entity.id()];
-					if (is_req_del(ec))
+					if (is_req_del(ec) || ec.data.gen != entity.gen() || (bool)ec.data.ent != entity.entity())
 						return false;
 
 					auto* pChunk = ec.pChunk;
