@@ -360,7 +360,7 @@ TEST_CASE("Memory allocation") {
 
 TEST_CASE("pow2") {
 	SUBCASE("is_pow2") {
-		CHECK(core::is_pow2(0));
+		CHECK_FALSE(core::is_pow2(0));
 		CHECK(core::is_pow2(1));
 		CHECK(core::is_pow2(2));
 		CHECK(core::is_pow2(4));
@@ -401,7 +401,8 @@ TEST_CASE("pow2") {
 		constexpr auto result32_isPow2 = core::is_pow2(result32);
 		constexpr auto result64_isPow2 = core::is_pow2(result64);
 
-		CHECK(result0_isPow2);
+		CHECK(result0 == 0);
+		CHECK_FALSE(result0_isPow2);
 		CHECK(result2_isPow2);
 		CHECK(result8_isPow2);
 		CHECK(result16_isPow2);
@@ -5003,3 +5004,8 @@ TEST_CASE("A const span preserves the element type at both ends") {
 	CHECK(core::find(view.begin(), view.end(), 4) == view.begin() + 1);
 	CHECK(view[1] == 4);
 }
+
+static_assert(!core::is_pow2(0U));
+static_assert(!core::is_pow2(INT32_MIN));
+static_assert(!core::is_pow2(-2));
+static_assert(core::is_pow2(1U << 31));

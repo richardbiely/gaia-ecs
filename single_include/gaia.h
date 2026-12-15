@@ -3052,18 +3052,18 @@ namespace gaia {
 		//! Checks whether \a number is a power of two.
 		//! \tparam T Integral value type.
 		//! \param number Value to inspect.
-		//! \return True if \a number has exactly one bit set.
+		//! \return True only for positive powers of two. Zero and negative values return false.
 		template <typename T>
 		constexpr bool is_pow2(T number) {
 			static_assert(std::is_integral<T>::value, "is_pow2 must be used with integer types");
 
-			return (number & (number - 1)) == 0;
+			return number > 0 && (number & (number - 1)) == 0;
 		}
 
 		//! Returns the highest power of two not greater than \a number.
 		//! \tparam T Integral value type.
 		//! \param number Value to inspect.
-		//! \return Highest power of two not greater than \a number.
+		//! \return Highest power of two not greater than \a number, or zero for zero input.
 		template <typename T>
 		constexpr T closest_pow2(T number) {
 			static_assert(std::is_integral<T>::value, "closest_pow2 must be used with integer types");
