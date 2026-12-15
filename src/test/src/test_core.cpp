@@ -4995,3 +4995,11 @@ TEST_CASE("core::rem_cvref_t strips cv-ref without decaying arrays or stripping 
 	static_assert(std::is_same_v<core::rem_cvref_t<float (&)[2][2]>, float[2][2]>);
 	CHECK(true);
 }
+
+TEST_CASE("A const span preserves the element type at both ends") {
+	int values[] = {2, 4};
+	const std::span<int> view(values, 2);
+	static_assert(std::is_signed_v<std::span<int>::difference_type>);
+	CHECK(core::find(view.begin(), view.end(), 4) == view.begin() + 1);
+	CHECK(view[1] == 4);
+}

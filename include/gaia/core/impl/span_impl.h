@@ -9,6 +9,7 @@
 #pragma once
 #include "gaia/config/config.h"
 
+#include <cstddef>
 #include <initializer_list>
 #include <tuple>
 #include <type_traits>
@@ -19,7 +20,7 @@
 namespace gaia {
 	namespace core {
 		//! Signed type used for span distances.
-		using span_difference_type = size_t;
+		using span_difference_type = std::ptrdiff_t;
 		//! Unsigned type used for span sizes and extents.
 		using span_size_type = size_t;
 	} // namespace core
@@ -252,7 +253,7 @@ namespace gaia {
 			//! \param index Zero-based element index.
 			//! \return Reference to the selected element.
 			GAIA_NODISCARD constexpr reference operator[](size_type index) const {
-				GAIA_ASSERT((uintptr_t)m_data.beg + index < (uintptr_t)m_data.end);
+				GAIA_ASSERT(index < size());
 				return *(m_data.beg + index);
 			}
 
@@ -280,9 +281,9 @@ namespace gaia {
 				return {m_data.end};
 			}
 
-			//! Returns a const iterator one past the final element.
-			//! \return Const ending iterator.
-			GAIA_NODISCARD constexpr const_iterator end() const noexcept {
+			//! Returns an iterator one past the final element.
+			//! \return Ending iterator.
+			GAIA_NODISCARD constexpr iterator end() const noexcept {
 				return {m_data.end};
 			}
 
