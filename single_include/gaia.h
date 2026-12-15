@@ -11903,13 +11903,18 @@ namespace gaia {
 			//! \param policy How capacity grows when \a count exceeds it.
 			void resize(size_type count, const_reference value, ResizePolicy policy = ResizePolicy::Exact) {
 				const auto oldCount = m_cnt;
-				resize(count, policy);
+				if (count <= oldCount) {
+					resize(count, policy);
+					return;
+				}
 
 				if constexpr (std::is_copy_constructible_v<value_type>) {
 					const value_type valueCopy = value;
+					resize(count, policy);
 					for (size_type i = oldCount; i < m_cnt; ++i)
 						operator[](i) = valueCopy;
 				} else {
+					resize(count, policy);
 					for (size_type i = oldCount; i < m_cnt; ++i)
 						operator[](i) = value;
 				}
@@ -12749,13 +12754,18 @@ namespace gaia {
 			//! \param policy How capacity grows when \a count exceeds it.
 			void resize(size_type count, const_reference value, ResizePolicy policy = ResizePolicy::Exact) {
 				const auto oldCount = m_cnt;
-				resize(count, policy);
+				if (count <= oldCount) {
+					resize(count, policy);
+					return;
+				}
 
 				if constexpr (std::is_copy_constructible_v<value_type>) {
 					const value_type valueCopy = value;
+					resize(count, policy);
 					for (size_type i = oldCount; i < m_cnt; ++i)
 						operator[](i) = valueCopy;
 				} else {
+					resize(count, policy);
 					for (size_type i = oldCount; i < m_cnt; ++i)
 						operator[](i) = value;
 				}
