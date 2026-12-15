@@ -8410,20 +8410,22 @@ namespace gaia {
 			}
 
 		public:
-			darr_ext() noexcept = default;
+			darr_ext() noexcept {
+				GAIA_MEM_SANI_ADD_BLOCK(value_size, m_data, extent, 0);
+			}
 			//! Constructs a value-initialized container.
-			darr_ext(core::zero_t) noexcept {}
+			darr_ext(core::zero_t) noexcept: darr_ext() {}
 
 			//! Constructs a container with copies of a value.
 			//! \param count Number of elements.
 			//! \param value Value assigned to each new element.
-			darr_ext(size_type count, const_reference value) {
+			darr_ext(size_type count, const_reference value): darr_ext() {
 				resize(count, value);
 			}
 
 			//! Constructs a container with the requested number of value-initialized elements.
 			//! \param count Number of elements.
-			darr_ext(size_type count) {
+			darr_ext(size_type count): darr_ext() {
 				resize(count);
 			}
 
@@ -8432,7 +8434,7 @@ namespace gaia {
 			//! \param first Iterator to the first source element.
 			//! \param last Iterator one past the last source element.
 			template <typename InputIt>
-			darr_ext(InputIt first, InputIt last) {
+			darr_ext(InputIt first, InputIt last): darr_ext() {
 				const auto count = (size_type)core::distance(first, last);
 				resize(count);
 
@@ -8471,6 +8473,7 @@ namespace gaia {
 
 				other.m_pDataHeap = nullptr;
 				other.m_pData = other.m_data;
+				GAIA_MEM_SANI_ADD_BLOCK(value_size, other.m_data, extent, 0);
 				other.m_cnt = size_type(0);
 				other.m_cap = extent;
 			}
@@ -8528,6 +8531,7 @@ namespace gaia {
 
 				other.m_pDataHeap = nullptr;
 				other.m_pData = other.m_data;
+				GAIA_MEM_SANI_ADD_BLOCK(value_size, other.m_data, extent, 0);
 				other.m_cnt = size_type(0);
 				other.m_cap = extent;
 
@@ -10932,8 +10936,8 @@ namespace gaia {
 
 				auto* pDataOld = m_pData;
 				m_pData = view_policy::template alloc<Allocator>(cap);
+				GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pData, cap, m_cnt);
 				if (pDataOld != nullptr) {
-					GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pData, cap, m_cnt);
 					mem::move_ctor_elements<T>(m_pData, pDataOld, m_cnt);
 					view_policy::template free<Allocator>(pDataOld, m_cap, m_cnt);
 				}
@@ -11644,6 +11648,7 @@ namespace gaia {
 					m_pDataHeap = view_policy::template alloc<Allocator>(m_cap);
 					view_policy::mem_add_block(m_pDataHeap, m_cap, cnt);
 					mem::move_elements<T, true>(m_pDataHeap, m_data, cnt, 0, m_cap, cap);
+					view_policy::mem_del_block(m_data, cap, cnt);
 				} else {
 					// Move items from the old heap array to the new one. Delete the old
 					auto* pDataOld = m_pDataHeap;
@@ -11657,20 +11662,22 @@ namespace gaia {
 			}
 
 		public:
-			darr_ext_soa() noexcept = default;
+			darr_ext_soa() noexcept {
+				view_policy::mem_add_block(m_data, extent, 0);
+			}
 			//! Constructs a value-initialized container.
-			darr_ext_soa(core::zero_t) noexcept {}
+			darr_ext_soa(core::zero_t) noexcept: darr_ext_soa() {}
 
 			//! Constructs a container with copies of a value.
 			//! \param count Number of elements.
 			//! \param value Value assigned to each new element.
-			darr_ext_soa(size_type count, const_reference value) {
+			darr_ext_soa(size_type count, const_reference value): darr_ext_soa() {
 				resize(count, value);
 			}
 
 			//! Constructs a container with the requested number of value-initialized elements.
 			//! \param count Number of elements.
-			darr_ext_soa(size_type count) {
+			darr_ext_soa(size_type count): darr_ext_soa() {
 				resize(count);
 			}
 
@@ -11679,7 +11686,7 @@ namespace gaia {
 			//! \param first Iterator to the first source element.
 			//! \param last Iterator one past the last source element.
 			template <typename InputIt>
-			darr_ext_soa(InputIt first, InputIt last) {
+			darr_ext_soa(InputIt first, InputIt last): darr_ext_soa() {
 				const auto count = (size_type)core::distance(first, last);
 				resize(count);
 
@@ -11717,6 +11724,7 @@ namespace gaia {
 
 				other.m_pDataHeap = nullptr;
 				other.m_pData = other.m_data;
+				view_policy::mem_add_block(other.m_data, extent, 0);
 				other.m_cnt = size_type(0);
 				other.m_cap = extent;
 			}
@@ -11773,6 +11781,7 @@ namespace gaia {
 				other.m_cap = extent;
 				other.m_pDataHeap = nullptr;
 				other.m_pData = other.m_data;
+				view_policy::mem_add_block(other.m_data, extent, 0);
 
 				return *this;
 			}
@@ -12511,6 +12520,7 @@ namespace gaia {
 				// If no data is allocated go with at least 4 elements
 				if GAIA_UNLIKELY (m_pData == nullptr) {
 					m_pData = view_policy::template alloc<Allocator>(m_cap = detail::append_capacity(0, max_size()));
+					view_policy::mem_add_block(m_pData, m_cap, cnt);
 					return;
 				}
 
@@ -12669,8 +12679,8 @@ namespace gaia {
 				auto* pDataOld = m_pData;
 				m_pData = view_policy::template alloc<Allocator>(cap);
 
+				view_policy::mem_add_block(m_pData, cap, m_cnt);
 				if (pDataOld != nullptr) {
-					view_policy::mem_add_block(m_pData, cap, m_cnt);
 					mem::move_elements<T, true>(m_pData, pDataOld, m_cnt, 0, cap, m_cap);
 					view_policy::template free<Allocator>(pDataOld, m_cap, m_cnt);
 				}

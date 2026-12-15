@@ -266,6 +266,7 @@ namespace gaia {
 				// If no data is allocated go with at least 4 elements
 				if GAIA_UNLIKELY (m_pData == nullptr) {
 					m_pData = view_policy::template alloc<Allocator>(m_cap = detail::append_capacity(0, max_size()));
+					view_policy::mem_add_block(m_pData, m_cap, cnt);
 					return;
 				}
 
@@ -424,8 +425,8 @@ namespace gaia {
 				auto* pDataOld = m_pData;
 				m_pData = view_policy::template alloc<Allocator>(cap);
 
+				view_policy::mem_add_block(m_pData, cap, m_cnt);
 				if (pDataOld != nullptr) {
-					view_policy::mem_add_block(m_pData, cap, m_cnt);
 					mem::move_elements<T, true>(m_pData, pDataOld, m_cnt, 0, cap, m_cap);
 					view_policy::template free<Allocator>(pDataOld, m_cap, m_cnt);
 				}

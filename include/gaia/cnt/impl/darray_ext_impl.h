@@ -86,20 +86,22 @@ namespace gaia {
 			}
 
 		public:
-			darr_ext() noexcept = default;
+			darr_ext() noexcept {
+				GAIA_MEM_SANI_ADD_BLOCK(value_size, m_data, extent, 0);
+			}
 			//! Constructs a value-initialized container.
-			darr_ext(core::zero_t) noexcept {}
+			darr_ext(core::zero_t) noexcept: darr_ext() {}
 
 			//! Constructs a container with copies of a value.
 			//! \param count Number of elements.
 			//! \param value Value assigned to each new element.
-			darr_ext(size_type count, const_reference value) {
+			darr_ext(size_type count, const_reference value): darr_ext() {
 				resize(count, value);
 			}
 
 			//! Constructs a container with the requested number of value-initialized elements.
 			//! \param count Number of elements.
-			darr_ext(size_type count) {
+			darr_ext(size_type count): darr_ext() {
 				resize(count);
 			}
 
@@ -108,7 +110,7 @@ namespace gaia {
 			//! \param first Iterator to the first source element.
 			//! \param last Iterator one past the last source element.
 			template <typename InputIt>
-			darr_ext(InputIt first, InputIt last) {
+			darr_ext(InputIt first, InputIt last): darr_ext() {
 				const auto count = (size_type)core::distance(first, last);
 				resize(count);
 
@@ -147,6 +149,7 @@ namespace gaia {
 
 				other.m_pDataHeap = nullptr;
 				other.m_pData = other.m_data;
+				GAIA_MEM_SANI_ADD_BLOCK(value_size, other.m_data, extent, 0);
 				other.m_cnt = size_type(0);
 				other.m_cap = extent;
 			}
@@ -204,6 +207,7 @@ namespace gaia {
 
 				other.m_pDataHeap = nullptr;
 				other.m_pData = other.m_data;
+				GAIA_MEM_SANI_ADD_BLOCK(value_size, other.m_data, extent, 0);
 				other.m_cnt = size_type(0);
 				other.m_cap = extent;
 

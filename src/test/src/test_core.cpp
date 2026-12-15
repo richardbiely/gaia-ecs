@@ -5388,3 +5388,34 @@ TEST_CASE("SoA iterators read values and front writes through the view") {
 	check(c);
 	check(d);
 }
+
+#if GAIA_USE_MEM_SANI
+TEST_CASE("Dynamic array annotations track fresh capacity and inline transitions") {
+	auto check = [](auto& a) {
+		a.reserve(8);
+		CHECK(__asan_address_is_poisoned(a.data()) != 0);
+		a.resize(2);
+		CHECK(__asan_address_is_poisoned(a.data()) == 0);
+		CHECK(__asan_address_is_poisoned((uint8_t*)a.data() + 8) != 0);
+		a.clear();
+		CHECK(__asan_address_is_poisoned(a.data()) != 0);
+	};
+	cnt::darray<int> a;
+	cnt::darray_soa<PagedSoAItem> b;
+	cnt::darray_ext<int, 8> c;
+	cnt::darray_ext_soa<PagedSoAItem, 8> d;
+	check(a);
+	check(b);
+	check(c);
+	check(d);
+	auto* initial = d.data();
+	GAIA_FOR(9) d.push_back(PagedSoAItem{i, i});
+	CHECK(__asan_address_is_poisoned(initial) == 0);
+	auto moved = GAIA_MOV(d);
+	CHECK(__asan_address_is_poisoned(d.data()) != 0);
+	CHECK(moved.size() == 9);
+	cnt::darray_soa<PagedSoAItem> fresh;
+	fresh.push_back(PagedSoAItem{1, 2});
+	CHECK(__asan_address_is_poisoned((uint8_t*)fresh.data() + 4) != 0);
+}
+#endif

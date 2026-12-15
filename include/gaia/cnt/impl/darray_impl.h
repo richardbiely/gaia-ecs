@@ -203,8 +203,8 @@ namespace gaia {
 
 				auto* pDataOld = m_pData;
 				m_pData = view_policy::template alloc<Allocator>(cap);
+				GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pData, cap, m_cnt);
 				if (pDataOld != nullptr) {
-					GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pData, cap, m_cnt);
 					mem::move_ctor_elements<T>(m_pData, pDataOld, m_cnt);
 					view_policy::template free<Allocator>(pDataOld, m_cap, m_cnt);
 				}

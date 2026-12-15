@@ -290,6 +290,7 @@ namespace gaia {
 					m_pDataHeap = view_policy::template alloc<Allocator>(m_cap);
 					view_policy::mem_add_block(m_pDataHeap, m_cap, cnt);
 					mem::move_elements<T, true>(m_pDataHeap, m_data, cnt, 0, m_cap, cap);
+					view_policy::mem_del_block(m_data, cap, cnt);
 				} else {
 					// Move items from the old heap array to the new one. Delete the old
 					auto* pDataOld = m_pDataHeap;
@@ -303,20 +304,22 @@ namespace gaia {
 			}
 
 		public:
-			darr_ext_soa() noexcept = default;
+			darr_ext_soa() noexcept {
+				view_policy::mem_add_block(m_data, extent, 0);
+			}
 			//! Constructs a value-initialized container.
-			darr_ext_soa(core::zero_t) noexcept {}
+			darr_ext_soa(core::zero_t) noexcept: darr_ext_soa() {}
 
 			//! Constructs a container with copies of a value.
 			//! \param count Number of elements.
 			//! \param value Value assigned to each new element.
-			darr_ext_soa(size_type count, const_reference value) {
+			darr_ext_soa(size_type count, const_reference value): darr_ext_soa() {
 				resize(count, value);
 			}
 
 			//! Constructs a container with the requested number of value-initialized elements.
 			//! \param count Number of elements.
-			darr_ext_soa(size_type count) {
+			darr_ext_soa(size_type count): darr_ext_soa() {
 				resize(count);
 			}
 
@@ -325,7 +328,7 @@ namespace gaia {
 			//! \param first Iterator to the first source element.
 			//! \param last Iterator one past the last source element.
 			template <typename InputIt>
-			darr_ext_soa(InputIt first, InputIt last) {
+			darr_ext_soa(InputIt first, InputIt last): darr_ext_soa() {
 				const auto count = (size_type)core::distance(first, last);
 				resize(count);
 
@@ -363,6 +366,7 @@ namespace gaia {
 
 				other.m_pDataHeap = nullptr;
 				other.m_pData = other.m_data;
+				view_policy::mem_add_block(other.m_data, extent, 0);
 				other.m_cnt = size_type(0);
 				other.m_cap = extent;
 			}
@@ -419,6 +423,7 @@ namespace gaia {
 				other.m_cap = extent;
 				other.m_pDataHeap = nullptr;
 				other.m_pData = other.m_data;
+				view_policy::mem_add_block(other.m_data, extent, 0);
 
 				return *this;
 			}
