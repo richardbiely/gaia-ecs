@@ -682,6 +682,8 @@ namespace gaia {
 				using storage_type = mem::raw_data_holder<TListItem, sizeof(TListItem) * PageCapacity>;
 
 				alive_mask_type aliveMask;
+				//! Constructed payloads retained after their handles left the live set.
+				alive_mask_type keptMask;
 				TItemHandle handles[PageCapacity]{};
 				uint32_t nextFree[PageCapacity];
 				uint32_t liveCount = 0;
@@ -700,13 +702,15 @@ namespace gaia {
 				page_type& operator=(const page_type&) = delete;
 
 				page_type(page_type&& other) noexcept:
-						aliveMask(other.aliveMask), liveCount(other.liveCount), pStorage(other.pStorage) {
+						aliveMask(other.aliveMask), keptMask(other.keptMask), liveCount(other.liveCount),
+						pStorage(other.pStorage) {
 					GAIA_FOR(PageCapacity) {
 						handles[i] = other.handles[i];
 						nextFree[i] = other.nextFree[i];
 					}
 
 					other.aliveMask.reset();
+					other.keptMask.reset();
 					other.liveCount = 0;
 					other.pStorage = nullptr;
 				}
@@ -716,6 +720,7 @@ namespace gaia {
 
 					clear();
 					aliveMask = other.aliveMask;
+					keptMask = other.keptMask;
 					liveCount = other.liveCount;
 					pStorage = other.pStorage;
 					GAIA_FOR(PageCapacity) {
@@ -724,6 +729,7 @@ namespace gaia {
 					}
 
 					other.aliveMask.reset();
+					other.keptMask.reset();
 					other.liveCount = 0;
 					other.pStorage = nullptr;
 					return *this;
@@ -770,11 +776,14 @@ namespace gaia {
 					if (pStorage != nullptr) {
 						for (auto slot: aliveMask)
 							core::call_dtor(ptr(slot));
+						for (auto slot: keptMask)
+							core::call_dtor(ptr(slot));
 						mem::AllocHelper::free_alig("PagedIListPage", pStorage);
 						pStorage = nullptr;
 					}
 
 					aliveMask.reset();
+					keptMask.reset();
 					liveCount = 0;
 					GAIA_FOR(PageCapacity)
 					nextFree[i] = TItemHandle::IdMask;
@@ -787,6 +796,15 @@ namespace gaia {
 					core::call_ctor(ptr(slot), GAIA_FWD(args)...);
 					aliveMask.set(slot);
 					++liveCount;
+				}
+
+				//! End a retained lifetime without dropping storage that is about to be reused.
+				void destroy_kept(size_type slot) {
+					if (!keptMask.test(slot))
+						return;
+					core::call_dtor(ptr(slot));
+					keptMask.reset(slot);
+					--liveCount;
 				}
 
 				void destroy(size_type slot) {
@@ -1239,6 +1257,7 @@ namespace gaia {
 				const auto index = (size_type)ilist_item_traits<TListItem>::idx(item);
 				auto& page = ensure_page(index);
 				const auto slot = slot_index(index);
+				page.destroy_kept(slot);
 				const bool existed = index < m_size;
 				const bool wasAlive = existed && page.aliveMask.test(slot);
 				const bool wasFree = existed && !wasAlive;
@@ -1262,6 +1281,7 @@ namespace gaia {
 				const auto index = (size_type)handle.id();
 				auto& page = ensure_page(index);
 				const auto slot = slot_index(index);
+				page.destroy_kept(slot);
 				const bool existed = index < m_size;
 				const bool wasAlive = existed && page.aliveMask.test(slot);
 				const bool wasFree = existed && !wasAlive;
@@ -1309,6 +1329,10 @@ namespace gaia {
 					const auto slot = slot_index(index);
 					if (pPage->aliveMask.test(slot))
 						pPage->destroy(slot);
+					else {
+						pPage->destroy_kept(slot);
+						pPage->maybe_release_storage();
+					}
 					pPage->handles[slot] = TItemHandle{};
 					pPage->nextFree[slot] = TItemHandle::IdMask;
 				}
@@ -1353,8 +1377,7 @@ namespace gaia {
 					page.nextFree[slot] = TItemHandle::IdMask;
 					generation = page.handles[slot].gen();
 					--m_freeItems;
-					if (page.aliveMask.test(slot))
-						page.destroy(slot);
+					page.destroy_kept(slot);
 				}
 
 				auto& page = ensure_page(index);
@@ -1385,8 +1408,7 @@ namespace gaia {
 					page.nextFree[slot] = TItemHandle::IdMask;
 					generation = page.handles[slot].gen();
 					--m_freeItems;
-					if (page.aliveMask.test(slot))
-						page.destroy(slot);
+					page.destroy_kept(slot);
 				}
 
 				auto& page = ensure_page(index);
@@ -1425,6 +1447,8 @@ namespace gaia {
 
 				auto& page = ensure_page(handle.id());
 				const auto slot = slot_index(handle.id());
+				page.aliveMask.reset(slot);
+				page.keptMask.set(slot);
 				page.handles[slot] = ilist_handle_traits<TItemHandle>::make(handle.id(), handle.gen() + 1, page.handles[slot]);
 				page.nextFree[slot] = m_freeItems == 0 ? TItemHandle::IdMask : m_nextFreeIdx;
 				m_nextFreeIdx = handle.id();

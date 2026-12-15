@@ -5428,3 +5428,18 @@ TEST_CASE("ilist restores a recycled slot index without a creation context") {
 	CHECK(list[next.id()].idx == next.id());
 	CHECK(next.gen() == h.gen() + 1);
 }
+
+TEST_CASE("Kept payloads remain constructed but cannot be visited or looked up") {
+	cnt::paged_ilist<ListItem, ListHandle> list;
+	const auto h = list.alloc();
+	list[h.id()].value = 12;
+	list.free_keep_live(h);
+	CHECK_FALSE(list.has(h.id()));
+	CHECK_FALSE(list.has(list.handle(h.id())));
+	CHECK(list.begin() == list.end());
+	CHECK(list.payload_unsafe(h.id()).value == 12);
+	const auto next = list.alloc();
+	CHECK(next.id() == h.id());
+	CHECK(list.has(next));
+	CHECK(list[next.id()].value == 0);
+}
