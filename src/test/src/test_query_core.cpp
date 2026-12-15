@@ -8099,3 +8099,66 @@ TEST_CASE("Query - src terms match non-fragmenting, inherited, is, in, and direc
 		run_case(false);
 	}
 }
+
+TEST_CASE("Query - cost-reordered variable OR terms evaluate remaining terms in final OR check") {
+	auto run_case = [](bool useCached) {
+		TestWorld twld;
+		auto make_query = [&](ecs::World& world) {
+			return useCached ? world.query() : world.uquery();
+		};
+
+		const auto relBind = wld.add();
+		const auto relOrHi = wld.add();
+		const auto relOrLo = wld.add();
+		const auto relAny = wld.add();
+		const auto targetA = wld.add();
+		const auto targetB = wld.add();
+		const auto fixedSrc = wld.add();
+
+		wld.add(fixedSrc, ecs::Pair(relOrHi, targetA));
+
+		// Matching entity: binds $x = targetA via relBind; misses (relOrLo, targetA) on self,
+		// so Var_Term_Or_Check clears sorted index 0 and relies on Var_Final_Or_Check for or[0] on fixedSrc.
+		// Including an any_ variable term forces SelectOr -> Var_Term_Or_Check rather than skipping straight to
+		// maybeFinalizePc.
+		const auto eMatch = wld.add();
+		wld.add(eMatch, ecs::Pair(relBind, targetA));
+
+		// Non-matching entity: binds $x = targetB; misses both OR branches.
+		const auto eMiss = wld.add();
+		wld.add(eMiss, ecs::Pair(relBind, targetB));
+
+		// Entity with two candidates for $x: first candidate fails both OR branches, second matches via or[0].
+		const auto eBacktrackMatch = wld.add();
+		wld.add(eBacktrackMatch, ecs::Pair(relBind, targetB));
+		wld.add(eBacktrackMatch, ecs::Pair(relBind, targetA));
+
+		auto q = make_query(wld)
+								 .all(ecs::Pair(relBind, ecs::Var0))
+								 .or_(ecs::Pair(relOrHi, ecs::Var0), ecs::QueryTermOptions{}.src(fixedSrc))
+								 .or_(ecs::Pair(relOrLo, ecs::Var0))
+								 .any(ecs::Pair(relAny, ecs::Var0));
+
+		CHECK(q.count() == 2);
+		expect_exact_entities(q, {eMatch, eBacktrackMatch});
+
+		// Trigger the same SelectOr -> Var_Term_Or_Check path without any_, via another OR branch
+		// referencing an unbound variable so (orVarMask & ~vars.mask) != 0.
+		const auto relOrExtraVar = wld.add();
+		auto qMultiVarOr = make_query(wld)
+													 .all(ecs::Pair(relBind, ecs::Var0))
+													 .or_(ecs::Pair(relOrHi, ecs::Var0), ecs::QueryTermOptions{}.src(fixedSrc))
+													 .or_(ecs::Pair(relOrLo, ecs::Var0))
+													 .or_(ecs::Pair(relOrExtraVar, ecs::Var1));
+
+		CHECK(qMultiVarOr.count() == 2);
+		expect_exact_entities(qMultiVarOr, {eMatch, eBacktrackMatch});
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}

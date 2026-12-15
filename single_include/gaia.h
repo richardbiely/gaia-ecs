@@ -49139,6 +49139,7 @@ namespace gaia {
 						uint16_t anyCount = 0;
 						uint16_t notBegin = 0;
 						uint16_t notCount = 0;
+						uint16_t finalOrCheckBegin = 0;
 						uint8_t orVarMask = 0;
 					};
 
@@ -52202,19 +52203,23 @@ namespace gaia {
 								else if (!backtrack(state, stack))
 									return false;
 								break;
-							case EOpcode::Var_Final_Or_Check:
-								if ((state.pendingFinalOrMask & (uint16_t(1) << op.arg)) == 0)
+							case EOpcode::Var_Final_Or_Check: {
+								const auto localIdx = (uint32_t)(state.pc - search.finalOrCheckBegin);
+								GAIA_ASSERT(localIdx < search.orCount);
+								const auto bit = (uint16_t)(uint16_t(1) << localIdx);
+								if ((state.pendingFinalOrMask & bit) == 0)
 									state.pc = op.pc_fail;
 								else if (term_has_match(*ctx.pWorld, archetype, search_program_term_op(op), state.vars))
 									state.pc = op.pc_ok;
 								else {
-									state.pendingFinalOrMask = (uint16_t)(state.pendingFinalOrMask & ~(uint16_t(1) << op.arg));
+									state.pendingFinalOrMask = (uint16_t)(state.pendingFinalOrMask & ~bit);
 									if (op.pc_fail != BacktrackPC)
 										state.pc = op.pc_fail;
 									else if (!backtrack(state, stack))
 										return false;
 								}
 								break;
+							}
 							case EOpcode::Var_Final_Success:
 								return true;
 							default:
@@ -52851,6 +52856,7 @@ namespace gaia {
 						varSearchMeta.anyCheckBegin = anyCheckBegin;
 						varSearchMeta.notBegin = finalNotBegin;
 						varSearchMeta.notCount = (uint16_t)finalNotOps.size();
+						varSearchMeta.finalOrCheckBegin = finalOrCheckBegin;
 
 						auto init_mask = [](uint16_t begin, uint16_t count) {
 							uint16_t mask = 0;
