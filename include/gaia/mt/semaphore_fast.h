@@ -21,7 +21,7 @@ namespace gaia {
 		public:
 			//! Creates a semaphore with the requested initial system-semaphore count.
 			//! \param count Initial count passed to the underlying semaphore.
-			explicit SemaphoreFast(int32_t count = 0): m_sem(count), m_cnt(0) {}
+			explicit SemaphoreFast(int32_t count = 0): m_sem(0), m_cnt(count) {}
 			~SemaphoreFast() = default;
 
 			//! Increments semaphore count by the specified amount.
