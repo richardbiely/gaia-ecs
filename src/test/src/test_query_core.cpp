@@ -7945,3 +7945,157 @@ TEST_CASE("Query - each_walk clears cached runs when empty and survives empty ch
 		run_case(false);
 	}
 }
+
+namespace {
+	struct SrcDfTag {};
+	struct SrcDfData {
+		int v = 0;
+	};
+	struct SrcSparseData {
+		GAIA_STORAGE(Sparse);
+		int v = 0;
+	};
+	struct SrcInhBase {
+		GAIA_INHERITABLE();
+		int hp = 0;
+	};
+	struct SrcInhDerived {
+		int hp = 0;
+		int armor = 0;
+	};
+	struct SrcInheritTag {};
+} // namespace
+
+TEST_CASE("Query - src terms match non-fragmenting, inherited, is, in, and direct membership") {
+	auto run_case = [](bool useCached) {
+		TestWorld twld;
+		auto make_query = [&](ecs::World& world) {
+			return useCached ? world.query() : world.uquery();
+		};
+
+		const auto dfTag = wld.add<SrcDfTag>().entity;
+		wld.add(dfTag, ecs::DontFragment);
+		const auto dfData = wld.add<SrcDfData>().entity;
+		wld.add(dfData, ecs::DontFragment);
+		(void)wld.add<SrcSparseData>();
+		const auto nfRel = wld.add();
+		wld.add(nfRel, ecs::Exclusive);
+		wld.add(nfRel, ecs::DontFragment);
+		const auto relTgt = wld.add();
+		const auto inheritTag = wld.add<SrcInheritTag>().entity;
+		wld.add(inheritTag, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto baseComp = wld.add<SrcInhBase>().entity;
+		const auto derivedComp = wld.add<SrcInhDerived>().entity;
+		wld.as(derivedComp, baseComp);
+
+		const auto root = wld.add();
+		const auto mid = wld.add();
+		const auto src = wld.add();
+		const auto parent = wld.add();
+		wld.as(mid, root);
+		wld.as(src, mid);
+		wld.add<SrcInheritTag>(mid);
+		wld.add<SrcInhDerived>(src, {12, 3});
+		wld.child(src, parent);
+
+		const auto item = wld.add();
+		wld.add<Position>(item, {1.0f, 2.0f, 3.0f});
+
+		// Cached and uncached src() queries see DontFragment tags/payloads and sparse components on src.
+		auto qDfTag = make_query(wld).all<Position>().all<SrcDfTag>(ecs::QueryTermOptions{}.src(src));
+		auto qDfData = make_query(wld).all<Position>().all<SrcDfData>(ecs::QueryTermOptions{}.src(src));
+		auto qSparseData = make_query(wld).all<Position>().all<SrcSparseData>(ecs::QueryTermOptions{}.src(src));
+		auto qDfOnlySrc = make_query(wld).all<SrcDfTag>(ecs::QueryTermOptions{}.src(src));
+		CHECK(qDfTag.count() == 0);
+		CHECK(qDfData.count() == 0);
+		CHECK(qSparseData.count() == 0);
+		CHECK(qDfOnlySrc.count() == 0);
+
+		wld.add<SrcDfTag>(src);
+		wld.add<SrcDfData>(src, {42});
+		wld.add<SrcSparseData>(src, {99});
+		CHECK(qDfTag.count() == 1);
+		CHECK(qDfData.count() == 1);
+		CHECK(qSparseData.count() == 1);
+		CHECK(qDfOnlySrc.count() > 0);
+		expect_exact_entities(qDfTag, {item});
+		expect_exact_entities(qDfData, {item});
+		expect_exact_entities(qSparseData, {item});
+
+		wld.del<SrcDfTag>(src);
+		CHECK(qDfTag.count() == 0);
+		CHECK(qDfOnlySrc.count() == 0);
+
+		// Non-fragmenting exclusive relations on src match exact pairs and wildcards.
+		auto qNfRelExact = make_query(wld).all<Position>().all(ecs::Pair(nfRel, relTgt), ecs::QueryTermOptions{}.src(src));
+		auto qNfRelWildcard =
+				make_query(wld).all<Position>().all(ecs::Pair(nfRel, ecs::All), ecs::QueryTermOptions{}.src(src));
+		CHECK(qNfRelExact.count() == 0);
+		CHECK(qNfRelWildcard.count() == 0);
+
+		wld.add(src, ecs::Pair(nfRel, relTgt));
+		CHECK(qNfRelExact.count() == 1);
+		CHECK(qNfRelWildcard.count() == 1);
+		wld.del(src, ecs::Pair(nfRel, relTgt));
+		CHECK(qNfRelExact.count() == 0);
+		CHECK(qNfRelWildcard.count() == 0);
+
+		// Component inheritance and OnInstantiate(Inherit) + direct() on src.
+		auto qInhBase = make_query(wld).all<Position>().all<SrcInhBase>(ecs::QueryTermOptions{}.src(src));
+		auto qInherited = make_query(wld).all<Position>().all<SrcInheritTag>(ecs::QueryTermOptions{}.src(src));
+		auto qInheritedDirect =
+				make_query(wld).all<Position>().all<SrcInheritTag>(ecs::QueryTermOptions{}.src(src).direct());
+		auto qBaseDirect = make_query(wld).all<Position>().all<SrcInheritTag>(ecs::QueryTermOptions{}.src(mid).direct());
+		CHECK(qInhBase.count() == 1);
+		CHECK(qInherited.count() == 1);
+		CHECK(qInheritedDirect.count() == 0);
+		CHECK(qBaseDirect.count() == 1);
+
+		// Cached inherited src() invalidation when base gains or loses the inherited component.
+		wld.del<SrcInheritTag>(mid);
+		CHECK(qInherited.count() == 0);
+		wld.add<SrcInheritTag>(mid);
+		CHECK(qInherited.count() == 1);
+
+		// is(), in(), and direct() on (Is, target) over src.
+		CHECK(make_query(wld)
+							.all<Position>()
+							.all(ecs::Pair(ecs::Is, root), ecs::QueryTermOptions{}.src(src))
+							.count() == 1);
+		CHECK(make_query(wld)
+							.all<Position>()
+							.all(ecs::Pair(ecs::Is, src), ecs::QueryTermOptions{}.src(src))
+							.count() == 1);
+		CHECK(make_query(wld)
+							.all<Position>()
+							.all(ecs::Pair(ecs::Is, root), ecs::QueryTermOptions{}.src(src).direct())
+							.count() == 0);
+		CHECK(make_query(wld)
+							.all<Position>()
+							.all(ecs::Pair(ecs::Is, mid), ecs::QueryTermOptions{}.src(src).direct())
+							.count() == 1);
+		CHECK(make_query(wld)
+							.all<Position>()
+							.all(ecs::Pair(ecs::Is, root), ecs::QueryTermOptions{}.src(src).in())
+							.count() == 1);
+		CHECK(make_query(wld)
+							.all<Position>()
+							.all(ecs::Pair(ecs::Is, src), ecs::QueryTermOptions{}.src(src).in())
+							.count() == 0);
+
+		// Src traversal matches DontFragment components owned by traversed ancestors.
+		wld.add<SrcDfTag>(parent);
+		CHECK(make_query(wld)
+							.all<Position>()
+							.all<SrcDfTag>(ecs::QueryTermOptions{}.src(src).trav_parent())
+							.count() == 1);
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}

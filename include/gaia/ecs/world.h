@@ -627,6 +627,7 @@ namespace gaia {
 					ec.pChunk->update_world_version(compIdx);
 				else
 					ec.pChunk->update_entity_order_version();
+				bump_src_entity_versions_for_mutation(entity);
 			}
 
 			//! Marks non-fragmenting membership add or delete in the owning chunk's change-filter state.
@@ -644,6 +645,7 @@ namespace gaia {
 				const auto& ec = fetch(entity);
 				GAIA_ASSERT(core::get_index(ec.pChunk->ids_view(), term) == BadIndex);
 				ec.pChunk->update_entity_order_version();
+				bump_src_entity_versions_for_mutation(entity);
 			}
 
 			//! Finishes a deferred raw write on \a term attached to \a entity.
@@ -2022,8 +2024,10 @@ namespace gaia {
 			void
 			nonfragmenting_relation_set(NonFragmentingRelationStore& store, Entity source, Entity relation, Entity target) {
 				GAIA_ASSERT(relation_uses_non_fragmenting_storage(relation));
-				if (store.set(source, target))
+				if (store.set(source, target)) {
 					invalidate_relation_caches(relation);
+					bump_src_entity_versions_for_mutation(source);
+				}
 			}
 
 			//! Sets an exclusive non-fragmenting relation target, creating its store when necessary.
@@ -2053,6 +2057,7 @@ namespace gaia {
 					m_nonFragmentingRelationsByRel.erase(itStore);
 
 				invalidate_relation_caches(relation);
+				bump_src_entity_versions_for_mutation(source);
 
 				return true;
 			}
@@ -11292,6 +11297,20 @@ namespace gaia {
 				update_version(it->second);
 			}
 
+			//! Increments tracked source-entity versions for \a entity and any `Is` descendants
+			//! when cached `.src(...)` queries are active in this world.
+			//! \param entity Entity whose membership or inherited base state changed.
+			void bump_src_entity_versions_for_mutation(Entity entity) {
+				if GAIA_LIKELY (m_srcEntityVersions.empty() || tearing_down())
+					return;
+
+				update_src_entity_version(entity);
+				if (!m_entityToAsRelations.empty()) {
+					for (const auto derived: as_relations_trav_cache(entity))
+						update_src_entity_version(derived);
+				}
+			}
+
 			//! Removes sparse source-version state for an entity that is being destroyed.
 			//! \param entity Source entity whose tracked version entry is removed.
 			void remove_src_entity_version(Entity entity) {
@@ -16840,7 +16859,7 @@ namespace gaia {
 				ec.row = (uint16_t)dstRow;
 				ec.pEntity = &pDstChunk->entity_view()[dstRow];
 				if (archetypeChanged)
-					update_src_entity_version(entity);
+					bump_src_entity_versions_for_mutation(entity);
 
 				// Make the enabled state in the new chunk match the original state
 				dstArchetype.enable_entity(pDstChunk, dstRow, wasEnabled, m_recs);

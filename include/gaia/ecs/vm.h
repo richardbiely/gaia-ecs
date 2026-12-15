@@ -1190,11 +1190,17 @@ namespace gaia {
 						if (!valid(w, source))
 							return false;
 
-						auto* pArchetype = archetype_from_entity(w, source);
-						if (pArchetype == nullptr)
-							return false;
+						if (term.matchKind == QueryMatchKind::In)
+							return world_has_entity_term_in(w, source, term.id);
 
-						return match_single_id_on_archetype(w, *pArchetype, term.id);
+						if (term.matchKind == QueryMatchKind::Direct)
+							return world_has_entity_term_direct(w, source, term.id);
+
+						if (world_has_entity_term(w, source, term.id))
+							return true;
+
+						const auto* pArchetype = archetype_from_entity(w, source);
+						return pArchetype != nullptr && match_single_id_on_archetype(w, *pArchetype, term.id);
 					};
 
 					return each_lookup_src(w, opcode, term, term.src, match_src_entity);
