@@ -2148,6 +2148,303 @@ TEST_CASE("Query - cached sorted query external exact sort term lookup across ar
 	CHECK(info.cache_archetype_view().size() >= 5);
 }
 
+TEST_CASE("Query - sorted query handles empty archetypes after chunk expiry") {
+	auto sortPosX = []([[maybe_unused]] const ecs::World& world, const void* pData0, const void* pData1) {
+		const auto& p0 = *static_cast<const Position*>(pData0);
+		const auto& p1 = *static_cast<const Position*>(pData1);
+		return (p0.x < p1.x) ? -1 : ((p0.x > p1.x) ? 1 : 0);
+	};
+	auto sortEntityAsc = []([[maybe_unused]] const ecs::World& world, const void* pData0, const void* pData1) {
+		const auto& e0 = *static_cast<const ecs::Entity*>(pData0);
+		const auto& e1 = *static_cast<const ecs::Entity*>(pData1);
+		return (e0.id() < e1.id()) ? -1 : ((e0.id() > e1.id()) ? 1 : 0);
+	};
+
+	auto run_case = [&](bool byComponent) {
+		TestWorld twld;
+
+		const auto e0 = wld.add();
+		const auto e1 = wld.add();
+		wld.build(e0).add<Position>().add<Something>();
+		wld.set<Position>(e0) = {10.0f, 0, 0};
+		wld.set<Something>(e0) = {true};
+		wld.build(e1).add<Position>().add<Else>();
+		wld.set<Position>(e1) = {20.0f, 0, 0};
+		wld.set<Else>(e1) = {true};
+
+		const auto* pArch0 = wld.fetch(e0).pArchetype;
+		auto q = byComponent ? wld.query().all<Position>().sort_by<Position>(sortPosX)
+												 : wld.query().all<Position>().sort_by(ecs::EntityBad, sortEntityAsc);
+
+		CHECK(q.count() == 2);
+		const auto& info = q.fetch();
+		auto hasCachedArchetype = [&](const ecs::Archetype* pArch) {
+			for (const auto* pItem: info.cache_archetype_view()) {
+				if (pItem == pArch)
+					return true;
+			}
+			return false;
+		};
+		const auto cachedArchetypeCnt = info.cache_archetype_view().size();
+		CHECK(cachedArchetypeCnt >= 2);
+		CHECK(hasCachedArchetype(pArch0));
+
+		// Delete e0 and expire its chunk while keeping its archetype alive in the query cache.
+		wld.del(e0);
+		GAIA_FOR(ecs::ChunkHeader::MAX_CHUNK_LIFESPAN + 2) wld.update();
+		CHECK(pArch0->chunks().empty());
+		CHECK(info.cache_archetype_view().size() == cachedArchetypeCnt);
+		CHECK(hasCachedArchetype(pArch0));
+
+		cnt::darray<ecs::Entity> seen;
+		q.each([&](ecs::Entity e) {
+			seen.push_back(e);
+		});
+		CHECK(seen.size() == 1);
+		if (seen.size() == 1)
+			CHECK(seen[0] == e1);
+
+		// Trigger another sort while the empty cached archetype has zero chunks.
+		const auto e2 = wld.add();
+		wld.build(e2).add<Position>().add<Else>();
+		wld.set<Position>(e2) = {5.0f, 0, 0};
+		wld.set<Else>(e2) = {false};
+
+		seen.clear();
+		q.each([&](ecs::Entity e) {
+			seen.push_back(e);
+		});
+		CHECK(seen.size() == 2);
+		if (seen.size() == 2) {
+			if (byComponent) {
+				CHECK(seen[0] == e2);
+				CHECK(seen[1] == e1);
+			} else {
+				// e2 may reuse e0's recycled entity id, so compare actual entity ids.
+				const ecs::Entity first = e1.id() < e2.id() ? e1 : e2;
+				const ecs::Entity second = e1.id() < e2.id() ? e2 : e1;
+				CHECK(seen[0] == first);
+				CHECK(seen[1] == second);
+			}
+		}
+
+		// Also verify resorting when every cached archetype has expired chunks.
+		const auto* pArch1 = wld.fetch(e1).pArchetype;
+		wld.del(e1);
+		wld.del(e2);
+		GAIA_FOR(ecs::ChunkHeader::MAX_CHUNK_LIFESPAN + 2) wld.update();
+		CHECK(pArch1->chunks().empty());
+
+		seen.clear();
+		q.each([&](ecs::Entity e) {
+			seen.push_back(e);
+		});
+		CHECK(seen.empty());
+	};
+
+	SUBCASE("Sort by component") {
+		run_case(true);
+	}
+	SUBCASE("Sort by entity") {
+		run_case(false);
+	}
+}
+
+TEST_CASE("Query - sorted query k-way merge across 3+ and >128 archetypes") {
+	auto sortPosX = []([[maybe_unused]] const ecs::World& world, const void* pData0, const void* pData1) {
+		const auto& p0 = *static_cast<const Position*>(pData0);
+		const auto& p1 = *static_cast<const Position*>(pData1);
+		return (p0.x < p1.x) ? -1 : ((p0.x > p1.x) ? 1 : 0);
+	};
+
+	SUBCASE("3+ archetypes merge order") {
+		TestWorld twld;
+
+		const auto t0 = wld.add();
+		const auto t1 = wld.add();
+		const auto t2 = wld.add();
+		const auto t3 = wld.add();
+
+		auto addItem = [&](ecs::Entity tag, float x) {
+			const auto e = wld.add();
+			wld.add<Position>(e, {x, 0, 0});
+			wld.add(e, tag);
+		};
+
+		// First archetype starts at 5, second at 1, third at 10 (plus interleaved extras).
+		addItem(t0, 5.0f);
+		addItem(t0, 8.0f);
+		addItem(t1, 1.0f);
+		addItem(t1, 6.0f);
+		addItem(t2, 10.0f);
+		addItem(t2, 2.0f);
+		addItem(t3, 3.0f);
+
+		auto q = wld.query().all<Position>().sort_by<Position>(sortPosX);
+		cnt::darray<float> xs;
+		q.each([&](const Position& p) {
+			xs.push_back(p.x);
+		});
+
+		const float expected[] = {1.0f, 2.0f, 3.0f, 5.0f, 6.0f, 8.0f, 10.0f};
+		CHECK(xs.size() == 7);
+		if (xs.size() == 7) {
+			GAIA_FOR(7) CHECK(xs[i] == doctest::Approx(expected[i]));
+		}
+
+		cnt::darray<Position> arr;
+		q.arr(arr);
+		CHECK(arr.size() == 7);
+		if (arr.size() == 7) {
+			GAIA_FOR(7) CHECK(arr[i].x == doctest::Approx(expected[i]));
+		}
+	}
+
+	SUBCASE(">128 archetypes") {
+		TestWorld twld;
+
+		constexpr uint32_t ArchetypeCnt = 200;
+		for (uint32_t i = 0; i < ArchetypeCnt; ++i) {
+			const auto tag = wld.add();
+			const auto e0 = wld.add();
+			const float val0 = (float)((i * 73U) % ArchetypeCnt) * 2.0f + 1.0f;
+			wld.add<Position>(e0, {val0, 0, 0});
+			wld.add(e0, tag);
+			if ((i & 3U) == 0U) {
+				const auto e1 = wld.add();
+				wld.add<Position>(e1, {val0 + 0.5f, 0, 0});
+				wld.add(e1, tag);
+			}
+		}
+
+		auto q = wld.query().all<Position>().sort_by<Position>(sortPosX);
+
+		cnt::darray<float> xs;
+		q.each([&](const Position& p) {
+			xs.push_back(p.x);
+		});
+		CHECK(q.fetch().cache_archetype_view().size() >= ArchetypeCnt);
+		const uint32_t expectedCnt = ArchetypeCnt + (ArchetypeCnt / 4U);
+		CHECK(xs.size() == expectedCnt);
+		for (uint32_t i = 1; i < xs.size(); ++i)
+			CHECK(xs[i - 1] < xs[i]);
+
+		cnt::darray<Position> arr;
+		q.arr(arr);
+		CHECK(arr.size() == expectedCnt);
+		if (arr.size() == expectedCnt && xs.size() == expectedCnt) {
+			GAIA_FOR(expectedCnt) CHECK(arr[i].x == doctest::Approx(xs[i]));
+		}
+	}
+}
+
+TEST_CASE("Query - sorted query merges disabled and enabled partitions across chunks") {
+	struct BigSortPad {
+		uint8_t bytes[4096];
+	};
+
+	auto sortPosX = []([[maybe_unused]] const ecs::World& world, const void* pData0, const void* pData1) {
+		const auto& p0 = *static_cast<const Position*>(pData0);
+		const auto& p1 = *static_cast<const Position*>(pData1);
+		return (p0.x < p1.x) ? -1 : ((p0.x > p1.x) ? 1 : 0);
+	};
+
+	SUBCASE("Multi-archetype disabled and enabled partitions") {
+		TestWorld twld;
+
+		const auto t0 = wld.add();
+		const auto t1 = wld.add();
+		const auto t2 = wld.add();
+
+		auto makeEnt = [&](ecs::Entity tag, float x, bool enabled) {
+			const auto e = wld.add();
+			wld.add<Position>(e, {x, 0, 0});
+			wld.add(e, tag);
+			if (!enabled)
+				wld.enable(e, false);
+			return e;
+		};
+
+		makeEnt(t0, 100.0f, false);
+		makeEnt(t0, 200.0f, false);
+		makeEnt(t0, 50.0f, true);
+		makeEnt(t0, 1.0f, true);
+
+		makeEnt(t1, 150.0f, false);
+		makeEnt(t1, 10.0f, true);
+
+		makeEnt(t2, 5.0f, false);
+		makeEnt(t2, 25.0f, true);
+
+		auto q = wld.query().all<Position>().sort_by<Position>(sortPosX);
+		cnt::darray<float> xs;
+		q.each(
+				[&](ecs::Iter& it) {
+					auto pos = it.view<Position>();
+					GAIA_EACH(it) xs.push_back(pos[i].x);
+				},
+				ecs::Constraints::AcceptAll);
+
+		const float expected[] = {1.0f, 5.0f, 10.0f, 25.0f, 50.0f, 100.0f, 150.0f, 200.0f};
+		CHECK(xs.size() == 8);
+		if (xs.size() == 8) {
+			GAIA_FOR(8) CHECK(xs[i] == doctest::Approx(expected[i]));
+		}
+
+		cnt::darray<Position> arr;
+		q.arr(arr, ecs::Constraints::AcceptAll);
+		CHECK(arr.size() == 8);
+		if (arr.size() == 8) {
+			GAIA_FOR(8) CHECK(arr[i].x == doctest::Approx(expected[i]));
+		}
+
+		// Every slice must stay inside a single partition of its chunk.
+		for (const auto& slice: q.fetch().cache_sort_view()) {
+			const auto disabledCnt = slice.pChunk->size_disabled();
+			const auto sliceEnd = (uint16_t)(slice.startRow + slice.count);
+			const bool inDisabled = sliceEnd <= disabledCnt;
+			const bool inEnabled = slice.startRow >= disabledCnt && sliceEnd <= slice.pChunk->size();
+			CHECK((inDisabled || inEnabled));
+		}
+	}
+
+	SUBCASE("Multi-chunk archetype with disabled and enabled rows") {
+		TestWorld twld;
+
+		const auto e0 = wld.add();
+		wld.build(e0).add<Position>().add<BigSortPad>();
+		wld.set<Position>(e0) = {10.0f, 0, 0};
+		const uint32_t cap = wld.fetch(e0).pArchetype->props().capacity;
+		const uint32_t total = cap * 2 + 1;
+		wld.del(e0);
+
+		ecs::Entity lastEnt = ecs::EntityBad;
+		for (uint32_t i = 0; i < total; ++i) {
+			const auto e = wld.add();
+			const float x = (float)(total - i) * 3.0f + ((i % 2U == 0U) ? 1000.0f : 0.0f);
+			wld.build(e).add<Position>().add<BigSortPad>();
+			wld.set<Position>(e) = {x, 0, 0};
+			if (i % 2U == 0U)
+				wld.enable(e, false);
+			lastEnt = e;
+		}
+
+		CHECK(wld.fetch(lastEnt).pArchetype->chunks().size() >= 2);
+		auto q = wld.query().all<Position>().sort_by<Position>(sortPosX);
+
+		cnt::darray<float> xs;
+		q.each(
+				[&](ecs::Iter& it) {
+					auto pos = it.view<Position>();
+					GAIA_EACH(it) xs.push_back(pos[i].x);
+				},
+				ecs::Constraints::AcceptAll);
+		CHECK(xs.size() == total);
+		for (uint32_t i = 1; i < xs.size(); ++i)
+			CHECK(xs[i - 1] < xs[i]);
+	}
+}
+
 TEST_CASE("Query - cached grouped query after archetype creation") {
 	TestWorld twld;
 

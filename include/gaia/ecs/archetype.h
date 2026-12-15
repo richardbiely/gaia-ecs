@@ -1250,43 +1250,42 @@ namespace gaia {
 				//       the entities are not spread evenly among chunks (we can't just divide the index by
 				//       the number of chunks and module with the same number to get the index inside a chunk).
 				//       This is not optimal, and makes sorting more expensive.
+				if (m_storage.chunks.empty())
+					return;
+
+				auto count_entities = [&]() {
+					struct EntityCounts {
+						uint32_t enabled = 0;
+						uint32_t disabled = 0;
+					} counts;
+					for (const auto* pChunk: m_storage.chunks) {
+						counts.enabled += pChunk->size_enabled();
+						counts.disabled += pChunk->size_disabled();
+					}
+					return counts;
+				};
 
 				if (entity == EntityBad) {
-					{
-						uint32_t entities = 0;
-						for (const auto* pChunk: m_storage.chunks)
-							entities += pChunk->size_enabled();
-						if (entities != 0)
-							sort_entities_inter<true>(0, entities - 1, func);
-					}
-					{
-						uint32_t entities = 0;
-						for (const auto* pChunk: m_storage.chunks)
-							entities += pChunk->size_disabled();
-						if (entities != 0)
-							sort_entities_inter<false>(0, entities - 1, func);
-					}
+					const auto counts = count_entities();
+					if (counts.enabled != 0)
+						sort_entities_inter<true>(0, counts.enabled - 1, func);
+					if (counts.disabled != 0)
+						sort_entities_inter<false>(0, counts.disabled - 1, func);
 				} else {
 					const auto* pItem = m_cc.find(entity);
 					GAIA_ASSERT(pItem != nullptr && "Trying to sort by a component that has not been registered");
 					if (pItem == nullptr)
 						return;
 
+					const auto counts = count_entities();
+					if (counts.enabled == 0 && counts.disabled == 0)
+						return;
+
 					const auto compIdx = chunks()[0]->comp_idx_any(entity);
-					{
-						uint32_t entities = 0;
-						for (const auto* pChunk: m_storage.chunks)
-							entities += pChunk->size_enabled();
-						if (entities != 0)
-							sort_entities_inter<true>(pItem, compIdx, 0, entities - 1, func);
-					}
-					{
-						uint32_t entities = 0;
-						for (const auto* pChunk: m_storage.chunks)
-							entities += pChunk->size_disabled();
-						if (entities != 0)
-							sort_entities_inter<false>(pItem, compIdx, 0, entities - 1, func);
-					}
+					if (counts.enabled != 0)
+						sort_entities_inter<true>(pItem, compIdx, 0, counts.enabled - 1, func);
+					if (counts.disabled != 0)
+						sort_entities_inter<false>(pItem, compIdx, 0, counts.disabled - 1, func);
 				}
 			}
 

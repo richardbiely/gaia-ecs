@@ -1663,90 +1663,123 @@ namespace gaia {
 				m_state.nonTrivial.archetypeSortData.clear();
 
 				// The function doesn't do any moves and expects that all chunks have their data sorted already.
-				// We use a min-heap / priority queue - like structure during query iteration to merge sorted tables:
-				// - we hold a cursor into each sorted chunk
-				// - we compare the next entity from each chunk using your sorting function
-				// - we then pick the smallest one (like k-way merge sort), and advance that cursor
-				// This is esentially what this function does:
-				// while (any_chunk_has_entities) {
-				// 	find_chunk_with_smallest_next_element();
-				// 	yield(entity_from_that_chunk);
-				// 	adv_cursor_for_that_chunk();
-				// }
-				// This produces a globally sorted view without modifying actual data. It's a balance between
-				// performance and memory usage. We could also sort the data in-place across all chunks, but that
-				// would generated too many data moves (entities + all of their components).
-
+				// Each archetype sorts disabled rows [0, size_disabled()) and enabled rows [size_disabled(), size())
+				// separately across its chunks, so we merge one stream per non-empty partition across all archetypes.
 				struct Cursor {
+					Chunk* pChunk = nullptr;
+					const void* pData = nullptr;
+					uint32_t archetypeIdx = 0;
 					uint32_t chunkIdx = 0;
 					uint16_t row = 0;
+					uint16_t rowEnd = 0;
+					uint8_t compIdx = 0xFF;
+					bool enabled = true;
 				};
 
-				auto& archetypes = m_state.archetypeCache;
+				const auto& archetypes = m_state.archetypeCache;
+				const auto sortBy = m_plan.ctx.data.sortBy;
+				const auto sortByFunc = m_plan.ctx.data.sortByFunc;
+				const auto& w = *m_plan.ctx.w;
 
-				// Initialize cursors. We will need as many as there are archetypes.
-				cnt::sarray_ext<Cursor, 128> cursors(archetypes.size());
+				auto cursor_data_ptr = [&](const Cursor& cur) -> const void* {
+					if (sortBy != ecs::EntityBad)
+						return cur.pChunk->comp_ptr(cur.compIdx, cur.row);
+					return &cur.pChunk->entity_view()[cur.row];
+				};
+
+				// Initialize cursors. Up to 128 partition streams stay inline without heap allocation.
+				cnt::darray_ext<Cursor, 128> cursors;
+				auto add_partition_cursor = [&](uint32_t archetypeIdx, bool enabled) {
+					const auto& chunks = archetypes[archetypeIdx]->chunks();
+					for (uint32_t chunkIdx = 0; chunkIdx < chunks.size(); ++chunkIdx) {
+						Chunk* pChunk = chunks[chunkIdx];
+						const uint16_t rowBegin = enabled ? pChunk->size_disabled() : 0;
+						const uint16_t rowEnd = enabled ? pChunk->size() : pChunk->size_disabled();
+						if (rowBegin < rowEnd) {
+							cursors.push_back({pChunk, nullptr, archetypeIdx, chunkIdx, rowBegin, rowEnd, 0xFF, enabled});
+							return;
+						}
+					}
+				};
+
+				for (uint32_t t = 0; t < archetypes.size(); ++t) {
+					const auto* pArchetype = archetypes[t];
+					const auto& chunks = pArchetype->chunks();
+					if (chunks.empty())
+						continue;
+
+					const uint32_t prevCursorCnt = cursors.size();
+					add_partition_cursor(t, false);
+					add_partition_cursor(t, true);
+					if (cursors.size() == prevCursorCnt)
+						continue;
+
+					uint8_t compIdx = 0xFF;
+					if (sortBy != ecs::EntityBad) {
+						auto resolvedCompIdx = world_component_index_comp_idx(w, *pArchetype, sortBy);
+						if (resolvedCompIdx == BadIndex || resolvedCompIdx == ComponentIndexBad)
+							resolvedCompIdx = chunks[0]->comp_idx_any(sortBy);
+						GAIA_ASSERT(resolvedCompIdx < ChunkHeader::MAX_COMPONENTS);
+						compIdx = (uint8_t)resolvedCompIdx;
+					}
+					for (uint32_t c = prevCursorCnt; c < cursors.size(); ++c) {
+						cursors[c].compIdx = compIdx;
+						cursors[c].pData = cursor_data_ptr(cursors[c]);
+					}
+				}
+
+				if (cursors.empty())
+					return;
+
+				// Fast path: a single sorted partition stream needs no comparisons or per-row merge.
+				if (cursors.size() == 1) {
+					const auto& cur = cursors[0];
+					const auto& chunks = archetypes[cur.archetypeIdx]->chunks();
+					for (uint32_t chunkIdx = cur.chunkIdx; chunkIdx < chunks.size(); ++chunkIdx) {
+						Chunk* pChunk = chunks[chunkIdx];
+						const uint16_t rowBegin = cur.enabled ? pChunk->size_disabled() : 0;
+						const uint16_t rowEnd = cur.enabled ? pChunk->size() : pChunk->size_disabled();
+						if (rowBegin < rowEnd) {
+							m_state.nonTrivial.archetypeSortData.push_back(
+									{pChunk, cur.archetypeIdx, rowBegin, (uint16_t)(rowEnd - rowBegin)});
+						}
+					}
+					return;
+				}
 
 				uint32_t currArchetypeIdx = (uint32_t)-1;
 				Chunk* pCurrentChunk = nullptr;
 				uint16_t currentStartRow = 0;
 				uint16_t currentRow = 0;
+				bool currentEnabled = true;
 
 				const void* pDataMin = nullptr;
-				const void* pDataCurr = nullptr;
 
 				while (true) {
-					uint32_t minArchetypeIdx = (uint32_t)-1;
-					Entity minEntity = EntityBad;
+					uint32_t minCursorIdx = (uint32_t)-1;
 
-					// Find the next entity across all tables/chunks
-					for (uint32_t t = 0; t < archetypes.size(); ++t) {
-						const auto* pArchetype = archetypes[t];
-						const auto& chunks = pArchetype->chunks();
-						auto& cur = cursors[t];
-
-						while (cur.chunkIdx < chunks.size() && cur.row >= chunks[cur.chunkIdx]->size()) {
-							++cur.chunkIdx;
-							cur.row = 0;
-						}
-
-						if (cur.chunkIdx >= chunks.size())
+					// Find the next entity across all active partition cursors
+					for (uint32_t c = 0; c < cursors.size(); ++c) {
+						const auto& cur = cursors[c];
+						if (cur.pChunk == nullptr)
 							continue;
 
-						const auto* pChunk = pArchetype->chunks()[cur.chunkIdx];
-						auto entity = pChunk->entity_view()[cur.row];
-
-						if (m_plan.ctx.data.sortBy != ecs::EntityBad) {
-							auto compIdx = world_component_index_comp_idx(*m_plan.ctx.w, *pArchetype, m_plan.ctx.data.sortBy);
-							if (compIdx == BadIndex)
-								compIdx = pChunk->comp_idx_any(m_plan.ctx.data.sortBy);
-							pDataCurr = pChunk->comp_ptr(compIdx, cur.row);
-						} else
-							pDataCurr = &pChunk->entity_view()[cur.row];
-
-						if (minEntity == EntityBad) {
-							minEntity = entity;
-							minArchetypeIdx = t;
-							pDataMin = pDataCurr;
-							continue;
-						}
-
-						if (m_plan.ctx.data.sortByFunc(*m_plan.ctx.w, pDataCurr, pDataMin) < 0) {
-							minEntity = entity;
-							minArchetypeIdx = t;
+						if (minCursorIdx == (uint32_t)-1 || sortByFunc(w, cur.pData, pDataMin) < 0) {
+							minCursorIdx = c;
+							pDataMin = cur.pData;
 						}
 					}
 
 					// No more results found, we can stop
-					if (minArchetypeIdx == (uint32_t)-1)
+					if (minCursorIdx == (uint32_t)-1)
 						break;
 
-					auto& cur = cursors[minArchetypeIdx];
-					const auto& chunks = archetypes[minArchetypeIdx]->chunks();
-					Chunk* pChunk = chunks[cur.chunkIdx];
+					auto& cur = cursors[minCursorIdx];
+					Chunk* pChunk = cur.pChunk;
 
-					if (minArchetypeIdx == currArchetypeIdx && pChunk == pCurrentChunk) {
-						// Current slice
+					if (cur.archetypeIdx == currArchetypeIdx && pChunk == pCurrentChunk && cur.enabled == currentEnabled) {
+						// Current slice continues contiguously within the same chunk partition
+						GAIA_ASSERT(cur.row == currentRow);
 					} else {
 						// End previous slice
 						if (pCurrentChunk != nullptr) {
@@ -1755,13 +1788,34 @@ namespace gaia {
 						}
 
 						// Start a new slice
-						currArchetypeIdx = minArchetypeIdx;
+						currArchetypeIdx = cur.archetypeIdx;
 						pCurrentChunk = pChunk;
 						currentStartRow = cur.row;
+						currentEnabled = cur.enabled;
 					}
 
 					++cur.row;
 					currentRow = cur.row;
+
+					if (cur.row < cur.rowEnd) {
+						cur.pData = cursor_data_ptr(cur);
+					} else {
+						const auto& chunks = archetypes[cur.archetypeIdx]->chunks();
+						cur.pChunk = nullptr;
+						cur.pData = nullptr;
+						for (++cur.chunkIdx; cur.chunkIdx < chunks.size(); ++cur.chunkIdx) {
+							Chunk* pNextChunk = chunks[cur.chunkIdx];
+							const uint16_t rowBegin = cur.enabled ? pNextChunk->size_disabled() : 0;
+							const uint16_t rowEnd = cur.enabled ? pNextChunk->size() : pNextChunk->size_disabled();
+							if (rowBegin < rowEnd) {
+								cur.pChunk = pNextChunk;
+								cur.row = rowBegin;
+								cur.rowEnd = rowEnd;
+								cur.pData = cursor_data_ptr(cur);
+								break;
+							}
+						}
+					}
 				}
 
 				if (pCurrentChunk != nullptr) {
