@@ -70766,6 +70766,7 @@ namespace gaia {
 			}
 
 			//! Commits a typed proxy value through the component's selected storage path.
+			//! Materializes inherited storage before writing when \a entity does not yet own \a term directly.
 			//! \tparam TApi Component API type.
 			//! \tparam TValue Stored value type.
 			//! \param entity Entity receiving the value.
@@ -70773,39 +70774,83 @@ namespace gaia {
 			//! \param value Value to write.
 			template <typename TApi, typename TValue>
 			void write_back_set_typed(Entity entity, Entity term, const TValue& value) {
+				if GAIA_UNLIKELY (tearing_down() || !valid(entity))
+					return;
+
 				using FT = typename component_type_t<TApi>::TypeFull;
 
 				if constexpr (uses_ct_sparse_storage<FT>()) {
-					sparse_component_store_mut<FT>(term).add(entity) = value;
-					finish_write(entity, term);
+					auto& store = sparse_component_store_mut<FT>(term);
+					if (auto* pVal = store.try_mut(entity); GAIA_LIKELY(pVal != nullptr)) {
+						*pVal = value;
+					} else {
+						if (!override_sparse_component_inter(entity, term))
+							return;
+						store.mut(entity) = value;
+					}
+					::gaia::ecs::update_version(m_worldVersion);
+					mark_sparse_component_write(entity, term);
+					world_notify_on_set_entity(*this, term, entity);
 				} else {
-					const auto& ec = fetch(entity);
-					const auto row = ec.row;
-					ComponentSetter{*this, ec.pChunk, entity, row}.sset<TApi>(value);
-					finish_write(entity, term);
+					const auto* pEc = &fetch(entity);
+					auto compIdx = pEc->pChunk->find_comp_idx(term);
+					if GAIA_UNLIKELY (compIdx == BadIndex) {
+						if (!override_inter(entity, term))
+							return;
+						pEc = &fetch(entity);
+						compIdx = pEc->pChunk->find_comp_idx(term);
+						if (compIdx == BadIndex)
+							return;
+					}
+
+					ComponentSetter{*this, pEc->pChunk, entity, pEc->row}.sset<TApi>(value);
+					::gaia::ecs::update_version(m_worldVersion);
+					(void)pEc->pChunk->comp_ptr_mut_gen<true>(compIdx, pEc->row);
+					world_notify_on_set_entity(*this, term, entity);
 				}
 			}
 
 			//! Commits a runtime-object proxy value through the component's selected storage path.
+			//! Materializes inherited storage before writing when \a entity does not yet own \a term directly.
 			//! \tparam TValue Stored value type.
 			//! \param entity Entity receiving the value.
 			//! \param term Component entity or exact pair.
 			//! \param value Value to write.
 			template <typename TValue>
 			void write_back_set_object(Entity entity, Entity term, const TValue& value) {
+				if GAIA_UNLIKELY (tearing_down() || !valid(entity))
+					return;
+
 				using FT = typename component_type_t<TValue>::TypeFull;
 				if constexpr (supports_sparse_component_storage<FT>()) {
 					if (can_use_sparse_component_storage<FT>(term)) {
+						if GAIA_UNLIKELY (!has_direct_sparse_component_inter(entity, term)) {
+							if (!override_sparse_component_inter(entity, term))
+								return;
+						}
 						sparse_component_add_value<FT>(term, entity) = value;
-						finish_write(entity, term);
+						::gaia::ecs::update_version(m_worldVersion);
+						mark_sparse_component_write(entity, term);
+						world_notify_on_set_entity(*this, term, entity);
 						return;
 					}
 				}
 
-				const auto& ec = fetch(entity);
-				const auto row = ec.row;
-				ComponentSetter{*this, ec.pChunk, entity, row}.template smut<TValue>(term) = value;
-				finish_write(entity, term);
+				const auto* pEc = &fetch(entity);
+				auto compIdx = pEc->pChunk->find_comp_idx(term);
+				if GAIA_UNLIKELY (compIdx == BadIndex) {
+					if (!override_inter(entity, term))
+						return;
+					pEc = &fetch(entity);
+					compIdx = pEc->pChunk->find_comp_idx(term);
+					if (compIdx == BadIndex)
+						return;
+				}
+
+				ComponentSetter{*this, pEc->pChunk, entity, pEc->row}.template smut<TValue>(term) = value;
+				::gaia::ecs::update_version(m_worldVersion);
+				(void)pEc->pChunk->comp_ptr_mut_gen<true>(compIdx, pEc->row);
+				world_notify_on_set_entity(*this, term, entity);
 			}
 
 			//----------------------------------------------------------------------

@@ -980,6 +980,138 @@ TEST_CASE("Deleting fragmenting sparse and DontFragment components") {
 	}
 }
 
+TEST_CASE("World::set materializes inherited table, sparse, and DontFragment components") {
+	SUBCASE("typed and object set on inherited table component") {
+		TestWorld twld;
+		const auto posComp = wld.add<Position>().entity;
+		wld.add(posComp, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto prefab = wld.add();
+		wld.add<Position>(prefab, {1.0f, 2.0f, 3.0f});
+
+		const auto instTyped = wld.add();
+		wld.as(instTyped, prefab);
+		const auto instObj = wld.add();
+		wld.as(instObj, prefab);
+
+		uint32_t onAddCalls = 0;
+		uint32_t onSetCalls = 0;
+#if GAIA_OBSERVERS_ENABLED
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.on_each([&](ecs::Iter& it) {
+					onAddCalls += it.size();
+				})
+				.entity();
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnSet)
+				.all<Position>()
+				.on_each([&](ecs::Iter& it) {
+					onSetCalls += it.size();
+				})
+				.entity();
+#endif
+
+		{
+			auto p = wld.set<Position>(instTyped);
+			p.x = 10.0f;
+		}
+		CHECK(wld.has_direct(instTyped, posComp));
+		CHECK(wld.get<Position>(instTyped).x == 10.0f);
+		CHECK(wld.get<Position>(instTyped).y == 2.0f);
+		CHECK(wld.get<Position>(instTyped).z == 3.0f);
+		CHECK(wld.get<Position>(prefab).x == 1.0f);
+
+		{
+			auto p = wld.set<Position>(instObj, posComp);
+			p.y = 20.0f;
+		}
+		CHECK(wld.has_direct(instObj, posComp));
+		CHECK(wld.get<Position>(instObj).x == 1.0f);
+		CHECK(wld.get<Position>(instObj).y == 20.0f);
+		CHECK(wld.get<Position>(instObj).z == 3.0f);
+		CHECK(wld.get<Position>(prefab).y == 2.0f);
+#if GAIA_OBSERVERS_ENABLED
+		CHECK(onAddCalls == 2);
+		CHECK(onSetCalls == 2);
+#endif
+	}
+
+	SUBCASE("typed and object set on inherited fragmenting sparse component") {
+		TestWorld twld;
+		const auto fragComp = wld.add<PolicySparseFragVal>().entity;
+		wld.add(fragComp, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto prefab = wld.add();
+		wld.add<PolicySparseFragVal>(prefab, {100});
+
+		const auto instTyped = wld.add();
+		wld.as(instTyped, prefab);
+		const auto instObj = wld.add();
+		wld.as(instObj, prefab);
+
+		uint32_t onAddCalls = 0;
+		uint32_t onSetCalls = 0;
+#if GAIA_OBSERVERS_ENABLED
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<PolicySparseFragVal>()
+				.on_each([&](ecs::Iter& it) {
+					onAddCalls += it.size();
+				})
+				.entity();
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnSet)
+				.all<PolicySparseFragVal>()
+				.on_each([&](ecs::Iter& it) {
+					onSetCalls += it.size();
+				})
+				.entity();
+#endif
+
+		wld.set<PolicySparseFragVal>(instTyped) = {200};
+		CHECK(wld.has_direct(instTyped, fragComp));
+		CHECK(wld.fetch(instTyped).pArchetype->has_stored(fragComp));
+		CHECK(wld.get<PolicySparseFragVal>(instTyped).value == 200);
+		CHECK(wld.get<PolicySparseFragVal>(prefab).value == 100);
+
+		wld.set<PolicySparseFragVal>(instObj, fragComp) = {300};
+		CHECK(wld.has_direct(instObj, fragComp));
+		CHECK(wld.fetch(instObj).pArchetype->has_stored(fragComp));
+		CHECK(wld.get<PolicySparseFragVal>(instObj).value == 300);
+		CHECK(wld.get<PolicySparseFragVal>(prefab).value == 100);
+#if GAIA_OBSERVERS_ENABLED
+		CHECK(onAddCalls == 2);
+		CHECK(onSetCalls == 2);
+#endif
+	}
+
+	SUBCASE("typed and object set on inherited DontFragment sparse component") {
+		TestWorld twld;
+		const auto dfComp = wld.add<PolicySparseDfVal>().entity;
+		wld.add(dfComp, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto prefab = wld.add();
+		wld.add<PolicySparseDfVal>(prefab, {50});
+
+		const auto instTyped = wld.add();
+		wld.as(instTyped, prefab);
+		const auto instObj = wld.add();
+		wld.as(instObj, prefab);
+
+		wld.set<PolicySparseDfVal>(instTyped) = {60};
+		CHECK(wld.has_direct(instTyped, dfComp));
+		CHECK(wld.get<PolicySparseDfVal>(instTyped).value == 60);
+		CHECK(wld.get<PolicySparseDfVal>(prefab).value == 50);
+
+		wld.set<PolicySparseDfVal>(instObj, dfComp) = {70};
+		CHECK(wld.has_direct(instObj, dfComp));
+		CHECK(wld.get<PolicySparseDfVal>(instObj).value == 70);
+		CHECK(wld.get<PolicySparseDfVal>(prefab).value == 50);
+	}
+}
+
 TEST_CASE("Entity copy") {
 	TestWorld twld;
 
