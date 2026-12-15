@@ -5054,3 +5054,17 @@ TEST_CASE("addressof bypasses overloaded address operators") {
 	Value v;
 	CHECK(core::addressof(v) != nullptr);
 }
+
+TEST_CASE("Delegates preserve returned references") {
+	struct Value {
+		int n = 1;
+		int& get() {
+			return n;
+		}
+	};
+	Value value;
+	util::delegate<int&()> call;
+	call.bind<&Value::get>(value);
+	call() = 42;
+	CHECK(value.n == 42);
+}

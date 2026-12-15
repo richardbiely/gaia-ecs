@@ -108,7 +108,7 @@ namespace gaia {
 				m_ctx = nullptr;
 
 				if constexpr (std::is_invocable_r_v<Ret, decltype(FuncToBind), Args...>) {
-					m_fnc = [](const void*, Args... args) {
+					m_fnc = [](const void*, Args... args) -> Ret {
 						return Ret(invoke(FuncToBind, GAIA_FWD(args)...));
 					};
 				} else if constexpr (std::is_member_pointer_v<decltype(FuncToBind)>) {
@@ -131,7 +131,7 @@ namespace gaia {
 
 				if constexpr (std::is_invocable_r_v<Ret, decltype(FuncToBind), Type&, Args...>) {
 					using const_or_not_type = std::conditional_t<std::is_const_v<Type>, const void*, void*>;
-					m_fnc = [](const void* ctx, Args... args) {
+					m_fnc = [](const void* ctx, Args... args) -> Ret {
 						auto pType = static_cast<Type*>(const_cast<const_or_not_type>(ctx));
 						return Ret(invoke(FuncToBind, *pType, GAIA_FWD(args)...));
 					};
@@ -151,7 +151,7 @@ namespace gaia {
 
 				if constexpr (std::is_invocable_r_v<Ret, decltype(FuncToBind), Type*, Args...>) {
 					using const_or_not_type = std::conditional_t<std::is_const_v<Type>, const void*, void*>;
-					m_fnc = [](const void* ctx, Args... args) {
+					m_fnc = [](const void* ctx, Args... args) -> Ret {
 						auto pType = static_cast<Type*>(const_cast<const_or_not_type>(ctx));
 						return Ret(invoke(FuncToBind, pType, GAIA_FWD(args)...));
 					};
@@ -220,7 +220,7 @@ namespace gaia {
 		private:
 			template <auto FuncToBind, std::size_t... Index>
 			GAIA_NODISCARD auto wrap(std::index_sequence<Index...>) noexcept {
-				return [](const void*, Args... args) {
+				return [](const void*, Args... args) -> Ret {
 					[[maybe_unused]] const auto argsFwd = std::forward_as_tuple(GAIA_FWD(args)...);
 					return Ret(invoke(FuncToBind, GAIA_FWD_AS(arg_t<Index>, std::get<Index>(argsFwd))...));
 				};
@@ -229,7 +229,7 @@ namespace gaia {
 			template <auto FuncToBind, typename Type, std::size_t... Index>
 			GAIA_NODISCARD auto wrap(Type&, std::index_sequence<Index...>) noexcept {
 				using const_or_not_type = std::conditional_t<std::is_const_v<Type>, const void*, void*>;
-				return [](const void* ctx, Args... args) {
+				return [](const void* ctx, Args... args) -> Ret {
 					[[maybe_unused]] const auto argsFwd = std::forward_as_tuple(GAIA_FWD(args)...);
 					auto pType = static_cast<Type*>(const_cast<const_or_not_type>(ctx));
 					return Ret(invoke(FuncToBind, *pType, GAIA_FWD_AS(arg_t<Index>, std::get<Index>(argsFwd))...));
@@ -239,7 +239,7 @@ namespace gaia {
 			template <auto FuncToBind, typename Type, std::size_t... Index>
 			GAIA_NODISCARD auto wrap(Type*, std::index_sequence<Index...>) noexcept {
 				using const_or_not_type = std::conditional_t<std::is_const_v<Type>, const void*, void*>;
-				return [](const void* ctx, Args... args) {
+				return [](const void* ctx, Args... args) -> Ret {
 					[[maybe_unused]] const auto argsFwd = std::forward_as_tuple(GAIA_FWD(args)...);
 					auto pType = static_cast<Type*>(const_cast<const_or_not_type>(ctx));
 					return Ret(invoke(FuncToBind, pType, GAIA_FWD_AS(arg_t<Index>, std::get<Index>(argsFwd))...));
