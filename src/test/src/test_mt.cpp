@@ -5297,3 +5297,52 @@ TEST_CASE("Multithreading - Reset skips automatic jobs while rearming manual job
 	tp.del(retained);
 	CHECK(calls.load() == 256);
 }
+
+TEST_CASE("Multithreading - Pool reconfiguration drains frame and background dependency chains") {
+	auto& tp = mt::ThreadPool::get();
+	tp.set_background_workers(0);
+	tp.set_max_workers(1, 1);
+	std::atomic_uint32_t calls{0};
+	mt::Job a, b, c;
+	a.func = [&] { ++calls; };
+	b.func = [&] { ++calls; };
+	c.func = [&] { ++calls; };
+	b.flags = mt::JobCreationFlags::Background;
+	const auto first = tp.add(GAIA_MOV(a));
+	const auto second = tp.add(GAIA_MOV(b));
+	const auto third = tp.add(GAIA_MOV(c));
+	tp.dep(first, second);
+	tp.dep(second, third);
+	tp.submit(third);
+	tp.submit(second);
+	tp.submit(first);
+	tp.set_max_workers(3, 1);
+	CHECK(calls.load() == 3);
+
+	std::atomic_bool lowExited{false};
+	mt::WorkerHooks hooks{};
+	hooks.pCtx = &lowExited;
+	hooks.onExit = [](void* ctx, uint32_t idx) {
+		if (idx == 2)
+			((std::atomic_bool*)ctx)->store(true);
+	};
+	tp.set_worker_hooks(hooks);
+	std::atomic_bool started{false};
+	mt::Job high, low;
+	high.func = [&] {
+		started.store(true);
+		while (!lowExited.load())
+			std::this_thread::yield();
+	};
+	low.priority = mt::JobPriority::Low;
+	low.func = [&] { ++calls; };
+	const auto source = tp.add(GAIA_MOV(high));
+	const auto target = tp.add(GAIA_MOV(low));
+	tp.dep(source, target);
+	tp.submit(target);
+	tp.submit(source);
+	while (!started.load())
+		std::this_thread::yield();
+	tp.set_worker_hooks({});
+	CHECK(calls.load() == 4);
+}

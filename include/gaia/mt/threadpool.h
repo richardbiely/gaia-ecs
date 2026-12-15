@@ -352,11 +352,6 @@ namespace gaia {
 			void set_worker_hooks(WorkerHooks hooks) {
 				GAIA_ASSERT(main_thread());
 
-				if (m_frameWorkersCnt == 0 && m_backgroundWorkersCnt == 0) {
-					m_workerHooks = hooks;
-					return;
-				}
-
 				const auto highWorkersCntOld = m_workerThreadsCnt[0];
 				reset();
 
@@ -1061,7 +1056,8 @@ namespace gaia {
 
 				auto tryHelpWork = [&](JobHandle& outHandle) -> bool {
 					if (ctx != nullptr) {
-						const bool canHelpBackground = waitBackground && (ctx->background || m_backgroundWorkersCnt == 0);
+						const bool canHelpBackground = waitBackground &&
+								(ctx->background || m_backgroundWorkersCnt == 0 || m_stop.load(std::memory_order_acquire));
 						if (canHelpBackground && try_fetch_background_job(outHandle))
 							return true;
 						if (try_fetch_job(*ctx, outHandle))
@@ -1633,6 +1629,9 @@ namespace gaia {
 			//! \param jobData Job being considered.
 			//! \return True when inline execution is allowed for forward progress.
 			GAIA_NODISCARD bool can_run_inline(const ThreadCtx* ctx, const JobContainer& jobData) const {
+				//! During shutdown the destination workers may already have exited.
+				if (m_stop.load(std::memory_order_acquire))
+					return true;
 				const bool background = is_background(jobData);
 				if (background)
 					return (ctx != nullptr && ctx->background) || m_backgroundWorkersCnt == 0;
@@ -1710,11 +1709,12 @@ namespace gaia {
 
 			//! Finishes all jobs and stops all worker threads
 			void reset() {
-				if (m_workersArrCnt == 0)
+				if (m_workersCtxCnt == 0)
 					return;
 
 				// Request stopping
 				m_stop.store(true);
+				notify_waiters();
 
 				// Signal all threads
 				GAIA_FOR(JobPriorityCnt) {
@@ -1732,19 +1732,21 @@ namespace gaia {
 					detail::tl_workerCtx = ctx;
 				}
 
-				// Finish remaining jobs
-				JobHandle jobHandle;
-				while (try_fetch_job(*ctx, jobHandle)) {
-					run(jobHandle, ctx);
-				}
-				while (try_fetch_background_job(jobHandle)) {
-					run(jobHandle, ctx);
-				}
+				//! Frame and background jobs can release one another. Drain both until
+				//! neither has work, including when the only context is the main thread.
+				auto drain = [&]() {
+					JobHandle jobHandle;
+					while (try_fetch_job(*ctx, jobHandle) || try_fetch_background_job(jobHandle))
+						(void)run(jobHandle, ctx);
+				};
+				drain();
 
-				detail::tl_workerCtx = nullptr;
-
-				// Join threads with the main one
 				GAIA_FOR(m_workersArrCnt) join_thread(i + 1);
+
+				//! A worker may have published a dependent after the destination workers exited.
+				if (m_workersArrCnt != 0)
+					drain();
+				detail::tl_workerCtx = nullptr;
 
 				// All threads have been stopped. Allow new threads to run if necessary.
 				m_stop.store(false);
