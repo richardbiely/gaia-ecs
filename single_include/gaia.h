@@ -30173,7 +30173,8 @@ namespace gaia {
 			//! \param handle Callback handle.
 			//! \param args Arguments forwarded to the callback.
 			void invoke_parallel_callback(ParallelCallbackHandle handle, const JobArgs& args) {
-				auto& record = m_parallelCallbacks[handle.id()];
+				//! A live reference pins the payload. Other slots may change the page's occupancy mask.
+				auto& record = m_parallelCallbacks.payload_unsafe(handle.id());
 				GAIA_ASSERT(record.data.gen == handle.gen());
 				record.callback(args);
 			}
@@ -30182,7 +30183,8 @@ namespace gaia {
 			//! \param handle Callback handle.
 			//! \return True when the released reference was the last one.
 			GAIA_NODISCARD bool release_parallel_callback_ref(ParallelCallbackHandle handle) {
-				auto& record = m_parallelCallbacks[handle.id()];
+				//! A live reference pins the payload. Other slots may change the page's occupancy mask.
+				auto& record = m_parallelCallbacks.payload_unsafe(handle.id());
 				GAIA_ASSERT(record.data.gen == handle.gen());
 				return record.refs.fetch_sub(1, std::memory_order_acq_rel) == 1;
 			}
