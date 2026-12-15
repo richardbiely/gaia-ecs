@@ -365,6 +365,7 @@ namespace gaia {
 		inline void ExecPool::resize(uint32_t workerCnt) {
 			GAIA_ASSERT(m_pWorld != nullptr);
 			GAIA_ASSERT(!m_pWorld->frozen());
+			GAIA_ASSERT(m_pWorld->m_deferredExecCount == 0);
 			const uint32_t target = core::get_max(1U, workerCnt);
 			if (target == m_workerCnt)
 				return;
@@ -529,7 +530,9 @@ namespace gaia {
 				const uint32_t desired = core::get_max(1U, schedWorkers != 0 ? schedWorkers : mt::ThreadPool::get().total_workers());
 				if (world.m_pDefaultExecPool == nullptr) {
 					world.m_pDefaultExecPool = new ExecPool(world, desired);
-				} else if (!world.frozen() && world.m_pDefaultExecPool->worker_cnt() < desired) {
+				} else if (
+						!world.frozen() && world.m_deferredExecCount == 0 && !world.m_pendingExecDrain &&
+						world.m_pDefaultExecPool->worker_cnt() < desired) {
 					world.m_pDefaultExecPool->resize(desired);
 				}
 				return *world.m_pDefaultExecPool;
