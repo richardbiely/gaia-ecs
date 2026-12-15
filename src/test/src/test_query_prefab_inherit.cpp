@@ -2139,3 +2139,244 @@ TEST_CASE("Query - inherited and semantic Is terms work on non-EntitySeed query 
 		run_case(false);
 	}
 }
+
+namespace {
+	struct DfInheritTag {
+		GAIA_STORAGE(DontFragment);
+	};
+
+	struct DfInheritArmor {
+		GAIA_STORAGE(DontFragment);
+		int value = 0;
+	};
+} // namespace
+
+TEST_CASE("Query - direct term helpers and queries on inherited DontFragment and non-fragmenting relations") {
+	auto make_query = [](TestWorld& twld, bool cached) {
+		return cached ? twld.m_w.query() : twld.m_w.uquery();
+	};
+
+	auto run_case = [&](bool cached) {
+		SUBCASE("Compile-time DontFragment tag and data with OnInstantiate Inherit") {
+			TestWorld twld;
+			const auto tagId = wld.add<DfInheritTag>().entity;
+			const auto armorId = wld.add<DfInheritArmor>().entity;
+			wld.add(tagId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+			wld.add(armorId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+			const auto base = wld.add();
+			wld.add<Position>(base, {1.0f, 0.0f, 0.0f});
+			wld.add<DfInheritTag>(base);
+			wld.add<DfInheritArmor>(base, {42});
+
+			const auto directOnly = wld.add();
+			wld.add<DfInheritTag>(directOnly);
+			wld.add<DfInheritArmor>(directOnly, {10});
+
+			const auto child = wld.add();
+			wld.add<Position>(child, {2.0f, 0.0f, 0.0f});
+			wld.as(child, base);
+
+			const auto childOverride = wld.add();
+			wld.add<Position>(childOverride, {3.0f, 0.0f, 0.0f});
+			wld.as(childOverride, base);
+			wld.add<DfInheritArmor>(childOverride, {99});
+
+			CHECK(wld.count_direct_term_entities_direct(tagId) == 2);
+			CHECK(wld.count_direct_term_entities(tagId) == 4);
+			CHECK(wld.count_direct_term_entities_direct(armorId) == 3);
+			CHECK(wld.count_direct_term_entities(armorId) == 4);
+
+			cnt::darray<ecs::Entity> collected;
+			wld.collect_direct_term_entities(armorId, collected);
+			CHECK(collected.size() == 4);
+
+			auto qTag = make_query(twld, cached).all<DfInheritTag>();
+			CHECK(qTag.count() == 4);
+			expect_exact_entities(qTag, {base, directOnly, child, childOverride});
+
+			auto qArmor = make_query(twld, cached).all<DfInheritArmor>();
+			CHECK(qArmor.count() == 4);
+			expect_exact_entities(qArmor, {base, directOnly, child, childOverride});
+
+			auto qArmorPos = make_query(twld, cached).all<DfInheritArmor>().all<Position>();
+			CHECK(qArmorPos.count() == 3);
+			expect_exact_entities(qArmorPos, {base, child, childOverride});
+		}
+
+		SUBCASE("Runtime DontFragment tag and data with OnInstantiate Inherit") {
+			TestWorld twld;
+			ecs::ComponentDesc tagDesc{};
+			tagDesc.name = util::str_view("RtDfInheritTag");
+			tagDesc.size = 0;
+			tagDesc.alig = 1;
+			tagDesc.storageType = ecs::DataStorageType::Sparse;
+			const auto rtTag = wld.add(tagDesc).entity;
+			wld.add(rtTag, ecs::DontFragment);
+			wld.add(rtTag, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+			ecs::ComponentDesc dataDesc{};
+			dataDesc.name = util::str_view("RtDfInheritVal");
+			dataDesc.size = sizeof(int);
+			dataDesc.alig = alignof(int);
+			dataDesc.storageType = ecs::DataStorageType::Sparse;
+			const auto rtVal = wld.add(dataDesc).entity;
+			wld.add(rtVal, ecs::DontFragment);
+			wld.add(rtVal, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+			const auto base = wld.prefab();
+			wld.add(base, rtTag);
+			wld.add(base, rtVal, 77);
+
+			const auto inst = wld.instantiate(base);
+			const auto direct = wld.add();
+			wld.add(direct, rtTag);
+			wld.add(direct, rtVal, 12);
+
+			CHECK(wld.count_direct_term_entities_direct(rtTag) == 2);
+			CHECK(wld.count_direct_term_entities(rtTag) == 3);
+			CHECK(wld.count_direct_term_entities_direct(rtVal) == 2);
+			CHECK(wld.count_direct_term_entities(rtVal) == 3);
+
+			auto qRtTag = make_query(twld, cached).all(rtTag);
+			CHECK(qRtTag.count() == 2);
+			expect_exact_entities(qRtTag, {inst, direct});
+
+			auto qRtVal = make_query(twld, cached).all(rtVal);
+			CHECK(qRtVal.count() == 2);
+			expect_exact_entities(qRtVal, {inst, direct});
+		}
+
+		SUBCASE("Non-exclusive sparse DontFragment pair with OnInstantiate Inherit") {
+			TestWorld twld;
+			const auto rel = wld.add();
+			wld.add(rel, ecs::DontFragment);
+			const auto tgt = wld.add<DfInheritArmor>().entity;
+			const auto pair = ecs::Pair(rel, tgt);
+
+			const auto base = wld.add();
+			wld.add<DfInheritArmor>(base, pair, {55});
+			wld.add(pair, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+			const auto inst = wld.add();
+			wld.as(inst, base);
+
+			CHECK(wld.count_direct_term_entities_direct(pair) == 1);
+			CHECK(wld.count_direct_term_entities(pair) == 2);
+
+			cnt::darray<ecs::Entity> collected;
+			wld.collect_direct_term_entities(pair, collected);
+			CHECK(collected.size() == 2);
+
+			uint32_t visited = 0;
+			(void)wld.each_direct_term_entity(pair, &visited, [](void* ctx, ecs::Entity) {
+				++(*static_cast<uint32_t*>(ctx));
+				return true;
+			});
+			CHECK(visited == 2);
+
+			auto qPair = make_query(twld, cached).all(pair);
+			CHECK(qPair.count() == 2);
+			expect_exact_entities(qPair, {base, inst});
+		}
+
+		SUBCASE("Exclusive non-fragmenting relation with OnInstantiate Inherit") {
+			TestWorld twld;
+			const auto rel = wld.add();
+			wld.add(rel, ecs::Exclusive);
+			wld.add(rel, ecs::DontFragment);
+			const auto tgt = wld.add();
+			const auto otherTgt = wld.add();
+			const auto pair = ecs::Pair(rel, tgt);
+
+			const auto base = wld.add();
+			wld.add(base, pair);
+			wld.add(pair, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+			const auto inst = wld.add();
+			wld.as(inst, base);
+
+			const auto instOverride = wld.add();
+			wld.as(instOverride, base);
+			wld.add(instOverride, ecs::Pair(rel, otherTgt));
+
+			CHECK(wld.has(inst, pair));
+			CHECK(wld.has(inst, ecs::Pair(rel, ecs::All)));
+			CHECK(wld.has(inst, ecs::Pair(ecs::All, tgt)));
+			CHECK_FALSE(wld.has(instOverride, pair));
+			CHECK_FALSE(wld.has(instOverride, ecs::Pair(ecs::All, tgt)));
+			CHECK(wld.has(instOverride, ecs::Pair(ecs::All, otherTgt)));
+
+			CHECK(wld.count_direct_term_entities_direct(pair) == 1);
+			CHECK(wld.count_direct_term_entities(pair) == 2);
+			CHECK(wld.count_direct_term_entities(ecs::Pair(rel, ecs::All)) == 3);
+
+			auto qPair = make_query(twld, cached).all(pair);
+			CHECK(qPair.count() == 2);
+			expect_exact_entities(qPair, {base, inst});
+
+			auto qWild = make_query(twld, cached).all(ecs::Pair(rel, ecs::All));
+			CHECK(qWild.count() == 3);
+			expect_exact_entities(qWild, {base, inst, instOverride});
+
+			auto qWildAny = make_query(twld, cached).all(ecs::Pair(rel, ecs::All)).any<Position>();
+			CHECK(qWildAny.count() == 3);
+			expect_exact_entities(qWildAny, {base, inst, instOverride});
+
+			auto qWildTgt = make_query(twld, cached).all(ecs::Pair(ecs::All, tgt));
+			CHECK(qWildTgt.count() == 2);
+			expect_exact_entities(qWildTgt, {base, inst});
+		}
+
+		SUBCASE("Exclusive non-fragmenting relation with OnInstantiate Inherit on relation entity") {
+			TestWorld twld;
+			const auto rel = wld.add();
+			wld.add(rel, ecs::Exclusive);
+			wld.add(rel, ecs::DontFragment);
+			wld.add(rel, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+			const auto tgtA = wld.add();
+			const auto tgtB = wld.add();
+			const auto pairA = ecs::Pair(rel, tgtA);
+			const auto pairB = ecs::Pair(rel, tgtB);
+
+			const auto base = wld.add();
+			wld.add(base, pairA);
+
+			const auto midDontInherit = wld.add();
+			wld.as(midDontInherit, base);
+			wld.add(midDontInherit, pairB);
+			wld.add(pairB, ecs::Pair(ecs::OnInstantiate, ecs::DontInherit));
+
+			const auto childViaMid = wld.add();
+			wld.as(childViaMid, midDontInherit);
+
+			const auto inst = wld.add();
+			wld.as(inst, base);
+
+			CHECK(wld.has(inst, pairA));
+			CHECK_FALSE(wld.has(childViaMid, pairA));
+			CHECK_FALSE(wld.has(childViaMid, pairB));
+			CHECK_FALSE(wld.has(childViaMid, ecs::Pair(rel, ecs::All)));
+
+			CHECK(wld.count_direct_term_entities_direct(pairA) == 1);
+			CHECK(wld.count_direct_term_entities(pairA) == 2);
+			CHECK(wld.count_direct_term_entities(ecs::Pair(rel, ecs::All)) == 3);
+
+			auto qPairA = make_query(twld, cached).all(pairA);
+			CHECK(qPairA.count() == 2);
+			expect_exact_entities(qPairA, {base, inst});
+
+			auto qWild = make_query(twld, cached).all(ecs::Pair(rel, ecs::All));
+			CHECK(qWild.count() == 3);
+			expect_exact_entities(qWild, {base, midDontInherit, inst});
+		}
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}

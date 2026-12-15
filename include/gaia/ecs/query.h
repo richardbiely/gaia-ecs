@@ -4674,7 +4674,7 @@ namespace gaia {
 				//! \param term Query term
 				//! \return True if inherited-id matching is used. False otherwise.
 				GAIA_NODISCARD static bool uses_inherited_id_matching(const World& world, const QueryTerm& term) {
-					return uses_potential_inherited_id_matching(term) && world_term_uses_inherit_policy(world, term.id);
+					return query_term_uses_inherited_id_matching(world, term);
 				}
 
 				//! \cond INTERNAL
@@ -4820,7 +4820,6 @@ namespace gaia {
 
 					const bool candidateUsesInherited = uses_inherited_id_matching(world, candidate);
 					const bool bestUsesInherited = plan.bestAllTermMatchKind == QueryMatchKind::Semantic &&
-																				 !is_wildcard(plan.bestAllTerm) &&
 																				 !is_variable((EntityId)plan.bestAllTerm.id()) &&
 																				 (!plan.bestAllTerm.pair() || !is_variable((EntityId)plan.bestAllTerm.gen())) &&
 																				 world_term_uses_inherit_policy(world, plan.bestAllTerm);

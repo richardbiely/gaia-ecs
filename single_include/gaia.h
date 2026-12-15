@@ -44164,6 +44164,7 @@ namespace gaia {
 						 !term_has_variables(term) && !is_wildcard(id) && !is_variable((EntityId)id.id()) &&
 						 (!id.pair() || !is_variable((EntityId)id.gen()));
 		}
+		GAIA_NODISCARD inline bool query_term_uses_inherited_id_matching(const World& world, const QueryTerm& term);
 
 		//! Returns whether a term is evaluated per entity after archetype matching rather than as a pure
 		//! archetype structural term.
@@ -44962,8 +44963,7 @@ namespace gaia {
 																				!term_has_variables(term) && term.matchKind != QueryMatchKind::Direct &&
 																				id.pair() && id.id() == Is.id() && !is_wildcard(id.gen()) &&
 																				!is_variable((EntityId)id.gen());
-						const bool isInheritedTerm =
-								query_term_uses_potential_inherited_id_matching(term) && world_term_uses_inherit_policy(*w, id);
+						const bool isInheritedTerm = query_term_uses_inherited_id_matching(*w, term);
 						directTargetEvalAllTermsDirect &= !isDirectIsTerm && !isInheritedTerm;
 						hasEntityFilterTerms |= query_term_uses_entity_filter(*w, term);
 					}
@@ -62425,7 +62425,7 @@ namespace gaia {
 				//! \param term Query term
 				//! \return True if inherited-id matching is used. False otherwise.
 				GAIA_NODISCARD static bool uses_inherited_id_matching(const World& world, const QueryTerm& term) {
-					return uses_potential_inherited_id_matching(term) && world_term_uses_inherit_policy(world, term.id);
+					return query_term_uses_inherited_id_matching(world, term);
 				}
 
 				//! \cond INTERNAL
@@ -62571,7 +62571,6 @@ namespace gaia {
 
 					const bool candidateUsesInherited = uses_inherited_id_matching(world, candidate);
 					const bool bestUsesInherited = plan.bestAllTermMatchKind == QueryMatchKind::Semantic &&
-																				 !is_wildcard(plan.bestAllTerm) &&
 																				 !is_variable((EntityId)plan.bestAllTerm.id()) &&
 																				 (!plan.bestAllTerm.pair() || !is_variable((EntityId)plan.bestAllTerm.gen())) &&
 																				 world_term_uses_inherit_policy(world, plan.bestAllTerm);
@@ -71666,6 +71665,14 @@ namespace gaia {
 				return pEc != nullptr && (pEc->flags & EntityContainerFlags::IsDontFragment) != 0;
 			}
 
+			//! Returns whether \a entity is marked Exclusive.
+			//! \param entity Entity to inspect.
+			//! \return True if \a entity is marked Exclusive. False otherwise.
+			GAIA_NODISCARD bool is_exclusive_relation(Entity entity) const {
+				const auto* pEc = try_entity_record(entity);
+				return pEc != nullptr && (pEc->flags & EntityContainerFlags::IsExclusive) != 0;
+			}
+
 			//! Returns whether \a relation is non-fragmenting.
 			//! \param relation Relation entity
 			//! \return True if \a relation is valid and non-fragmenting. False otherwise.
@@ -71680,6 +71687,32 @@ namespace gaia {
 			GAIA_NODISCARD bool relation_uses_non_fragmenting_storage(Entity relation) const {
 				const auto* pEc = try_entity_record(relation);
 				return pEc != nullptr && record_uses_non_fragmenting_relation_storage(*pEc);
+			}
+
+			//! Returns whether any non-fragmenting relation store currently binds \a target.
+			//! \param target Target entity to inspect.
+			//! \return True when at least one non-fragmenting relation references \a target.
+			GAIA_NODISCARD bool has_nonfragmenting_relation_target(Entity target) const {
+				if (target == EntityBad || m_nonFragmentingRelationsByRel.empty())
+					return false;
+
+				for (const auto& [relKey, store]: m_nonFragmentingRelationsByRel) {
+					(void)relKey;
+					if (store.sources(target) != nullptr)
+						return true;
+				}
+				return false;
+			}
+
+			//! Returns whether any non-fragmenting relation store currently holds at least one edge.
+			//! \return True when any non-fragmenting relation store is non-empty.
+			GAIA_NODISCARD bool has_any_nonfragmenting_relation() const {
+				for (const auto& [relKey, store]: m_nonFragmentingRelationsByRel) {
+					(void)relKey;
+					if (!store.empty())
+						return true;
+				}
+				return false;
 			}
 
 			//! Returns true for hierarchy-like relations whose targets form an exclusive traversable parent chain.
@@ -76610,12 +76643,28 @@ namespace gaia {
 #endif
 			}
 
+			//! Resolves the effective instantiation policy target for \a id.
+			//! Exact pairs use their own `(OnInstantiate, *)` relation when present and fall back to the relation's policy.
+			//! \param id Component, entity, or exact pair id.
+			//! \return Instantiation policy target entity, or EntityBad when none is set.
+			GAIA_NODISCARD GAIA_FORCEINLINE Entity instantiate_policy_target(Entity id) const {
+				if (is_wildcard(id))
+					return EntityBad;
+
+				const auto policy = target(id, OnInstantiate);
+				if (policy != EntityBad || !id.pair())
+					return policy;
+
+				const auto rel = try_get(id.id());
+				return rel != EntityBad ? target(rel, OnInstantiate) : EntityBad;
+			}
+
 			//! Checks whether an id uses the Inherit instantiation policy.
 			//! Forced inline. Component inheritance added callers that would otherwise push it out of line.
 			//! \param id Id to inspect.
 			//! \return True when the id is inherited through Is edges.
 			GAIA_NODISCARD GAIA_FORCEINLINE bool id_uses_inherit_policy(Entity id) const {
-				return !is_wildcard(id) && target(id, OnInstantiate) == Inherit;
+				return !is_wildcard(id) && instantiate_policy_target(id) == Inherit;
 			}
 
 			//! Checks whether an inheritable base reaches inheriting entities through a derived component.
@@ -76649,6 +76698,60 @@ namespace gaia {
 			//! \return True when an Is source may lend \a id.
 			GAIA_NODISCARD bool id_may_inherit(Entity id) const {
 				return id_uses_inherit_policy(id) || id_inherits_through_derived(id);
+			}
+
+			//! Checks whether a half-wildcard pair term `(rel, *)` or `(*, tgt)` can match inherited pairs.
+			//! Returns false in O(1) unless at least one matching pair or relation currently uses `(OnInstantiate, Inherit)`.
+			//! \param term Wildcard pair term to inspect.
+			//! \return True when semantic `Is` inheritance can supply matching pairs for \a term.
+			GAIA_NODISCARD bool term_wildcard_may_inherit(Entity term) const {
+				if (!term.pair() || !is_wildcard(term))
+					return false;
+
+				const auto relId = term.id();
+				const auto tgtId = term.gen();
+				if ((relId == All.id()) == (tgtId == All.id()))
+					return false;
+
+				const auto* pOnInstStore = nonfragmenting_relation_store(OnInstantiate);
+				const auto* pInheritSources = pOnInstStore != nullptr ? pOnInstStore->sources(Inherit) : nullptr;
+				if (pInheritSources == nullptr)
+					return false;
+
+				if (relId != All.id()) {
+					const auto rel = try_get(relId);
+					if (rel == EntityBad)
+						return false;
+
+					for (const auto src: *pInheritSources) {
+						if (src == rel || (src.pair() && src.id() == relId))
+							return true;
+					}
+					return false;
+				}
+
+				const auto tgt = try_get(tgtId);
+				if (tgt == EntityBad)
+					return false;
+
+				for (const auto src: *pInheritSources) {
+					if (src.pair()) {
+						if (src.gen() == tgtId)
+							return true;
+						continue;
+					}
+
+					const auto exactPair = Pair(src, tgt);
+					if (relation_uses_non_fragmenting_storage(src)) {
+						const auto* pRelStore = nonfragmenting_relation_store(src);
+						if (pRelStore != nullptr && pRelStore->sources(tgt) != nullptr && id_uses_inherit_policy(exactPair))
+							return true;
+					} else if (m_entityToArchetypeMap.contains(EntityLookupKey(exactPair)) && id_uses_inherit_policy(exactPair)) {
+						return true;
+					}
+				}
+
+				return false;
 			}
 
 			//! Checks whether \a archetype supplies \a id through a derived column whose id uses the Inherit policy.
@@ -76690,10 +76793,21 @@ namespace gaia {
 				if (!id_uses_inherit_policy(id))
 					return inherited_id_owner_through_derived(entity, id);
 
+				const Entity rel = id.pair() ? try_get(id.id()) : EntityBad;
+				const bool relIsExclusive = rel != EntityBad && is_exclusive_relation(rel);
+				if (relIsExclusive && target(entity, rel) != EntityBad)
+					return EntityBad;
+
 				const auto& targets = as_targets_trav_cache(entity);
-				for (const auto target: targets) {
-					if (has_inter(target, id, false))
-						return target;
+				for (const auto ancestor: targets) {
+					if (relIsExclusive) {
+						const auto ancestorTarget = target(ancestor, rel);
+						if (ancestorTarget != EntityBad)
+							return ancestorTarget.id() == id.gen() ? ancestor : EntityBad;
+						continue;
+					}
+					if (has_inter(ancestor, id, false))
+						return ancestor;
 				}
 
 				return EntityBad;
@@ -76812,7 +76926,7 @@ namespace gaia {
 			//! \param id Id to inspect.
 			//! \return True when the instantiation policy copies the id.
 			GAIA_NODISCARD bool instantiate_copies_id(Entity id) const {
-				const auto policy = target(id, OnInstantiate);
+				const auto policy = instantiate_policy_target(id);
 				if (policy == EntityBad || policy == Override)
 					return true;
 				if (policy == DontInherit || policy == Inherit)
@@ -79107,6 +79221,86 @@ namespace gaia {
 			}
 
 		private:
+			//! Checks whether \a entity inherits at least one pair matching the half-wildcard \a object via `Is`.
+			//! \param entity Entity to inspect.
+			//! \param object Half-wildcard pair `(rel, *)` or `(*, tgt)`.
+			//! \return True when a matching inherited pair is visible on \a entity.
+			GAIA_NODISCARD GAIA_NOINLINE bool entity_inherits_matching_pair(Entity entity, Entity object) const {
+				if (!object.pair())
+					return false;
+
+				const auto* pOnInstStore = nonfragmenting_relation_store(OnInstantiate);
+				if (pOnInstStore == nullptr || pOnInstStore->sources(Inherit) == nullptr)
+					return false;
+
+				const auto& bases = as_targets_trav_cache(entity);
+				if (bases.empty())
+					return false;
+
+				const auto relId = object.id();
+				const auto tgtId = object.gen();
+				if (relId != All.id() && tgtId == All.id()) {
+					const auto rel = try_get(relId);
+					if (rel == EntityBad)
+						return false;
+
+					const bool relExclusive = is_exclusive_relation(rel);
+					if (relExclusive && target(entity, rel) != EntityBad)
+						return false;
+
+					const bool relNonFrag = relation_uses_non_fragmenting_storage(rel);
+					for (const auto base: bases) {
+						if (relNonFrag) {
+							const auto baseTgt = target(base, rel);
+							if (baseTgt == EntityBad)
+								continue;
+							if (id_uses_inherit_policy(Pair(rel, baseTgt)))
+								return true;
+							if (relExclusive)
+								return false;
+							continue;
+						}
+
+						const auto& ecBase = fetch(base);
+						const auto baseIds = ecBase.pArchetype->ids_view();
+						for (const auto idsIdx: ecBase.pArchetype->pair_rel_indices(rel)) {
+							const auto p = baseIds[idsIdx];
+							if (pair_target_if_alive(p) == EntityBad)
+								continue;
+							if (id_uses_inherit_policy(p))
+								return true;
+							if (relExclusive)
+								return false;
+						}
+					}
+
+					return false;
+				}
+
+				if (relId == All.id() && tgtId != All.id()) {
+					const auto tgt = try_get(tgtId);
+					if (tgt == EntityBad)
+						return false;
+
+					for (const auto base: bases) {
+						for (const auto& [relKey, store]: m_nonFragmentingRelationsByRel) {
+							if (store.target(base) == tgt && inherited_id_owner(entity, Pair(relKey.entity(), tgt)) != EntityBad)
+								return true;
+						}
+
+						const auto& ecBase = fetch(base);
+						const auto baseIds = ecBase.pArchetype->ids_view();
+						for (const auto idsIdx: ecBase.pArchetype->pair_tgt_indices(tgt)) {
+							const auto p = baseIds[idsIdx];
+							if (pair_target_if_alive(p) == tgt && inherited_id_owner(entity, p) != EntityBad)
+								return true;
+						}
+					}
+				}
+
+				return false;
+			}
+
 			//! Checks direct or inherited membership for one entity id.
 			//! \param entity Entity to inspect.
 			//! \param object Component or relationship id to test.
@@ -79157,7 +79351,7 @@ namespace gaia {
 								return true;
 						}
 
-						return false;
+						return allowSemanticIs && entity_inherits_matching_pair(entity, object);
 					}
 
 					// (*,X)
@@ -79170,7 +79364,7 @@ namespace gaia {
 								return true;
 						}
 
-						return false;
+						return allowSemanticIs && entity_inherits_matching_pair(entity, object);
 					}
 				}
 
@@ -80705,10 +80899,28 @@ namespace gaia {
 			//! \param term Inheritable term whose instances are visited.
 			//! \param func Callback invoked for each matching entity.
 			//! \return False when the callback stopped traversal. True otherwise.
+			//! Validates a non-wildcard direct term for semantic inheritance enumeration.
+			//! Non-fragmenting relation pairs may exist in relation storage before any pair metadata record is created.
+			//! \param term Non-wildcard component, entity, or pair term.
+			//! \return True if \a term refers to live world state.
+			GAIA_NODISCARD bool valid_direct_term_for_inherit(Entity term) const {
+				if (is_wildcard(term))
+					return false;
+				if (!term.pair())
+					return valid(term);
+				if (valid_pair(term))
+					return true;
+
+				const auto rel = try_get(term.id());
+				const auto tgt = try_get(term.gen());
+				return rel != EntityBad && tgt != EntityBad && relation_uses_non_fragmenting_storage(rel);
+			}
+
 			template <typename Func>
 			GAIA_NODISCARD bool each_inherited_term_entity(Entity term, Func&& func) const {
 				cnt::set<EntityLookupKey> seen;
 				const bool termInherits = id_uses_inherit_policy(term);
+				const bool isExclusivePair = term.pair() && is_exclusive_relation(pair_rel(*this, term));
 				auto visit = [&](Entity entity) {
 					GAIA_ASSERT(valid(entity));
 					const auto key = EntityLookupKey(entity);
@@ -80732,6 +80944,8 @@ namespace gaia {
 						const auto descendantKey = EntityLookupKey(descendant);
 						if (seen.contains(descendantKey))
 							continue;
+						if (isExclusivePair && !has_inter(descendant, term, true))
+							continue;
 						seen.insert(descendantKey);
 						if (!func(descendant))
 							return false;
@@ -80746,6 +80960,137 @@ namespace gaia {
 							return (*static_cast<decltype(visit)*>(ctx))(entity);
 						},
 						false);
+			}
+
+			//! Visits direct and inherited owners for a half-wildcard pair `(rel, *)` or `(*, tgt)`.
+			//! \tparam Func Callable `bool(Entity)`. Return false to stop.
+			//! \param term Half-wildcard pair term whose matching pairs may inherit via `Is`.
+			//! \param func Visitor invoked once per matching entity.
+			//! \return False when \a func requested early termination. True otherwise.
+			template <typename Func>
+			GAIA_NODISCARD bool each_wildcard_inherited_term_entity(Entity term, Func&& func) const {
+				cnt::set<EntityLookupKey> seen;
+				const auto relId = term.id();
+				const auto tgtId = term.gen();
+				const Entity rel = relId != All.id() ? try_get(relId) : EntityBad;
+				const bool relInherits = rel != EntityBad && id_uses_inherit_policy(rel);
+				const bool relExclusive = rel != EntityBad && is_exclusive_relation(rel);
+				cnt::darray<Entity> inheritingRelOwners;
+
+				auto visitDirect = [&](Entity owner) {
+					const auto key = EntityLookupKey(owner);
+					if (seen.contains(key))
+						return true;
+					seen.insert(key);
+					if (!func(owner))
+						return false;
+
+					if (!relInherits)
+						return true;
+
+					bool lendsInherit = false;
+					if (relation_uses_non_fragmenting_storage(rel)) {
+						const auto directTgt = target(owner, rel);
+						lendsInherit = directTgt != EntityBad && id_uses_inherit_policy(Pair(rel, directTgt));
+					} else {
+						const auto& ecOwner = fetch(owner);
+						const auto ids = ecOwner.pArchetype->ids_view();
+						for (const auto idsIdx: ecOwner.pArchetype->pair_rel_indices(rel)) {
+							const auto p = ids[idsIdx];
+							if (pair_target_if_alive(p) != EntityBad && id_uses_inherit_policy(p)) {
+								lendsInherit = true;
+								break;
+							}
+						}
+					}
+					if (lendsInherit)
+						inheritingRelOwners.push_back(owner);
+					return true;
+				};
+
+				if (!each_direct_term_entity_inter(
+								term, &visitDirect,
+								[](void* ctx, Entity entity) {
+									return (*static_cast<decltype(visitDirect)*>(ctx))(entity);
+								},
+								false))
+					return false;
+
+				auto visitDescendants = [&](Entity owner, Entity matchTerm, bool checkHasInter) {
+					for (const auto descendant: as_relations_trav_cache(owner)) {
+						const auto descendantKey = EntityLookupKey(descendant);
+						if (seen.contains(descendantKey))
+							continue;
+						if (checkHasInter && !has_inter(descendant, matchTerm, true))
+							continue;
+						seen.insert(descendantKey);
+						if (!func(descendant))
+							return false;
+					}
+					return true;
+				};
+
+				if (relInherits) {
+					for (const auto owner: inheritingRelOwners) {
+						if (!visitDescendants(owner, term, relExclusive))
+							return false;
+					}
+					return true;
+				}
+
+				const auto* pOnInstStore = nonfragmenting_relation_store(OnInstantiate);
+				const auto* pInheritSources = pOnInstStore != nullptr ? pOnInstStore->sources(Inherit) : nullptr;
+				if (pInheritSources == nullptr)
+					return true;
+
+				const Entity wildcardTgt = tgtId != All.id() ? try_get(tgtId) : EntityBad;
+				for (const auto src: *pInheritSources) {
+					Entity exactPair = EntityBad;
+					if (relId != All.id()) {
+						if (src.pair() && src.id() == relId)
+							exactPair = src;
+					} else if (src.pair()) {
+						if (src.gen() == tgtId)
+							exactPair = src;
+					} else if (wildcardTgt != EntityBad) {
+						exactPair = Pair(src, wildcardTgt);
+					}
+
+					if (exactPair == EntityBad || is_wildcard(exactPair) || !id_uses_inherit_policy(exactPair))
+						continue;
+
+					const Entity exactRel = pair_rel(*this, exactPair);
+					const bool checkExcl = exactRel != EntityBad && is_exclusive_relation(exactRel);
+					auto expandExactOwner = [&](Entity owner) {
+						return visitDescendants(owner, exactPair, checkExcl);
+					};
+					if (!each_direct_term_entity_inter(
+									exactPair, &expandExactOwner,
+									[](void* ctx, Entity entity) {
+										return (*static_cast<decltype(expandExactOwner)*>(ctx))(entity);
+									},
+									false))
+						return false;
+				}
+
+				return true;
+			}
+
+			template <typename Func>
+			GAIA_NODISCARD bool try_each_semantic_term_entity(Entity term, Func&& func, bool& outHandled) const {
+				outHandled = false;
+				if (term.pair() && is_wildcard(term)) {
+					if (!term_wildcard_may_inherit(term))
+						return true;
+					outHandled = true;
+					return each_wildcard_inherited_term_entity(term, GAIA_FWD(func));
+				}
+
+				if (!valid_direct_term_for_inherit(term) || !id_may_inherit(term))
+					return true;
+
+				outHandled = true;
+				return each_inherited_term_entity(term, GAIA_FWD(func));
 			}
 
 			//! Counts entities matching a direct term using the narrowest available store/index.
@@ -80765,13 +81110,18 @@ namespace gaia {
 					return (uint32_t)as_relations_trav_cache(target).size() + 1;
 				}
 
-				if (allowSemanticIs && !is_wildcard(term) && valid(term) && id_may_inherit(term)) {
+				if (allowSemanticIs) {
 					uint32_t cnt = 0;
-					(void)each_inherited_term_entity(term, [&](Entity) {
-						++cnt;
-						return true;
-					});
-					return cnt;
+					bool handled = false;
+					(void)try_each_semantic_term_entity(
+							term,
+							[&](Entity) {
+								++cnt;
+								return true;
+							},
+							handled);
+					if (handled)
+						return cnt;
 				}
 
 				if (term.pair() && relation_uses_non_fragmenting_storage(pair_rel(*this, term))) {
@@ -80790,6 +81140,22 @@ namespace gaia {
 				if (!term.pair() && component_is_non_fragmenting(term)) {
 					const auto it = m_sparseComponentsByComp.find(EntityLookupKey(term));
 					return it != m_sparseComponentsByComp.end() ? it->second.func_count(it->second.pStore) : 0;
+				}
+
+				if (term.pair() && term.id() == All.id()) {
+					const bool hasNfAll = is_wildcard(term.gen()) ? has_any_nonfragmenting_relation()
+																												: has_nonfragmenting_relation_target(try_get(term.gen()));
+					if (hasNfAll) {
+						uint32_t cnt = 0;
+						(void)each_direct_term_entity_inter(
+								term, &cnt,
+								[](void* ctx, Entity) {
+									++(*static_cast<uint32_t*>(ctx));
+									return true;
+								},
+								false);
+						return cnt;
+					}
 				}
 
 				const auto it = m_entityToArchetypeMap.find(EntityLookupKey(term));
@@ -80829,12 +81195,17 @@ namespace gaia {
 					return;
 				}
 
-				if (allowSemanticIs && !is_wildcard(term) && valid(term) && id_may_inherit(term)) {
-					(void)each_inherited_term_entity(term, [&](Entity entity) {
-						out.push_back(entity);
-						return true;
-					});
-					return;
+				if (allowSemanticIs) {
+					bool handled = false;
+					(void)try_each_semantic_term_entity(
+							term,
+							[&](Entity entity) {
+								out.push_back(entity);
+								return true;
+							},
+							handled);
+					if (handled)
+						return;
 				}
 
 				if (term.pair() && relation_uses_non_fragmenting_storage(pair_rel(*this, term))) {
@@ -80871,6 +81242,21 @@ namespace gaia {
 					if (it != m_sparseComponentsByComp.end())
 						it->second.func_collect_entities(it->second.pStore, out);
 					return;
+				}
+
+				if (term.pair() && term.id() == All.id()) {
+					const bool hasNfAll = is_wildcard(term.gen()) ? has_any_nonfragmenting_relation()
+																												: has_nonfragmenting_relation_target(try_get(term.gen()));
+					if (hasNfAll) {
+						(void)each_direct_term_entity_inter(
+								term, &out,
+								[](void* ctx, Entity entity) {
+									static_cast<cnt::darray<Entity>*>(ctx)->push_back(entity);
+									return true;
+								},
+								false);
+						return;
+					}
 				}
 
 				const auto it = m_entityToArchetypeMap.find(EntityLookupKey(term));
@@ -80917,10 +81303,16 @@ namespace gaia {
 					return true;
 				}
 
-				if (allowSemanticIs && !is_wildcard(term) && valid(term) && id_may_inherit(term)) {
-					return each_inherited_term_entity(term, [&](Entity entity) {
-						return func(ctx, entity);
-					});
+				if (allowSemanticIs) {
+					bool handled = false;
+					const bool completed = try_each_semantic_term_entity(
+							term,
+							[&](Entity entity) {
+								return func(ctx, entity);
+							},
+							handled);
+					if (handled)
+						return completed;
 				}
 
 				if (term.pair() && relation_uses_non_fragmenting_storage(pair_rel(*this, term))) {
@@ -80963,6 +81355,76 @@ namespace gaia {
 					if (it == m_sparseComponentsByComp.end())
 						return true;
 					return it->second.func_each_entity(it->second.pStore, ctx, func);
+				}
+
+				if (term.pair() && term.id() == All.id()) {
+					const auto target = is_wildcard(term.gen()) ? EntityBad : try_get(term.gen());
+					const bool hasNfAll =
+							is_wildcard(term.gen()) ? has_any_nonfragmenting_relation() : has_nonfragmenting_relation_target(target);
+					if (hasNfAll) {
+						cnt::set<EntityLookupKey> seen;
+						auto emitUnique = [&](Entity entity) {
+							if (!valid(entity))
+								return true;
+							const auto key = EntityLookupKey(entity);
+							if (seen.contains(key))
+								return true;
+							seen.insert(key);
+							return func(ctx, entity);
+						};
+
+						if (is_wildcard(term.gen())) {
+							cnt::darray<EntityId> sourceIds;
+							cnt::darray<Entity> pairSources;
+							for (const auto& [relKey, store]: m_nonFragmentingRelationsByRel) {
+								(void)relKey;
+								sourceIds.clear();
+								pairSources.clear();
+								store.collect_source_ids(sourceIds);
+								store.collect_pair_sources(pairSources);
+								for (auto sourceId: sourceIds) {
+									if (!m_recs.entities.has(sourceId))
+										continue;
+									if (!emitUnique(EntityContainer::handle(m_recs.entities[sourceId])))
+										return false;
+								}
+								for (auto source: pairSources) {
+									if (!emitUnique(source))
+										return false;
+								}
+							}
+						} else if (target != EntityBad) {
+							for (const auto& [relKey, store]: m_nonFragmentingRelationsByRel) {
+								(void)relKey;
+								const auto* pSources = store.sources(target);
+								if (pSources == nullptr)
+									continue;
+								for (auto source: *pSources) {
+									if (!emitUnique(source))
+										return false;
+								}
+							}
+						}
+
+						const auto it = m_entityToArchetypeMap.find(EntityLookupKey(term));
+						if (it == m_entityToArchetypeMap.end())
+							return true;
+
+						for (const auto& record: it->second) {
+							const auto* pArchetype = record.pArchetype;
+							if (pArchetype->is_req_del())
+								continue;
+
+							for (const auto* pChunk: pArchetype->chunks()) {
+								const auto entities = pChunk->entity_view();
+								GAIA_EACH(entities) {
+									if (!emitUnique(entities[i]))
+										return false;
+								}
+							}
+						}
+						return true;
+					}
 				}
 
 				const auto it = m_entityToArchetypeMap.find(EntityLookupKey(term));
@@ -96280,7 +96742,16 @@ namespace gaia {
 		//! \param term Term to inspect.
 		//! \return True if \a term may be inherited.
 		inline bool world_term_uses_inherit_policy(const World& world, Entity term) {
-			return !is_wildcard(term) && world.id_may_inherit(term);
+			if (is_wildcard(term))
+				return world.term_wildcard_may_inherit(term);
+			return world.id_may_inherit(term);
+		}
+
+		inline bool query_term_uses_inherited_id_matching(const World& world, const QueryTerm& term) {
+			const auto id = term.id;
+			return term.matchKind == QueryMatchKind::Semantic && term.src == EntityBad && term.entTrav == EntityBad &&
+						 !term_has_variables(term) && !is_variable((EntityId)id.id()) &&
+						 (!id.pair() || !is_variable((EntityId)id.gen())) && world_term_uses_inherit_policy(world, id);
 		}
 
 		inline bool query_term_uses_entity_filter(const World& world, const QueryTerm& term) {
@@ -96290,10 +96761,12 @@ namespace gaia {
 			const auto id = term.id;
 			const bool isDirectIsTerm = term.matchKind != QueryMatchKind::Direct && id.pair() && id.id() == Is.id() &&
 																	!is_wildcard(id.gen()) && !is_variable((EntityId)id.gen());
-			const bool isInheritedTerm =
-					query_term_uses_potential_inherited_id_matching(term) && world_term_uses_inherit_policy(world, id);
+			const bool isInheritedTerm = query_term_uses_inherited_id_matching(world, term);
 			const bool isNonFragmentingTerm =
-					(id.pair() && world_relation_uses_non_fragmenting_storage(world, pair_rel(world, id))) ||
+					(id.pair() && (world_relation_uses_non_fragmenting_storage(world, pair_rel(world, id)) ||
+												 (id.id() == All.id() && (is_wildcard(id.gen()) ? world.has_any_nonfragmenting_relation()
+																																				: world.has_nonfragmenting_relation_target(
+																																							world.try_get(id.gen())))))) ||
 					(!id.pair() && world_component_is_non_fragmenting(world, id));
 			return isNonFragmentingTerm || isDirectIsTerm || isInheritedTerm;
 		}

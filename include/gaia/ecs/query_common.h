@@ -872,6 +872,7 @@ namespace gaia {
 						 !term_has_variables(term) && !is_wildcard(id) && !is_variable((EntityId)id.id()) &&
 						 (!id.pair() || !is_variable((EntityId)id.gen()));
 		}
+		GAIA_NODISCARD inline bool query_term_uses_inherited_id_matching(const World& world, const QueryTerm& term);
 
 		//! Returns whether a term is evaluated per entity after archetype matching rather than as a pure
 		//! archetype structural term.
@@ -1670,8 +1671,7 @@ namespace gaia {
 																				!term_has_variables(term) && term.matchKind != QueryMatchKind::Direct &&
 																				id.pair() && id.id() == Is.id() && !is_wildcard(id.gen()) &&
 																				!is_variable((EntityId)id.gen());
-						const bool isInheritedTerm =
-								query_term_uses_potential_inherited_id_matching(term) && world_term_uses_inherit_policy(*w, id);
+						const bool isInheritedTerm = query_term_uses_inherited_id_matching(*w, term);
 						directTargetEvalAllTermsDirect &= !isDirectIsTerm && !isInheritedTerm;
 						hasEntityFilterTerms |= query_term_uses_entity_filter(*w, term);
 					}
