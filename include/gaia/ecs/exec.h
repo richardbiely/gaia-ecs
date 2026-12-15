@@ -250,9 +250,7 @@ namespace gaia {
 			explicit ExecPool(World& world, uint32_t workerCnt = 0);
 
 			//! Destroys the pool and all allocated worker arenas (including overflow slots).
-			~ExecPool() {
-				free_workers();
-			}
+			~ExecPool();
 
 			ExecPool(const ExecPool&) = delete;
 			ExecPool& operator=(const ExecPool&) = delete;
@@ -300,6 +298,11 @@ namespace gaia {
 			//! \warning Coordinator-only. Call only after all worker threads using this pool have joined
 			//!          and \a world is unlocked.
 			void drain_to_world(World& world);
+
+			//! Replays and recycles deferred command slices stored on \a world without requiring a pool.
+			//! \param world World receiving the committed command slices.
+			//! \param pRecyclePool Optional pool whose empty worker slots may reuse detached command buffers.
+			static void drain_pending_cmd_slices(World& world, ExecPool* pRecyclePool);
 		};
 
 		//! RAII binding of a WorkerExecCtx to the calling thread.
@@ -360,6 +363,15 @@ namespace gaia {
 				workerCnt = schedWorkers != 0 ? schedWorkers : mt::ThreadPool::get().total_workers();
 			}
 			alloc_workers(workerCnt);
+		}
+
+		inline ExecPool::~ExecPool() {
+			if (m_pWorld != nullptr) {
+				const auto idx = core::get_index(m_pWorld->m_pendingExecPools, this);
+				if (idx != BadIndex)
+					core::swap_erase(m_pWorld->m_pendingExecPools, idx);
+			}
+			free_workers();
 		}
 
 		inline void ExecPool::resize(uint32_t workerCnt) {
@@ -518,6 +530,43 @@ namespace gaia {
 			}
 		}
 
+		inline void ExecPool::drain_pending_cmd_slices(World& world, ExecPool* pRecyclePool) {
+			if (world.locked() || world.m_pendingCmdSlices.empty())
+				return;
+
+			auto localCmdSlices = GAIA_MOV(world.m_pendingCmdSlices);
+			auto localCmdBufs = GAIA_MOV(world.m_pendingCmdBufs);
+			world.m_pendingCmdSlices.clear();
+			world.m_pendingCmdBufs.clear();
+
+			if (localCmdSlices.size() > 1) {
+				core::sort(
+						localCmdSlices.begin(), localCmdSlices.end(),
+						[](const World::PendingCmdSlice& a, const World::PendingCmdSlice& b) {
+							if (a.sortKey != b.sortKey)
+								return a.sortKey < b.sortKey;
+							return a.seq < b.seq;
+						});
+			}
+			for (const auto& item: localCmdSlices)
+				cmd_buffer_commit_slice(*item.pCmdBuf, item.slice);
+
+			uint32_t workerSlot = 0;
+			for (auto* pBuf: localCmdBufs) {
+				cmd_buffer_clear(*pBuf);
+				if (pRecyclePool != nullptr) {
+					while (workerSlot < pRecyclePool->m_workerCnt && pRecyclePool->m_pWorkers[workerSlot].m_pCmdBuf != nullptr)
+						++workerSlot;
+					if (workerSlot < pRecyclePool->m_workerCnt) {
+						pRecyclePool->m_pWorkers[workerSlot].m_pCmdBuf = pBuf;
+						++workerSlot;
+						continue;
+					}
+				}
+				cmd_buffer_destroy(*pBuf);
+			}
+		}
+
 		//! \cond INTERNAL
 		namespace detail {
 			inline void exec_pool_destroy(ExecPool*& pPool) {
@@ -621,11 +670,21 @@ namespace gaia {
 			inline void exec_drain_world_pending(World& world) {
 				if (world.locked())
 					return;
-				if (!world.m_pendingExecDrain && world.m_pendingCmdSlices.empty())
+				if (!world.m_pendingExecDrain && world.m_pendingCmdSlices.empty() && world.m_pendingExecPools.empty())
 					return;
 				world.m_pendingExecDrain = false;
 				if (world.m_pDefaultExecPool != nullptr)
 					world.m_pDefaultExecPool->drain_to_world(world);
+				while (!world.locked() && !world.m_pendingExecPools.empty()) {
+					auto* pPool = world.m_pendingExecPools.back();
+					world.m_pendingExecPools.pop_back();
+					if (pPool != nullptr)
+						pPool->drain_to_world(world);
+				}
+				if (world.locked() && !world.m_pendingExecPools.empty())
+					world.m_pendingExecDrain = true;
+				if (!world.locked() && !world.m_pendingCmdSlices.empty())
+					ExecPool::drain_pending_cmd_slices(world, world.m_pDefaultExecPool);
 			}
 
 			inline void exec_job_end(World& world, const ExecJobTicket& ticket) {
@@ -742,6 +801,7 @@ namespace gaia {
 		inline ExecScope::ExecScope(World& world, ExecScopeDesc desc): m_pWorld(&world) {
 			GAIA_ASSERT(world.m_execScope == nullptr && "Nested ExecScope on one World is not supported");
 			m_pPool = desc.pPool != nullptr ? desc.pPool : &detail::world_default_exec_pool(world);
+			GAIA_ASSERT(&m_pPool->world() == &world && "ExecPool must belong to the same World as ExecScope");
 			if (desc.syncQueries)
 				world.sync_queries();
 			update_version(world.m_worldVersion);
@@ -778,8 +838,11 @@ namespace gaia {
 
 			if (world.locked()) {
 				// An outer structural lock or unscoped job is still active; defer drain until unlocked.
-				if (m_pPool == world.m_pDefaultExecPool)
+				if (m_pPool != nullptr) {
+					if (m_pPool != world.m_pDefaultExecPool && !core::has(world.m_pendingExecPools, m_pPool))
+						world.m_pendingExecPools.push_back(m_pPool);
 					world.m_pendingExecDrain = true;
+				}
 				return true;
 			}
 
@@ -788,6 +851,8 @@ namespace gaia {
 				m_pPool->drain_to_world(world);
 			if (world.m_pDefaultExecPool != nullptr && m_pPool != world.m_pDefaultExecPool)
 				world.m_pDefaultExecPool->drain_to_world(world);
+			if (!world.m_pendingExecPools.empty() && !world.locked())
+				detail::exec_drain_world_pending(world);
 			commit_cmd_buffer_st(world);
 			commit_cmd_buffer_mt(world);
 			return true;

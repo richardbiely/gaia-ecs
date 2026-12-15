@@ -958,6 +958,8 @@ namespace gaia {
 			bool m_frozen = false;
 			//! True when completed deferred effects are waiting for an enclosing lock to release.
 			bool m_pendingExecDrain = false;
+			//! Non-default ExecPools waiting to drain once an enclosing lock releases.
+			cnt::darray_ext<ExecPool*, 4> m_pendingExecPools;
 			//! Command slices & detached buffers deferred across a nested observer lock.
 			cnt::darray<PendingCmdSlice> m_pendingCmdSlices;
 			cnt::darray<CommandBufferST*> m_pendingCmdBufs;
