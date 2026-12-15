@@ -5793,6 +5793,9 @@ namespace gaia {
 				template <typename Func>
 				void each_direct_entities_iter(
 						QueryInfo& queryInfo, std::span<const Entity> entities, Constraints constraints, Func func) {
+					if (entities.empty())
+						return;
+
 					auto& world = *queryInfo.world();
 					auto& walkData = ensure_each_walk_data();
 					Iter it;
@@ -7325,8 +7328,14 @@ namespace gaia {
 					auto& entities = walkData.scratchEntities;
 					entities.clear();
 					arr(entities, constraints);
-					if (entities.empty())
+					if (entities.empty()) {
+						walkData.cachedInput.clear();
+						walkData.cachedOutput.clear();
+						walkData.cachedRuns.clear();
+						walkData.cachedChunks.clear();
+						walkData.cacheValid = false;
 						return {};
+					}
 
 					if (needsTraversalBarrierState) {
 						uint32_t writeIdx = 0;
@@ -7338,10 +7347,17 @@ namespace gaia {
 							entities[writeIdx++] = entity;
 						}
 						entities.resize(writeIdx);
-						if (entities.empty())
+						if (entities.empty()) {
+							walkData.cachedInput.clear();
+							walkData.cachedOutput.clear();
+							walkData.cachedRuns.clear();
+							walkData.cachedChunks.clear();
+							walkData.cacheValid = false;
 							return {};
+						}
 					}
 
+					auto& ordered = walkData.cachedOutput;
 					if (walkData.cacheValid && walkData.cachedRelation == relation && walkData.cachedOrder == order &&
 							walkData.cachedConstraints == constraints && walkData.cachedRelationVersion == relationVersion &&
 							(!needsTraversalBarrierState || walkData.cachedEntityVersion == worldVersion) &&
@@ -7354,12 +7370,10 @@ namespace gaia {
 							}
 						}
 
-						if (sameInput) {
-							return std::span<const Entity>(walkData.cachedOutput.data(), walkData.cachedOutput.size());
-						}
+						if (sameInput)
+							goto rebuild_walk_runs;
 					}
 
-					auto& ordered = walkData.cachedOutput;
 					walkData.cachedInput = entities;
 					ordered.clear();
 					if (!::gaia::ecs::valid(world, relation)) {
@@ -7483,6 +7497,7 @@ namespace gaia {
 						}
 					}
 
+				rebuild_walk_runs:
 					walkData.cachedRelation = relation;
 					walkData.cachedOrder = order;
 					walkData.cachedConstraints = constraints;

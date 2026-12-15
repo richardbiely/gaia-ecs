@@ -340,6 +340,9 @@ namespace gaia {
 					QueryInfo& queryInfo, std::span<const Entity> entities, Constraints constraints, void* pFunc,
 					const TypedQueryExecState& state,
 					void (*runChunk)(QueryImpl&, const QueryInfo&, Iter&, void*, const TypedQueryExecState&)) {
+				if (entities.empty())
+					return;
+
 				auto& world = *queryInfo.world();
 				auto& walkData = ensure_each_walk_data();
 				Iter it;

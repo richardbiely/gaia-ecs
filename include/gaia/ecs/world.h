@@ -12901,6 +12901,7 @@ namespace gaia {
 				CompDtorScope dtorScope(*this);
 #endif
 				archetype.del(&chunk);
+				update_version(m_worldVersion);
 				try_enqueue_archetype_for_deletion(archetype);
 			}
 

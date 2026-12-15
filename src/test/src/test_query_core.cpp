@@ -7754,3 +7754,194 @@ TEST_CASE("Query - Is matching traverses target entity on pairless and pair-bear
 		run_case(false);
 	}
 }
+
+TEST_CASE("Query - each_walk clears cached runs when empty and survives empty chunk deletion") {
+	auto run_case = [](bool useCached) {
+		// 1. Transition non-empty -> empty via deletion, immediately and after del_empty_chunks() frees chunks.
+		{
+			TestWorld twld;
+
+			const auto root = wld.add();
+			const auto child = wld.add();
+			wld.add<Position>(root, {1.0f, 2.0f, 3.0f});
+			wld.add<Position>(child, {4.0f, 5.0f, 6.0f});
+			wld.child(child, root);
+
+			auto qIter = useCached ? wld.query().all<Position>() : wld.uquery().all<Position>();
+			auto qTyped = useCached ? wld.query().all<Position>() : wld.uquery().all<Position>();
+			auto qAfterGc = useCached ? wld.query().all<Position>() : wld.uquery().all<Position>();
+
+			auto count_iter = [](auto& q) {
+				uint32_t total = 0;
+				q.each_walk(
+						[&](ecs::Iter& it) {
+							const auto pos = it.view<Position>();
+							GAIA_EACH(it) {
+								(void)pos[i];
+								++total;
+							}
+						},
+						ecs::ChildOf);
+				return total;
+			};
+
+			auto count_typed = [](auto& q) {
+				uint32_t total = 0;
+				q.each_walk(
+						[&](const Position& p) {
+							(void)p;
+							++total;
+						},
+						ecs::ChildOf);
+				return total;
+			};
+
+			CHECK(count_iter(qIter) == 2);
+			CHECK(count_typed(qTyped) == 2);
+			CHECK(count_typed(qAfterGc) == 2);
+
+			// Delete all matching entities.
+			wld.del(child);
+			wld.del(root);
+			wld.update();
+
+			// Immediately empty: cachedRuns must be cleared and not replayed.
+			CHECK(count_iter(qIter) == 0);
+			CHECK(count_typed(qTyped) == 0);
+
+			// Pump world updates past chunk lifespan so del_empty_chunks() frees the emptied chunks.
+			const auto versionBeforeChunkGc = ecs::world_version(wld);
+			GAIA_FOR(ecs::ChunkHeader::MAX_CHUNK_LIFESPAN + 2) {
+				wld.update();
+			}
+			CHECK(ecs::world_version(wld) != versionBeforeChunkGc);
+
+			// Must safely return 0 even on a query whose cachedRuns still pointed at the freed chunk.
+			CHECK(count_iter(qIter) == 0);
+			CHECK(count_typed(qTyped) == 0);
+			CHECK(count_typed(qAfterGc) == 0);
+
+			// Re-populate and verify walk caches recover cleanly.
+			const auto fresh = wld.add();
+			wld.add<Position>(fresh, {7.0f, 8.0f, 9.0f});
+			CHECK(count_iter(qIter) == 1);
+			CHECK(count_typed(qTyped) == 1);
+			CHECK(count_typed(qAfterGc) == 1);
+		}
+
+		// 2. Transition non-empty -> empty via disabled ancestor barrier.
+		{
+			TestWorld twld;
+
+			const auto root = wld.add();
+			const auto child = wld.add();
+			wld.add<Position>(child, {10.0f, 20.0f, 30.0f});
+			wld.child(child, root);
+
+			auto qIter = useCached ? wld.query().all<Position>() : wld.uquery().all<Position>();
+			auto qTyped = useCached ? wld.query().all<Position>() : wld.uquery().all<Position>();
+
+			auto run_iter = [&](auto& q) {
+				uint32_t cnt = 0;
+				q.each_walk(
+						[&](ecs::Iter& it) {
+							cnt += it.size();
+						},
+						ecs::ChildOf);
+				return cnt;
+			};
+
+			auto run_typed = [&](auto& q) {
+				uint32_t cnt = 0;
+				q.each_walk(
+						[&](const Position& p) {
+							(void)p;
+							++cnt;
+						},
+						ecs::ChildOf);
+				return cnt;
+			};
+
+			CHECK(run_iter(qIter) == 1);
+			CHECK(run_typed(qTyped) == 1);
+
+			wld.enable(root, false);
+			CHECK(run_iter(qIter) == 0);
+			CHECK(run_typed(qTyped) == 0);
+
+			wld.enable(root, true);
+			CHECK(run_iter(qIter) == 1);
+			CHECK(run_typed(qTyped) == 1);
+		}
+
+		// 3. Same matching entities after archetype migration + old chunk freed (AcceptAll sameInput path).
+		{
+			TestWorld twld;
+
+			const auto e = wld.add();
+			wld.add<Position>(e, {3.0f, 4.0f, 5.0f});
+
+			auto q = useCached ? wld.query().all<Position>() : wld.uquery().all<Position>();
+			auto sum_x = [&]() {
+				float sum = 0.0f;
+				q.each_walk(
+						[&](const Position& p) {
+							sum += p.x;
+						},
+						ecs::ChildOf, ecs::TravOrder::Down, ecs::Constraints::AcceptAll);
+				return sum;
+			};
+
+			CHECK(sum_x() == doctest::Approx(3.0f));
+
+			// Move e to a new archetype and free the old Position-only chunk.
+			wld.add<Scale>(e, {1.0f, 1.0f, 1.0f});
+			GAIA_FOR(ecs::ChunkHeader::MAX_CHUNK_LIFESPAN + 2) {
+				wld.update();
+			}
+
+			CHECK(sum_x() == doctest::Approx(3.0f));
+		}
+
+		// 4. Direct chunk cache and direct seed runs stay valid across empty chunk deletion.
+		{
+			TestWorld twld;
+
+			const auto base = wld.add();
+			const auto derived = wld.add();
+			wld.add<Position>(derived, {9.0f, 1.0f, 2.0f});
+			wld.as(derived, base);
+
+			auto qDirect = useCached ? wld.query().all<Position>() : wld.uquery().all<Position>();
+			auto qSeed = useCached ? wld.query().all<Position>().is(base) : wld.uquery().all<Position>().is(base);
+
+			auto count_pos = [](auto& q) {
+				uint32_t cnt = 0;
+				q.each([&](const Position& p) {
+					(void)p;
+					++cnt;
+				});
+				return cnt;
+			};
+
+			CHECK(count_pos(qDirect) == 1);
+			CHECK(count_pos(qSeed) == 1);
+
+			wld.del(derived);
+			wld.update();
+			GAIA_FOR(ecs::ChunkHeader::MAX_CHUNK_LIFESPAN + 2) {
+				wld.update();
+			}
+
+			CHECK(count_pos(qDirect) == 0);
+			CHECK(count_pos(qSeed) == 0);
+		}
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}
