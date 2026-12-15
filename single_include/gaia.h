@@ -9118,7 +9118,7 @@ namespace gaia {
 				};
 				// LogLevel is a bitmask. Calculate what bit is and use it as an index.
 				const auto lvl = (uint32_t)level;
-				const auto idx = GAIA_CLZ(lvl);
+				const auto idx = lvl == 0 ? 1U : core::get_min((uint32_t)GAIA_CLZ(lvl), 3U);
 				fprintf(out, "%s%s\033[0m\n", colors[idx], msg);
 			}
 			inline LogLineFunc g_log_line_func = log_line;
@@ -9127,8 +9127,8 @@ namespace gaia {
 
 			struct LogBuffer {
 				struct LogRecord {
-					uint32_t offset : 29;
-					uint32_t level : 3; // 3 bits for LogLevel mask
+					uint32_t offset : 28;
+					uint32_t level : 4; // 4 bits for LogLevel mask (Debug=1..Error=8)
 				};
 
 				char m_buffer[LOG_BUFFER_SIZE];
