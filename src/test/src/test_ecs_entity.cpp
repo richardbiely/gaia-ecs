@@ -659,6 +659,101 @@ TEST_CASE("EntityBuilder Requires and CantCombine interaction") {
 #endif
 }
 
+struct PolicySparseFragVal {
+	GAIA_STORAGE(Sparse);
+	int value = 0;
+};
+
+struct PolicySparseDfVal {
+	GAIA_STORAGE(DontFragment);
+	int value = 0;
+};
+
+TEST_CASE("Sparse and DontFragment component add policies and change tracking") {
+	SUBCASE("DontFragment data add enforces Requires and publishes change tracking") {
+		TestWorld twld;
+		const auto dfComp = wld.add<PolicySparseDfVal>().entity;
+		const auto reqTag = wld.add();
+		wld.add(dfComp, ecs::Pair(ecs::Requires, reqTag));
+
+		const auto e = wld.add();
+		auto qChanged = wld.query().all<PolicySparseDfVal>().changed<PolicySparseDfVal>();
+		CHECK(qChanged.count() == 0);
+
+		wld.add<PolicySparseDfVal>(e, {77});
+		CHECK(wld.has<PolicySparseDfVal>(e));
+		CHECK(wld.get<PolicySparseDfVal>(e).value == 77);
+		CHECK(wld.has(e, reqTag));
+		CHECK(qChanged.count() == 1);
+	}
+
+#if GAIA_OBSERVERS_ENABLED
+	SUBCASE("DontFragment data add triggers monitor observer because diff prepares before payload insert") {
+		TestWorld twld;
+		uint32_t enterCount = 0;
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<PolicySparseDfVal>()
+				.all<Position>()
+				.on_each([&](ecs::Iter& it) {
+					enterCount += it.size();
+				})
+				.entity();
+
+		const auto e = wld.add();
+		wld.add<Position>(e, {1, 2, 3});
+		wld.add<PolicySparseDfVal>(e, {12});
+		CHECK(enterCount == 1);
+	}
+#endif
+
+#if !GAIA_ASSERT_ENABLED
+	SUBCASE("CantCombine rejection leaves no orphaned fragmenting or DontFragment sparse payload") {
+		TestWorld twld;
+		const auto fragComp = wld.add<PolicySparseFragVal>().entity;
+		const auto dfComp = wld.add<PolicySparseDfVal>().entity;
+		const auto blocker = wld.add();
+		wld.add(fragComp, ecs::Pair(ecs::CantCombine, blocker));
+		wld.add(dfComp, ecs::Pair(ecs::CantCombine, blocker));
+
+		uint32_t addEvents = 0;
+#if GAIA_OBSERVERS_ENABLED
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<PolicySparseFragVal>()
+				.on_each([&](ecs::Iter& it) {
+					addEvents += it.size();
+				})
+				.entity();
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<PolicySparseDfVal>()
+				.on_each([&](ecs::Iter& it) {
+					addEvents += it.size();
+				})
+				.entity();
+#endif
+
+		const auto e = wld.add();
+		wld.add(e, blocker);
+
+		wld.add<PolicySparseFragVal>(e, {11});
+		CHECK_FALSE(wld.has<PolicySparseFragVal>(e));
+		CHECK_FALSE(wld.has_direct(e, fragComp));
+
+		wld.add<PolicySparseDfVal>(e, {22});
+		CHECK_FALSE(wld.has<PolicySparseDfVal>(e));
+		CHECK_FALSE(wld.has_direct(e, dfComp));
+
+		const PolicySparseFragVal rawVal{33};
+		CHECK_FALSE(wld.add_raw(e, fragComp, &rawVal, (uint32_t)sizeof(rawVal)));
+		CHECK_FALSE(wld.has<PolicySparseFragVal>(e));
+
+		CHECK(addEvents == 0);
+	}
+#endif
+}
+
 TEST_CASE("Entity copy") {
 	TestWorld twld;
 

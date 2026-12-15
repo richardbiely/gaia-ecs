@@ -1936,9 +1936,10 @@ namespace gaia {
 
 				if (!has_direct(in.entity, in.component)) {
 					if (gaia::ecs::component_uses_sparse_storage(in.item.comp)) {
-						auto& store = sparse_component_store_erased_mut(in.component, in.item);
-						(void)store.func_add(store.pStore, in.entity);
-						finish_sparse_component_add_inter(in.entity, in.component, sparse_storage_mode(in.component));
+						(void)add_sparse_component_inter(in.entity, in.component, sparse_storage_mode(in.component), [&]() {
+							auto& store = sparse_component_store_erased_mut(in.component, in.item);
+							(void)store.func_add(store.pStore, in.entity);
+						});
 					} else if (in.component.pair())
 						add(in.entity, Pair(pair_rel(*this, in.component), pair_tgt(*this, in.component)));
 					else

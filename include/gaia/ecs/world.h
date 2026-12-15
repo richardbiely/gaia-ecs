@@ -634,12 +634,16 @@ namespace gaia {
 			//! chunk-granular entity-order signal used by non-fragmenting sparse payload writes.
 			//! \param entity Entity whose membership changed.
 			//! \param term Non-fragmenting component entity.
-			void mark_non_fragmenting_membership_changed(Entity entity, Entity term) {
+			void mark_non_fragmenting_membership_changed(Entity entity, [[maybe_unused]] Entity term) {
 				if (tearing_down())
 					return;
 
 				::gaia::ecs::update_version(m_worldVersion);
-				mark_sparse_component_write(entity, term);
+				// Non-fragmenting components never have an archetype column, so publish directly to
+				// the chunk entity-order version without scanning ec.pChunk->ids_view().
+				const auto& ec = fetch(entity);
+				GAIA_ASSERT(core::get_index(ec.pChunk->ids_view(), term) == BadIndex);
+				ec.pChunk->update_entity_order_version();
 			}
 
 			//! Finishes a deferred raw write on \a term attached to \a entity.
@@ -1848,14 +1852,63 @@ namespace gaia {
 				return m_sparseComponentsByComp.emplace(key, make_sparse_component_store_erased(pStore)).first->second;
 			}
 
-			//! Finishes adding a sparse component after its payload has been created.
-			//! Fragmenting components also add the id directly to the entity archetype.
+			//! Validates policy rules, initializes a sparse component payload, and finishes membership and notifications.
+			//! \tparam InitPayloadFunc Callable invoked once validation succeeds to insert and initialize the sparse payload.
 			//! \param entity Entity receiving the component.
-			//! \param object Component entity being added.
+			//! \param object Component entity or exact pair id being added.
 			//! \param mode Sparse storage mode for the component.
-			void finish_sparse_component_add_inter(Entity entity, Entity object, SparseStorageMode mode) {
+			//! \param initPayload Callable inserting and initializing the sparse payload.
+			//! \return True when the component was added. False when rejected by policy checks.
+			template <typename InitPayloadFunc>
+			bool add_sparse_component_inter(
+					Entity entity, Entity object, SparseStorageMode mode, InitPayloadFunc&& initPayload) {
 				GAIA_ASSERT(mode != SparseStorageMode::None);
 
+				if (!object.pair() && mode == SparseStorageMode::NonFragmenting) {
+					if GAIA_UNLIKELY (m_hasCantCombinePolicy || m_hasRequiresPolicy) {
+						GAIA_ASSERT(!locked());
+						EntityBuilder eb(*this, entity);
+						if (!eb.handle_add_entity(object, EntityBuilder::RelationMutationPath::Fragmenting))
+							return false;
+
+#if GAIA_OBSERVERS_ENABLED
+						const bool hasDiffAdd = m_observers.has_diff_on_add_observers();
+						auto ctx = hasDiffAdd ? m_observers.prepare_diff(
+																				*this, ObserverEvent::OnAdd, EntitySpan{&object, 1}, EntitySpan{&entity, 1})
+																	: ObserverRegistry::DiffDispatchCtx{};
+#endif
+						initPayload();
+						eb.try_set_flags(object, true);
+						eb.handle_DependsOn(object, true);
+						eb.commit();
+						mark_non_fragmenting_membership_changed(entity, object);
+						notify_add_single(entity, object);
+#if GAIA_OBSERVERS_ENABLED
+						if (hasDiffAdd)
+							m_observers.finish_diff(*this, GAIA_MOV(ctx));
+#endif
+						return true;
+					}
+
+#if GAIA_OBSERVERS_ENABLED
+					const bool hasDiffAdd = m_observers.has_diff_on_add_observers();
+					auto ctx = hasDiffAdd ? m_observers.prepare_diff(
+																			*this, ObserverEvent::OnAdd, EntitySpan{&object, 1}, EntitySpan{&entity, 1})
+																: ObserverRegistry::DiffDispatchCtx{};
+#endif
+					initPayload();
+					if GAIA_UNLIKELY (object == entity)
+						EntityBuilder::set_flag(fetch(entity).flags, EntityContainerFlags::IsSingleton, true);
+					mark_non_fragmenting_membership_changed(entity, object);
+					notify_add_single(entity, object);
+#if GAIA_OBSERVERS_ENABLED
+					if (hasDiffAdd)
+						m_observers.finish_diff(*this, GAIA_MOV(ctx));
+#endif
+					return true;
+				}
+
+				GAIA_ASSERT(!locked());
 #if GAIA_OBSERVERS_ENABLED
 				const bool hasDiffAdd = m_observers.has_diff_on_add_observers();
 				auto ctx =
@@ -1863,18 +1916,17 @@ namespace gaia {
 								? m_observers.prepare_diff(*this, ObserverEvent::OnAdd, EntitySpan{&object, 1}, EntitySpan{&entity, 1})
 								: ObserverRegistry::DiffDispatchCtx{};
 #endif
-				if (object.pair() || mode == SparseStorageMode::Fragmenting) {
-					GAIA_ASSERT(!locked());
-					EntityBuilder eb(*this, entity);
-					eb.add_inter_init(object, false);
-					eb.commit();
-				}
-
+				EntityBuilder eb(*this, entity);
+				if (!eb.add_inter_init(object, false))
+					return false;
+				initPayload();
+				eb.commit();
 				notify_add_single(entity, object);
 #if GAIA_OBSERVERS_ENABLED
 				if (hasDiffAdd)
 					m_observers.finish_diff(*this, GAIA_MOV(ctx));
 #endif
+				return true;
 			}
 
 			//! Removes all sparse component instances owned by \a entity.
@@ -4078,26 +4130,28 @@ namespace gaia {
 				//! Attaches an id during initialization without dispatching normal add notifications.
 				//! \param entity Id to attach.
 				//! \param addSparsePayload Whether sparse pair payload storage still needs initialization.
-				void add_inter_init(Entity entity, bool addSparsePayload = true) {
+				//! \return True when policy checks passed and the id was queued. False when rejected.
+				bool add_inter_init(Entity entity, bool addSparsePayload = true) {
 					GAIA_ASSERT(!is_wildcard(entity));
 					const bool isPair = entity.pair();
 					const auto relationPath = isPair ? relation_mutation_path_add(entity) : RelationMutationPath::Fragmenting;
 
 					if (isPair && !prepare_pair_add(entity, relationPath))
-						return;
+						return false;
 
 					if (!handle_add_entity(entity, relationPath))
-						return;
+						return false;
 
 					if (isPair) {
 						if (relationPath == RelationMutationPath::NonFragmentingExclusive)
 							handle_add_nonfragmenting_relation<true>(entity, addSparsePayload, true);
 						else
 							handle_add_archetype_relation<true>(entity, addSparsePayload);
-						return;
+						return true;
 					}
 
 					handle_add<true>(entity);
+					return true;
 				}
 
 				//! Returns whether an id configures component storage or archetype fragmentation.
@@ -5074,8 +5128,9 @@ namespace gaia {
 				if constexpr (uses_ct_sparse_storage<FT>()) {
 					SparseStorageMode mode;
 					const auto object = register_sparse_component_id<FT>(mode);
-					(void)sparse_component_store_mut<FT>(object).add(entity);
-					finish_sparse_component_add_inter(entity, object, mode);
+					(void)add_sparse_component_inter(entity, object, mode, [&]() {
+						(void)sparse_component_store_mut<FT>(object).add(entity);
+					});
 				} else {
 					EntityBuilder(*this, entity).add<T>();
 				}
@@ -5107,9 +5162,10 @@ namespace gaia {
 					if (can_use_sparse_component_storage<FT>(object)) {
 						const auto mode = sparse_storage_mode(object);
 						if (mode != SparseStorageMode::None) {
-							auto& data = sparse_component_add_value<FT>(object, entity);
-							data = GAIA_FWD(value);
-							finish_sparse_component_add_inter(entity, object, mode);
+							(void)add_sparse_component_inter(entity, object, mode, [&]() {
+								auto& data = sparse_component_add_value<FT>(object, entity);
+								data = GAIA_FWD(value);
+							});
 							return;
 						}
 					}
@@ -5168,9 +5224,10 @@ namespace gaia {
 				if constexpr (uses_ct_sparse_storage<FT>()) {
 					SparseStorageMode mode;
 					const auto object = register_sparse_component_id<FT>(mode);
-					auto& data = sparse_component_store_mut<FT>(object).add(entity);
-					data = GAIA_FWD(value);
-					finish_sparse_component_add_inter(entity, object, mode);
+					(void)add_sparse_component_inter(entity, object, mode, [&]() {
+						auto& data = sparse_component_store_mut<FT>(object).add(entity);
+						data = GAIA_FWD(value);
+					});
 				} else {
 					EntityBuilder builder(*this, entity);
 					auto object = builder.register_component<T>();
@@ -8366,12 +8423,12 @@ namespace gaia {
 					if (mode == SparseStorageMode::None)
 						return false;
 
-					auto& store = sparse_component_store_erased_mut(component, *pItem);
-					auto* pPayload = store.func_add(store.pStore, entity);
-					if (size != 0)
-						memcpy(pPayload, data, size);
-					finish_sparse_component_add_inter(entity, component, mode);
-					return true;
+					return add_sparse_component_inter(entity, component, mode, [&]() {
+						auto& store = sparse_component_store_erased_mut(component, *pItem);
+						auto* pPayload = store.func_add(store.pStore, entity);
+						if (size != 0)
+							memcpy(pPayload, data, size);
+					});
 				}
 
 				EntityBuilder eb(*this, entity);

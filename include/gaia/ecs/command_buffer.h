@@ -578,9 +578,10 @@ namespace gaia {
 					if (pItem != nullptr && pItem->comp.storage_type() == DataStorageType::Sparse) {
 						const auto mode = m_world.sparse_storage_mode(object);
 						GAIA_ASSERT(mode != World::SparseStorageMode::None);
-						auto& store = m_world.sparse_component_store_erased_mut(object, *pItem);
-						(void)store.func_add(store.pStore, target);
-						m_world.finish_sparse_component_add_inter(target, object, mode);
+						(void)m_world.add_sparse_component_inter(target, object, mode, [&]() {
+							auto& store = m_world.sparse_component_store_erased_mut(object, *pItem);
+							(void)store.func_add(store.pStore, target);
+						});
 						return;
 					}
 
@@ -683,13 +684,14 @@ namespace gaia {
 					if (gaia::ecs::component_uses_sparse_storage(item.comp)) {
 						const auto mode = m_world.sparse_storage_mode(object);
 						GAIA_ASSERT(mode != World::SparseStorageMode::None);
-						auto& store = m_world.sparse_component_store_erased_mut(object, item);
-						auto* pPayload = store.func_add(store.pStore, target);
+						(void)m_world.add_sparse_component_inter(target, object, mode, [&]() {
+							auto& store = m_world.sparse_component_store_erased_mut(object, item);
+							auto* pPayload = store.func_add(store.pStore, target);
 
-						auto serializer = ser::make_serializer(m_data);
-						serializer.seek(dataPos);
-						item.load(serializer, pPayload, 0, 1, 1);
-						m_world.finish_sparse_component_add_inter(target, object, mode);
+							auto serializer = ser::make_serializer(m_data);
+							serializer.seek(dataPos);
+							item.load(serializer, pPayload, 0, 1, 1);
+						});
 						return;
 					}
 
