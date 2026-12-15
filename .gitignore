@@ -18,3 +18,5 @@ CMakeCache.txt
 CMakeSettings.json
 CMakeFiles
 CMakeUserPresets.json
+AUDIT_REPORT.md
+GAIA_ECS_AUDIT.md
