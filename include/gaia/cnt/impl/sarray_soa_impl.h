@@ -234,7 +234,7 @@ namespace gaia {
 			//! Mutable element pointer type.
 			using pointer = T*;
 			//! Read-only element pointer type.
-			using const_pointer = T*;
+			using const_pointer = const T*;
 			//! Data-layout access policy used by the container.
 			using view_policy = mem::data_view_policy_soa<T::gaia_Data_Layout, T>;
 			//! Type used for iterator differences.
