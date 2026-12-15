@@ -29,7 +29,13 @@ namespace gaia {
 #endif
 
 		public:
-#if !GAIA_USE_MT_STD
+			Event(const Event&) = delete;
+			Event& operator=(const Event&) = delete;
+			Event(Event&&) = delete;
+			Event& operator=(Event&&) = delete;
+#if GAIA_USE_MT_STD
+			Event() = default;
+#else
 			//! Creates an unsignaled event and initializes the underlying pthread objects.
 			Event() {
 				[[maybe_unused]] int ret = pthread_mutex_init(&m_hMutexHandle, nullptr);
