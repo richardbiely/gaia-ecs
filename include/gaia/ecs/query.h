@@ -2777,6 +2777,10 @@ namespace gaia {
 				template <typename... T>
 				static void finish_typed_chunk_writes(World& world, Chunk* pChunk, uint16_t from, uint16_t to);
 
+				static void finish_typed_iter_writes_range(
+						Iter& it, const TypedQueryExecState& state, SparseChunkWriteRange range,
+						const bool* pWriteFlagsOverride = nullptr);
+
 				static void finish_typed_iter_writes_runtime(
 						Iter& it, const TypedQueryExecState& state, const bool* pWriteFlagsOverride = nullptr);
 				//! \endcond

@@ -3241,3 +3241,88 @@ TEST_CASE("Query - changed() tracks bound sparse typed each, arr consumption, de
 		run_case(false);
 	}
 }
+
+TEST_CASE("Query - typed mapped each with entity-filter terms only finalizes writes for matching rows") {
+	auto make_query = [](TestWorld& twld, bool cached) {
+		return cached ? twld.m_w.query() : twld.m_w.uquery();
+	};
+
+	auto run_case = [&](bool cached) {
+		TestWorld twld;
+
+		const auto eMatch = wld.add();
+		wld.add<Position>(eMatch, {1.0f, 0.0f, 0.0f});
+		wld.add<DfInheritTag>(eMatch);
+
+		const auto eSkip = wld.add();
+		wld.add<Position>(eSkip, {2.0f, 0.0f, 0.0f});
+
+		const auto cfg = wld.add();
+		wld.add<ViewSrcConfig>(cfg, {10});
+		const auto srcCfgOpt = ecs::QueryTermOptions{}.src(cfg);
+
+		cnt::darray<ecs::Entity> posSetEntities;
+		wld.observer().event(ecs::ObserverEvent::OnSet).all<Position>().on_each([&](ecs::Iter& it) {
+			const auto entities = it.view<ecs::Entity>();
+			GAIA_FOR(it.size()) {
+				posSetEntities.push_back(entities[i]);
+			}
+		});
+
+		uint32_t cfgSets = 0;
+		wld.observer().event(ecs::ObserverEvent::OnSet).all<ViewSrcConfig>().on_each([&](ecs::Iter& it) {
+			cfgSets += it.size();
+		});
+
+		// Mapped serial each(): .any<Scale>() forces mapped chunk path; eMatch and eSkip share {Position}.
+		make_query(twld, cached)
+				.all<Position&>()
+				.all<DfInheritTag>()
+				.any<Scale>()
+				.each([](Position& p) {
+					p.x += 10.0f;
+				});
+		CHECK(posSetEntities.size() == 1);
+		CHECK(posSetEntities[0] == eMatch);
+		CHECK(wld.get<Position>(eMatch).x == 11.0f);
+		CHECK(wld.get<Position>(eSkip).x == 2.0f);
+
+		// Mapped parallel each() must also only fire OnSet for eMatch.
+		posSetEntities.clear();
+		make_query(twld, cached)
+				.all<Position&>()
+				.all<DfInheritTag>()
+				.any<Scale>()
+				.each(
+						[](Position& p) {
+							p.x += 5.0f;
+						},
+						ecs::QueryExecType::Parallel);
+		CHECK(posSetEntities.size() == 1);
+		CHECK(posSetEntities[0] == eMatch);
+		CHECK(wld.get<Position>(eMatch).x == 16.0f);
+		CHECK(wld.get<Position>(eSkip).x == 2.0f);
+
+		// When zero rows in a chunk match the entity filter, neither row nor fixed-src OnSet should fire.
+		posSetEntities.clear();
+		wld.del<DfInheritTag>(eMatch);
+		make_query(twld, cached)
+				.all<Position&>()
+				.all<DfInheritTag>()
+				.all<ViewSrcConfig&>(srcCfgOpt)
+				.any<Scale>()
+				.each([](Position& p, ViewSrcConfig& c) {
+					p.x += 1.0f;
+					c.scale += 1;
+				});
+		CHECK(posSetEntities.empty());
+		CHECK(cfgSets == 0);
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}

@@ -85,6 +85,8 @@ namespace gaia {
 			inline void finish_typed_chunk_state(
 					World& world, Chunk* pChunk, uint16_t from, uint16_t to, const TypedQueryExecState& state);
 
+			inline void finish_fixed_src_writes(World& world, const TypedQueryExecState& state, bool* pNonSrcWriteFlags);
+
 			inline void finish_typed_iter_state(QueryImpl& query, Iter& it, const TypedQueryExecState& state);
 
 			inline void noop_row_done(uint32_t) {}
@@ -233,14 +235,50 @@ namespace gaia {
 			inline void run_typed_chunk_mapped_finish(
 					QueryImpl& query, const QueryInfo& queryInfo, Iter& it, Func& func, const TypedQueryExecState& state,
 					core::func_type_list<T...>) {
+				if (!queryInfo.has_entity_filter_terms() || !state.hasWriteArgs) {
+					run_typed_chunk_views(
+							&queryInfo, it, &func, false, noop_row_done,
+							&invoke_typed_query_row_erased<
+									Func, std::tuple<decltype(std::declval<Iter&>().template sview_auto<T>())...>, T...>,
+							&invoke_typed_query_row_erased<
+									Func, std::tuple<decltype(std::declval<Iter&>().template view_auto_any<T>())...>, T...>,
+							core::func_type_list<T...>{});
+					if (state.hasWriteArgs)
+						finish_typed_iter_state(query, it, state);
+					else
+						it.clear_touched_writes();
+					return;
+				}
+
+				bool nonSrcWrites[MAX_ITEMS_IN_QUERY]{};
+				const bool* pRowWriteFlags = nullptr;
+				if (state.hasFixedSrcTerms) {
+					GAIA_FOR(state.argCount) {
+						nonSrcWrites[i] =
+								state.writeFlags[i] && state.argIds[i] != EntityBad && state.srcEntities[i] == EntityBad;
+					}
+					pRowWriteFlags = nonSrcWrites;
+				}
+
+				bool anyMatched = false;
 				run_typed_chunk_views(
-						&queryInfo, it, &func, false, noop_row_done,
+						&queryInfo, it, &func, false,
+						[&](uint32_t row) {
+							anyMatched = true;
+							const auto rowAbs = (uint16_t)(it.row_begin() + row);
+							query.finish_typed_iter_writes_range(it, state, {rowAbs, (uint16_t)(rowAbs + 1)}, pRowWriteFlags);
+						},
 						&invoke_typed_query_row_erased<
 								Func, std::tuple<decltype(std::declval<Iter&>().template sview_auto<T>())...>, T...>,
 						&invoke_typed_query_row_erased<
 								Func, std::tuple<decltype(std::declval<Iter&>().template view_auto_any<T>())...>, T...>,
 						core::func_type_list<T...>{});
-				finish_typed_iter_state(query, it, state);
+
+				if (anyMatched && state.hasFixedSrcTerms) {
+					bool ignored[MAX_ITEMS_IN_QUERY]{};
+					finish_fixed_src_writes(*it.world(), state, ignored);
+				}
+				it.clear_touched_writes();
 			}
 
 			template <typename Func, typename... T>
@@ -665,18 +703,18 @@ namespace gaia {
 				finish_typed_chunk_writes_runtime(world, pChunk, from, to, argIds, writeFlags, argCount, firstWriteArg);
 			}
 
-			inline void QueryImpl::finish_typed_iter_writes_runtime(
-					Iter& it, const TypedQueryExecState& state, const bool* pWriteFlagsOverride) {
+			inline void QueryImpl::finish_typed_iter_writes_range(
+					Iter& it, const TypedQueryExecState& state, SparseChunkWriteRange range, const bool* pWriteFlagsOverride) {
 				if (state.firstWriteArg >= state.argCount)
 					return;
 
 				auto* pChunk = const_cast<Chunk*>(it.chunk());
-				if (pChunk == nullptr || it.row_begin() >= it.row_end())
+				if (pChunk == nullptr || range.from >= range.to)
 					return;
 
 				const bool* pWriteFlags = pWriteFlagsOverride != nullptr ? pWriteFlagsOverride : state.writeFlags;
 				auto& world = *it.world();
-				auto entities = it.entity_rows();
+				const auto entities = pChunk->entity_view();
 				Entity seenTerms[ChunkHeader::MAX_COMPONENTS]{};
 				uint32_t seenCnt = 0;
 				const auto finish_term = [&](Entity term, uint8_t fieldIdx) {
@@ -697,13 +735,12 @@ namespace gaia {
 					}
 
 					if (compIdx != 0xFF && !usesSparseStorage) {
-						pChunk->finish_write(compIdx, it.row_begin(), it.row_end());
+						pChunk->finish_write(compIdx, range.from, range.to);
 						return;
 					}
 
-					GAIA_FOR(entities.size()) {
-						world_finish_write(world, term, entities[i]);
-					}
+					for (uint16_t row = range.from; row < range.to; ++row)
+						world_finish_write(world, term, entities[row]);
 				};
 
 				for (uint32_t i = state.firstWriteArg; i < state.argCount; ++i) {
@@ -720,6 +757,11 @@ namespace gaia {
 
 					finish_term(term, fieldIdx);
 				}
+			}
+
+			inline void QueryImpl::finish_typed_iter_writes_runtime(
+					Iter& it, const TypedQueryExecState& state, const bool* pWriteFlagsOverride) {
+				finish_typed_iter_writes_range(it, state, {it.row_begin(), it.row_end()}, pWriteFlagsOverride);
 			}
 
 			//! Returns a typed direct-chunk view element.
