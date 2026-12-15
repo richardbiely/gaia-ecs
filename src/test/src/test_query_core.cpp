@@ -7490,3 +7490,267 @@ TEST_CASE("Query - NOT queries retain entities whose tags collide in bloom mask"
 		run_case(false);
 	}
 }
+
+TEST_CASE("Query - pair wildcards do not match non-pair components on pair-bearing archetypes") {
+	auto run_case = [](bool useCached) {
+		TestWorld twld;
+
+		const auto posEnt = wld.add<Position>().entity;
+		const auto otherRel = wld.add();
+		const auto otherTgt = wld.add();
+		const auto targetEnt = wld.add();
+		const auto derivedTarget = wld.add();
+		wld.as(derivedTarget, targetEnt);
+
+		// Create a recycled non-pair entity whose generation equals targetEnt.id() to exercise Pair(All, targetEnt).
+		ecs::Entity recycledMatchingGen = wld.add();
+		const auto targetId = targetEnt.id();
+		while (recycledMatchingGen.gen() < targetId) {
+			wld.del(recycledMatchingGen);
+			wld.update();
+			recycledMatchingGen = wld.add();
+		}
+		CHECK(recycledMatchingGen.gen() == targetId);
+		CHECK_FALSE(recycledMatchingGen.pair());
+
+		// Plain Position + unrelated pair: must NOT match Pair(posEnt, All).
+		const auto ePosUnrelatedPair = wld.add();
+		wld.add<Position>(ePosUnrelatedPair);
+		wld.add(ePosUnrelatedPair, ecs::Pair(otherRel, otherTgt));
+
+		// Plain Position + matching Pair(posEnt, otherTgt): MUST match Pair(posEnt, All).
+		const auto ePosMatchingPair = wld.add();
+		wld.add<Position>(ePosMatchingPair);
+		wld.add(ePosMatchingPair, ecs::Pair(posEnt, otherTgt));
+
+		// Recycled non-pair tag with gen() == targetEnt.id() + unrelated pair: must NOT match Pair(All, targetEnt).
+		const auto eRecycledUnrelatedPair = wld.add();
+		wld.add<Position>(eRecycledUnrelatedPair);
+		wld.add(eRecycledUnrelatedPair, recycledMatchingGen);
+		wld.add(eRecycledUnrelatedPair, ecs::Pair(otherRel, otherTgt));
+
+		// Actual Pair(otherRel, targetEnt): MUST match Pair(All, targetEnt).
+		const auto eMatchingTargetPair = wld.add();
+		wld.add<Position>(eMatchingTargetPair);
+		wld.add(eMatchingTargetPair, ecs::Pair(otherRel, targetEnt));
+
+		// Plain Position with no pairs.
+		const auto ePosOnly = wld.add();
+		wld.add<Position>(ePosOnly);
+
+		auto collect_seen = [&](auto& q) {
+			cnt::darr<ecs::Entity> seen;
+			q.each([&](ecs::Entity e) {
+				seen.push_back(e);
+			});
+			return seen;
+		};
+
+		// Wildcard mode (cmp_ids_pairs): no(Pair(posEnt, All)) must keep ePosUnrelatedPair.
+		{
+			auto q = useCached ? wld.query() : wld.uquery();
+			q.all<Position>().no(ecs::Pair(posEnt, ecs::All));
+			const auto seen = collect_seen(q);
+			CHECK(core::has(seen, ePosUnrelatedPair));
+			CHECK(core::has(seen, eRecycledUnrelatedPair));
+			CHECK(core::has(seen, eMatchingTargetPair));
+			CHECK(core::has(seen, ePosOnly));
+			CHECK_FALSE(core::has(seen, ePosMatchingPair));
+			CHECK(q.count() == seen.size());
+		}
+
+		// Wildcard mode (cmp_ids_pairs): all(Pair(posEnt, All)) must match only ePosMatchingPair.
+		{
+			auto q = useCached ? wld.query() : wld.uquery();
+			q.all<Position>().all(ecs::Pair(posEnt, ecs::All));
+			const auto seen = collect_seen(q);
+			CHECK(seen.size() == 1);
+			if (seen.size() == 1)
+				CHECK(seen[0] == ePosMatchingPair);
+		}
+
+		// Wildcard/Complex mode (cmp_ids_is_pairs, since targetEnt is an Is base):
+		// Pair(All, targetEnt) must NOT match recycledMatchingGen on eRecycledUnrelatedPair.
+		{
+			auto qAllTgt = useCached ? wld.query() : wld.uquery();
+			qAllTgt.all<Position>().all(ecs::Pair(ecs::All, targetEnt));
+			const auto seen = collect_seen(qAllTgt);
+			CHECK(seen.size() == 1);
+			if (seen.size() == 1)
+				CHECK(seen[0] == eMatchingTargetPair);
+
+			auto qNoTgt = useCached ? wld.query() : wld.uquery();
+			qNoTgt.all<Position>().no(ecs::Pair(ecs::All, targetEnt));
+			const auto seenNo = collect_seen(qNoTgt);
+			CHECK(core::has(seenNo, ePosUnrelatedPair));
+			CHECK(core::has(seenNo, ePosMatchingPair));
+			CHECK(core::has(seenNo, eRecycledUnrelatedPair));
+			CHECK(core::has(seenNo, ePosOnly));
+			CHECK_FALSE(core::has(seenNo, eMatchingTargetPair));
+			CHECK(qNoTgt.count() == seenNo.size());
+		}
+
+		// Complex mode (cmp_ids_is_pairs): targetEnt has an Is-derived child so as_mask_1 != 0.
+		// Pair(posEnt, All) must still ignore plain Position on pair-bearing archetypes.
+		{
+			const auto eComplexPlainPos = wld.add();
+			wld.add<Position>(eComplexPlainPos);
+			wld.add(eComplexPlainPos, ecs::Pair(otherRel, targetEnt));
+
+			const auto eComplexPairPos = wld.add();
+			wld.add<Position>(eComplexPairPos);
+			wld.add(eComplexPairPos, ecs::Pair(otherRel, targetEnt));
+			wld.add(eComplexPairPos, ecs::Pair(posEnt, otherTgt));
+
+			auto qNoPosPair = useCached ? wld.query() : wld.uquery();
+			qNoPosPair.all<Position>().all(ecs::Pair(otherRel, targetEnt)).no(ecs::Pair(posEnt, ecs::All));
+			const auto seen = collect_seen(qNoPosPair);
+			CHECK(core::has(seen, eMatchingTargetPair));
+			CHECK(core::has(seen, eComplexPlainPos));
+			CHECK_FALSE(core::has(seen, eComplexPairPos));
+			CHECK(qNoPosPair.count() == seen.size());
+
+			auto qAllPosPair = useCached ? wld.query() : wld.uquery();
+			qAllPosPair.all<Position>().all(ecs::Pair(otherRel, targetEnt)).all(ecs::Pair(posEnt, ecs::All));
+			const auto seenAll = collect_seen(qAllPosPair);
+			CHECK(seenAll.size() == 1);
+			if (seenAll.size() == 1)
+				CHECK(seenAll[0] == eComplexPairPos);
+		}
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}
+
+TEST_CASE("Query - Is matching traverses target entity on pairless and pair-bearing archetypes") {
+	auto run_case = [](bool useCached) {
+		TestWorld twld;
+
+		const auto base = wld.add();
+		const auto derived = wld.add();
+		const auto leaf = wld.add();
+		const auto unrelated = wld.add();
+		const auto otherRel = wld.add();
+		const auto otherTgt = wld.add();
+
+		wld.as(derived, base);
+		wld.as(leaf, derived);
+
+		// Source entities in pairless archetypes (pairs() == 0, exercises cmp_ids_is via match_single_id_on_archetype).
+		const auto srcBase = wld.add();
+		wld.add(srcBase, base);
+
+		const auto srcDerived = wld.add();
+		wld.add(srcDerived, derived);
+
+		const auto srcLeaf = wld.add();
+		wld.add(srcLeaf, leaf);
+
+		const auto srcUnrelated = wld.add();
+		wld.add(srcUnrelated, unrelated);
+
+		// Target entities with Position.
+		const auto ePlain = wld.add();
+		wld.add<Position>(ePlain);
+
+		const auto ePairUnrelated = wld.add();
+		wld.add<Position>(ePairUnrelated);
+		wld.add(ePairUnrelated, ecs::Pair(otherRel, otherTgt));
+
+		const auto ePairIsDerived = wld.add();
+		wld.add<Position>(ePairIsDerived);
+		wld.as(ePairIsDerived, derived);
+
+		const auto* pArchSrcBase = ecs::world_entity_archetype(wld, srcBase);
+		const auto* pArchSrcDerived = ecs::world_entity_archetype(wld, srcDerived);
+		const auto* pArchSrcLeaf = ecs::world_entity_archetype(wld, srcLeaf);
+		const auto* pArchSrcUnrelated = ecs::world_entity_archetype(wld, srcUnrelated);
+		CHECK(pArchSrcBase != nullptr);
+		CHECK(pArchSrcDerived != nullptr);
+		CHECK(pArchSrcLeaf != nullptr);
+		CHECK(pArchSrcUnrelated != nullptr);
+		if (pArchSrcBase != nullptr && pArchSrcDerived != nullptr && pArchSrcLeaf != nullptr &&
+				pArchSrcUnrelated != nullptr) {
+			CHECK(pArchSrcBase->pairs() == 0);
+			CHECK(pArchSrcDerived->pairs() == 0);
+			CHECK(pArchSrcLeaf->pairs() == 0);
+			CHECK(pArchSrcUnrelated->pairs() == 0);
+
+			const ecs::Entity isBase = ecs::Pair(ecs::Is, base);
+			const ecs::Entity isAny = ecs::Pair(ecs::Is, ecs::All);
+			CHECK(ecs::vm::detail::match_single_id_on_archetype(wld, *pArchSrcBase, isBase));
+			CHECK(ecs::vm::detail::match_single_id_on_archetype(wld, *pArchSrcDerived, isBase));
+			CHECK(ecs::vm::detail::match_single_id_on_archetype(wld, *pArchSrcLeaf, isBase));
+			CHECK_FALSE(ecs::vm::detail::match_single_id_on_archetype(wld, *pArchSrcUnrelated, isBase));
+			CHECK_FALSE(ecs::vm::detail::match_single_id_on_archetype(wld, *pArchSrcBase, isAny));
+			CHECK_FALSE(ecs::vm::detail::match_single_id_on_archetype(wld, *pArchSrcDerived, isAny));
+		}
+
+		auto collect_seen = [&](auto& q) {
+			cnt::darr<ecs::Entity> seen;
+			q.each([&](ecs::Entity e) {
+				seen.push_back(e);
+			});
+			return seen;
+		};
+
+		// Source-gated Pair(Is, base) against pairless source archetypes must traverse base -> derived -> leaf.
+		{
+			auto qSrcBase = useCached ? wld.query() : wld.uquery();
+			qSrcBase.all<Position>().all(ecs::Pair(ecs::Is, base), ecs::QueryTermOptions{}.src(srcBase));
+			CHECK(qSrcBase.count() == 3);
+
+			auto qSrcDerived = useCached ? wld.query() : wld.uquery();
+			qSrcDerived.all<Position>().all(ecs::Pair(ecs::Is, base), ecs::QueryTermOptions{}.src(srcDerived));
+			CHECK(qSrcDerived.count() == 3);
+
+			auto qSrcLeaf = useCached ? wld.query() : wld.uquery();
+			qSrcLeaf.all<Position>().all(ecs::Pair(ecs::Is, base), ecs::QueryTermOptions{}.src(srcLeaf));
+			CHECK(qSrcLeaf.count() == 3);
+
+			auto qSrcUnrelated = useCached ? wld.query() : wld.uquery();
+			qSrcUnrelated.all<Position>().all(ecs::Pair(ecs::Is, base), ecs::QueryTermOptions{}.src(srcUnrelated));
+			CHECK(qSrcUnrelated.count() == 0);
+		}
+
+		// Pair(Is, base) with ALL<Position> on entity with (Is, derived).
+		{
+			auto qAll = useCached ? wld.query() : wld.uquery();
+			qAll.all<Position>().all(ecs::Pair(ecs::Is, base));
+			const auto seen = collect_seen(qAll);
+			CHECK(seen.size() == 1);
+			if (seen.size() == 1)
+				CHECK(seen[0] == ePairIsDerived);
+		}
+
+		// Pair(Is, All) must match only entities carrying an (Is, *) pair (not pairless or unrelated-pair archetypes).
+		{
+			auto qIsAny = useCached ? wld.query() : wld.uquery();
+			qIsAny.all<Position>().all(ecs::Pair(ecs::Is, ecs::All));
+			const auto seen = collect_seen(qIsAny);
+			CHECK(seen.size() == 1);
+			if (seen.size() == 1)
+				CHECK(seen[0] == ePairIsDerived);
+
+			auto qNoIsAny = useCached ? wld.query() : wld.uquery();
+			qNoIsAny.all<Position>().no(ecs::Pair(ecs::Is, ecs::All));
+			const auto seenNo = collect_seen(qNoIsAny);
+			CHECK(core::has(seenNo, ePlain));
+			CHECK(core::has(seenNo, ePairUnrelated));
+			CHECK_FALSE(core::has(seenNo, ePairIsDerived));
+			CHECK(qNoIsAny.count() == seenNo.size());
+		}
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}

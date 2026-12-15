@@ -49510,6 +49510,9 @@ namespace gaia {
 
 				GAIA_NODISCARD inline IdCmpResult cmp_ids_pairs(Entity idInQuery, Entity idInArchetype) {
 					if (idInQuery.pair()) {
+						if (!idInArchetype.pair())
+							return {false};
+
 						// all(Pair<All, All>) aka "any pair"
 						if (idInQuery == Pair(All, All))
 							return {true};
@@ -49539,14 +49542,19 @@ namespace gaia {
 				cmp_ids_is(const World& w, const Archetype& archetype, Entity idInQuery, Entity idInArchetype) {
 					// all(Pair<Is, X>)
 					if (idInQuery.pair() && idInQuery.id() == Is.id()) {
+						if (idInQuery.gen() == All.id())
+							return {false};
+
+						const auto eQ = pair_tgt(w, idInQuery);
+						if (eQ == idInArchetype)
+							return {true};
+
 						auto archetypeIds = archetype.ids_view();
-						return {
-								idInQuery.gen() == idInArchetype.id() || // X vs Id
-								as_relations_trav_if(w, idInQuery, [&](Entity relation) {
-									const auto idx = core::get_index(archetypeIds, relation);
-									// Stop at the first match
-									return idx != BadIndex;
-								})};
+						return {as_relations_trav_if(w, eQ, [&](Entity relation) {
+							const auto idx = core::get_index(archetypeIds, relation);
+							// Stop at the first match
+							return idx != BadIndex;
+						})};
 					}
 
 					// 1:1 match needed for non-pairs
@@ -49558,7 +49566,15 @@ namespace gaia {
 					if (idInQuery.pair()) {
 						// all(Pair<All, All>) aka "any pair"
 						if (idInQuery == Pair(All, All))
-							return {true};
+							return {idInArchetype.pair()};
+
+						// all(Pair<X, All>):
+						//   X, AAA
+						//   X, BBB
+						//   ...
+						//   X, ZZZ
+						if (idInQuery.gen() == All.id())
+							return {idInArchetype.pair() && idInQuery.id() == idInArchetype.id()};
 
 						// all(Pair<Is, X>)
 						if (idInQuery.id() == Is.id()) {
@@ -49572,7 +49588,7 @@ namespace gaia {
 
 							// If the archetype entity is an (Is, X) pair treat Is as X and try matching it with
 							// entities inheriting from e.
-							if (idInArchetype.id() == Is.id()) {
+							if (idInArchetype.pair() && idInArchetype.id() == Is.id()) {
 								const auto eA = pair_tgt(w, idInArchetype);
 								if (eA == eQ)
 									return {true};
@@ -49599,6 +49615,9 @@ namespace gaia {
 						//   ...
 						//   ZZZ, X
 						if (idInQuery.id() == All.id()) {
+							if (!idInArchetype.pair())
+								return {false};
+
 							if (idInQuery.gen() == idInArchetype.gen())
 								return {true};
 
@@ -49618,15 +49637,6 @@ namespace gaia {
 
 							// No match found
 							return {false};
-						}
-
-						// all(Pair<X, All>):
-						//   X, AAA
-						//   X, BBB
-						//   ...
-						//   X, ZZZ
-						if (idInQuery.gen() == All.id()) {
-							return {idInQuery.id() == idInArchetype.id()};
 						}
 					}
 
