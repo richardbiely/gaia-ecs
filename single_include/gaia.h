@@ -28951,8 +28951,10 @@ namespace gaia {
 						const bool ret =
 								m_top.compare_exchange_strong(t, t + 1, std::memory_order_seq_cst, std::memory_order_relaxed);
 						m_bottom.store(b + 1, std::memory_order_relaxed);
-						jobHandle = JobHandle(jobHandleValue);
-						GAIA_ASSERT(jobHandle != (JobHandle)JobNull_t{});
+						if (ret) {
+							jobHandle = JobHandle(jobHandleValue);
+							GAIA_ASSERT(jobHandle != (JobHandle)JobNull_t{});
+						}
 						return ret; // false = failed race, don't use jobHandle; true = found a result
 					}
 
@@ -28985,8 +28987,10 @@ namespace gaia {
 
 				// We fail if concurrent pop()/steal() operation changed the current top
 				const bool ret = m_top.compare_exchange_strong(t, t + 1, std::memory_order_seq_cst, std::memory_order_relaxed);
-				jobHandle = JobHandle(jobHandleValue);
-				GAIA_ASSERT(jobHandle != (JobHandle)JobNull_t{});
+				if (ret) {
+					jobHandle = JobHandle(jobHandleValue);
+					GAIA_ASSERT(jobHandle != (JobHandle)JobNull_t{});
+				}
 				return ret; // false = failed race, don't use jobHandle; true = found a result
 			}
 		};
