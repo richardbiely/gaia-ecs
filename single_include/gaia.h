@@ -8263,24 +8263,15 @@ namespace gaia {
 		using sarray = cnt::sarr<T, N>;
 	} // namespace cnt
 } // namespace gaia
+#include <cstdlib>
+#include <type_traits>
 
 namespace gaia {
 	namespace core {
-		//! Gaia-ECS is a header-only library which means we want to avoid using global
-		//! static variables because they would get copied to each translation units.
-		//! At the same time the goal is for users to not see any memory allocation used
-		//! by the library. Therefore, the only solution is a static variable with local
-		//! scope.
-		//!
-		//! Being a static variable with local scope which means the singleton is guaranteed
-		//! to be younger than its caller. Because static variables are released in the reverse
-		//! order in which they are created, if used with a static World it would mean we first
-		//! release the singleton and only then proceed with the world itself. As a result, in
-		//! its destructor the world could access memory that has already been released.
-		//!
-		//! Instead, we let the singleton allocate the object on the heap and once singleton's
-		//! destructor is called we tell the internal object it should destroy itself. This way
-		//! there are no memory leaks or access-after-freed issues on app exit reported.
+		//! Process-wide arena with a stable address, including during static destruction.
+		//! At exit, done() releases cached pages and switches the arena to immediate reclamation.
+		//! Older static owners can still allocate and release blocks after that callback.
+		//! The arena itself has no destructor to race with these calls.
 		//!
 		//! \warning The instance is process-wide, not thread-local and not per-World. All callers
 		//!          on all threads share the same object. Allocation arenas built on dyn_singleton
@@ -8291,26 +8282,28 @@ namespace gaia {
 		//!          threads enter an arena at once.
 		template <typename T>
 		class dyn_singleton final {
-			T* m_obj = new T();
+			T m_obj{};
 
-			dyn_singleton() = default;
+			dyn_singleton() {
+				static_assert(std::is_trivially_destructible_v<T>, "Arena cleanup belongs in done()");
+				if (std::atexit([] {
+							get().done();
+						}) != 0)
+					m_obj.done();
+			}
 
 		public:
 			//! Returns the process-wide singleton object.
 			//! \return Reference to the singleton instance.
 			static T& get() noexcept {
 				static dyn_singleton<T> singleton;
-				return *singleton.m_obj;
+				return singleton.m_obj;
 			}
 
 			dyn_singleton(dyn_singleton&& world) = delete;
 			dyn_singleton(const dyn_singleton& world) = delete;
 			dyn_singleton& operator=(dyn_singleton&&) = delete;
 			dyn_singleton& operator=(const dyn_singleton&) = delete;
-
-			~dyn_singleton() {
-				get().done();
-			}
 		};
 	} // namespace core
 } // namespace gaia
@@ -9811,18 +9804,6 @@ namespace gaia {
 		public:
 			static constexpr uint32_t MAX_SIZE = SmallBlockMaxSize;
 
-			~SmallBlockAllocatorImpl() {
-				flush(true);
-
-#if GAIA_ASSERT_ENABLED
-				for (const auto& container: m_pages) {
-					const bool hasPages = container.pagesEmpty.first != nullptr || container.pagesPartial.first != nullptr ||
-																container.pagesFull.first != nullptr;
-					GAIA_ASSERT(!hasPages && "SmallBlockAllocator leaking memory");
-				}
-#endif
-			}
-
 			SmallBlockAllocatorImpl(SmallBlockAllocatorImpl&&) = delete;
 			SmallBlockAllocatorImpl(const SmallBlockAllocatorImpl&) = delete;
 			SmallBlockAllocatorImpl& operator=(SmallBlockAllocatorImpl&&) = delete;
@@ -9883,16 +9864,13 @@ namespace gaia {
 
 				GAIA_PROF_FREE(pBlock);
 				pPage->free_block(pBlock);
-				move_page(container, pPage, prevState, state_for(*pPage));
+				const auto nextState = state_for(*pPage);
+				move_page(container, pPage, prevState, nextState);
 				verify();
 
-				if (m_isDone) {
-					if (pPage->empty()) {
-						container.pagesEmpty.unlink(pPage);
-						free_page(pPage);
-					}
-
-					try_delete_this();
+				if GAIA_UNLIKELY (m_isDone && nextState == SmallBlockPageState::Empty) {
+					container.pagesEmpty.unlink(pPage);
+					free_page(pPage);
 				}
 			}
 
@@ -9900,9 +9878,7 @@ namespace gaia {
 			//! \param releaseAll When true, all empty pages are released.
 			void flush(bool releaseAll = false) {
 				const detail::ArenaLock arenaLock;
-				for (uint32_t i = 0; i < SmallBlockSizeTypeCount; ++i)
-					flush_pages(m_pages[i], releaseAll);
-				verify();
+				flush_unlocked(releaseAll);
 			}
 
 			//! Returns allocator statistics per size class.
@@ -9970,20 +9946,18 @@ namespace gaia {
 				AllocHelper::free(s_strSmallBlockPage, pPage);
 			}
 
+			//! Switch to immediate page release while preserving outstanding allocations.
 			void done() {
+				const detail::ArenaLock arenaLock;
 				m_isDone = true;
+				flush_unlocked(true);
 			}
 
-			void try_delete_this() {
-				bool allEmpty = true;
-				for (const auto& container: m_pages) {
-					const bool hasPages = container.pagesEmpty.first != nullptr || container.pagesPartial.first != nullptr ||
-																container.pagesFull.first != nullptr;
-					allEmpty = allEmpty && !hasPages;
-				}
-
-				if (allEmpty)
-					delete this;
+			//! Flush cached pages under the caller’s arena guard.
+			void flush_unlocked(bool releaseAll) {
+				for (uint32_t i = 0; i < SmallBlockSizeTypeCount; ++i)
+					flush_pages(m_pages[i], releaseAll);
+				verify();
 			}
 
 			static constexpr uint32_t warm_pages_to_keep() {
@@ -18846,7 +18820,7 @@ namespace gaia {
 
 				//! Container for pages storing various-sized chunks
 				PageContainer m_pages;
-				//! When true, destruction has been requested
+				//! Release each page as soon as it becomes empty during teardown
 				bool m_isDone = false;
 
 			private:
@@ -18858,23 +18832,7 @@ namespace gaia {
 					GAIA_STRFMT(s_strMemPage, sizeof(s_strMemPage), "MemPage_%.*s", (int)len, name.data());
 				}
 
-				void on_delete() {
-					flush();
-
-					// Make sure there are no leaks
-					auto memStats = stats();
-					if (memStats.mem_total != 0) {
-						GAIA_ASSERT2(false, "Paged allocator leaking memory");
-						GAIA_LOG_W("Paged allocator leaking memory!");
-						diag();
-					}
-				}
-
 			public:
-				~PagedAllocatorImpl() {
-					on_delete();
-				}
-
 				PagedAllocatorImpl(PagedAllocatorImpl&& world) = delete;
 				PagedAllocatorImpl(const PagedAllocatorImpl& world) = delete;
 				PagedAllocatorImpl& operator=(PagedAllocatorImpl&&) = delete;
@@ -18945,16 +18903,9 @@ namespace gaia {
 
 					verify();
 
-					// Special handling for the allocator signaled to destroy itself
-					if (m_isDone) {
-						// Remove the page right away
-						if (pPage->empty()) {
-							GAIA_ASSERT(!m_pages.pagesFree.empty());
-							m_pages.pagesFree.unlink(pPage);
-							free_page(pPage);
-						}
-
-						try_delete_this();
+					if (m_isDone && pPage->empty()) {
+						m_pages.pagesFree.unlink(pPage);
+						free_page(pPage);
 					}
 				}
 
@@ -18977,19 +18928,7 @@ namespace gaia {
 				//! Flushes unused memory
 				void flush() {
 					const detail::ArenaLock arenaLock;
-					for (auto it = m_pages.pagesFree.begin(); it != m_pages.pagesFree.end();) {
-						auto* pPage = &(*it);
-						++it;
-
-						// Skip non-empty pages
-						if (!pPage->empty())
-							continue;
-
-						m_pages.pagesFree.unlink(pPage);
-						free_page(pPage);
-					}
-
-					verify();
+					flush_unlocked();
 				}
 
 				//! Performs diagnostics of the memory used.
@@ -19038,14 +18977,28 @@ namespace gaia {
 					mem::AllocHelper::free(&s_strMemPage[0], pMemoryPage);
 				}
 
+				//! Switch to immediate page release while preserving outstanding allocations.
 				void done() {
+					const detail::ArenaLock arenaLock;
 					m_isDone = true;
+					flush_unlocked();
 				}
 
-				void try_delete_this() {
-					// When there is nothing left, delete the allocator
-					if (m_pages.empty())
-						delete this;
+				//! Flush cached pages under the caller’s arena guard.
+				void flush_unlocked() {
+					for (auto it = m_pages.pagesFree.begin(); it != m_pages.pagesFree.end();) {
+						auto* pPage = &(*it);
+						++it;
+
+						// Skip non-empty pages
+						if (!pPage->empty())
+							continue;
+
+						m_pages.pagesFree.unlink(pPage);
+						free_page(pPage);
+					}
+
+					verify();
 				}
 			};
 
@@ -34821,31 +34774,13 @@ namespace gaia {
 				//! Container for pages storing various-sized chunks
 				MemoryPageContainer m_pages[MemoryBlockSizeClasses];
 
-				//! When true, destruction has been requested
+				//! Release each page as soon as it becomes empty during teardown
 				bool m_isDone = false;
 
 			private:
 				ChunkAllocatorImpl() = default;
 
-				void on_delete() {
-					flush(true);
-
-					// Make sure there are no leaks
-					auto memStats = stats();
-					for (const auto& s: memStats.stats) {
-						if (s.mem_total != 0) {
-							GAIA_ASSERT2(false, "ECS leaking memory");
-							GAIA_LOG_W("ECS leaking memory!");
-							diag();
-						}
-					}
-				}
-
 			public:
-				~ChunkAllocatorImpl() {
-					on_delete();
-				}
-
 				ChunkAllocatorImpl(ChunkAllocatorImpl&& world) = delete;
 				ChunkAllocatorImpl(const ChunkAllocatorImpl& world) = delete;
 				ChunkAllocatorImpl& operator=(ChunkAllocatorImpl&&) = delete;
@@ -34927,14 +34862,9 @@ namespace gaia {
 					move_page(container, pPage, prevState, state_for(*pPage));
 					verify();
 
-					// Special handling for the allocator signaled to destroy itself
-					if (m_isDone) {
-						if (pPage->empty()) {
-							container.pagesEmpty.unlink(pPage);
-							free_page(pPage);
-						}
-
-						try_delete_this();
+					if (m_isDone && pPage->empty()) {
+						container.pagesEmpty.unlink(pPage);
+						free_page(pPage);
 					}
 				}
 
@@ -34952,10 +34882,7 @@ namespace gaia {
 				//! Keeps a small, size-class-specific empty-page cache warm by default.
 				void flush(bool releaseAll = false) {
 					const ::gaia::mem::detail::ArenaLock arenaLock;
-					uint32_t i = 0;
-					for (auto& page: m_pages)
-						flushPages(page, i++, releaseAll);
-					verify();
+					flush_unlocked(releaseAll);
 				}
 
 				//! Performs diagnostics of the memory used.
@@ -35012,17 +34939,19 @@ namespace gaia {
 					mem::AllocHelper::free(s_strChunkAlloc_MemPage, pMemoryPage);
 				}
 
+				//! Switch to immediate page release while preserving outstanding allocations.
 				void done() {
+					const ::gaia::mem::detail::ArenaLock arenaLock;
 					m_isDone = true;
+					flush_unlocked(true);
 				}
 
-				void try_delete_this() {
-					// When there is nothing left, delete the allocator
-					bool allEmpty = true;
-					for (const auto& c: m_pages)
-						allEmpty = allEmpty && c.empty();
-					if (allEmpty)
-						delete this;
+				//! Flush cached pages under the caller’s arena guard.
+				void flush_unlocked(bool releaseAll) {
+					uint32_t i = 0;
+					for (auto& page: m_pages)
+						flushPages(page, i++, releaseAll);
+					verify();
 				}
 
 				static constexpr uint32_t warm_pages_to_keep(uint32_t sizeType) {

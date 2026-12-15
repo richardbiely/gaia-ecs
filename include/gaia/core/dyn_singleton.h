@@ -1,22 +1,13 @@
 #pragma once
+#include <cstdlib>
+#include <type_traits>
 
 namespace gaia {
 	namespace core {
-		//! Gaia-ECS is a header-only library which means we want to avoid using global
-		//! static variables because they would get copied to each translation units.
-		//! At the same time the goal is for users to not see any memory allocation used
-		//! by the library. Therefore, the only solution is a static variable with local
-		//! scope.
-		//!
-		//! Being a static variable with local scope which means the singleton is guaranteed
-		//! to be younger than its caller. Because static variables are released in the reverse
-		//! order in which they are created, if used with a static World it would mean we first
-		//! release the singleton and only then proceed with the world itself. As a result, in
-		//! its destructor the world could access memory that has already been released.
-		//!
-		//! Instead, we let the singleton allocate the object on the heap and once singleton's
-		//! destructor is called we tell the internal object it should destroy itself. This way
-		//! there are no memory leaks or access-after-freed issues on app exit reported.
+		//! Process-wide arena with a stable address, including during static destruction.
+		//! At exit, done() releases cached pages and switches the arena to immediate reclamation.
+		//! Older static owners can still allocate and release blocks after that callback.
+		//! The arena itself has no destructor to race with these calls.
 		//!
 		//! \warning The instance is process-wide, not thread-local and not per-World. All callers
 		//!          on all threads share the same object. Allocation arenas built on dyn_singleton
@@ -27,26 +18,26 @@ namespace gaia {
 		//!          threads enter an arena at once.
 		template <typename T>
 		class dyn_singleton final {
-			T* m_obj = new T();
+			T m_obj{};
 
-			dyn_singleton() = default;
+			dyn_singleton() {
+				static_assert(std::is_trivially_destructible_v<T>, "Arena cleanup belongs in done()");
+				if (std::atexit([] { get().done(); }) != 0)
+					m_obj.done();
+			}
 
 		public:
 			//! Returns the process-wide singleton object.
 			//! \return Reference to the singleton instance.
 			static T& get() noexcept {
 				static dyn_singleton<T> singleton;
-				return *singleton.m_obj;
+				return singleton.m_obj;
 			}
 
 			dyn_singleton(dyn_singleton&& world) = delete;
 			dyn_singleton(const dyn_singleton& world) = delete;
 			dyn_singleton& operator=(dyn_singleton&&) = delete;
 			dyn_singleton& operator=(const dyn_singleton&) = delete;
-
-			~dyn_singleton() {
-				get().done();
-			}
 		};
 	} // namespace core
 } // namespace gaia

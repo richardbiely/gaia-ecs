@@ -305,7 +305,7 @@ namespace gaia {
 
 				//! Container for pages storing various-sized chunks
 				PageContainer m_pages;
-				//! When true, destruction has been requested
+				//! Release each page as soon as it becomes empty during teardown
 				bool m_isDone = false;
 
 			private:
@@ -317,23 +317,7 @@ namespace gaia {
 					GAIA_STRFMT(s_strMemPage, sizeof(s_strMemPage), "MemPage_%.*s", (int)len, name.data());
 				}
 
-				void on_delete() {
-					flush();
-
-					// Make sure there are no leaks
-					auto memStats = stats();
-					if (memStats.mem_total != 0) {
-						GAIA_ASSERT2(false, "Paged allocator leaking memory");
-						GAIA_LOG_W("Paged allocator leaking memory!");
-						diag();
-					}
-				}
-
 			public:
-				~PagedAllocatorImpl() {
-					on_delete();
-				}
-
 				PagedAllocatorImpl(PagedAllocatorImpl&& world) = delete;
 				PagedAllocatorImpl(const PagedAllocatorImpl& world) = delete;
 				PagedAllocatorImpl& operator=(PagedAllocatorImpl&&) = delete;
@@ -404,16 +388,9 @@ namespace gaia {
 
 					verify();
 
-					// Special handling for the allocator signaled to destroy itself
-					if (m_isDone) {
-						// Remove the page right away
-						if (pPage->empty()) {
-							GAIA_ASSERT(!m_pages.pagesFree.empty());
-							m_pages.pagesFree.unlink(pPage);
-							free_page(pPage);
-						}
-
-						try_delete_this();
+					if (m_isDone && pPage->empty()) {
+						m_pages.pagesFree.unlink(pPage);
+						free_page(pPage);
 					}
 				}
 
@@ -436,19 +413,7 @@ namespace gaia {
 				//! Flushes unused memory
 				void flush() {
 					const detail::ArenaLock arenaLock;
-					for (auto it = m_pages.pagesFree.begin(); it != m_pages.pagesFree.end();) {
-						auto* pPage = &(*it);
-						++it;
-
-						// Skip non-empty pages
-						if (!pPage->empty())
-							continue;
-
-						m_pages.pagesFree.unlink(pPage);
-						free_page(pPage);
-					}
-
-					verify();
+					flush_unlocked();
 				}
 
 				//! Performs diagnostics of the memory used.
@@ -497,14 +462,28 @@ namespace gaia {
 					mem::AllocHelper::free(&s_strMemPage[0], pMemoryPage);
 				}
 
+				//! Switch to immediate page release while preserving outstanding allocations.
 				void done() {
+					const detail::ArenaLock arenaLock;
 					m_isDone = true;
+					flush_unlocked();
 				}
 
-				void try_delete_this() {
-					// When there is nothing left, delete the allocator
-					if (m_pages.empty())
-						delete this;
+				//! Flush cached pages under the caller’s arena guard.
+				void flush_unlocked() {
+					for (auto it = m_pages.pagesFree.begin(); it != m_pages.pagesFree.end();) {
+						auto* pPage = &(*it);
+						++it;
+
+						// Skip non-empty pages
+						if (!pPage->empty())
+							continue;
+
+						m_pages.pagesFree.unlink(pPage);
+						free_page(pPage);
+					}
+
+					verify();
 				}
 			};
 

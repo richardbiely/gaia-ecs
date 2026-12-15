@@ -370,31 +370,13 @@ namespace gaia {
 				//! Container for pages storing various-sized chunks
 				MemoryPageContainer m_pages[MemoryBlockSizeClasses];
 
-				//! When true, destruction has been requested
+				//! Release each page as soon as it becomes empty during teardown
 				bool m_isDone = false;
 
 			private:
 				ChunkAllocatorImpl() = default;
 
-				void on_delete() {
-					flush(true);
-
-					// Make sure there are no leaks
-					auto memStats = stats();
-					for (const auto& s: memStats.stats) {
-						if (s.mem_total != 0) {
-							GAIA_ASSERT2(false, "ECS leaking memory");
-							GAIA_LOG_W("ECS leaking memory!");
-							diag();
-						}
-					}
-				}
-
 			public:
-				~ChunkAllocatorImpl() {
-					on_delete();
-				}
-
 				ChunkAllocatorImpl(ChunkAllocatorImpl&& world) = delete;
 				ChunkAllocatorImpl(const ChunkAllocatorImpl& world) = delete;
 				ChunkAllocatorImpl& operator=(ChunkAllocatorImpl&&) = delete;
@@ -476,14 +458,9 @@ namespace gaia {
 					move_page(container, pPage, prevState, state_for(*pPage));
 					verify();
 
-					// Special handling for the allocator signaled to destroy itself
-					if (m_isDone) {
-						if (pPage->empty()) {
-							container.pagesEmpty.unlink(pPage);
-							free_page(pPage);
-						}
-
-						try_delete_this();
+					if (m_isDone && pPage->empty()) {
+						container.pagesEmpty.unlink(pPage);
+						free_page(pPage);
 					}
 				}
 
@@ -501,10 +478,7 @@ namespace gaia {
 				//! Keeps a small, size-class-specific empty-page cache warm by default.
 				void flush(bool releaseAll = false) {
 					const ::gaia::mem::detail::ArenaLock arenaLock;
-					uint32_t i = 0;
-					for (auto& page: m_pages)
-						flushPages(page, i++, releaseAll);
-					verify();
+					flush_unlocked(releaseAll);
 				}
 
 				//! Performs diagnostics of the memory used.
@@ -561,17 +535,19 @@ namespace gaia {
 					mem::AllocHelper::free(s_strChunkAlloc_MemPage, pMemoryPage);
 				}
 
+				//! Switch to immediate page release while preserving outstanding allocations.
 				void done() {
+					const ::gaia::mem::detail::ArenaLock arenaLock;
 					m_isDone = true;
+					flush_unlocked(true);
 				}
 
-				void try_delete_this() {
-					// When there is nothing left, delete the allocator
-					bool allEmpty = true;
-					for (const auto& c: m_pages)
-						allEmpty = allEmpty && c.empty();
-					if (allEmpty)
-						delete this;
+				//! Flush cached pages under the caller’s arena guard.
+				void flush_unlocked(bool releaseAll) {
+					uint32_t i = 0;
+					for (auto& page: m_pages)
+						flushPages(page, i++, releaseAll);
+					verify();
 				}
 
 				static constexpr uint32_t warm_pages_to_keep(uint32_t sizeType) {

@@ -19,7 +19,37 @@ struct PositionSparse {
 	float x, y, z;
 };
 
+namespace {
+	//! This owner's destructor runs after the arena cleanup callbacks.
+	struct LateOwner {
+		void* small = nullptr;
+		void* paged = nullptr;
+#if GAIA_ECS_CHUNK_ALLOCATOR
+		void* chunk = nullptr;
+#endif
+
+		~LateOwner() {
+			auto release = [](auto& arena, void* block) {
+				arena.free(block);
+				arena.free(arena.alloc(64));
+			};
+			release(gaia::mem::SmallBlockAllocator::get(), small);
+			release(gaia::mem::PagedAllocator<LateOwner>::get(), paged);
+#if GAIA_ECS_CHUNK_ALLOCATOR
+			release(gaia::ecs::ChunkAllocator::get(), chunk);
+#endif
+		}
+	};
+} // namespace
+
 int main() {
+	static LateOwner owner;
+	owner.small = gaia::mem::SmallBlockAllocator::get().alloc(64);
+	owner.paged = gaia::mem::PagedAllocator<LateOwner>::get().alloc(64);
+#if GAIA_ECS_CHUNK_ALLOCATOR
+	owner.chunk = gaia::ecs::ChunkAllocator::get().alloc(64);
+#endif
+
 	constexpr int kThreads = 3;
 	constexpr int kEntities = 256;
 	std::atomic<int> ok{0};

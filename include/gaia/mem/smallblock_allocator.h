@@ -373,18 +373,6 @@ namespace gaia {
 		public:
 			static constexpr uint32_t MAX_SIZE = SmallBlockMaxSize;
 
-			~SmallBlockAllocatorImpl() {
-				flush(true);
-
-#if GAIA_ASSERT_ENABLED
-				for (const auto& container: m_pages) {
-					const bool hasPages = container.pagesEmpty.first != nullptr || container.pagesPartial.first != nullptr ||
-																container.pagesFull.first != nullptr;
-					GAIA_ASSERT(!hasPages && "SmallBlockAllocator leaking memory");
-				}
-#endif
-			}
-
 			SmallBlockAllocatorImpl(SmallBlockAllocatorImpl&&) = delete;
 			SmallBlockAllocatorImpl(const SmallBlockAllocatorImpl&) = delete;
 			SmallBlockAllocatorImpl& operator=(SmallBlockAllocatorImpl&&) = delete;
@@ -445,16 +433,13 @@ namespace gaia {
 
 				GAIA_PROF_FREE(pBlock);
 				pPage->free_block(pBlock);
-				move_page(container, pPage, prevState, state_for(*pPage));
+				const auto nextState = state_for(*pPage);
+				move_page(container, pPage, prevState, nextState);
 				verify();
 
-				if (m_isDone) {
-					if (pPage->empty()) {
-						container.pagesEmpty.unlink(pPage);
-						free_page(pPage);
-					}
-
-					try_delete_this();
+				if GAIA_UNLIKELY (m_isDone && nextState == SmallBlockPageState::Empty) {
+					container.pagesEmpty.unlink(pPage);
+					free_page(pPage);
 				}
 			}
 
@@ -462,9 +447,7 @@ namespace gaia {
 			//! \param releaseAll When true, all empty pages are released.
 			void flush(bool releaseAll = false) {
 				const detail::ArenaLock arenaLock;
-				for (uint32_t i = 0; i < SmallBlockSizeTypeCount; ++i)
-					flush_pages(m_pages[i], releaseAll);
-				verify();
+				flush_unlocked(releaseAll);
 			}
 
 			//! Returns allocator statistics per size class.
@@ -532,20 +515,18 @@ namespace gaia {
 				AllocHelper::free(s_strSmallBlockPage, pPage);
 			}
 
+			//! Switch to immediate page release while preserving outstanding allocations.
 			void done() {
+				const detail::ArenaLock arenaLock;
 				m_isDone = true;
+				flush_unlocked(true);
 			}
 
-			void try_delete_this() {
-				bool allEmpty = true;
-				for (const auto& container: m_pages) {
-					const bool hasPages = container.pagesEmpty.first != nullptr || container.pagesPartial.first != nullptr ||
-																container.pagesFull.first != nullptr;
-					allEmpty = allEmpty && !hasPages;
-				}
-
-				if (allEmpty)
-					delete this;
+			//! Flush cached pages under the caller’s arena guard.
+			void flush_unlocked(bool releaseAll) {
+				for (uint32_t i = 0; i < SmallBlockSizeTypeCount; ++i)
+					flush_pages(m_pages[i], releaseAll);
+				verify();
 			}
 
 			static constexpr uint32_t warm_pages_to_keep() {

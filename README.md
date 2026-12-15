@@ -4660,6 +4660,8 @@ For manual scheduler integration, `Query::job()` prepares work eagerly on the co
 
 To run several Worlds at once, set `GAIA_ALLOC_ARENA_LOCK` to `1` before including gaia.h, or pass `-DGAIA_ALLOC_ARENA_LOCK=1`. The allocators then take a spinlock on `alloc` / `free` / `flush`. That does not make one World safe to mutate from two threads. The default is `0`. With the lock off, assert builds abort if two threads enter an allocator together.
 
+At shutdown the arenas release cached pages and keep their control state available to older static owners. Later frees release each page as soon as it becomes empty.
+
 The job system (`mt::ThreadPool`) has its own synchronization and is not affected by this flag.
 
 ### Jobs
