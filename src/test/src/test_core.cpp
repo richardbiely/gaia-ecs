@@ -5194,3 +5194,26 @@ TEST_CASE("Nested arena checks retain ownership until the outer scope exits") {
 	CHECK(Guard::test_violations() == before + 1);
 }
 #endif
+
+TEST_CASE("AoS transfers support construction without assignment or a default constructor") {
+	struct Value {
+		int n;
+		explicit Value(int v): n(v) {}
+		Value(const Value& v): n(v.n) {}
+		Value(Value&& v) noexcept: n(v.n) {}
+		Value& operator=(const Value&) = delete;
+		Value& operator=(Value&&) = delete;
+	};
+	Value a(3), b(7);
+	mem::detail::copy_element_aos(&a, &b, 0, 0);
+	CHECK(a.n == 7);
+	mem::raw_data_holder<Value, sizeof(Value)> bytes;
+	auto* raw = (Value*)(void*)(uint8_t*)bytes;
+	mem::detail::copy_ctor_element_aos(raw, &a, 0, 0);
+	CHECK(raw->n == 7);
+	core::call_dtor(raw);
+	mem::detail::move_ctor_element_aos(raw, &a, 0, 0);
+	mem::detail::move_element_aos(&b, raw, 0, 0);
+	CHECK(b.n == 7);
+	core::call_dtor(raw);
+}

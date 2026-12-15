@@ -36,13 +36,12 @@ namespace gaia {
 
 				if constexpr (std::is_trivially_copyable_v<T>) {
 					memcpy(dst + idxDst, src + idxSrc, sizeof(T));
-				} else if constexpr (std::is_copy_assignable_v<T>) {
-					// Prefer assignment path — it can be faster for types with data reuse
-					core::call_ctor(&dst[idxDst]);
-					dst[idxDst] = src[idxSrc];
+				} else if constexpr (std::is_copy_constructible_v<T>) {
+					core::call_ctor(dst + idxDst, src[idxSrc]);
 				} else {
-					static_assert(std::is_copy_constructible_v<T>);
-					core::call_ctor(&dst[idxDst], T(src[idxSrc]));
+					static_assert(std::is_default_constructible_v<T> && std::is_copy_assignable_v<T>);
+					core::call_ctor(dst + idxDst);
+					dst[idxDst] = src[idxSrc];
 				}
 
 				GAIA_MSVC_WARNING_POP()
@@ -59,7 +58,8 @@ namespace gaia {
 					dst[idxDst] = src[idxSrc];
 				} else {
 					static_assert(std::is_copy_constructible_v<T>);
-					dst[idxDst] = T(src[idxSrc]);
+					core::call_dtor(dst + idxDst);
+					core::call_ctor(dst + idxDst, src[idxSrc]);
 				}
 
 				GAIA_MSVC_WARNING_POP()
@@ -84,7 +84,7 @@ namespace gaia {
 					static_assert(std::is_copy_constructible_v<T>);
 					const T* s = src + idxSrc;
 					T* d = dst + idxSrc;
-					GAIA_FOR(cnt) d[i] = T(s[i]);
+					GAIA_FOR(cnt) copy_element_aos(d, s, i, i);
 				}
 
 				GAIA_MSVC_WARNING_POP()
@@ -131,12 +131,12 @@ namespace gaia {
 
 				if constexpr (std::is_trivially_move_constructible_v<T> && std::is_trivially_destructible_v<T>) {
 					memcpy(dst + idxDst, src + idxSrc, sizeof(T));
-				} else if constexpr (std::is_move_assignable_v<T>) {
-					core::call_ctor(&dst[idxDst]);
-					dst[idxDst] = GAIA_MOV(src[idxSrc]);
+				} else if constexpr (std::is_move_constructible_v<T>) {
+					core::call_ctor(dst + idxDst, GAIA_MOV(src[idxSrc]));
 				} else {
-					static_assert(std::is_move_constructible_v<T>);
-					core::call_ctor(&dst[idxDst], T(GAIA_MOV(src[idxSrc])));
+					static_assert(std::is_default_constructible_v<T> && std::is_move_assignable_v<T>);
+					core::call_ctor(dst + idxDst);
+					dst[idxDst] = GAIA_MOV(src[idxSrc]);
 				}
 
 				GAIA_MSVC_WARNING_POP()
@@ -153,7 +153,8 @@ namespace gaia {
 					dst[idxDst] = GAIA_MOV(src[idxSrc]);
 				} else {
 					static_assert(std::is_move_constructible_v<T>);
-					dst[idxDst] = T(GAIA_MOV(src[idxSrc]));
+					core::call_dtor(dst + idxDst);
+					core::call_ctor(dst + idxDst, GAIA_MOV(src[idxSrc]));
 				}
 
 				GAIA_MSVC_WARNING_POP()
@@ -172,7 +173,7 @@ namespace gaia {
 					GAIA_FOR2(idxSrc, idxDst) dst[i] = GAIA_MOV(src[i]);
 				} else {
 					static_assert(std::is_move_constructible_v<T>);
-					GAIA_FOR2(idxSrc, idxDst) dst[i] = T(GAIA_MOV(src[i]));
+					GAIA_FOR2(idxSrc, idxDst) move_element_aos(dst, src, i, i);
 				}
 
 				GAIA_MSVC_WARNING_POP()
@@ -478,7 +479,7 @@ namespace gaia {
 
 		//! Assigns one live source element into a live destination at the specified indices.
 		//! AoS uses move or copy assignment. SoA assigns fields using the two capacities.
-		//! Neither source nor destination is constructed or destroyed.
+		//! For non-assignable types the destination is destroyed and reconstructed in place.
 		//! \tparam T Stored value type.
 		//! \tparam SOA Structure of Arrays if true. Array of Structures otherwise.
 		//! \param dst Live destination storage.
