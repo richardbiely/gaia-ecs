@@ -1216,9 +1216,12 @@ TEST_CASE("Entity name - hierarchy") {
 		CHECK(e == ecs::EntityBad);
 	}
 	{
-		// We treat this case as "bratislava"
 		auto e = wld.get("bratislava.");
-		CHECK(e == bratislava);
+		CHECK(e == ecs::EntityBad);
+	}
+	{
+		auto e = wld.get("slovakia.bratislava.");
+		CHECK(e == ecs::EntityBad);
 	}
 	{
 		auto e = wld.get("..");

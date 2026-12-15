@@ -8968,7 +8968,7 @@ namespace gaia {
 				if (posDot == BadIndex)
 					return find_named_entity_inter(str.data(), (uint32_t)str.size());
 
-				if (posDot == 0)
+				if (posDot == 0 || str.back() == '.')
 					return EntityBad;
 
 				parent = find_named_entity_inter(str.data(), posDot);
@@ -8998,7 +8998,7 @@ namespace gaia {
 					str = str.subspan(posDot + 1);
 				}
 
-				return parent;
+				return EntityBad;
 			}
 
 			//! Resolves an entity, component symbol, path, or alias using the active lookup context.
