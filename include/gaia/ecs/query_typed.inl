@@ -812,16 +812,16 @@ namespace gaia {
 				if constexpr (sizeof...(T) == 1) {
 					run_typed_direct_chunk_row_arg(chunkRun, func, state, core::func_type_list<T...>{});
 				} else if constexpr (sizeof...(T) > 0) {
-					const auto cnt = (uint32_t)(to - from);
 					if constexpr (typed_direct_chunk_data_cacheable(core::func_type_list<T...>{})) {
 						if (typed_direct_chunk_cached_data_valid<(uint32_t)sizeof...(T)>(chunkRun.pData)) {
-							GAIA_FOR(cnt)
-							invoke_typed_direct_chunk_cached_row(
-									func, chunkRun.pData, (uint32_t)i, core::func_type_list<T...>{}, std::index_sequence_for<T...>{});
+							for (uint32_t row = from; row < to; ++row)
+								invoke_typed_direct_chunk_cached_row(
+										func, chunkRun.pData, row, core::func_type_list<T...>{}, std::index_sequence_for<T...>{});
 							return;
 						}
 					}
 
+					const auto cnt = (uint32_t)(to - from);
 					auto views = std::make_tuple(pChunk->template sview_auto<T>(from, to)...);
 					GAIA_FOR(cnt)
 					invoke_typed_direct_chunk_row(
@@ -1152,18 +1152,19 @@ namespace gaia {
 							dataFieldCount = state.argCount;
 							GAIA_FOR(state.argCount) {
 								const auto argId = state.argIds[i];
-								uint32_t termIdx = UINT32_MAX;
+								uint32_t fieldIdx = UINT32_MAX;
 								for (uint32_t j = 0; j < terms.size(); ++j) {
-									if (terms[j].id == argId) {
-										termIdx = (uint32_t)j;
+									if (terms[j].id == argId && query_term_maps_to_current_archetype(terms[j]) &&
+											terms[j].op != QueryOpKind::Not) {
+										fieldIdx = (uint32_t)terms[j].fieldIndex;
 										break;
 									}
 								}
-								if (termIdx == UINT32_MAX) {
+								if (fieldIdx == UINT32_MAX) {
 									dataFieldCount = 0;
 									break;
 								}
-								dataFields[i] = termIdx;
+								dataFields[i] = fieldIdx;
 							}
 						}
 						const auto chunkView = queryInfo.direct_chunk_view(plan.idxFrom, plan.idxTo, dataFields, dataFieldCount);

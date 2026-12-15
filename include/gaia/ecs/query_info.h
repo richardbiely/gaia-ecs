@@ -1916,7 +1916,7 @@ namespace gaia {
 			//! if the result archetype range itself is unchanged.
 			//! \param idxFrom First result-cache archetype index to include.
 			//! \param idxTo One-past-the-end result-cache archetype index to include.
-			//! \param pDataFields Query term indices to cache component data pointers for, in callback-argument order.
+			//! \param pDataFields Authored query field indices (QueryTerm::fieldIndex) to cache component data pointers for, in callback-argument order.
 			//! \param dataFieldCount Number of valid entries in \a pDataFields. Pass zero to cache only chunks/ranges.
 			void
 			ensure_direct_chunks(uint32_t idxFrom, uint32_t idxTo, const uint32_t* pDataFields, uint32_t dataFieldCount) {
@@ -2655,7 +2655,7 @@ namespace gaia {
 			//! Returns a flattened chunk view for a direct-dense result-cache range.
 			//! \param idxFrom First result-cache archetype index to include.
 			//! \param idxTo One-past-the-end result-cache archetype index to include.
-			//! \param pDataFields Query term indices to cache component data pointers for, in callback-argument order.
+			//! \param pDataFields Authored query field indices (QueryTerm::fieldIndex) to cache component data pointers for, in callback-argument order.
 			//! \param dataFieldCount Number of valid entries in \a pDataFields. Pass zero to cache only chunks/ranges.
 			//! \return Flattened chunk entries for the requested result-cache archetype range.
 			std::span<const DirectChunkEntry>

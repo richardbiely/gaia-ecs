@@ -54851,7 +54851,8 @@ namespace gaia {
 			//! if the result archetype range itself is unchanged.
 			//! \param idxFrom First result-cache archetype index to include.
 			//! \param idxTo One-past-the-end result-cache archetype index to include.
-			//! \param pDataFields Query term indices to cache component data pointers for, in callback-argument order.
+			//! \param pDataFields Authored query field indices (QueryTerm::fieldIndex) to cache component data pointers for,
+			//! in callback-argument order.
 			//! \param dataFieldCount Number of valid entries in \a pDataFields. Pass zero to cache only chunks/ranges.
 			void
 			ensure_direct_chunks(uint32_t idxFrom, uint32_t idxTo, const uint32_t* pDataFields, uint32_t dataFieldCount) {
@@ -55590,7 +55591,8 @@ namespace gaia {
 			//! Returns a flattened chunk view for a direct-dense result-cache range.
 			//! \param idxFrom First result-cache archetype index to include.
 			//! \param idxTo One-past-the-end result-cache archetype index to include.
-			//! \param pDataFields Query term indices to cache component data pointers for, in callback-argument order.
+			//! \param pDataFields Authored query field indices (QueryTerm::fieldIndex) to cache component data pointers for,
+			//! in callback-argument order.
 			//! \param dataFieldCount Number of valid entries in \a pDataFields. Pass zero to cache only chunks/ranges.
 			//! \return Flattened chunk entries for the requested result-cache archetype range.
 			std::span<const DirectChunkEntry>
@@ -66356,16 +66358,16 @@ namespace gaia {
 				if constexpr (sizeof...(T) == 1) {
 					run_typed_direct_chunk_row_arg(chunkRun, func, state, core::func_type_list<T...>{});
 				} else if constexpr (sizeof...(T) > 0) {
-					const auto cnt = (uint32_t)(to - from);
 					if constexpr (typed_direct_chunk_data_cacheable(core::func_type_list<T...>{})) {
 						if (typed_direct_chunk_cached_data_valid<(uint32_t)sizeof...(T)>(chunkRun.pData)) {
-							GAIA_FOR(cnt)
-							invoke_typed_direct_chunk_cached_row(
-									func, chunkRun.pData, (uint32_t)i, core::func_type_list<T...>{}, std::index_sequence_for<T...>{});
+							for (uint32_t row = from; row < to; ++row)
+								invoke_typed_direct_chunk_cached_row(
+										func, chunkRun.pData, row, core::func_type_list<T...>{}, std::index_sequence_for<T...>{});
 							return;
 						}
 					}
 
+					const auto cnt = (uint32_t)(to - from);
 					auto views = std::make_tuple(pChunk->template sview_auto<T>(from, to)...);
 					GAIA_FOR(cnt)
 					invoke_typed_direct_chunk_row(
@@ -66696,18 +66698,19 @@ namespace gaia {
 							dataFieldCount = state.argCount;
 							GAIA_FOR(state.argCount) {
 								const auto argId = state.argIds[i];
-								uint32_t termIdx = UINT32_MAX;
+								uint32_t fieldIdx = UINT32_MAX;
 								for (uint32_t j = 0; j < terms.size(); ++j) {
-									if (terms[j].id == argId) {
-										termIdx = (uint32_t)j;
+									if (terms[j].id == argId && query_term_maps_to_current_archetype(terms[j]) &&
+											terms[j].op != QueryOpKind::Not) {
+										fieldIdx = (uint32_t)terms[j].fieldIndex;
 										break;
 									}
 								}
-								if (termIdx == UINT32_MAX) {
+								if (fieldIdx == UINT32_MAX) {
 									dataFieldCount = 0;
 									break;
 								}
-								dataFields[i] = termIdx;
+								dataFields[i] = fieldIdx;
 							}
 						}
 						const auto chunkView = queryInfo.direct_chunk_view(plan.idxFrom, plan.idxTo, dataFields, dataFieldCount);

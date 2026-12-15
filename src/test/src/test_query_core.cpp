@@ -7094,3 +7094,132 @@ TEST_CASE("Query - deleted entity and pair endpoint terms refresh safely") {
 		run_case(false);
 	}
 }
+
+TEST_CASE("Query - 1024+ archetype direct-chunk typed fast path maps fields and skips disabled rows") {
+	TestWorld twld;
+
+	// Register components in a known entity-id order: Position < Acceleration < Scale.
+	const auto posId = wld.add<Position>().entity;
+	const auto accId = wld.add<Acceleration>().entity;
+	const auto scaleId = wld.add<Scale>().entity;
+	CHECK(posId < accId);
+	CHECK(accId < scaleId);
+
+	constexpr uint32_t ArchetypeCnt = 1030;
+	ecs::Entity firstDisabled = ecs::EntityBad;
+	ecs::Entity firstEnabled = ecs::EntityBad;
+	uint32_t expectedEnabled = 0;
+
+	for (uint32_t i = 0; i < ArchetypeCnt; ++i) {
+		const auto tag = wld.add();
+
+		// Add 1 or 2 disabled rows first so rowFirstEnabledEntity > 0 on every chunk.
+		const uint32_t disabledCnt = (i % 2U == 0U) ? 2U : 1U;
+		for (uint32_t d = 0; d < disabledCnt; ++d) {
+			const auto eDis = wld.add();
+			wld.build(eDis).add(tag).add<Position>().add<Acceleration>().add<Scale>();
+			wld.set<Position>(eDis) = {-100.0f - (float)d, -101.0f, -102.0f};
+			wld.set<Acceleration>(eDis) = {-200.0f - (float)d, -201.0f, -202.0f};
+			wld.set<Scale>(eDis) = {-300.0f - (float)d, -301.0f, -302.0f};
+			wld.enable(eDis, false);
+			if (i == 0 && d == 0)
+				firstDisabled = eDis;
+		}
+
+		// Add enabled row(s) with distinct component payloads.
+		const uint32_t enabledCnt = (i % 3U == 0U) ? 2U : 1U;
+		for (uint32_t k = 0; k < enabledCnt; ++k) {
+			const auto eEn = wld.add();
+			wld.build(eEn).add(tag).add<Position>().add<Acceleration>().add<Scale>();
+			wld.set<Position>(eEn) = {10.0f, 11.0f, 12.0f};
+			wld.set<Acceleration>(eEn) = {99.0f, 98.0f, 97.0f};
+			wld.set<Scale>(eEn) = {500.0f, 501.0f, 502.0f};
+			if (i == 0 && k == 0)
+				firstEnabled = eEn;
+			++expectedEnabled;
+		}
+	}
+
+	// Author terms in reverse entity-id order so terms_view() indices differ from QueryTerm::fieldIndex.
+	auto q = wld.query().all<Scale>().all<Acceleration>().all<Position>();
+	CHECK(q.count() == expectedEnabled);
+	CHECK(q.fetch().cache_archetype_view().size() >= 1024U);
+
+	// 1-arg callbacks: each must read its own component column and skip disabled rows.
+	{
+		uint32_t seen = 0;
+		q.each([&](const Position& p) {
+			CHECK(p.x == doctest::Approx(10.0f));
+			CHECK(p.y == doctest::Approx(11.0f));
+			CHECK(p.z == doctest::Approx(12.0f));
+			++seen;
+		});
+		CHECK(seen == expectedEnabled);
+	}
+	{
+		uint32_t seen = 0;
+		q.each([&](const Acceleration& a) {
+			CHECK(a.x == doctest::Approx(99.0f));
+			CHECK(a.y == doctest::Approx(98.0f));
+			CHECK(a.z == doctest::Approx(97.0f));
+			++seen;
+		});
+		CHECK(seen == expectedEnabled);
+	}
+	{
+		uint32_t seen = 0;
+		q.each([&](const Scale& s) {
+			CHECK(s.x == doctest::Approx(500.0f));
+			CHECK(s.y == doctest::Approx(501.0f));
+			CHECK(s.z == doctest::Approx(502.0f));
+			++seen;
+		});
+		CHECK(seen == expectedEnabled);
+	}
+
+	// Multi-arg callbacks in multiple argument orders on the same query.
+	{
+		uint32_t seen = 0;
+		q.each([&](const Position& p, const Acceleration& a) {
+			CHECK(p.x == doctest::Approx(10.0f));
+			CHECK(a.x == doctest::Approx(99.0f));
+			++seen;
+		});
+		CHECK(seen == expectedEnabled);
+	}
+	{
+		uint32_t seen = 0;
+		q.each([&](const Acceleration& a, const Position& p) {
+			CHECK(a.x == doctest::Approx(99.0f));
+			CHECK(p.x == doctest::Approx(10.0f));
+			++seen;
+		});
+		CHECK(seen == expectedEnabled);
+	}
+	{
+		uint32_t seen = 0;
+		q.each([&](const Scale& s, const Position& p, const Acceleration& a) {
+			CHECK(s.x == doctest::Approx(500.0f));
+			CHECK(p.x == doctest::Approx(10.0f));
+			CHECK(a.x == doctest::Approx(99.0f));
+			++seen;
+		});
+		CHECK(seen == expectedEnabled);
+	}
+
+	// Re-enabling a previously disabled entity and disabling an enabled one must refresh row ranges.
+	wld.set<Position>(firstDisabled) = {10.0f, 11.0f, 12.0f};
+	wld.set<Acceleration>(firstDisabled) = {99.0f, 98.0f, 97.0f};
+	wld.set<Scale>(firstDisabled) = {500.0f, 501.0f, 502.0f};
+	wld.enable(firstDisabled, true);
+	wld.enable(firstEnabled, false);
+	{
+		uint32_t seen = 0;
+		q.each([&](const Position& p, const Acceleration& a) {
+			CHECK(p.x == doctest::Approx(10.0f));
+			CHECK(a.x == doctest::Approx(99.0f));
+			++seen;
+		});
+		CHECK(seen == expectedEnabled);
+	}
+}
