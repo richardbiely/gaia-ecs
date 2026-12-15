@@ -126,9 +126,9 @@ Functions</h2></td></tr>
 <tr class="memitem:a778bcbc45a6dde4a88fcba9cfd3e372a" id="r_a778bcbc45a6dde4a88fcba9cfd3e372a"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
 <tr class="memitem:a778bcbc45a6dde4a88fcba9cfd3e372a template"><td class="memItemLeft" align="right" valign="top">auto&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a778bcbc45a6dde4a88fcba9cfd3e372a">struct_to_tuple</a> (T &amp;&amp;object) noexcept</td></tr>
 <tr class="memdesc:a778bcbc45a6dde4a88fcba9cfd3e372a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Converts a struct to a tuple. The struct must support brace-initialization.  <br /></td></tr>
-<tr class="memitem:ae5278d73884a534141771cb2f4c8926e" id="r_ae5278d73884a534141771cb2f4c8926e"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
-<tr class="memitem:ae5278d73884a534141771cb2f4c8926e template"><td class="memItemLeft" align="right" valign="top">auto&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae5278d73884a534141771cb2f4c8926e">struct_member_count</a> ()</td></tr>
-<tr class="memdesc:ae5278d73884a534141771cb2f4c8926e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the supported aggregate member count.  <br /></td></tr>
+<tr class="memitem:aa0ffe5c2475343da81a65b3e01d4c709" id="r_aa0ffe5c2475343da81a65b3e01d4c709"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
+<tr class="memitem:aa0ffe5c2475343da81a65b3e01d4c709 template"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa0ffe5c2475343da81a65b3e01d4c709">struct_member_count</a> () noexcept</td></tr>
+<tr class="memdesc:aa0ffe5c2475343da81a65b3e01d4c709"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the supported aggregate member count.  <br /></td></tr>
 <tr class="memitem:a6dea772822096f083ca128e448aabfc3" id="r_a6dea772822096f083ca128e448aabfc3"><td class="memTemplParams" colspan="2">template&lt;typename T, typename Func&gt; </td></tr>
 <tr class="memitem:a6dea772822096f083ca128e448aabfc3 template"><td class="memItemLeft" align="right" valign="top">auto&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6dea772822096f083ca128e448aabfc3">each_member</a> (T &amp;&amp;object, Func &amp;&amp;visitor)</td></tr>
 <tr class="memdesc:a6dea772822096f083ca128e448aabfc3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Invokes a visitor with every aggregate member as an argument.  <br /></td></tr>
@@ -183,21 +183,29 @@ template&lt;typename T, typename Func&gt; </div>
 
 </div>
 </div>
-<a id="ae5278d73884a534141771cb2f4c8926e" name="ae5278d73884a534141771cb2f4c8926e"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ae5278d73884a534141771cb2f4c8926e">&#9670;&#160;</a></span>struct_member_count()</h2>
+<a id="aa0ffe5c2475343da81a65b3e01d4c709" name="aa0ffe5c2475343da81a65b3e01d4c709"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa0ffe5c2475343da81a65b3e01d4c709">&#9670;&#160;</a></span>struct_member_count()</h2>
 
 <div class="memitem">
 <div class="memproto">
 <div class="memtemplate">
 template&lt;typename T&gt; </div>
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">auto gaia::meta::struct_member_count </td>
+          <td class="memname">GAIA_NODISCARD constexpr int gaia::meta::struct_member_count </td>
           <td>(</td>
           <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
           <td></td>
         </tr>
       </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel constexpr">constexpr</span><span class="mlabel noexcept">noexcept</span></span>  </td>
+  </tr>
+</table>
 </div><div class="memdoc">
 
 <p>Returns the supported aggregate member count. </p>
@@ -207,7 +215,7 @@ template&lt;typename T&gt; </div>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>Number of brace-constructible members in T. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>Number of direct members in T (0..StructToTupleMaxTypes), or -1 if unsupported. </dd></dl>
 
 </div>
 </div>
@@ -249,7 +257,7 @@ template&lt;typename T&gt; </div>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>Tuple containing references to the aggregate members. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>Tuple containing decayed values of the aggregate members. </dd></dl>
 
 </div>
 </div>

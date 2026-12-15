@@ -243,5 +243,6 @@ var searchData=
   ['dynamiccachekind_240',['DynamicCacheKind',['../structgaia_1_1ecs_1_1QueryCtx.html#adb9e3e7d3f0ff86c236849de7c619ee6',1,'gaia::ecs::QueryCtx']]],
   ['dynamiccachekind_241',['dynamicCacheKind',['../structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#a94125c6fa03139fe79a66e81a31381e6',1,'gaia::ecs::QueryCtx::Data']]],
   ['dynamiccachestate_242',['DynamicCacheState',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1DynamicCacheState.html',1,'gaia::ecs::QueryInfo::QueryState']]],
-  ['dynamicspanextent_243',['DynamicSpanExtent',['../namespacegaia_1_1core.html#a1f6981b00ef408ae7603b481b313c092',1,'gaia::core']]]
+  ['dynamicspanextent_243',['DynamicSpanExtent',['../namespacegaia_1_1core.html#a1f6981b00ef408ae7603b481b313c092',1,'gaia::core']]],
+  ['dynamicsrcresolvekey_244',['DynamicSrcResolveKey',['../structgaia_1_1ecs_1_1DynamicSrcResolveKey.html',1,'gaia::ecs']]]
 ];

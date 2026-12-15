@@ -222,8 +222,8 @@ template&lt;<a class="el" href="namespacegaia_1_1ecs.html#af6e908ae607ebd1b67907
 <tr class="memdesc:a434d83112ec0dc0325e6c5c0e97ea557"><td class="mdescLeft">&#160;</td><td class="mdescRight">Runs a type-erased public iterator callback through generic query execution.  <br /></td></tr>
 <tr class="memitem:ab18ae794e0de4cdf669d9471f921f81d" id="r_ab18ae794e0de4cdf669d9471f921f81d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab18ae794e0de4cdf669d9471f921f81d">each_runtime_erased</a> (<a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html">QueryInfo</a> &amp;queryInfo, const <a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryPlan.html">QueryPlan</a> &amp;plan, <a class="el" href="namespacegaia_1_1ecs.html#af6e908ae607ebd1b679079c323b6473b">QueryExecType</a> execType, void *pFunc, void(*<a class="el" href="namespacegaia.html#a1c9bd9aabae2723c4cdd066b78d5e4e0">invoke</a>)(void *, <a class="el" href="classgaia_1_1ecs_1_1Iter.html">Iter</a> &amp;), <a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5">Constraints</a> constraints)</td></tr>
 <tr class="memdesc:ab18ae794e0de4cdf669d9471f921f81d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Runs a type-erased public iterator callback using an already prepared query cache and plan.  <br /></td></tr>
-<tr class="memitem:af8d1e2337fca718523beb8d989600241" id="r_af8d1e2337fca718523beb8d989600241"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af8d1e2337fca718523beb8d989600241">each_direct_inter</a> (<a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html">QueryInfo</a> &amp;queryInfo, <a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5">Constraints</a> constraints, void *pFunc, const TypedQueryExecState &amp;state, void(*runDirectChunk)(QueryImpl &amp;, <a class="el" href="classgaia_1_1ecs_1_1Iter.html">Iter</a> &amp;, void *, const TypedQueryExecState &amp;), bool needsInheritedArgIds, void(*invokeInherited)(<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>, const <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> *, void *))</td></tr>
-<tr class="memdesc:af8d1e2337fca718523beb8d989600241"><td class="mdescLeft">&#160;</td><td class="mdescRight">Runs an erased typed callback over entities selected by a direct sparse or target-term seed.  <br /></td></tr>
+<tr class="memitem:aa40df44ba5208822ae1a8081fc0f4c1a" id="r_aa40df44ba5208822ae1a8081fc0f4c1a"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa40df44ba5208822ae1a8081fc0f4c1a">each_direct_inter</a> (<a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html">QueryInfo</a> &amp;queryInfo, <a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5">Constraints</a> constraints, void *pFunc, const TypedQueryExecState &amp;state, const TypedQueryErasedOps &amp;ops)</td></tr>
+<tr class="memdesc:aa40df44ba5208822ae1a8081fc0f4c1a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Runs an erased typed callback over entities selected by a direct sparse or target-term seed.  <br /></td></tr>
 <tr class="memitem:af93e27dd334bc4c1f97b1ea708aa9daf" id="r_af93e27dd334bc4c1f97b1ea708aa9daf"><td class="memItemLeft" align="right" valign="top">&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af93e27dd334bc4c1f97b1ea708aa9daf">QueryImpl</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, QueryCache &amp;queryCache, ArchetypeId &amp;nextArchetypeId, uint32_t &amp;worldVersion, const <a class="el" href="namespacegaia_1_1ecs.html#a41eb52add14a03240dedb5c7f7be0878">EntityToArchetypeMap</a> &amp;entityToArchetypeMap, const <a class="el" href="namespacegaia_1_1ecs.html#a4a7f8c886e3c21f47f6b5307e28aa950">EntityToArchetypeVersionMap</a> &amp;entityToArchetypeMapVersions, const ArchetypeDArray &amp;allArchetypes)</td></tr>
 <tr class="memdesc:af93e27dd334bc4c1f97b1ea708aa9daf"><td class="mdescLeft">&#160;</td><td class="mdescRight">Creates a query bound to a world's query and archetype state.  <br /></td></tr>
 <tr class="memitem:afb4414f3d06217281ea9df4ccd7faf96" id="r_afb4414f3d06217281ea9df4ccd7faf96"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="namespacegaia_1_1ecs.html#a874229be4580ee3016ebe89d31a4a707">QueryId</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#afb4414f3d06217281ea9df4ccd7faf96">id</a> () const</td></tr>
@@ -376,6 +376,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>destroy</b> ()</td></
 <tr class="memdesc:ac4dc5228c7c25c83a4ff180f50de489d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether no entities match the query.  <br /></td></tr>
 <tr class="memitem:abb331e63037dcb0e875d9de04613856e" id="r_abb331e63037dcb0e875d9de04613856e"><td class="memItemLeft" align="right" valign="top">uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abb331e63037dcb0e875d9de04613856e">count</a> (<a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5">Constraints</a> constraints=<a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5a902d0056838a085cb3562765e9767c49">Constraints::EnabledOnly</a>)</td></tr>
 <tr class="memdesc:abb331e63037dcb0e875d9de04613856e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Calculates the number of entities matching the query.  <br /></td></tr>
+<tr class="memitem:ad6d875fccd3788e745bee2cb071bd0ce" id="r_ad6d875fccd3788e745bee2cb071bd0ce"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad6d875fccd3788e745bee2cb071bd0ce">each_entity</a> (void *pCtx, void(*func)(void *, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>), <a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5">Constraints</a> constraints=<a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5a902d0056838a085cb3562765e9767c49">Constraints::EnabledOnly</a>)</td></tr>
+<tr class="memdesc:ad6d875fccd3788e745bee2cb071bd0ce"><td class="mdescLeft">&#160;</td><td class="mdescRight">Iterates matching entities through a non-template erased callback.  <br /></td></tr>
 <tr class="memitem:ac6f8e44b7b89e24a5be83859dd825b3d" id="r_ac6f8e44b7b89e24a5be83859dd825b3d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac6f8e44b7b89e24a5be83859dd825b3d">each_entity_enabled</a> (void *pCtx, void(*func)(void *, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>))</td></tr>
 <tr class="memdesc:ac6f8e44b7b89e24a5be83859dd825b3d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Iterates matching enabled entities through a non-template erased callback.  <br /></td></tr>
 <tr class="memitem:a0850fa2a03c76080120e5bc655b377ec" id="r_a0850fa2a03c76080120e5bc655b377ec"><td class="memTemplParams" colspan="2">template&lt;typename Container&gt; </td></tr>
@@ -418,37 +420,10 @@ SystemBuilder::ctx(void*) </dd></dl>
 <tr class="memdesc:a89b23d89bd106cb2f662a2d12f831cfd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Marks whether this query emits structural commands that must commit before conflicting successors prepare.  <br /></td></tr>
 <tr class="memitem:a7e732d55be093f6388c3a318cca563e8" id="r_a7e732d55be093f6388c3a318cca563e8"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7e732d55be093f6388c3a318cca563e8">is_structural</a> () const</td></tr>
 <tr class="memdesc:a7e732d55be093f6388c3a318cca563e8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query is marked as emitting structural commands.  <br /></td></tr>
+<tr class="memitem:ab13d6e8e865d628943508cb5f781cf12" id="r_ab13d6e8e865d628943508cb5f781cf12"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab13d6e8e865d628943508cb5f781cf12">has_sort_by</a> () const</td></tr>
+<tr class="memdesc:ab13d6e8e865d628943508cb5f781cf12"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query configures an entity sort comparator.  <br /></td></tr>
 <tr class="memitem:ace8c4617bbe12d2567712b5beb956067" id="r_ace8c4617bbe12d2567712b5beb956067"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ace8c4617bbe12d2567712b5beb956067">has_changed_filters</a> ()</td></tr>
 <tr class="memdesc:ace8c4617bbe12d2567712b5beb956067"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query has any <a class="el" href="#aca61ae31f97ef9503ff11c032601e82e" title="Marks a typed term for changed() filtering.">changed()</a> filters configured.  <br /></td></tr>
-<tr id="pub-methods-2" class="groupHeader"><td colspan="2"><div class="groupHeader">Query access declarations</div></td></tr>
-<tr><td colspan="2" class="ititle"><div class="groupText"><p>Explicit access metadata for data used outside positive query terms. </p>
-</div></td></tr>
-<tr class="memitem:a54113ef0bb7babf43c525522dbafb927" id="r_a54113ef0bb7babf43c525522dbafb927"><td class="memItemLeft" align="right" valign="top">QueryImpl &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a54113ef0bb7babf43c525522dbafb927">reads</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
-<tr class="memdesc:a54113ef0bb7babf43c525522dbafb927"><td class="mdescLeft">&#160;</td><td class="mdescRight">Declares an additional id read by this query callback.  <br /></td></tr>
-<tr class="memitem:a2b2c39b6e514fc082664e77c7c271bcf" id="r_a2b2c39b6e514fc082664e77c7c271bcf"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
-<tr class="memitem:a2b2c39b6e514fc082664e77c7c271bcf template"><td class="memItemLeft" align="right" valign="top">QueryImpl &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2b2c39b6e514fc082664e77c7c271bcf">reads</a> ()</td></tr>
-<tr class="memdesc:a2b2c39b6e514fc082664e77c7c271bcf"><td class="mdescLeft">&#160;</td><td class="mdescRight">Declares an additional component or pair type read by this query callback.  <br /></td></tr>
-<tr class="memitem:a6e09618b2abf5478d29c6ccadddfd752" id="r_a6e09618b2abf5478d29c6ccadddfd752"><td class="memItemLeft" align="right" valign="top">QueryImpl &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6e09618b2abf5478d29c6ccadddfd752">writes</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
-<tr class="memdesc:a6e09618b2abf5478d29c6ccadddfd752"><td class="mdescLeft">&#160;</td><td class="mdescRight">Declares an additional id written by this query callback.  <br /></td></tr>
-<tr class="memitem:afe68a00ee539daa387d6a8d748af62e6" id="r_afe68a00ee539daa387d6a8d748af62e6"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
-<tr class="memitem:afe68a00ee539daa387d6a8d748af62e6 template"><td class="memItemLeft" align="right" valign="top">QueryImpl &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#afe68a00ee539daa387d6a8d748af62e6">writes</a> ()</td></tr>
-<tr class="memdesc:afe68a00ee539daa387d6a8d748af62e6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Declares an additional component or pair type written by this query callback.  <br /></td></tr>
-<tr class="memitem:a97663a2ebba32bb26c9a428423976522" id="r_a97663a2ebba32bb26c9a428423976522"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD std::span&lt; const <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a97663a2ebba32bb26c9a428423976522">custom_reads</a> () const</td></tr>
-<tr class="memdesc:a97663a2ebba32bb26c9a428423976522"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns explicitly declared read ids that are not query terms.  <br /></td></tr>
-<tr class="memitem:a71ca0962750ce8d74bf2d010b4526a78" id="r_a71ca0962750ce8d74bf2d010b4526a78"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD std::span&lt; const <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a71ca0962750ce8d74bf2d010b4526a78">custom_writes</a> () const</td></tr>
-<tr class="memdesc:a71ca0962750ce8d74bf2d010b4526a78"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns explicitly declared write ids that are not query terms.  <br /></td></tr>
-<tr class="memitem:a064bdfc27add2c8ecee393e34361e1d3" id="r_a064bdfc27add2c8ecee393e34361e1d3"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="namespacegaia_1_1ecs.html#afd0dc696ebdfac3e6d99b1880eb92102">QueryAccess</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a064bdfc27add2c8ecee393e34361e1d3">access</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
-<tr class="memdesc:a064bdfc27add2c8ecee393e34361e1d3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the effective read/write access for an id.  <br /></td></tr>
-<tr class="memitem:ac1abf80c1227b1e32ad41f27046fea2b" id="r_ac1abf80c1227b1e32ad41f27046fea2b"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac1abf80c1227b1e32ad41f27046fea2b">conflicts_with</a> (QueryImpl &amp;other)</td></tr>
-<tr class="memdesc:ac1abf80c1227b1e32ad41f27046fea2b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query conflicts with another query's effective access declarations.  <br /></td></tr>
-<tr class="memitem:adaf4429e6e178e4c3ab2e11697416998" id="r_adaf4429e6e178e4c3ab2e11697416998"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#adaf4429e6e178e4c3ab2e11697416998">conflicts_with_changed</a> (QueryImpl &amp;other)</td></tr>
-<tr class="memdesc:adaf4429e6e178e4c3ab2e11697416998"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether any write declared by this query overlaps any <a class="el" href="#aca61ae31f97ef9503ff11c032601e82e" title="Marks a typed term for changed() filtering.">changed()</a> filter on <em class="arg">other</em>.  <br /></td></tr>
-<tr class="memitem:a69664fb7fe318d8537d083f34001f50b" id="r_a69664fb7fe318d8537d083f34001f50b"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a69664fb7fe318d8537d083f34001f50b">custom_writes_overlap_terms</a> (QueryImpl &amp;other)</td></tr>
-<tr class="memdesc:a69664fb7fe318d8537d083f34001f50b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query has an explicit custom <a class="el" href="#afe68a00ee539daa387d6a8d748af62e6" title="Declares an additional component or pair type written by this query callback.">writes()</a> id that is not a positive matched term of this query and overlaps any term of <em class="arg">other</em>.  <br /></td></tr>
-<tr class="memitem:a0592990cc02d412e2d4c92e02cb2a07e" id="r_a0592990cc02d412e2d4c92e02cb2a07e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0592990cc02d412e2d4c92e02cb2a07e">conflicts_for_visibility</a> (QueryImpl &amp;other)</td></tr>
-<tr class="memdesc:a0592990cc02d412e2d4c92e02cb2a07e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query's deferred effects must be committed before <em class="arg">other</em> prepares.  <br /></td></tr>
-<tr class="memitem:a3d6c9c6a912a71cea655f9e2e4d4704d" id="r_a3d6c9c6a912a71cea655f9e2e4d4704d"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3d6c9c6a912a71cea655f9e2e4d4704d">can_run_parallel</a> (QueryImpl &amp;other)</td></tr>
-<tr class="memdesc:a3d6c9c6a912a71cea655f9e2e4d4704d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query can run concurrently with another query based on declared scheduling metadata.  <br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-static-methods" class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
 Static Public Member Functions</h2></td></tr>
@@ -510,6 +485,45 @@ Friends</h2></td></tr>
 class&#160;</td><td class="memItemRight" valign="bottom"><b>SystemBuilder</b></td></tr>
 <tr class="memitem:a3f1d20f46a5a050368ac2c28415fafe8" id="r_a3f1d20f46a5a050368ac2c28415fafe8"><td class="memItemLeft" align="right" valign="top"><a id="a3f1d20f46a5a050368ac2c28415fafe8" name="a3f1d20f46a5a050368ac2c28415fafe8"></a>
 class&#160;</td><td class="memItemRight" valign="bottom"><b>::gaia::ecs::QueryWork</b></td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 id="header-member-group" class="groupheader"><a id="member-group" name="member-group"></a>
+Query access declarations</h2></td></tr>
+<tr><td class="ititle" colspan="2"><p>Explicit access metadata for data used outside positive query terms. </p>
+</td></tr>
+<tr class="memitem:a54113ef0bb7babf43c525522dbafb927" id="r_a54113ef0bb7babf43c525522dbafb927"><td class="memItemLeft" align="right" valign="top">QueryImpl &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a54113ef0bb7babf43c525522dbafb927">reads</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
+<tr class="memdesc:a54113ef0bb7babf43c525522dbafb927"><td class="mdescLeft">&#160;</td><td class="mdescRight">Declares an additional id read by this query callback.  <br /></td></tr>
+<tr class="memitem:a2b2c39b6e514fc082664e77c7c271bcf" id="r_a2b2c39b6e514fc082664e77c7c271bcf"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
+<tr class="memitem:a2b2c39b6e514fc082664e77c7c271bcf template"><td class="memItemLeft" align="right" valign="top">QueryImpl &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2b2c39b6e514fc082664e77c7c271bcf">reads</a> ()</td></tr>
+<tr class="memdesc:a2b2c39b6e514fc082664e77c7c271bcf"><td class="mdescLeft">&#160;</td><td class="mdescRight">Declares an additional component or pair type read by this query callback.  <br /></td></tr>
+<tr class="memitem:a6e09618b2abf5478d29c6ccadddfd752" id="r_a6e09618b2abf5478d29c6ccadddfd752"><td class="memItemLeft" align="right" valign="top">QueryImpl &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6e09618b2abf5478d29c6ccadddfd752">writes</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
+<tr class="memdesc:a6e09618b2abf5478d29c6ccadddfd752"><td class="mdescLeft">&#160;</td><td class="mdescRight">Declares an additional id written by this query callback.  <br /></td></tr>
+<tr class="memitem:afe68a00ee539daa387d6a8d748af62e6" id="r_afe68a00ee539daa387d6a8d748af62e6"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
+<tr class="memitem:afe68a00ee539daa387d6a8d748af62e6 template"><td class="memItemLeft" align="right" valign="top">QueryImpl &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#afe68a00ee539daa387d6a8d748af62e6">writes</a> ()</td></tr>
+<tr class="memdesc:afe68a00ee539daa387d6a8d748af62e6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Declares an additional component or pair type written by this query callback.  <br /></td></tr>
+<tr class="memitem:a97663a2ebba32bb26c9a428423976522" id="r_a97663a2ebba32bb26c9a428423976522"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD std::span&lt; const <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a97663a2ebba32bb26c9a428423976522">custom_reads</a> () const</td></tr>
+<tr class="memdesc:a97663a2ebba32bb26c9a428423976522"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns explicitly declared read ids that are not query terms.  <br /></td></tr>
+<tr class="memitem:a71ca0962750ce8d74bf2d010b4526a78" id="r_a71ca0962750ce8d74bf2d010b4526a78"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD std::span&lt; const <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a71ca0962750ce8d74bf2d010b4526a78">custom_writes</a> () const</td></tr>
+<tr class="memdesc:a71ca0962750ce8d74bf2d010b4526a78"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns explicitly declared write ids that are not query terms.  <br /></td></tr>
+<tr class="memitem:a064bdfc27add2c8ecee393e34361e1d3" id="r_a064bdfc27add2c8ecee393e34361e1d3"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="namespacegaia_1_1ecs.html#afd0dc696ebdfac3e6d99b1880eb92102">QueryAccess</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a064bdfc27add2c8ecee393e34361e1d3">access</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
+<tr class="memdesc:a064bdfc27add2c8ecee393e34361e1d3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the effective read/write access for an id.  <br /></td></tr>
+<tr class="memitem:ac1abf80c1227b1e32ad41f27046fea2b" id="r_ac1abf80c1227b1e32ad41f27046fea2b"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac1abf80c1227b1e32ad41f27046fea2b">conflicts_with</a> (QueryImpl &amp;other)</td></tr>
+<tr class="memdesc:ac1abf80c1227b1e32ad41f27046fea2b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query conflicts with another query's effective access declarations.  <br /></td></tr>
+<tr class="memitem:adaf4429e6e178e4c3ab2e11697416998" id="r_adaf4429e6e178e4c3ab2e11697416998"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#adaf4429e6e178e4c3ab2e11697416998">conflicts_with_changed</a> (QueryImpl &amp;other)</td></tr>
+<tr class="memdesc:adaf4429e6e178e4c3ab2e11697416998"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether any write declared by this query overlaps any <a class="el" href="#aca61ae31f97ef9503ff11c032601e82e" title="Marks a typed term for changed() filtering.">changed()</a> filter on <em class="arg">other</em>.  <br /></td></tr>
+<tr class="memitem:a69664fb7fe318d8537d083f34001f50b" id="r_a69664fb7fe318d8537d083f34001f50b"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a69664fb7fe318d8537d083f34001f50b">custom_writes_overlap_terms</a> (QueryImpl &amp;other)</td></tr>
+<tr class="memdesc:a69664fb7fe318d8537d083f34001f50b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query has an explicit custom <a class="el" href="#afe68a00ee539daa387d6a8d748af62e6" title="Declares an additional component or pair type written by this query callback.">writes()</a> id that is not a positive matched term of this query and overlaps any term of <em class="arg">other</em>.  <br /></td></tr>
+<tr class="memitem:a0592990cc02d412e2d4c92e02cb2a07e" id="r_a0592990cc02d412e2d4c92e02cb2a07e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0592990cc02d412e2d4c92e02cb2a07e">conflicts_for_visibility</a> (QueryImpl &amp;other)</td></tr>
+<tr class="memdesc:a0592990cc02d412e2d4c92e02cb2a07e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query's deferred effects must be committed before <em class="arg">other</em> prepares.  <br /></td></tr>
+<tr class="memitem:a3d6c9c6a912a71cea655f9e2e4d4704d" id="r_a3d6c9c6a912a71cea655f9e2e4d4704d"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3d6c9c6a912a71cea655f9e2e4d4704d">can_run_parallel</a> (QueryImpl &amp;other)</td></tr>
+<tr class="memdesc:a3d6c9c6a912a71cea655f9e2e4d4704d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query can run concurrently with another query based on declared scheduling metadata.  <br /></td></tr>
+<tr class="memitem:a5d55719a9b4d1dcbaefe201d56cab0b2" id="r_a5d55719a9b4d1dcbaefe201d56cab0b2"><td class="memItemLeft" align="right" valign="top">static GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5d55719a9b4d1dcbaefe201d56cab0b2">has_self_all_term</a> (const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data.html">QueryCtx::Data</a> &amp;data, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> targetId)</td></tr>
+<tr class="memdesc:a5d55719a9b4d1dcbaefe201d56cab0b2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether <em class="arg">data</em> requires a self-source instance of <em class="arg">targetId</em>.  <br /></td></tr>
+<tr class="memitem:a7b737970de71567536ee24c2b82c74da" id="r_a7b737970de71567536ee24c2b82c74da"><td class="memItemLeft" align="right" valign="top">static GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7b737970de71567536ee24c2b82c74da">has_disjoint_all_not_pair</a> (const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data.html">QueryCtx::Data</a> &amp;reqSide, const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data.html">QueryCtx::Data</a> &amp;forbidSide)</td></tr>
+<tr class="memdesc:a7b737970de71567536ee24c2b82c74da"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether a fragmenting <span class="tt">All</span> term in <em class="arg">reqSide</em> is categorically excluded by a semantic <span class="tt">Not</span> term in <em class="arg">forbidSide</em>.  <br /></td></tr>
+<tr class="memitem:a754cae446fe79a971c5cfc215d99fab6" id="r_a754cae446fe79a971c5cfc215d99fab6"><td class="memItemLeft" align="right" valign="top">static GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a754cae446fe79a971c5cfc215d99fab6">queries_archetype_disjoint</a> (const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data.html">QueryCtx::Data</a> &amp;left, const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data.html">QueryCtx::Data</a> &amp;right)</td></tr>
+<tr class="memdesc:a754cae446fe79a971c5cfc215d99fab6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether <em class="arg">left</em> and <em class="arg">right</em> are provably incapable of matching any common archetype.  <br /></td></tr>
+<tr class="memitem:add99da5220f0cbbc6ce2c0b4653ecd7c" id="r_add99da5220f0cbbc6ce2c0b4653ecd7c"><td class="memItemLeft" align="right" valign="top">static GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#add99da5220f0cbbc6ce2c0b4653ecd7c">sort_by_conflicts</a> (const QueryConflictCtx &amp;<a class="el" href="#a8ab65c3360d95f5c378b06ff987d4818">ctx</a>)</td></tr>
+<tr class="memdesc:add99da5220f0cbbc6ce2c0b4653ecd7c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether either query's in-place chunk sorting conflicts with the other on possibly shared archetypes.  <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Builds, caches, and executes a Gaia-ECS query. </p>
@@ -2245,8 +2259,8 @@ template&lt;typename Func&gt; </div>
 
 </div>
 </div>
-<a id="af8d1e2337fca718523beb8d989600241" name="af8d1e2337fca718523beb8d989600241"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#af8d1e2337fca718523beb8d989600241">&#9670;&#160;</a></span>each_direct_inter()</h2>
+<a id="aa40df44ba5208822ae1a8081fc0f4c1a" name="aa40df44ba5208822ae1a8081fc0f4c1a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa40df44ba5208822ae1a8081fc0f4c1a">&#9670;&#160;</a></span>each_direct_inter()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -2274,17 +2288,7 @@ template&lt;typename Func&gt; </div>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">void(*</td>          <td class="paramname"><span class="paramname"><em>runDirectChunk&#160;</em></span>)(QueryImpl &amp;, <a class="el" href="classgaia_1_1ecs_1_1Iter.html">Iter</a> &amp;, void *, const TypedQueryExecState &amp;), </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>needsInheritedArgIds</em></span>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype">void(*</td>          <td class="paramname"><span class="paramname"><em>invokeInherited&#160;</em></span>)(<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>, const <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> *, void *)&#160;)</td>
+          <td class="paramtype">const TypedQueryErasedOps &amp;</td>          <td class="paramname"><span class="paramname"><em>ops</em></span>&#160;)</td>
         </tr>
       </table>
 </div><div class="memdoc">
@@ -2296,13 +2300,55 @@ template&lt;typename Func&gt; </div>
     <tr><td class="paramname">constraints</td><td><a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5" title="Selects which entity enablement states an iterator exposes.">Constraints</a> applied while selecting direct entities and constructing iterator views. </td></tr>
     <tr><td class="paramname">pFunc</td><td>Opaque storage for the typed callback object. </td></tr>
     <tr><td class="paramname">state</td><td>Prepared typed-argument bindings and write metadata. </td></tr>
-    <tr><td class="paramname">runDirectChunk</td><td>Executes <code class="param">pFunc</code> for a prepared direct chunk or entity iterator. </td></tr>
-    <tr><td class="paramname">needsInheritedArgIds</td><td>Whether inherited arguments require per-entity id resolution. </td></tr>
-    <tr><td class="paramname">invokeInherited</td><td>Executes <code class="param">pFunc</code> with inherited argument ids resolved for one entity. </td></tr>
+    <tr><td class="paramname">ops</td><td>Erased direct, mapped, and inherited execution dispatchers. </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="section note"><dt>Note</dt><dd>Writable execution snapshots seed entities before invoking callbacks so structural changes cannot invalidate traversal. </dd></dl>
+
+</div>
+</div>
+<a id="ad6d875fccd3788e745bee2cb071bd0ce" name="ad6d875fccd3788e745bee2cb071bd0ce"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ad6d875fccd3788e745bee2cb071bd0ce">&#9670;&#160;</a></span>each_entity()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::detail::QueryImpl::each_entity </td>
+          <td>(</td>
+          <td class="paramtype">void *</td>          <td class="paramname"><span class="paramname"><em>pCtx</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">void(*</td>          <td class="paramname"><span class="paramname"><em>func&#160;</em></span>)(void *, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>), </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5">Constraints</a></td>          <td class="paramname"><span class="paramname"><em>constraints</em></span><span class="paramdefsep"> = </span><span class="paramdefval"><a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5a902d0056838a085cb3562765e9767c49">Constraints::EnabledOnly</a></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Iterates matching entities through a non-template erased callback. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">pCtx</td><td>User callback context. </td></tr>
+    <tr><td class="paramname">func</td><td>Callback invoked for each matching entity. </td></tr>
+    <tr><td class="paramname">constraints</td><td>Entity-row subset included in iteration. </td></tr>
+  </table>
+  </dd>
+</dl>
 
 </div>
 </div>
@@ -3152,6 +3198,118 @@ template&lt;typename Container&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>True when the query groups by depth order on a relation whose hierarchy can prune disabled subtrees. </dd></dl>
+
+</div>
+</div>
+<a id="a7b737970de71567536ee24c2b82c74da" name="a7b737970de71567536ee24c2b82c74da"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a7b737970de71567536ee24c2b82c74da">&#9670;&#160;</a></span>has_disjoint_all_not_pair()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::detail::QueryImpl::has_disjoint_all_not_pair </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>world</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data.html">QueryCtx::Data</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>reqSide</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data.html">QueryCtx::Data</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>forbidSide</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns whether a fragmenting <span class="tt">All</span> term in <em class="arg">reqSide</em> is categorically excluded by a semantic <span class="tt">Not</span> term in <em class="arg">forbidSide</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> owning storage metadata. </td></tr>
+    <tr><td class="paramname">reqSide</td><td><a class="el" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> carrying positive fragmenting requirements. </td></tr>
+    <tr><td class="paramname">forbidSide</td><td><a class="el" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> carrying exclusions. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when no archetype can satisfy both term sets simultaneously. </dd></dl>
+
+</div>
+</div>
+<a id="a5d55719a9b4d1dcbaefe201d56cab0b2" name="a5d55719a9b4d1dcbaefe201d56cab0b2"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5d55719a9b4d1dcbaefe201d56cab0b2">&#9670;&#160;</a></span>has_self_all_term()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::detail::QueryImpl::has_self_all_term </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data.html">QueryCtx::Data</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>data</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>targetId</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns whether <em class="arg">data</em> requires a self-source instance of <em class="arg">targetId</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">data</td><td>Compiled query data. </td></tr>
+    <tr><td class="paramname">targetId</td><td>Term identifier to search for. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when a direct <span class="tt">All</span> term matches <em class="arg">targetId</em>. </dd></dl>
+
+</div>
+</div>
+<a id="ab13d6e8e865d628943508cb5f781cf12" name="ab13d6e8e865d628943508cb5f781cf12"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab13d6e8e865d628943508cb5f781cf12">&#9670;&#160;</a></span>has_sort_by()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::detail::QueryImpl::has_sort_by </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns whether this query configures an entity sort comparator. </p>
+<dl class="section return"><dt>Returns</dt><dd>True when <a class="el" href="#a0140ca3d0cb3affd03de95aa5e7e29be" title="Sorts the query by the specified entity and function.">sort_by()</a> is active on this query. </dd></dl>
 
 </div>
 </div>
@@ -4351,6 +4509,51 @@ template&lt;typename Rel&gt; </div>
 
 </div>
 </div>
+<a id="a754cae446fe79a971c5cfc215d99fab6" name="a754cae446fe79a971c5cfc215d99fab6"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a754cae446fe79a971c5cfc215d99fab6">&#9670;&#160;</a></span>queries_archetype_disjoint()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::detail::QueryImpl::queries_archetype_disjoint </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>world</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data.html">QueryCtx::Data</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>left</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data.html">QueryCtx::Data</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>right</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns whether <em class="arg">left</em> and <em class="arg">right</em> are provably incapable of matching any common archetype. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> owning storage metadata. </td></tr>
+    <tr><td class="paramname">left</td><td>First compiled query. </td></tr>
+    <tr><td class="paramname">right</td><td>Second compiled query. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when no archetype can match both queries. </dd></dl>
+
+</div>
+</div>
 <a id="a2b2c39b6e514fc082664e77c7c271bcf" name="a2b2c39b6e514fc082664e77c7c271bcf"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a2b2c39b6e514fc082664e77c7c271bcf">&#9670;&#160;</a></span>reads() <span class="overload">[1/2]</span></h2>
 
@@ -4941,6 +5144,40 @@ template&lt;typename T&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Self reference. </dd></dl>
+
+</div>
+</div>
+<a id="add99da5220f0cbbc6ce2c0b4653ecd7c" name="add99da5220f0cbbc6ce2c0b4653ecd7c"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#add99da5220f0cbbc6ce2c0b4653ecd7c">&#9670;&#160;</a></span>sort_by_conflicts()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::detail::QueryImpl::sort_by_conflicts </td>
+          <td>(</td>
+          <td class="paramtype">const QueryConflictCtx &amp;</td>          <td class="paramname"><span class="paramname"><em>ctx</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns whether either query's in-place chunk sorting conflicts with the other on possibly shared archetypes. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">ctx</td><td>Conflict check context. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when sorting mutates chunk row order on potentially shared archetypes. </dd></dl>
 
 </div>
 </div>

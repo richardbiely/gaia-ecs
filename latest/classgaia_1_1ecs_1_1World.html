@@ -167,10 +167,16 @@ GAIA_NOINLINE void&#160;</td><td class="memItemRight" valign="bottom"><b>entity_
 <tr class="memdesc:ac403f9e3f225122797c011030655d58e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Removes the top of a deep m_entitiesDeleting from m_entitiesDeletingSet before it is popped. The pop that returns to EntitiesDeletingScanMax empties the set entry by entry, as <a class="el" href="#a3cf286552485bcbf9bbdc49b7ce4713b" title="Removes any component or entity attached to entity.">clear()</a> would cost as much as the capacity a bulk deletion left behind. <br /></td></tr>
 <tr class="memitem:aa7fd7f2406bece2c286f7398acc779e6" id="r_aa7fd7f2406bece2c286f7398acc779e6"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa7fd7f2406bece2c286f7398acc779e6">is_dont_fragment</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity) const</td></tr>
 <tr class="memdesc:aa7fd7f2406bece2c286f7398acc779e6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether <em class="arg">entity</em> is marked DontFragment.  <br /></td></tr>
+<tr class="memitem:ac8f36bd3153c2474a2eb90e761b0b4f3" id="r_ac8f36bd3153c2474a2eb90e761b0b4f3"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac8f36bd3153c2474a2eb90e761b0b4f3">is_exclusive_relation</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity) const</td></tr>
+<tr class="memdesc:ac8f36bd3153c2474a2eb90e761b0b4f3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether <em class="arg">entity</em> is marked Exclusive.  <br /></td></tr>
 <tr class="memitem:af5675fc9114c8050245bf703086a7253" id="r_af5675fc9114c8050245bf703086a7253"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af5675fc9114c8050245bf703086a7253">relation_is_non_fragmenting</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#ae95487cebd86bb0a206a3275531b3865">relation</a>) const</td></tr>
 <tr class="memdesc:af5675fc9114c8050245bf703086a7253"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether <em class="arg">relation</em> is non-fragmenting.  <br /></td></tr>
 <tr class="memitem:a9402026ef15da810868f08d9c7cce125" id="r_a9402026ef15da810868f08d9c7cce125"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9402026ef15da810868f08d9c7cce125">relation_uses_non_fragmenting_storage</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#ae95487cebd86bb0a206a3275531b3865">relation</a>) const</td></tr>
 <tr class="memdesc:a9402026ef15da810868f08d9c7cce125"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether <em class="arg">relation</em> uses non-fragmenting relation storage. Only exclusive non-fragmenting relations use this storage path.  <br /></td></tr>
+<tr class="memitem:aeccdca04ccadff0d5afc3dcc1c093299" id="r_aeccdca04ccadff0d5afc3dcc1c093299"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aeccdca04ccadff0d5afc3dcc1c093299">has_nonfragmenting_relation_target</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#af0cc1b133f49ebe3c2642b5204d9a227">target</a>) const</td></tr>
+<tr class="memdesc:aeccdca04ccadff0d5afc3dcc1c093299"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether any non-fragmenting relation store currently binds <em class="arg">target</em>.  <br /></td></tr>
+<tr class="memitem:ae9538d2b4ed939ff96129faed6d0a70e" id="r_ae9538d2b4ed939ff96129faed6d0a70e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae9538d2b4ed939ff96129faed6d0a70e">has_any_nonfragmenting_relation</a> () const</td></tr>
+<tr class="memdesc:ae9538d2b4ed939ff96129faed6d0a70e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether any non-fragmenting relation store currently holds at least one edge.  <br /></td></tr>
 <tr class="memitem:a8c70e175b1b9318fa84c59e95b85469b" id="r_a8c70e175b1b9318fa84c59e95b85469b"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8c70e175b1b9318fa84c59e95b85469b">relation_is_hierarchy</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#ae95487cebd86bb0a206a3275531b3865">relation</a>) const</td></tr>
 <tr class="memdesc:a8c70e175b1b9318fa84c59e95b85469b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns true for hierarchy-like relations whose targets form an exclusive traversable parent chain. ChildOf and Parent satisfy this today. DependsOn intentionally does not.  <br /></td></tr>
 <tr class="memitem:a94c1d0248678c4122829d0d9b5ac33b9" id="r_a94c1d0248678c4122829d0d9b5ac33b9"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a94c1d0248678c4122829d0d9b5ac33b9">relation_is_fragmenting</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#ae95487cebd86bb0a206a3275531b3865">relation</a>) const</td></tr>
@@ -684,6 +690,8 @@ GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>de
 <tr class="memdesc:ad999f37cc72a20db29afac9a390b8710"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the version that changes when archetype deletion visibility changes.  <br /></td></tr>
 <tr class="memitem:a1725e4fc7320b68956c1253d44f684aa" id="r_a1725e4fc7320b68956c1253d44f684aa"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1725e4fc7320b68956c1253d44f684aa">update_src_entity_version</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
 <tr class="memdesc:a1725e4fc7320b68956c1253d44f684aa"><td class="mdescLeft">&#160;</td><td class="mdescRight">Updates a tracked source-entity version after the entity changes archetype membership.  <br /></td></tr>
+<tr class="memitem:a1c1e0b85db6e111afcaff4f13afaf723" id="r_a1c1e0b85db6e111afcaff4f13afaf723"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1c1e0b85db6e111afcaff4f13afaf723">bump_src_entity_versions_for_mutation</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
+<tr class="memdesc:a1c1e0b85db6e111afcaff4f13afaf723"><td class="mdescLeft">&#160;</td><td class="mdescRight">Increments tracked source-entity versions for <em class="arg">entity</em> and any <span class="tt">Is</span> descendants when cached <span class="tt">.src(...)</span> queries are active in this world.  <br /></td></tr>
 <tr class="memitem:a57ddfe29b6b365df3dfa27500d1882d3" id="r_a57ddfe29b6b365df3dfa27500d1882d3"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a57ddfe29b6b365df3dfa27500d1882d3">remove_src_entity_version</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
 <tr class="memdesc:a57ddfe29b6b365df3dfa27500d1882d3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Removes sparse source-version state for an entity that is being destroyed.  <br /></td></tr>
 <tr class="memitem:a69a536cdd904b7fc77e647390d97e4a3" id="r_a69a536cdd904b7fc77e647390d97e4a3"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a69a536cdd904b7fc77e647390d97e4a3">set_max_lifespan</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
@@ -751,6 +759,14 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>save</b> ()</td></tr>
 <tr class="memitem:af8a42faa4442c3d9738cae368caa22d2" id="r_af8a42faa4442c3d9738cae368caa22d2"><td class="memItemLeft" align="right" valign="top"><a id="af8a42faa4442c3d9738cae368caa22d2" name="af8a42faa4442c3d9738cae368caa22d2"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>invalidate_sorted_queries</b> ()</td></tr>
 <tr class="memdesc:af8a42faa4442c3d9738cae368caa22d2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Invalidates all cached sorted queries after row-order changes. <br /></td></tr>
+<tr class="memitem:ad52b8c4e5756b8d8686fad407efd6367" id="r_ad52b8c4e5756b8d8686fad407efd6367"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad52b8c4e5756b8d8686fad407efd6367">invalidate_conflicting_sorted_queries</a> (<a class="el" href="structgaia_1_1ecs_1_1QueryHandle.html">QueryHandle</a> skipHandle, std::span&lt; const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> *const &gt; archetypes)</td></tr>
+<tr class="memdesc:ad52b8c4e5756b8d8686fad407efd6367"><td class="mdescLeft">&#160;</td><td class="mdescRight">Invalidates cached sorted queries other than <em class="arg">skipHandle</em> whose matched archetypes intersect <em class="arg">archetypes</em>.  <br /></td></tr>
+<tr class="memitem:a9ca04b41b615fc4bf981780c67c2e4c3" id="r_a9ca04b41b615fc4bf981780c67c2e4c3"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9ca04b41b615fc4bf981780c67c2e4c3">invalidate_queries_for_inherited_term</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> term)</td></tr>
+<tr class="memdesc:a9ca04b41b615fc4bf981780c67c2e4c3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Invalidates cached queries structurally affected by an inherited component or pair <em class="arg">term</em>.  <br /></td></tr>
+<tr class="memitem:af5c0bf1b8df8630f1bc84515d8c67f96" id="r_af5c0bf1b8df8630f1bc84515d8c67f96"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af5c0bf1b8df8630f1bc84515d8c67f96">invalidate_queries_for_inherited_archetype</a> (const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;archetype)</td></tr>
+<tr class="memdesc:af5c0bf1b8df8630f1bc84515d8c67f96"><td class="mdescLeft">&#160;</td><td class="mdescRight">Invalidates cached queries for every inherited term stored on <em class="arg">archetype</em>.  <br /></td></tr>
+<tr class="memitem:a6f76e9ca6ecdce9017a993458188b204" id="r_a6f76e9ca6ecdce9017a993458188b204"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6f76e9ca6ecdce9017a993458188b204">invalidate_queries_for_inherited_owner</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> owner)</td></tr>
+<tr class="memdesc:a6f76e9ca6ecdce9017a993458188b204"><td class="mdescLeft">&#160;</td><td class="mdescRight">Invalidates cached queries for every inherited term directly owned by <em class="arg">owner</em>.  <br /></td></tr>
 <tr class="memitem:a62975158dc46eff695e88beb730d9fa3" id="r_a62975158dc46eff695e88beb730d9fa3"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a62975158dc46eff695e88beb730d9fa3">invalidate_queries_for_entity</a> (Pair <a class="el" href="structgaia_1_1ecs_1_1is__pair.html">is_pair</a>)</td></tr>
 <tr class="memdesc:a62975158dc46eff695e88beb730d9fa3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Invalidates semantic <span class="tt">Is</span> queries affected by removing or changing <em class="arg"><a class="el" href="structgaia_1_1ecs_1_1is__pair.html" title="Detects whether a type is a relationship pair.">is_pair</a></em>.  <br /></td></tr>
 <tr class="memitem:ac8a6f659bf3a611c9b0cbf6ca1d8bd61" id="r_ac8a6f659bf3a611c9b0cbf6ca1d8bd61"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac8a6f659bf3a611c9b0cbf6ca1d8bd61">name_to_entity</a> (std::span&lt; const char &gt; exprRaw) const</td></tr>
@@ -843,9 +859,9 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>detail::world_compone
 <tr class="memdesc:a545d67dfbe1916257a723d6e771ff043"><td class="mdescLeft">&#160;</td><td class="mdescRight">Dispatches OnSet observers for a single entity write.  <br /></td></tr>
 <tr class="memitem:a5e641b190d0dfd1d3ee367fab2ed2e95" id="r_a5e641b190d0dfd1d3ee367fab2ed2e95"><td class="memItemLeft" align="right" valign="top"><a id="a5e641b190d0dfd1d3ee367fab2ed2e95" name="a5e641b190d0dfd1d3ee367fab2ed2e95"></a>
 <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>&#160;</td><td class="memItemRight" valign="bottom"><b>world_query_first_inherited_owner</b> (const World &amp;world, const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;archetype, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> term)</td></tr>
-<tr class="memitem:a4616a46c500d7b163c0954a20e1373d2" id="r_a4616a46c500d7b163c0954a20e1373d2"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
-<tr class="memitem:a4616a46c500d7b163c0954a20e1373d2 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4616a46c500d7b163c0954a20e1373d2">world_init_query_entity_arg_by_id_chunk_stable_const</a> (World &amp;world, const <a class="el" href="classgaia_1_1ecs_1_1Chunk.html">Chunk</a> &amp;chunk, const <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> *pEntities, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> id, bool &amp;direct, uint32_t &amp;compIdx, const std::remove_cv_t&lt; std::remove_reference_t&lt; T &gt; &gt; *&amp;pDataInherited)</td></tr>
-<tr class="memdesc:a4616a46c500d7b163c0954a20e1373d2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Initializes chunk-stable cached lookup state for inherited const query arguments.  <br /></td></tr>
+<tr class="memitem:a678f6f3b36d533ff258fbda4a6616084" id="r_a678f6f3b36d533ff258fbda4a6616084"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
+<tr class="memitem:a678f6f3b36d533ff258fbda4a6616084 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a678f6f3b36d533ff258fbda4a6616084">world_init_query_entity_arg_by_id_chunk_stable_const</a> (World &amp;world, const <a class="el" href="classgaia_1_1ecs_1_1Chunk.html">Chunk</a> &amp;chunk, const <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> *pEntities, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> id, bool &amp;direct, uint32_t &amp;compIdx, const <a class="el" href="namespacegaia_1_1core.html#a9d7999bead449429da0a3ed46c19dde3">core::rem_cvref_t</a>&lt; T &gt; *&amp;pDataInherited)</td></tr>
+<tr class="memdesc:a678f6f3b36d533ff258fbda4a6616084"><td class="mdescLeft">&#160;</td><td class="mdescRight">Initializes chunk-stable cached lookup state for inherited const query arguments.  <br /></td></tr>
 <tr class="memitem:aa06df0084664974635f55b6e19d18efd" id="r_aa06df0084664974635f55b6e19d18efd"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
 <tr class="memitem:aa06df0084664974635f55b6e19d18efd template"><td class="memItemLeft" align="right" valign="top">decltype(auto)&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa06df0084664974635f55b6e19d18efd">world_query_entity_arg_by_id_cached_const</a> (World &amp;world, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> id, const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> *&amp;pLastArchetype, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> &amp;cachedOwner, bool &amp;cachedDirect)</td></tr>
 <tr class="memdesc:aa06df0084664974635f55b6e19d18efd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns a cached const query argument while reusing per-archetype direct/inherited state.  <br /></td></tr>
@@ -863,6 +879,14 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>detail::world_compone
 <tr class="memdesc:aef67861c095799464689a3b78502343f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the query argument for <em class="arg">entity</em> using explicit term id <em class="arg">id</em> and raw mutable access. Mutable references materialize an override when inherited data must become direct.  <br /></td></tr>
 <tr class="memitem:a43053a2f5325c0d8fdb34a7bfdcb2300" id="r_a43053a2f5325c0d8fdb34a7bfdcb2300"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a43053a2f5325c0d8fdb34a7bfdcb2300">world_finish_write</a> (World &amp;world, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> term, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
 <tr class="memdesc:a43053a2f5325c0d8fdb34a7bfdcb2300"><td class="mdescLeft">&#160;</td><td class="mdescRight">Finishes a cursor write through the owning world.  <br /></td></tr>
+<tr class="memitem:aaad726bb3fd8c0c50708fa801c720437" id="r_aaad726bb3fd8c0c50708fa801c720437"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aaad726bb3fd8c0c50708fa801c720437">world_finish_sparse_write</a> (World &amp;world, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> term, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
+<tr class="memdesc:aaad726bb3fd8c0c50708fa801c720437"><td class="mdescLeft">&#160;</td><td class="mdescRight">Finalizes a single-entity write to a bound sparse component store.  <br /></td></tr>
+<tr class="memitem:adc57b76884dc181f70a5cebdc9d38777" id="r_adc57b76884dc181f70a5cebdc9d38777"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#adc57b76884dc181f70a5cebdc9d38777">world_finish_sparse_chunk_write</a> (World &amp;world, <a class="el" href="classgaia_1_1ecs_1_1Chunk.html">Chunk</a> &amp;chunk, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> term, <a class="el" href="structgaia_1_1ecs_1_1SparseChunkWriteRange.html">SparseChunkWriteRange</a> range)</td></tr>
+<tr class="memdesc:adc57b76884dc181f70a5cebdc9d38777"><td class="mdescLeft">&#160;</td><td class="mdescRight">Finalizes a chunk-range write to a bound sparse component store. Updates chunk change-filter state once per chunk and dispatches OnSet observers.  <br /></td></tr>
+<tr class="memitem:a0be599616c7b30233eb3535ece0c238a" id="r_a0be599616c7b30233eb3535ece0c238a"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0be599616c7b30233eb3535ece0c238a">world_chunk_inherited_term_changed</a> (const World &amp;world, const <a class="el" href="classgaia_1_1ecs_1_1Chunk.html">Chunk</a> &amp;chunk, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> term, uint32_t queryVersion)</td></tr>
+<tr class="memdesc:a0be599616c7b30233eb3535ece0c238a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether an inherited component <em class="arg">term</em> changed on the ancestor supplying it to <em class="arg">chunk</em>.  <br /></td></tr>
+<tr class="memitem:a51e48dfa72480204412ed296520c3edd" id="r_a51e48dfa72480204412ed296520c3edd"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a51e48dfa72480204412ed296520c3edd">world_resolve_dynamic_term_src</a> (const World &amp;world, const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data.html">QueryCtx::Data</a> &amp;data, const <a class="el" href="structgaia_1_1ecs_1_1DynamicSrcResolveKey.html">DynamicSrcResolveKey</a> &amp;key)</td></tr>
+<tr class="memdesc:a51e48dfa72480204412ed296520c3edd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Resolves the concrete owning entity for a traversed or variable source query term.  <br /></td></tr>
 <tr class="memitem:a7aae35834ed5e240c529e04c94cb9856" id="r_a7aae35834ed5e240c529e04c94cb9856"><td class="memItemLeft" align="right" valign="top">uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7aae35834ed5e240c529e04c94cb9856">world_rel_version</a> (const World &amp;world, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#ae95487cebd86bb0a206a3275531b3865">relation</a>)</td></tr>
 <tr class="memdesc:a7aae35834ed5e240c529e04c94cb9856"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the current version of <code class="param">relation-specific</code> traversal metadata.  <br /></td></tr>
 <tr class="memitem:a045e0362d6201da20e31118491e11386" id="r_a045e0362d6201da20e31118491e11386"><td class="memItemLeft" align="right" valign="top">uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a045e0362d6201da20e31118491e11386">world_version</a> (const World &amp;world)</td></tr>
@@ -2364,6 +2388,39 @@ template&lt;typename Func&gt; </div>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd><a class="el" href="structgaia_1_1ecs_1_1World_1_1EntityBuilder.html" title="Applies structural and value changes to one entity.">EntityBuilder</a> </dd></dl>
 <dl class="section warning"><dt>Warning</dt><dd>It is expected <em class="arg">entity</em> is valid. Undefined behavior otherwise. </dd></dl>
+
+</div>
+</div>
+<a id="a1c1e0b85db6e111afcaff4f13afaf723" name="a1c1e0b85db6e111afcaff4f13afaf723"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1c1e0b85db6e111afcaff4f13afaf723">&#9670;&#160;</a></span>bump_src_entity_versions_for_mutation()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::World::bump_src_entity_versions_for_mutation </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>entity</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Increments tracked source-entity versions for <em class="arg">entity</em> and any <span class="tt">Is</span> descendants when cached <span class="tt">.src(...)</span> queries are active in this world. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">entity</td><td><a class="el" href="structgaia_1_1ecs_1_1Entity.html" title="Identifier of an entity or component instance in the world. Packs the entity index,...">Entity</a> whose membership or inherited base state changed. </td></tr>
+  </table>
+  </dd>
+</dl>
 
 </div>
 </div>
@@ -5175,6 +5232,34 @@ Undefined behavior if <em class="arg">entity</em> changes archetype after <a cla
 
 </div>
 </div>
+<a id="ae9538d2b4ed939ff96129faed6d0a70e" name="ae9538d2b4ed939ff96129faed6d0a70e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ae9538d2b4ed939ff96129faed6d0a70e">&#9670;&#160;</a></span>has_any_nonfragmenting_relation()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::World::has_any_nonfragmenting_relation </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns whether any non-fragmenting relation store currently holds at least one edge. </p>
+<dl class="section return"><dt>Returns</dt><dd>True when any non-fragmenting relation store is non-empty. </dd></dl>
+
+</div>
+</div>
 <a id="aa7ca3aadc1df2658893aea56a9704528" name="aa7ca3aadc1df2658893aea56a9704528"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#aa7ca3aadc1df2658893aea56a9704528">&#9670;&#160;</a></span>has_direct() <span class="overload">[1/2]</span></h2>
 
@@ -5289,6 +5374,40 @@ Undefined behavior if <em class="arg">entity</em> changes archetype after <a cla
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>True when a stored non-fragmenting relation matches <code class="param">object</code>. False otherwise. </dd></dl>
+
+</div>
+</div>
+<a id="aeccdca04ccadff0d5afc3dcc1c093299" name="aeccdca04ccadff0d5afc3dcc1c093299"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aeccdca04ccadff0d5afc3dcc1c093299">&#9670;&#160;</a></span>has_nonfragmenting_relation_target()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::World::has_nonfragmenting_relation_target </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>target</em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns whether any non-fragmenting relation store currently binds <em class="arg">target</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">target</td><td>Target entity to inspect. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when at least one non-fragmenting relation references <em class="arg">target</em>. </dd></dl>
 
 </div>
 </div>
@@ -5790,6 +5909,44 @@ If <a class="el" href="structgaia_1_1ecs_1_1EntityDesc.html" title="Component us
 
 </div>
 </div>
+<a id="ad52b8c4e5756b8d8686fad407efd6367" name="ad52b8c4e5756b8d8686fad407efd6367"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ad52b8c4e5756b8d8686fad407efd6367">&#9670;&#160;</a></span>invalidate_conflicting_sorted_queries()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::World::invalidate_conflicting_sorted_queries </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1QueryHandle.html">QueryHandle</a></td>          <td class="paramname"><span class="paramname"><em>skipHandle</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">std::span&lt; const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> *const &gt;</td>          <td class="paramname"><span class="paramname"><em>archetypes</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Invalidates cached sorted queries other than <em class="arg">skipHandle</em> whose matched archetypes intersect <em class="arg">archetypes</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">skipHandle</td><td>Handle of the sorted query that updated chunk row order, or invalid for uncached callers. </td></tr>
+    <tr><td class="paramname">archetypes</td><td>Sorted archetypes whose chunk row order changed. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
 <a id="a62975158dc46eff695e88beb730d9fa3" name="a62975158dc46eff695e88beb730d9fa3"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a62975158dc46eff695e88beb730d9fa3">&#9670;&#160;</a></span>invalidate_queries_for_entity()</h2>
 
@@ -5817,6 +5974,105 @@ If <a class="el" href="structgaia_1_1ecs_1_1EntityDesc.html" title="Component us
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname"><a class="el" href="structgaia_1_1ecs_1_1is__pair.html" title="Detects whether a type is a relationship pair.">is_pair</a></td><td><span class="tt">Is</span> pair </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="af5c0bf1b8df8630f1bc84515d8c67f96" name="af5c0bf1b8df8630f1bc84515d8c67f96"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af5c0bf1b8df8630f1bc84515d8c67f96">&#9670;&#160;</a></span>invalidate_queries_for_inherited_archetype()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::World::invalidate_queries_for_inherited_archetype </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>archetype</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Invalidates cached queries for every inherited term stored on <em class="arg">archetype</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">archetype</td><td><a class="el" href="classgaia_1_1ecs_1_1Archetype.html" title="Fixed-shape group of chunks storing entities that share the same component layout....">Archetype</a> belonging to an inheritance owner. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a6f76e9ca6ecdce9017a993458188b204" name="a6f76e9ca6ecdce9017a993458188b204"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a6f76e9ca6ecdce9017a993458188b204">&#9670;&#160;</a></span>invalidate_queries_for_inherited_owner()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::World::invalidate_queries_for_inherited_owner </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>owner</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Invalidates cached queries for every inherited term directly owned by <em class="arg">owner</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">owner</td><td><a class="el" href="structgaia_1_1ecs_1_1Entity.html" title="Identifier of an entity or component instance in the world. Packs the entity index,...">Entity</a> acting as an <span class="tt">Is</span> inheritance source. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a9ca04b41b615fc4bf981780c67c2e4c3" name="a9ca04b41b615fc4bf981780c67c2e4c3"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a9ca04b41b615fc4bf981780c67c2e4c3">&#9670;&#160;</a></span>invalidate_queries_for_inherited_term()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::World::invalidate_queries_for_inherited_term </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>term</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Invalidates cached queries structurally affected by an inherited component or pair <em class="arg">term</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">term</td><td>Inherited component entity or exact pair. </td></tr>
   </table>
   </dd>
 </dl>
@@ -6065,6 +6321,40 @@ If <a class="el" href="structgaia_1_1ecs_1_1EntityDesc.html" title="Component us
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>True if <em class="arg">entity</em> is marked DontFragment. False otherwise. </dd></dl>
+
+</div>
+</div>
+<a id="ac8f36bd3153c2474a2eb90e761b0b4f3" name="ac8f36bd3153c2474a2eb90e761b0b4f3"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac8f36bd3153c2474a2eb90e761b0b4f3">&#9670;&#160;</a></span>is_exclusive_relation()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::World::is_exclusive_relation </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>entity</em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns whether <em class="arg">entity</em> is marked Exclusive. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">entity</td><td><a class="el" href="structgaia_1_1ecs_1_1Entity.html" title="Identifier of an entity or component instance in the world. Packs the entity index,...">Entity</a> to inspect. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True if <em class="arg">entity</em> is marked Exclusive. False otherwise. </dd></dl>
 
 </div>
 </div>
@@ -11185,6 +11475,57 @@ template&lt;typename T&gt; </div>
 
 </div>
 </div>
+<a id="a0be599616c7b30233eb3535ece0c238a" name="a0be599616c7b30233eb3535ece0c238a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0be599616c7b30233eb3535ece0c238a">&#9670;&#160;</a></span>world_chunk_inherited_term_changed</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool world_chunk_inherited_term_changed </td>
+          <td>(</td>
+          <td class="paramtype">const World &amp;</td>          <td class="paramname"><span class="paramname"><em>world</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="classgaia_1_1ecs_1_1Chunk.html">Chunk</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>chunk</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>term</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint32_t</td>          <td class="paramname"><span class="paramname"><em>queryVersion</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel friend">friend</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns whether an inherited component <em class="arg">term</em> changed on the ancestor supplying it to <em class="arg">chunk</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> owning the chunk and ancestor entities. </td></tr>
+    <tr><td class="paramname">chunk</td><td><a class="el" href="classgaia_1_1ecs_1_1Chunk.html" title="Fixed-capacity archetype storage unit holding entities and their component columns.">Chunk</a> whose entities inherit <em class="arg">term</em>. </td></tr>
+    <tr><td class="paramname">term</td><td><a class="el" href="structgaia_1_1ecs_1_1Component.html" title="Identifier of a registered component type. Packs the component id, size, alignment,...">Component</a> or pair id tracked by a changed filter. </td></tr>
+    <tr><td class="paramname">queryVersion</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> version captured by the previous query pass. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when the inherited owner's stored version is newer than <em class="arg">queryVersion</em>. </dd></dl>
+
+</div>
+</div>
 <a id="a24b7bf3f62642d0455a31624b6afe6a8" name="a24b7bf3f62642d0455a31624b6afe6a8"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a24b7bf3f62642d0455a31624b6afe6a8">&#9670;&#160;</a></span>world_component_index_bucket_size</h2>
 
@@ -11448,6 +11789,100 @@ template&lt;typename T&gt; </div>
 
 </div>
 </div>
+<a id="adc57b76884dc181f70a5cebdc9d38777" name="adc57b76884dc181f70a5cebdc9d38777"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#adc57b76884dc181f70a5cebdc9d38777">&#9670;&#160;</a></span>world_finish_sparse_chunk_write</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void world_finish_sparse_chunk_write </td>
+          <td>(</td>
+          <td class="paramtype">World &amp;</td>          <td class="paramname"><span class="paramname"><em>world</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="classgaia_1_1ecs_1_1Chunk.html">Chunk</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>chunk</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>term</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1SparseChunkWriteRange.html">SparseChunkWriteRange</a></td>          <td class="paramname"><span class="paramname"><em>range</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel friend">friend</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Finalizes a chunk-range write to a bound sparse component store. Updates chunk change-filter state once per chunk and dispatches OnSet observers. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> owning the chunk. </td></tr>
+    <tr><td class="paramname">chunk</td><td><a class="el" href="classgaia_1_1ecs_1_1Chunk.html" title="Fixed-capacity archetype storage unit holding entities and their component columns.">Chunk</a> containing the written entities. </td></tr>
+    <tr><td class="paramname">term</td><td>Sparse component entity that was written. </td></tr>
+    <tr><td class="paramname">range</td><td>Half-open row range <span class="tt">[from, to)</span> written in <em class="arg">chunk</em>. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="aaad726bb3fd8c0c50708fa801c720437" name="aaad726bb3fd8c0c50708fa801c720437"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aaad726bb3fd8c0c50708fa801c720437">&#9670;&#160;</a></span>world_finish_sparse_write</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void world_finish_sparse_write </td>
+          <td>(</td>
+          <td class="paramtype">World &amp;</td>          <td class="paramname"><span class="paramname"><em>world</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>term</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>entity</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel friend">friend</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Finalizes a single-entity write to a bound sparse component store. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> owning the entity. </td></tr>
+    <tr><td class="paramname">term</td><td>Sparse component entity that was written. </td></tr>
+    <tr><td class="paramname">entity</td><td><a class="el" href="structgaia_1_1ecs_1_1Entity.html" title="Identifier of an entity or component instance in the world. Packs the entity index,...">Entity</a> whose sparse payload was written. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
 <a id="a43053a2f5325c0d8fdb34a7bfdcb2300" name="a43053a2f5325c0d8fdb34a7bfdcb2300"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a43053a2f5325c0d8fdb34a7bfdcb2300">&#9670;&#160;</a></span>world_finish_write</h2>
 
@@ -11493,8 +11928,8 @@ template&lt;typename T&gt; </div>
 
 </div>
 </div>
-<a id="a4616a46c500d7b163c0954a20e1373d2" name="a4616a46c500d7b163c0954a20e1373d2"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a4616a46c500d7b163c0954a20e1373d2">&#9670;&#160;</a></span>world_init_query_entity_arg_by_id_chunk_stable_const</h2>
+<a id="a678f6f3b36d533ff258fbda4a6616084" name="a678f6f3b36d533ff258fbda4a6616084"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a678f6f3b36d533ff258fbda4a6616084">&#9670;&#160;</a></span>world_init_query_entity_arg_by_id_chunk_stable_const</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -11537,7 +11972,7 @@ template&lt;typename T&gt; </div>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">const std::remove_cv_t&lt; std::remove_reference_t&lt; T &gt; &gt; *&amp;</td>          <td class="paramname"><span class="paramname"><em>pDataInherited</em></span>&#160;)</td>
+          <td class="paramtype">const <a class="el" href="namespacegaia_1_1core.html#a9d7999bead449429da0a3ed46c19dde3">core::rem_cvref_t</a>&lt; T &gt; *&amp;</td>          <td class="paramname"><span class="paramname"><em>pDataInherited</em></span>&#160;)</td>
         </tr>
       </table>
   </td>
@@ -11883,6 +12318,51 @@ template&lt;typename T&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Current relation traversal version. </dd></dl>
+
+</div>
+</div>
+<a id="a51e48dfa72480204412ed296520c3edd" name="a51e48dfa72480204412ed296520c3edd"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a51e48dfa72480204412ed296520c3edd">&#9670;&#160;</a></span>world_resolve_dynamic_term_src</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> world_resolve_dynamic_term_src </td>
+          <td>(</td>
+          <td class="paramtype">const World &amp;</td>          <td class="paramname"><span class="paramname"><em>world</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data.html">QueryCtx::Data</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>data</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1DynamicSrcResolveKey.html">DynamicSrcResolveKey</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>key</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel friend">friend</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Resolves the concrete owning entity for a traversed or variable source query term. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> owning entities and relation edges. </td></tr>
+    <tr><td class="paramname">data</td><td>Compiled query metadata describing terms and source bindings. </td></tr>
+    <tr><td class="paramname">key</td><td>Matched self entity and queried term id. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Resolved source entity owning <em class="arg">key.termId</em>, or EntityBad when absent. </dd></dl>
 
 </div>
 </div>

@@ -158,7 +158,7 @@ Public Member Functions</h2></td></tr>
 <tr class="memitem:a81ff4e3673dc16980fa3775365da6975" id="r_a81ff4e3673dc16980fa3775365da6975"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
 <tr class="memitem:a81ff4e3673dc16980fa3775365da6975 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a81ff4e3673dc16980fa3775365da6975">add</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity, const Pair &amp;<a class="el" href="classgaia_1_1ecs_1_1pair.html">pair</a>, T &amp;&amp;value)</td></tr>
 <tr class="memdesc:a81ff4e3673dc16980fa3775365da6975"><td class="mdescLeft">&#160;</td><td class="mdescRight">Requests a relationship pair to be added to <em class="arg">entity</em>. Also sets its payload.  <br /></td></tr>
-<tr class="memitem:a8893d38a24c8e4dbe7efe0bdbe684812" id="r_a8893d38a24c8e4dbe7efe0bdbe684812"><td class="memTemplParams" colspan="2">template&lt;typename T, std::enable_if_t&lt;!<a class="el" href="structgaia_1_1ecs_1_1is__pair.html">is_pair</a>&lt; std::remove_cv_t&lt; std::remove_reference_t&lt; T &gt; &gt; &gt;::value, int &gt; = 0&gt; </td></tr>
+<tr class="memitem:a8893d38a24c8e4dbe7efe0bdbe684812" id="r_a8893d38a24c8e4dbe7efe0bdbe684812"><td class="memTemplParams" colspan="2">template&lt;typename T, std::enable_if_t&lt;!<a class="el" href="structgaia_1_1ecs_1_1is__pair.html">is_pair</a>&lt; <a class="el" href="namespacegaia_1_1core.html#a9d7999bead449429da0a3ed46c19dde3">core::rem_cvref_t</a>&lt; T &gt; &gt;::value, int &gt; = 0&gt; </td></tr>
 <tr class="memitem:a8893d38a24c8e4dbe7efe0bdbe684812 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8893d38a24c8e4dbe7efe0bdbe684812">add</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity, T &amp;&amp;value)</td></tr>
 <tr class="memdesc:a8893d38a24c8e4dbe7efe0bdbe684812"><td class="mdescLeft">&#160;</td><td class="mdescRight">Requests a component <em class="arg">T</em> to be added to entity. Also sets its value.  <br /></td></tr>
 <tr class="memitem:a8ac5bd9271cece9411c23a3f75236a5a" id="r_a8ac5bd9271cece9411c23a3f75236a5a"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
@@ -511,7 +511,7 @@ template&lt;typename AccessContext, bool Optimize&gt; </div>
 <div class="memtemplate">
 template&lt;typename AccessContext, bool Optimize&gt; </div>
 <div class="memtemplate">
-template&lt;typename T, std::enable_if_t&lt;!<a class="el" href="structgaia_1_1ecs_1_1is__pair.html">is_pair</a>&lt; std::remove_cv_t&lt; std::remove_reference_t&lt; T &gt; &gt; &gt;::value, int &gt; = 0&gt; </div>
+template&lt;typename T, std::enable_if_t&lt;!<a class="el" href="structgaia_1_1ecs_1_1is__pair.html">is_pair</a>&lt; <a class="el" href="namespacegaia_1_1core.html#a9d7999bead449429da0a3ed46c19dde3">core::rem_cvref_t</a>&lt; T &gt; &gt;::value, int &gt; = 0&gt; </div>
 <table class="mlabels">
   <tr>
   <td class="mlabels-left">

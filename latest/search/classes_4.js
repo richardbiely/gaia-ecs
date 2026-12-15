@@ -120,5 +120,6 @@ var searchData=
   ['dyn_5fsingleton_117',['dyn_singleton',['../classgaia_1_1core_1_1dyn__singleton.html',1,'gaia::core']]],
   ['dyn_5fsingleton_3c_20detail_3a_3apagedallocatorimpl_3c_20t_2c_20requestedblocksize_20_3e_20_3e_118',['dyn_singleton&lt; detail::PagedAllocatorImpl&lt; T, RequestedBlockSize &gt; &gt;',['../classgaia_1_1core_1_1dyn__singleton.html',1,'gaia::core']]],
   ['dyn_5fsingleton_3c_20detail_3a_3asmallblockallocatorimpl_20_3e_119',['dyn_singleton&lt; detail::SmallBlockAllocatorImpl &gt;',['../classgaia_1_1core_1_1dyn__singleton.html',1,'gaia::core']]],
-  ['dynamiccachestate_120',['DynamicCacheState',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1DynamicCacheState.html',1,'gaia::ecs::QueryInfo::QueryState']]]
+  ['dynamiccachestate_120',['DynamicCacheState',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1DynamicCacheState.html',1,'gaia::ecs::QueryInfo::QueryState']]],
+  ['dynamicsrcresolvekey_121',['DynamicSrcResolveKey',['../structgaia_1_1ecs_1_1DynamicSrcResolveKey.html',1,'gaia::ecs']]]
 ];

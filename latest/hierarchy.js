@@ -29,7 +29,8 @@ var hierarchy =
     [ "gaia::cnt::bitset&lt; NBits &gt;", "classgaia_1_1cnt_1_1bitset.html", null ],
     [ "gaia::cnt::bitset_const_iterator&lt; TBitset, IsFwd, IsInverse &gt;", "classgaia_1_1cnt_1_1bitset__const__iterator.html", null ],
     [ "std::bool_constant", null, [
-      [ "gaia::core::is_iterator< T >", "structgaia_1_1core_1_1is__iterator.html", null ]
+      [ "gaia::core::is_iterator< T >", "structgaia_1_1core_1_1is__iterator.html", null ],
+      [ "gaia::ser::is_flt_kind_id< T >", "structgaia_1_1ser_1_1is__flt__kind__id.html", null ]
     ] ],
     [ "gaia::ecs::CantCombine_", "structgaia_1_1ecs_1_1CantCombine__.html", null ],
     [ "gaia::ecs::ChildOf_", "structgaia_1_1ecs_1_1ChildOf__.html", null ],
@@ -136,14 +137,11 @@ var hierarchy =
     [ "gaia::core::direct_hash_key&lt; T &gt;", "structgaia_1_1core_1_1direct__hash__key.html", null ],
     [ "gaia::ecs::DirectChunkEntry", "structgaia_1_1ecs_1_1DirectChunkEntry.html", null ],
     [ "gaia::ecs::QueryInfo::QueryState::DynamicCacheState::DirectSourcePayload", "structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1DynamicCacheState_1_1DirectSourcePayload.html", null ],
-    [ "std::disjunction", null, [
-      [ "gaia::ser::is_flt_kind_id< T >", "structgaia_1_1ser_1_1is__flt__kind__id.html", null ],
-      [ "gaia::ser::is_int_kind_id< T >", "structgaia_1_1ser_1_1is__int__kind__id.html", null ]
-    ] ],
     [ "gaia::ecs::DontFragment_", "structgaia_1_1ecs_1_1DontFragment__.html", null ],
     [ "gaia::ecs::DontInherit_", "structgaia_1_1ecs_1_1DontInherit__.html", null ],
     [ "gaia::core::dyn_singleton&lt; T &gt;", "classgaia_1_1core_1_1dyn__singleton.html", null ],
     [ "gaia::ecs::QueryInfo::QueryState::DynamicCacheState", "structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1DynamicCacheState.html", null ],
+    [ "gaia::ecs::DynamicSrcResolveKey", "structgaia_1_1ecs_1_1DynamicSrcResolveKey.html", null ],
     [ "gaia::ecs::ExecGraph::EdgeDesc", "structgaia_1_1ecs_1_1ExecGraph_1_1EdgeDesc.html", null ],
     [ "gaia::ecs::Entity", "structgaia_1_1ecs_1_1Entity.html", null ],
     [ "gaia::ecs::World::EntityBuilder", "structgaia_1_1ecs_1_1World_1_1EntityBuilder.html", null ],
@@ -234,6 +232,9 @@ var hierarchy =
     [ "gaia::ecs::is_pair&lt; T &gt;", "structgaia_1_1ecs_1_1is__pair.html", null ],
     [ "gaia::core::is_smaller&lt; T &gt;", "structgaia_1_1core_1_1is__smaller.html", null ],
     [ "gaia::core::is_smaller_or_equal&lt; T &gt;", "structgaia_1_1core_1_1is__smaller__or__equal.html", null ],
+    [ "detail::is_supported_int_kind", null, [
+      [ "gaia::ser::is_int_kind_id< T >", "structgaia_1_1ser_1_1is__int__kind__id.html", null ]
+    ] ],
     [ "gaia::ser::is_trivially_serializable&lt; T &gt;", "structgaia_1_1ser_1_1is__trivially__serializable.html", null ],
     [ "gaia::cnt::ilist_item::ItemData", "structgaia_1_1cnt_1_1ilist__item_1_1ItemData.html", null ],
     [ "gaia::ecs::detail::QueryImpl::IterModeAcceptAll", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeAcceptAll.html", null ],
@@ -360,6 +361,7 @@ var hierarchy =
     [ "gaia::cnt::sparse_iterator&lt; T, PageCapacity, Allocator, std::enable_if_t&lt; std::is_empty_v&lt; T &gt; &gt; &gt;", "structgaia_1_1cnt_1_1sparse__iterator_3_01T_00_01PageCapacity_00_01Allocator_00_01std_1_1enable_a04ec75195309ee4c5d26ce99aa078a9.html", null ],
     [ "gaia::cnt::sparse_storage&lt; T, PageCapacity, Allocator, typename &gt;", "classgaia_1_1cnt_1_1sparse__storage.html", null ],
     [ "gaia::cnt::sparse_storage&lt; T, PageCapacity, Allocator, std::enable_if_t&lt; std::is_empty_v&lt; T &gt; &gt; &gt;", "classgaia_1_1cnt_1_1sparse__storage_3_01T_00_01PageCapacity_00_01Allocator_00_01std_1_1enable__ie087b7e8314b32ca924843d3e0f50e85.html", null ],
+    [ "gaia::ecs::SparseChunkWriteRange", "structgaia_1_1ecs_1_1SparseChunkWriteRange.html", null ],
     [ "gaia::mt::SpinLock", "classgaia_1_1mt_1_1SpinLock.html", null ],
     [ "gaia::cnt::sringbuffer&lt; T, N &gt;", "classgaia_1_1cnt_1_1sringbuffer.html", null ],
     [ "gaia::cnt::sringbuffer_iterator&lt; T, N &gt;", "structgaia_1_1cnt_1_1sringbuffer__iterator.html", null ],

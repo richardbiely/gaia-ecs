@@ -121,6 +121,8 @@ Public Member Functions</h2></td></tr>
 <tr class="memdesc:ae2df4564300608e65486ff1d6453f441"><td class="mdescLeft">&#160;</td><td class="mdescRight">Formats the compiled query bytecode for diagnostics.  <br /></td></tr>
 <tr class="memitem:ad4319abd299ddfabfcadc1d8fad4ceab" id="r_ad4319abd299ddfabfcadc1d8fad4ceab"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad4319abd299ddfabfcadc1d8fad4ceab">compile</a> (const <a class="el" href="namespacegaia_1_1ecs.html#a41eb52add14a03240dedb5c7f7be0878">EntityToArchetypeMap</a> &amp;entityToArchetypeMap, std::span&lt; const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> * &gt; allArchetypes, <a class="el" href="structgaia_1_1ecs_1_1QueryCtx.html">QueryCtx</a> &amp;queryCtx)</td></tr>
 <tr class="memdesc:ad4319abd299ddfabfcadc1d8fad4ceab"><td class="mdescLeft">&#160;</td><td class="mdescRight">Transforms inputs into virtual machine opcodes.  <br /></td></tr>
+<tr class="memitem:a88f19a70423adb138b8615705a0830e3" id="r_a88f19a70423adb138b8615705a0830e3"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a88f19a70423adb138b8615705a0830e3">compile</a> (<a class="el" href="structgaia_1_1ecs_1_1QueryCtx.html">QueryCtx</a> &amp;queryCtx)</td></tr>
+<tr class="memdesc:a88f19a70423adb138b8615705a0830e3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Transforms query terms and dependency metadata into virtual machine opcodes.  <br /></td></tr>
 <tr class="memitem:a363eef8986af8364ba8cc210f1bf72cd" id="r_a363eef8986af8364ba8cc210f1bf72cd"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a363eef8986af8364ba8cc210f1bf72cd">is_compiled</a> () const</td></tr>
 <tr class="memdesc:a363eef8986af8364ba8cc210f1bf72cd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this VM contains compiled executable opcodes.  <br /></td></tr>
 <tr class="memitem:a9e66ad287c2932dafb86570c755117a2" id="r_a9e66ad287c2932dafb86570c755117a2"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9e66ad287c2932dafb86570c755117a2">op_count</a> () const</td></tr>
@@ -168,7 +170,7 @@ Public Member Functions</h2></td></tr>
 </div>
 </div>
 <a id="ad4319abd299ddfabfcadc1d8fad4ceab" name="ad4319abd299ddfabfcadc1d8fad4ceab"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ad4319abd299ddfabfcadc1d8fad4ceab">&#9670;&#160;</a></span>compile()</h2>
+<h2 class="memtitle"><span class="permalink"><a href="#ad4319abd299ddfabfcadc1d8fad4ceab">&#9670;&#160;</a></span>compile() <span class="overload">[1/2]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -204,6 +206,39 @@ Public Member Functions</h2></td></tr>
   <table class="params">
     <tr><td class="paramname">entityToArchetypeMap</td><td>Component-to-archetype lookup available during compilation. </td></tr>
     <tr><td class="paramname">allArchetypes</td><td>Archetypes available during compilation. </td></tr>
+    <tr><td class="paramname">queryCtx</td><td><a class="el" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> definition and dependency metadata to compile. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a88f19a70423adb138b8615705a0830e3" name="a88f19a70423adb138b8615705a0830e3"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a88f19a70423adb138b8615705a0830e3">&#9670;&#160;</a></span>compile() <span class="overload">[2/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::vm::VirtualMachine::compile </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1QueryCtx.html">QueryCtx</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>queryCtx</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Transforms query terms and dependency metadata into virtual machine opcodes. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
     <tr><td class="paramname">queryCtx</td><td><a class="el" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> definition and dependency metadata to compile. </td></tr>
   </table>
   </dd>

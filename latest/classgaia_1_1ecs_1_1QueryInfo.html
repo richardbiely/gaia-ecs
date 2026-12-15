@@ -173,6 +173,10 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>recompile</b> ()</td>
 <tr class="memdesc:a3e0b1212010c0469ede62eedfcf5c8cd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Collects the query's active non-zero group ids.  <br /></td></tr>
 <tr class="memitem:aa0870ce4085c74c7fdba5bd2d28b601e" id="r_aa0870ce4085c74c7fdba5bd2d28b601e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa0870ce4085c74c7fdba5bd2d28b601e">has_sorted_payload</a> () const</td></tr>
 <tr class="memdesc:aa0870ce4085c74c7fdba5bd2d28b601e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns true when sorted-query payloads are active for this query.  <br /></td></tr>
+<tr class="memitem:ab4b8f6ac518c6b4c96343e3c1c656198" id="r_ab4b8f6ac518c6b4c96343e3c1c656198"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab4b8f6ac518c6b4c96343e3c1c656198">sort_dirty</a> () const</td></tr>
+<tr class="memdesc:ab4b8f6ac518c6b4c96343e3c1c656198"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns true when this sorted query needs to sort chunks before iteration.  <br /></td></tr>
+<tr class="memitem:a8e011593c032b343a04ab2b64f24b64e" id="r_a8e011593c032b343a04ab2b64f24b64e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8e011593c032b343a04ab2b64f24b64e">shares_any_archetype</a> (std::span&lt; const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> *const &gt; archetypes) const</td></tr>
+<tr class="memdesc:a8e011593c032b343a04ab2b64f24b64e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns true when at least one archetype in <em class="arg">archetypes</em> is present in this query's matched set.  <br /></td></tr>
 <tr class="memitem:a3d3ca3af841e4aa8aca5434e8994249f" id="r_a3d3ca3af841e4aa8aca5434e8994249f"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3d3ca3af841e4aa8aca5434e8994249f">result_cache_rev</a> () const</td></tr>
 <tr class="memdesc:a3d3ca3af841e4aa8aca5434e8994249f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the result membership revision used by reverse-index cache users.  <br /></td></tr>
 <tr class="memitem:a45fbba3bfaff5dbfcbe32a6fe823357b" id="r_a45fbba3bfaff5dbfcbe32a6fe823357b"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a45fbba3bfaff5dbfcbe32a6fe823357b">result_cache_may_need_prefab_filter</a> () const</td></tr>
@@ -3166,6 +3170,68 @@ template&lt;typename ArchetypeLookup&gt; </div>
 
 <p>Returns the query serialization buffer associated with the owning world. </p>
 <dl class="section return"><dt>Returns</dt><dd><a class="el" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> serialization buffer. </dd></dl>
+
+</div>
+</div>
+<a id="a8e011593c032b343a04ab2b64f24b64e" name="a8e011593c032b343a04ab2b64f24b64e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a8e011593c032b343a04ab2b64f24b64e">&#9670;&#160;</a></span>shares_any_archetype()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::QueryInfo::shares_any_archetype </td>
+          <td>(</td>
+          <td class="paramtype">std::span&lt; const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> *const &gt;</td>          <td class="paramname"><span class="paramname"><em>archetypes</em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns true when at least one archetype in <em class="arg">archetypes</em> is present in this query's matched set. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">archetypes</td><td>Archetypes to test for overlap. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when any archetype overlaps this query's matched set. </dd></dl>
+
+</div>
+</div>
+<a id="ab4b8f6ac518c6b4c96343e3c1c656198" name="ab4b8f6ac518c6b4c96343e3c1c656198"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab4b8f6ac518c6b4c96343e3c1c656198">&#9670;&#160;</a></span>sort_dirty()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::QueryInfo::sort_dirty </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns true when this sorted query needs to sort chunks before iteration. </p>
+<dl class="section return"><dt>Returns</dt><dd>True when sorting is pending or has not run yet. </dd></dl>
 
 </div>
 </div>

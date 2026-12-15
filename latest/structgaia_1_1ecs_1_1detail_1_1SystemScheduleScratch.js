@@ -6,7 +6,8 @@ var structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch =
     [ "entityStack", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a7b7c9b6593228be4441bc8ae4df2f060", null ],
     [ "firstChildren", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#acf9354be4cd87c19bce319389d9e0c97", null ],
     [ "firstEdges", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#aa88296472b5e3ba19d607122a11ef3dc", null ],
-    [ "groupIndices", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a7a136b3950a2491f264db290d1ea04d5", null ],
+    [ "inactiveQueue", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a255a4e72ddefcf39ea78556f477063f5", null ],
+    [ "inactiveVisited", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#ac7a011e1fa7e5b21087b68a8269ce20f", null ],
     [ "inUse", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a875e021cefdd57d8f8ff98f9bb0d3f96", null ],
     [ "items", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a5c76c99e768e54594b67b5dd5cb02b73", null ],
     [ "nextSiblings", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a3a1cce8a8067517150101faed7469792", null ],
@@ -15,9 +16,10 @@ var structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch =
     [ "primaryPhases", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#ae88b2634c63925515f6073f0e0106acf", null ],
     [ "primaryTargets", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a5fe2b42e7a8e0ccc07aa577bfda3b6ad", null ],
     [ "readyNext", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a7267ef9836cbfb6569682d641d261d3c", null ],
-    [ "sortedGroupIndices", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#aaff6d933b3481526c14ace3c3f6c5f2c", null ],
     [ "sortedIndices", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a98e6fe91abcf6657953172b760e578b6", null ],
     [ "sortedPhases", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a2529cc14c873a363b9434d1bf82c3f3c", null ],
     [ "states", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#af66a1852d9f92f8681ba1a983692fcbc", null ],
+    [ "targetSeenGen", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#ab91999c022ceee7779918e28cbbc981a", null ],
+    [ "targetSeenStamp", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a4168ad3d8b1aecba6d7659eb842a0394", null ],
     [ "visited", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a99fbd60a767578609c92d8ec2e3ea678", null ]
 ];

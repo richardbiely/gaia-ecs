@@ -1,5 +1,6 @@
 var NAVTREEINDEX0 =
 {
+"algorithm_8h_source.html":[11,0,0,0,2,1],
 "annotated.html":[10,0],
 "api_8h_source.html":[11,0,0,0,3,1],
 "api_8inl_source.html":[11,0,0,0,3,2],
@@ -7,7 +8,7 @@ var NAVTREEINDEX0 =
 "archetype__common_8h_source.html":[11,0,0,0,3,4],
 "archetype__graph_8h_source.html":[11,0,0,0,3,5],
 "array__utils_8h_source.html":[11,0,0,0,0,0,0],
-"bit__utils_8h_source.html":[11,0,0,0,2,1],
+"bit__utils_8h_source.html":[11,0,0,0,2,2],
 "bitset_8h_source.html":[11,0,0,0,0,1],
 "bitset__iterator_8h_source.html":[11,0,0,0,0,2],
 "chunk_8h_source.html":[11,0,0,0,3,6],
@@ -248,6 +249,5 @@ var NAVTREEINDEX0 =
 "classgaia_1_1cnt_1_1darr__ext.html#a02e3b1a34d0065fe75d3c22df8cab83b":[10,0,0,0,15,50],
 "classgaia_1_1cnt_1_1darr__ext.html#a05733fa12954b67f076ecfa444155d25":[9,0,0,0,16,34],
 "classgaia_1_1cnt_1_1darr__ext.html#a05733fa12954b67f076ecfa444155d25":[10,0,0,0,15,34],
-"classgaia_1_1cnt_1_1darr__ext.html#a0aad625ff8fb437840b8edf2ffa69c7b":[9,0,0,0,16,62],
-"classgaia_1_1cnt_1_1darr__ext.html#a0aad625ff8fb437840b8edf2ffa69c7b":[10,0,0,0,15,62]
+"classgaia_1_1cnt_1_1darr__ext.html#a0aad625ff8fb437840b8edf2ffa69c7b":[9,0,0,0,16,62]
 };

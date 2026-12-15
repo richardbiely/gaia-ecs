@@ -810,13 +810,13 @@ Observers</h3>
 <div class="line">w.modify&lt;Position, <span class="keyword">true</span>&gt;(e);</div>
 <div class="line"><span class="comment">// OnSet triggered again.</span></div>
 <div class="line"> </div>
-<div class="line">w.query().all&lt;Position&amp;&gt;().<a class="code hl_function" href="namespacegaia_1_1core.html#a00878ab0e950060e7b2a404ce4346e05">each</a>([&amp;](Position&amp; pos) {</div>
+<div class="line">w.query().all&lt;Position&amp;&gt;().<a class="code hl_function" href="namespacegaia_1_1core.html#a3e3b0c75799f3708220deb129ef4eb1a">each</a>([&amp;](Position&amp; pos) {</div>
 <div class="line">  <span class="comment">// Still no new hit here. Query writes are deferred until the callback returns.</span></div>
 <div class="line">  pos = {10.0f, 11.0f, 12.0f};</div>
 <div class="line">});</div>
 <div class="line"><span class="comment">// OnSet triggered again after the callback completed.</span></div>
 <div class="line"><span class="comment">// For query writes, OnSet is delivered once per modified matching entity.</span></div>
-<div class="ttc" id="anamespacegaia_1_1core_html_a00878ab0e950060e7b2a404ce4346e05"><div class="ttname"><a href="namespacegaia_1_1core.html#a00878ab0e950060e7b2a404ce4346e05">gaia::core::each</a></div><div class="ttdeci">constexpr void each(Func func)</div><div class="ttdoc">Compile-time for loop. Performs Iters iterations.</div><div class="ttdef"><b>Definition</b> utility.h:891</div></div>
+<div class="ttc" id="anamespacegaia_1_1core_html_a3e3b0c75799f3708220deb129ef4eb1a"><div class="ttname"><a href="namespacegaia_1_1core.html#a3e3b0c75799f3708220deb129ef4eb1a">gaia::core::each</a></div><div class="ttdeci">constexpr Func each(InputIt first, InputIt last, Func func)</div><div class="ttdoc">Applies func to every element in the iterator range [first, last).</div><div class="ttdef"><b>Definition</b> algorithm.h:127</div></div>
 </div><!-- fragment --><h4 class="doxsection"><a class="anchor" id="observers-for-relation-pairs"></a>
 Observers for relation pairs</h4>
 <p>Observers also work with relation pairs. Use them when a relation change should run code right away. The callback is normal user code. It can update a store, rebuild an index, notify gameplay code, or save work for a later pass.</p>
@@ -2517,7 +2517,7 @@ Component inheritance</h3>
 <div class="line">w.set&lt;Unit&gt;(e) = {90};         <span class="comment">// writes Warrior::hp</span></div>
 <div class="line"> </div>
 <div class="line"><span class="comment">// Warrior and Wizard entities both match</span></div>
-<div class="line">w.query().all&lt;Unit&gt;().<a class="code hl_function" href="namespacegaia_1_1core.html#a00878ab0e950060e7b2a404ce4346e05">each</a>([](<span class="keyword">const</span> Unit&amp; u) {</div>
+<div class="line">w.query().all&lt;Unit&gt;().<a class="code hl_function" href="namespacegaia_1_1core.html#a3e3b0c75799f3708220deb129ef4eb1a">each</a>([](<span class="keyword">const</span> Unit&amp; u) {</div>
 <div class="line">  <span class="comment">// ...</span></div>
 <div class="line">});</div>
 </div><!-- fragment --><p>Runtime components opt in by adding the <span class="tt">ecs::Inheritable</span> trait to the base entity.</p>

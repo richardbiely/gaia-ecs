@@ -120,9 +120,9 @@ Public Types</h2></td></tr>
 <tr class="memitem:a45d698653105ce30ba4d2631d4106b04" id="r_a45d698653105ce30ba4d2631d4106b04"><td class="memItemLeft" align="right" valign="top"><a id="a45d698653105ce30ba4d2631d4106b04" name="a45d698653105ce30ba4d2631d4106b04"></a>
 using&#160;</td><td class="memItemRight" valign="bottom"><b>iterator_type</b> = It</td></tr>
 <tr class="memdesc:a45d698653105ce30ba4d2631d4106b04"><td class="mdescLeft">&#160;</td><td class="mdescRight">Underlying iterator type. <br /></td></tr>
-<tr class="memitem:accf6a85880d31dbf21198111eff16caa" id="r_accf6a85880d31dbf21198111eff16caa"><td class="memItemLeft" align="right" valign="top"><a id="accf6a85880d31dbf21198111eff16caa" name="accf6a85880d31dbf21198111eff16caa"></a>
-using&#160;</td><td class="memItemRight" valign="bottom"><b>value_type</b> = std::remove_cv_t&lt;std::remove_reference_t&lt;decltype(*std::declval&lt;It&amp;&gt;())&gt;&gt;</td></tr>
-<tr class="memdesc:accf6a85880d31dbf21198111eff16caa"><td class="mdescLeft">&#160;</td><td class="mdescRight">Element type returned by dereference. <br /></td></tr>
+<tr class="memitem:a440c431ee65db6f01209b0e5e5ef180e" id="r_a440c431ee65db6f01209b0e5e5ef180e"><td class="memItemLeft" align="right" valign="top"><a id="a440c431ee65db6f01209b0e5e5ef180e" name="a440c431ee65db6f01209b0e5e5ef180e"></a>
+using&#160;</td><td class="memItemRight" valign="bottom"><b>value_type</b> = <a class="el" href="namespacegaia_1_1core.html#a9d7999bead449429da0a3ed46c19dde3">rem_cvref_t</a>&lt;decltype(*std::declval&lt;It&amp;&gt;())&gt;</td></tr>
+<tr class="memdesc:a440c431ee65db6f01209b0e5e5ef180e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Element type returned by dereference. <br /></td></tr>
 <tr class="memitem:af379cbb42968a3d025d6abefe29a65ac" id="r_af379cbb42968a3d025d6abefe29a65ac"><td class="memItemLeft" align="right" valign="top"><a id="af379cbb42968a3d025d6abefe29a65ac" name="af379cbb42968a3d025d6abefe29a65ac"></a>
 using&#160;</td><td class="memItemRight" valign="bottom"><b>pointer</b> = std::conditional_t&lt;std::is_pointer_v&lt;It&gt;, It, void&gt;</td></tr>
 <tr class="memdesc:af379cbb42968a3d025d6abefe29a65ac"><td class="mdescLeft">&#160;</td><td class="mdescRight">Mutable pointer type when the underlying iterator is a pointer. <br /></td></tr>
