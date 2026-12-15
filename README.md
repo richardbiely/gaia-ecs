@@ -5386,7 +5386,7 @@ Project name | Description
 -|-
 [External](https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example_external)|A dummy example showing how to use the framework in an external project.
 [Standalone](https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example1)|A dummy example showing how to use the framework in a standalone project.
-[DLL](https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/app)|A dummy example showing how to use the framework as a dynamic library that is used by an executable.
+[DLL](src/examples/example_dll) and [app](src/examples/example_app)|The DLL exports the World wrapper’s constructor, cleanup and destructor so allocation and release stay in the same module.
 [Basic](https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example2)|Simple example using some basic features of the framework.
 [Query jobs](https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example_query_jobs)|Parallel iteration and dependent query batches. Runs the same batch with Gaia's scheduler and a small external scheduler adapter, with no manual job management in application code.
 [Roguelike](https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example_roguelike)|Playable five-floor dungeon demonstrating application architecture, systems, phases, prefabs, relationships, change detection, command buffers, and deterministic collision. See the [example README](https://github.com/richardbiely/gaia-ecs/blob/main/src/examples/example_roguelike/README.md).

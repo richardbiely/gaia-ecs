@@ -9,11 +9,9 @@
 
 class WorldTest {
 public:
-	// Windows enforces explicit symbol import/export across DLL boundaries. Therefore, for the constructors
-	// to be visible inside executables we need to also export the constuctor and destructor. Or mark the whole
-	// class ENGINE_API.
-	WorldTest() = default;
-	virtual ~WorldTest() = default;
+	//! Construct and destroy the World in the same module that owns its allocators.
+	ENGINE_API WorldTest();
+	ENGINE_API virtual ~WorldTest();
 
 	ENGINE_API void cleanup();
 
