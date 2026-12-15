@@ -421,8 +421,8 @@ namespace gaia {
 					auto memStats = stats();
 					GAIA_LOG_N("PagedAllocator %p stats", (void*)this);
 					GAIA_LOG_N("  Allocated: %" PRIu64 " B", memStats.mem_total);
-					GAIA_LOG_N("  Used: %" PRIu64 " B", memStats.mem_total - memStats.mem_used);
-					GAIA_LOG_N("  Overhead: %" PRIu64 " B", memStats.mem_used);
+					GAIA_LOG_N("  Used: %" PRIu64 " B", memStats.mem_used);
+					GAIA_LOG_N("  Overhead: %" PRIu64 " B", memStats.mem_total - memStats.mem_used);
 					GAIA_LOG_N(
 							"  Utilization: %.1f%%",
 							memStats.mem_total != 0 ? 100.0 * ((double)memStats.mem_used / (double)memStats.mem_total) : 0.0);
