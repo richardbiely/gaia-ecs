@@ -5248,3 +5248,16 @@ TEST_CASE("Multithreading - MPMC readiness survives both sequence boundaries") {
 	}
 }
 #endif
+
+TEST_CASE("Multithreading - Job containers own outgoing dependency arrays") {
+	mt::JobContainer a{}, b{};
+	a.edges.pDeps = mem::AllocHelper::alloc<mt::JobHandle>(2);
+	a.edges.depCnt = 2;
+	b.edges.pDeps = mem::AllocHelper::alloc<mt::JobHandle>(3);
+	b.edges.depCnt = 3;
+	const auto* edges = a.edges.pDeps;
+	b = GAIA_MOV(a);
+	CHECK(a.edges.depCnt == 0);
+	CHECK(b.edges.depCnt == 2);
+	CHECK(b.edges.pDeps == edges);
+}

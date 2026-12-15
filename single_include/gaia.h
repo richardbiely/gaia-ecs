@@ -29567,8 +29567,36 @@ namespace gaia {
 			//! Number of dependencies
 			uint32_t depCnt = 0;
 
-			JobEdges() {
-				dep = {};
+			JobEdges(): dep{} {}
+			JobEdges(const JobEdges&) = delete;
+			JobEdges& operator=(const JobEdges&) = delete;
+
+			~JobEdges() {
+				clear();
+			}
+
+			//! Transfer ownership of the outgoing edges, releasing any replaced array.
+			JobEdges& operator=(JobEdges&& other) noexcept {
+				if (this == &other)
+					return *this;
+				clear();
+				depCnt = other.depCnt;
+				if (depCnt > 1) {
+					pDeps = other.pDeps;
+					::new ((void*)&other.dep) JobHandle();
+				} else if (depCnt == 1)
+					dep = other.dep;
+				other.depCnt = 0;
+				return *this;
+			}
+
+			//! Release storage owned by this job. A single edge lives inline.
+			void clear() {
+				if (depCnt > 1) {
+					mem::AllocHelper::free(pDeps);
+					::new ((void*)&dep) JobHandle();
+				}
+				depCnt = 0;
 			}
 		};
 
@@ -29609,10 +29637,7 @@ namespace gaia {
 				flags = other.flags;
 				func = GAIA_MOV(other.func);
 
-				// if (edges.depCnt > 0)
-				// 	detail::signal_edge(*this);
-				edges = other.edges;
-				other.edges.depCnt = 0;
+				edges = GAIA_MOV(other.edges);
 			}
 			JobContainer& operator=(JobContainer&& other) {
 				GAIA_ASSERT(core::addressof(other) != this);
@@ -29623,10 +29648,7 @@ namespace gaia {
 				flags = other.flags;
 				func = GAIA_MOV(other.func);
 
-				// if (edges.depCnt > 0)
-				// 	detail::signal_edge(*this);
-				edges = other.edges;
-				other.edges.depCnt = 0;
+				edges = GAIA_MOV(other.edges);
 
 				return *this;
 			}
@@ -29786,7 +29808,7 @@ namespace gaia {
 				// Make sure there is not state yet
 				GAIA_ASSERT(j.state == 0 || j.state == JobState::Released);
 
-				j.edges = {};
+				GAIA_ASSERT(j.edges.depCnt == 0);
 				j.prio = ctx.priority;
 				j.flags = job.flags;
 				j.func = GAIA_MOV(job.func);
@@ -29870,14 +29892,7 @@ namespace gaia {
 			//! Releases heap storage used for the dependency list of \a jobData.
 			//! \param jobData Job whose dependency edge storage should be released.
 			static void free_edges(JobContainer& jobData) {
-				// We only allocate an array for 2 and more dependencies
-				if (jobData.edges.depCnt <= 1) {
-					jobData.edges = {};
-					return;
-				}
-
-				mem::AllocHelper::free(jobData.edges.pDeps);
-				jobData.edges = {};
+				jobData.edges.clear();
 			}
 
 			//! Makes \a jobSecond depend on \a jobFirst.
