@@ -5261,3 +5261,20 @@ TEST_CASE("Multithreading - Job containers own outgoing dependency arrays") {
 	CHECK(b.edges.depCnt == 2);
 	CHECK(b.edges.pDeps == edges);
 }
+
+TEST_CASE("Multithreading - Waiting on an old generation ignores an unsubmitted replacement") {
+	auto& tp = mt::ThreadPool::get();
+	tp.set_background_workers(0);
+	tp.set_max_workers(1, 1);
+	mt::Job first;
+	first.func = [] {};
+	const auto old = tp.sched(GAIA_MOV(first));
+	tp.wait(old);
+	mt::Job next;
+	next.flags = mt::JobCreationFlags::ManualDelete;
+	const auto replacement = tp.add(GAIA_MOV(next));
+	CHECK(old.id() == replacement.id());
+	CHECK(old.gen() != replacement.gen());
+	tp.wait(old);
+	tp.del(replacement);
+}

@@ -698,7 +698,7 @@ namespace gaia {
 					GAIA_ASSERT(handle != (JobHandle)JobNull_t{});
 
 					auto& jobData = m_jobManager.data(handle);
-					if GAIA_UNLIKELY (jobData.liveGen.load(std::memory_order_acquire) != handle.gen())
+					if GAIA_UNLIKELY (jobData.generation() != handle.gen())
 						continue;
 
 					const auto state = m_jobManager.submit(jobData) & JobState::DEP_BITS_MASK;
@@ -727,7 +727,7 @@ namespace gaia {
 				GAIA_PROF_SCOPE(tp::submit);
 
 				auto& jobData = m_jobManager.data(jobHandle);
-				if GAIA_UNLIKELY (jobData.liveGen.load(std::memory_order_acquire) != jobHandle.gen())
+				if GAIA_UNLIKELY (jobData.generation() != jobHandle.gen())
 					return;
 
 				const auto state = m_jobManager.submit(jobData) & JobState::DEP_BITS_MASK;
@@ -781,7 +781,7 @@ namespace gaia {
 						continue;
 
 					auto& jobData = m_jobManager.data(handle);
-					if (jobData.liveGen.load(std::memory_order_acquire) != handle.gen())
+					if (jobData.generation() != handle.gen())
 						continue;
 					const auto state = jobData.state.load(std::memory_order_acquire) & JobState::STATE_BITS_MASK;
 					// Auto-deleted jobs are released and cannot be reused through reset_state().
@@ -994,7 +994,7 @@ namespace gaia {
 				GAIA_ASSERT(jobHandle != (JobHandle)JobNull_t{});
 
 				const auto& jobData = m_jobManager.data(jobHandle);
-				GAIA_ASSERT(jobData.liveGen.load(std::memory_order_acquire) == jobHandle.gen());
+				GAIA_ASSERT(jobData.generation() == jobHandle.gen());
 				return JobManager::done(jobData);
 			}
 
@@ -1007,12 +1007,12 @@ namespace gaia {
 
 				const auto& jobData = m_jobManager.data(jobHandle);
 				const auto expectedGen = jobHandle.gen();
-				if (jobData.liveGen.load(std::memory_order_acquire) != expectedGen)
+				if (jobData.generation() != expectedGen)
 					return;
 
 				const auto stateBits = jobData.state.load(std::memory_order_acquire) & JobState::STATE_BITS_MASK;
-				// Re-check liveGen so a recycled slot cannot leak state from another job.
-				if (jobData.liveGen.load(std::memory_order_acquire) != expectedGen)
+				// Re-check the generation so a recycled slot cannot leak state from another job.
+				if (jobData.generation() != expectedGen)
 					return;
 
 				if (stateBits >= JobState::Submitted && stateBits < JobState::Done)
@@ -1034,14 +1034,12 @@ namespace gaia {
 
 				auto& jobData = m_jobManager.data(jobHandle);
 				const auto expectedGen = jobHandle.gen();
-				if (jobData.liveGen.load(std::memory_order_acquire) != expectedGen)
+				const auto identity = jobData.identity.load(std::memory_order_acquire);
+				if ((identity & JobHandle::GenMask) != expectedGen)
 					return;
 
-				const bool waitBackground = is_background(jobData);
+				const bool waitBackground = ((identity >> JobHandle::GenBits) & JobCreationFlags::Background) != 0U;
 				const auto targetPrio = jobHandle.prio() != 0 ? JobPriority::Low : JobPriority::High;
-				// Re-check liveGen after reading non-atomic flags so a recycled slot never leaks flags.
-				if (jobData.liveGen.load(std::memory_order_acquire) != expectedGen)
-					return;
 
 				auto* ctx = detail::tl_workerCtx;
 				if (ctx != nullptr && ctx->tp != this)
@@ -1051,7 +1049,7 @@ namespace gaia {
 					const auto state = jobData.state.load(std::memory_order_acquire);
 					if ((state & JobState::STATE_BITS_MASK) >= JobState::Done)
 						return true;
-					return jobData.liveGen.load(std::memory_order_acquire) != expectedGen;
+					return jobData.generation() != expectedGen;
 				};
 
 				if (isDone())
@@ -1060,7 +1058,7 @@ namespace gaia {
 				// Waiting for a job that has not been initialized is nonsense.
 				GAIA_ASSERT(
 						jobData.state.load(std::memory_order_acquire) != 0 ||
-						jobData.liveGen.load(std::memory_order_acquire) != expectedGen);
+						jobData.generation() != expectedGen);
 
 				auto tryHelpWork = [&](JobHandle& outHandle) -> bool {
 					if (ctx != nullptr) {
@@ -1104,7 +1102,7 @@ namespace gaia {
 
 					const auto state = jobData.state.load(std::memory_order_seq_cst);
 					const bool finished = ((state & JobState::STATE_BITS_MASK) >= JobState::Done) ||
-																(jobData.liveGen.load(std::memory_order_acquire) != expectedGen);
+																(jobData.generation() != expectedGen);
 					if (!finished) {
 						if (tryHelpWork(otherJobHandle)) {
 							m_waiterCount.fetch_sub(1, std::memory_order_relaxed);

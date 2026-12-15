@@ -1464,6 +1464,24 @@ namespace gaia {
 				++m_freeItems;
 			}
 
+			//! Reuse the retained free-list head without ending the payload lifetime.
+			//! The caller supplies the next generation with updated metadata and reinitializes
+			//! the payload in place. This keeps atomic fields alive for concurrent readers.
+			//! \param handle Stored slot and generation, with any new handle metadata.
+			void revive(TItemHandle handle) {
+				const auto index = handle.id();
+				GAIA_ASSERT(m_freeItems != 0 && m_nextFreeIdx == index);
+				auto& page = *try_page(index);
+				const auto slot = slot_index(index);
+				GAIA_ASSERT(page.keptMask.test(slot) && page.handles[slot].gen() == handle.gen());
+				page.keptMask.reset(slot);
+				page.aliveMask.set(slot);
+				page.handles[slot] = handle;
+				m_nextFreeIdx = page.nextFree[slot];
+				page.nextFree[slot] = TItemHandle::IdMask;
+				--m_freeItems;
+			}
+
 			//! Frees a handle while keeping the payload alive until slot reuse or clear().
 			//! \param handle Handle identifying the item to release.
 			//! \warning The slot becomes part of the free-list even though its payload remains alive.

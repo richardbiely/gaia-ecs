@@ -106,13 +106,20 @@ namespace gaia {
 			//!   Processing | 0, pushed into one of the worker jobs queues
 			//!   Executing  | worker_idx of the worker executing the job
 			//!   Done       | 0, wait() stops when job reaches this state
-			std::atomic_uint32_t state;
-			//! Atomic mirror of data.gen so waiters can detect auto-deleted slot recycling lock-free.
-			std::atomic_uint32_t liveGen;
+			std::atomic_uint32_t state{0};
+			//! Waiters read generation and creation flags in one atomic snapshot. Its lifetime
+			//! spans slot reuse, unlike the job callable and dependency metadata.
+			std::atomic_uint32_t identity{0};
+
+			//! Generation of the published job, or the next generation after release.
+			uint32_t generation() const {
+				return identity.load(std::memory_order_acquire) & JobHandle::GenMask;
+			}
+
 			//! Job priority
-			JobPriority prio;
+			JobPriority prio = JobPriority::High;
 			//! Job flags
-			JobCreationFlags flags;
+			JobCreationFlags flags = JobCreationFlags::Default;
 			//! Dependency graph
 			JobEdges edges;
 			//! Function to execute when running the job. See Job::func for when it is destroyed.
@@ -126,7 +133,7 @@ namespace gaia {
 
 			JobContainer(JobContainer&& other): cnt::ilist_item(GAIA_MOV(other)) {
 				state.store(other.state.load(std::memory_order_relaxed), std::memory_order_relaxed);
-				liveGen.store(other.liveGen.load(std::memory_order_relaxed), std::memory_order_relaxed);
+				identity.store(other.identity.load(std::memory_order_relaxed), std::memory_order_relaxed);
 				prio = other.prio;
 				flags = other.flags;
 				func = GAIA_MOV(other.func);
@@ -137,7 +144,7 @@ namespace gaia {
 				GAIA_ASSERT(core::addressof(other) != this);
 				cnt::ilist_item::operator=(GAIA_MOV(other));
 				state.store(other.state.load(std::memory_order_relaxed), std::memory_order_relaxed);
-				liveGen.store(other.liveGen.load(std::memory_order_relaxed), std::memory_order_relaxed);
+				identity.store(other.identity.load(std::memory_order_relaxed), std::memory_order_relaxed);
 				prio = other.prio;
 				flags = other.flags;
 				func = GAIA_MOV(other.func);
@@ -158,7 +165,7 @@ namespace gaia {
 				JobContainer jc{};
 				jc.idx = index;
 				jc.data.gen = generation;
-				jc.liveGen.store(generation, std::memory_order_relaxed);
+				jc.identity.store(generation, std::memory_order_relaxed);
 				jc.prio = ctx->priority;
 
 				return jc;
@@ -294,19 +301,25 @@ namespace gaia {
 			//! \return JobHandle
 			//! \warning Caller must serialize job-pool allocation/free access.
 			GAIA_NODISCARD JobHandle alloc_job(Job job) {
-				JobAllocCtx ctx{job.priority};
-
-				auto handle = m_jobData.alloc(&ctx);
+				JobHandle handle;
+				if (m_jobData.get_free_items() != 0) {
+					const auto id = m_jobData.get_next_free_item();
+					handle = JobHandle(id, m_jobData.generation(id), job.priority == JobPriority::Low);
+					m_jobData.revive(handle);
+				} else {
+					JobAllocCtx ctx{job.priority};
+					handle = m_jobData.alloc(&ctx);
+				}
 				auto& j = m_jobData[handle.id()];
 
 				// Make sure there is not state yet
 				GAIA_ASSERT(j.state == 0 || j.state == JobState::Released);
 
 				GAIA_ASSERT(j.edges.depCnt == 0);
-				j.prio = ctx.priority;
+				j.prio = job.priority;
 				j.flags = job.flags;
 				j.func = GAIA_MOV(job.func);
-				j.liveGen.store(handle.gen(), std::memory_order_relaxed);
+				j.identity.store(handle.gen() | ((uint32_t)job.flags << JobHandle::GenBits), std::memory_order_release);
 				j.state.store(0, std::memory_order_release);
 				return handle;
 			}
@@ -336,7 +349,7 @@ namespace gaia {
 				jobData.state.store(JobState::Released, std::memory_order_release);
 				const auto nextGen = (jobHandle.gen() + 1) & JobHandle::GenMask;
 				jobData.data.gen = nextGen;
-				jobData.liveGen.store(nextGen, std::memory_order_release);
+				jobData.identity.store(nextGen, std::memory_order_release);
 				m_jobData.free_keep_live(jobHandle);
 				return func;
 			}
