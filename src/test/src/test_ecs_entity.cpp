@@ -3488,4 +3488,44 @@ TEST_CASE("Component names") {
 		CHECK(out.size() == 1);
 		CHECK(out[0] == entityA);
 	}
+
+	SUBCASE("world cleanup resets component scope and lookup path state") {
+		TestWorld twld;
+
+		const auto gameplay = wld.add();
+		wld.name(gameplay, "gameplay");
+		const auto render = wld.add();
+		wld.name(render, "render");
+		wld.child(render, gameplay);
+
+		wld.scope(render);
+		const ecs::Entity lookupEntries[] = {render, gameplay};
+		wld.lookup_path(lookupEntries);
+		// Populate the cached scope path by registering a scoped component.
+		const auto preComp = add_runtime_component(wld, "ScopedComp", 0, ecs::DataStorageType::Table, 1).entity;
+		CHECK(wld.path(preComp) == "gameplay.render.ScopedComp");
+		CHECK(wld.scope() == render);
+		CHECK(wld.lookup_path().size() == 2);
+
+		wld.cleanup();
+
+		CHECK(wld.scope() == ecs::EntityBad);
+		CHECK(wld.lookup_path().empty());
+		// Registering a component after cleanup must not inherit the stale scope path.
+		const auto postComp = add_runtime_component(wld, "ScopedComp", 0, ecs::DataStorageType::Table, 1).entity;
+		CHECK(wld.path(postComp).empty());
+		CHECK(wld.name(postComp) == "ScopedComp");
+		CHECK(wld.get("ScopedComp") == postComp);
+		CHECK(wld.get("gameplay.render.ScopedComp") == ecs::EntityBad);
+
+		// Re-creating entities with the same IDs after cleanup must not reuse the stale cached scope path.
+		const auto postScopeA = wld.add();
+		wld.name(postScopeA, "ui");
+		const auto postScopeB = wld.add();
+		wld.name(postScopeB, "hud");
+		wld.child(postScopeB, postScopeA);
+		wld.scope(postScopeB);
+		const auto hudComp = add_runtime_component(wld, "HudComp", 0, ecs::DataStorageType::Table, 1).entity;
+		CHECK(wld.path(hudComp) == "ui.hud.HudComp");
+	}
 }

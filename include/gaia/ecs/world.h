@@ -11076,6 +11076,7 @@ namespace gaia {
 					m_entityToAsTargetsTravCache = {};
 					m_componentBases = {};
 					m_inheritable = {};
+					m_inheritableMarkerComp = EntityBad;
 					m_targetsTravCache = {};
 					m_srcBfsTravCache = {};
 					m_depthOrderCache = {};
@@ -11143,6 +11144,15 @@ namespace gaia {
 						mem::mem_free((void*)pair.first.str());
 					}
 					m_nameToEntity = {};
+				}
+
+				// Clear component scope and lookup path state
+				{
+					m_componentScope = EntityBad;
+					m_componentLookupPath = {};
+					m_componentScopePathCache = {};
+					m_componentScopePathCacheEntity = EntityBad;
+					m_componentScopePathCacheValid = false;
 				}
 
 				// Clear component cache
@@ -11521,6 +11531,8 @@ namespace gaia {
 						mem::mem_free((void*)key.str());
 				}
 				m_nameToEntity = GAIA_MOV(keptNames);
+				m_componentScope = EntityBad;
+				m_componentLookupPath.clear();
 				invalidate_scope_path_cache();
 
 				// Strip non-surviving rows while all entity and pair records are still intact for Chunk::remove_entity.
