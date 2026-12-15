@@ -4843,3 +4843,143 @@ TEST_CASE("meta::type_info extracts distinct names and hashes") {
 		CHECK(to_str_view(pGcc) == util::str_view("float [3]"));
 	}
 }
+
+namespace {
+	struct ReflEmpty {};
+	struct ReflInner {
+		float x, y, z;
+	};
+	struct ReflNonMovable {
+		int v = 7;
+		ReflNonMovable() = default;
+		ReflNonMovable(const ReflNonMovable&) = delete;
+		ReflNonMovable(ReflNonMovable&&) = delete;
+	};
+	struct ReflNonDef {
+		int v;
+		ReflNonDef(int x): v(x) {}
+	};
+
+	struct ReflArr1 {
+		float v[3];
+	};
+	struct ReflArrBig {
+		char buf[64];
+	};
+	struct ReflArr2D {
+		float m[2][2];
+	};
+	struct ReflArrAndScalar {
+		float v[3];
+		int hp;
+	};
+	struct ReflNested {
+		ReflInner a;
+		int b;
+	};
+	struct ReflSArray {
+		cnt::sarray<int, 3> a;
+		float b;
+	};
+	struct ReflEmptyFirst {
+		ReflEmpty e;
+		int x;
+	};
+	struct ReflEmptyMid {
+		int x;
+		ReflEmpty e;
+		int y;
+	};
+	struct ReflEmptyLast {
+		int x;
+		ReflEmpty e;
+	};
+	struct ReflNonMov {
+		ReflNonMovable a;
+		int b;
+	};
+	struct ReflNonDef1 {
+		ReflNonDef a;
+	};
+	struct ReflNonDefAndArr {
+		ReflNonDef a;
+		float v[3];
+	};
+	struct ReflNonDefMixed1 {
+		ReflEmpty e;
+		ReflNonDef a;
+	};
+	struct ReflMax15 {
+		int a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15;
+	};
+	struct ReflOver16 {
+		int a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16;
+	};
+	struct Refl15PlusEmpty {
+		int a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15;
+		ReflEmpty e;
+	};
+} // namespace
+
+TEST_CASE("meta::reflection - aggregate member count without brace elision") {
+	static_assert(meta::struct_member_count<ReflEmpty>() == 0);
+	static_assert(meta::struct_member_count<ReflArr1>() == 1);
+	static_assert(meta::struct_member_count<ReflArrBig>() == 1);
+	static_assert(meta::struct_member_count<ReflArr2D>() == 1);
+	static_assert(meta::struct_member_count<ReflArrAndScalar>() == 2);
+	static_assert(meta::struct_member_count<ReflNested>() == 2);
+	static_assert(meta::struct_member_count<ReflSArray>() == 2);
+	static_assert(meta::struct_member_count<ReflEmptyFirst>() == 2);
+	static_assert(meta::struct_member_count<ReflEmptyMid>() == 3);
+	static_assert(meta::struct_member_count<ReflEmptyLast>() == 2);
+	static_assert(meta::struct_member_count<ReflNonMov>() == 2);
+	static_assert(meta::struct_member_count<ReflNonDef1>() == 1);
+	static_assert(meta::struct_member_count<ReflNonDefAndArr>() == 2);
+	static_assert(meta::struct_member_count<ReflNonDefMixed1>() == 2);
+	static_assert(meta::struct_member_count<ReflMax15>() == 15);
+	static_assert(meta::detail::struct_member_count_v<ReflOver16> == -1);
+	static_assert(meta::detail::struct_member_count_v<Refl15PlusEmpty> == -1);
+
+	SUBCASE("each_member and struct_to_tuple bind C-array and nested aggregate members cleanly") {
+		ReflArr1 a1{{1.5f, 2.5f, 3.5f}};
+		uint32_t visits = 0;
+		meta::each_member(a1, [&](auto& m) {
+			static_assert(std::is_same_v<std::remove_reference_t<decltype(m)>, float[3]>);
+			CHECK(m[0] == doctest::Approx(1.5f));
+			CHECK(m[2] == doctest::Approx(3.5f));
+			m[1] = 9.0f;
+			++visits;
+		});
+		CHECK(visits == 1U);
+		CHECK(a1.v[1] == doctest::Approx(9.0f));
+
+		auto tup1 = meta::struct_to_tuple(a1);
+		static_assert(std::tuple_size_v<decltype(tup1)> == 1);
+		CHECK(std::get<0>(tup1)[1] == doctest::Approx(9.0f));
+
+		ReflArr2D a2{{{1.0f, 2.0f}, {3.0f, 4.0f}}};
+		visits = 0;
+		meta::each_member(a2, [&](auto& m) {
+			static_assert(std::is_same_v<std::remove_reference_t<decltype(m)>, float[2][2]>);
+			CHECK(m[1][1] == doctest::Approx(4.0f));
+			++visits;
+		});
+		CHECK(visits == 1U);
+
+		ReflArrAndScalar combined{{10.0f, 20.0f, 30.0f}, 42};
+		meta::each_member(combined, [&](auto& arr, auto& hp) {
+			static_assert(std::is_same_v<std::remove_reference_t<decltype(arr)>, float[3]>);
+			static_assert(std::is_same_v<std::remove_reference_t<decltype(hp)>, int>);
+			CHECK(arr[0] == doctest::Approx(10.0f));
+			CHECK(arr[2] == doctest::Approx(30.0f));
+			CHECK(hp == 42);
+		});
+
+		ReflNested nested{{1.0f, 2.0f, 3.0f}, 99};
+		meta::each_member(nested, [&](auto& inner, auto& b) {
+			static_assert(std::is_same_v<std::remove_reference_t<decltype(inner)>, ReflInner>);
+			CHECK(inner.z == doctest::Approx(3.0f));
+			CHECK(b == 99);
+		});
+	}
+}

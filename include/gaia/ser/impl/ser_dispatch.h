@@ -12,15 +12,25 @@ namespace gaia {
 	namespace ser {
 		namespace detail {
 			//! \cond INTERNAL
+			template <typename T>
+			using dispatch_t = std::conditional_t<
+					std::is_array_v<std::remove_cv_t<std::remove_reference_t<T>>>, std::remove_cv_t<std::remove_reference_t<T>>,
+					core::raw_t<T>>;
+
 			template <typename Serializer, typename T, typename SaveTrivial>
 			void save_dispatch(Serializer& s, const T& arg, SaveTrivial&& saveTrivial) {
-				using U = core::raw_t<T>;
+				using U = dispatch_t<T>;
 
 				// Custom save() has precedence
 				if constexpr (has_func_save<U, Serializer&>::value) {
 					arg.save(s);
 				} else if constexpr (has_tag_save<Serializer, U>::value) {
 					tag_invoke(save_v, s, static_cast<const U&>(arg));
+				}
+				// Fixed-size C-arrays
+				else if constexpr (std::is_array_v<U>) {
+					for (const auto& e: arg)
+						save_dispatch(s, e, saveTrivial);
 				}
 				// Trivially serializable types
 				else if constexpr (is_trivially_serializable<U>::value) {
@@ -112,10 +122,14 @@ namespace gaia {
 
 			template <typename Serializer, typename T>
 			constexpr uint32_t min_serialized_size() {
-				using U = core::raw_t<T>;
+				using U = dispatch_t<T>;
 				if constexpr (has_func_load<U, Serializer&>::value || has_tag_load<Serializer, U>::value)
 					return 0U;
-				else if constexpr (is_trivially_serializable<U>::value)
+				else if constexpr (std::is_array_v<U>) {
+					constexpr uint64_t elemMin = min_serialized_size<Serializer, std::remove_extent_t<U>>();
+					constexpr uint64_t totalMin = (uint64_t)std::extent_v<U> * elemMin;
+					return totalMin > (uint64_t)uint32_t(-1) ? uint32_t(-1) : (uint32_t)totalMin;
+				} else if constexpr (is_trivially_serializable<U>::value)
 					return std::is_empty_v<U> ? 0U : (uint32_t)sizeof(U);
 				else if constexpr (core::has_size_begin_end<U>::value)
 					return (uint32_t)sizeof(decltype(std::declval<const U&>().size()));
@@ -128,13 +142,21 @@ namespace gaia {
 				if (serializer_failed(s))
 					return;
 
-				using U = core::raw_t<T>;
+				using U = dispatch_t<T>;
 
 				// Custom load() has precedence
 				if constexpr (has_func_load<U, Serializer&>::value) {
 					arg.load(s);
 				} else if constexpr (has_tag_load<Serializer, U>::value) {
 					tag_invoke(load_v, s, static_cast<U&>(arg));
+				}
+				// Fixed-size C-arrays
+				else if constexpr (std::is_array_v<U>) {
+					for (auto& e: arg) {
+						load_dispatch(s, e, loadTrivial);
+						if (serializer_failed(s))
+							return;
+					}
 				}
 				// Trivially serializable types
 				else if constexpr (is_trivially_serializable<U>::value) {

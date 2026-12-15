@@ -6729,3 +6729,119 @@ TEST_CASE("Serialization - bin_stream and ser_buffer_binary zero-initialize padd
 		pStreamA->~bin_stream();
 	}
 }
+
+namespace {
+	struct NonTrivialWithCArrays {
+		float v[3]{};
+		float m[2][2]{};
+		cnt::darray<uint8_t> chunks[2];
+		cnt::darray<uint32_t> ids;
+	};
+} // namespace
+
+TEST_CASE("Serialization - automatic serialization of non-trivial structs with C-array members") {
+	auto makeSample = []() {
+		NonTrivialWithCArrays s;
+		s.v[0] = 1.25f;
+		s.v[1] = -2.5f;
+		s.v[2] = 3.75f;
+		s.m[0][0] = 10.0f;
+		s.m[0][1] = 20.0f;
+		s.m[1][0] = 30.0f;
+		s.m[1][1] = 40.0f;
+		s.chunks[0].push_back(0xAAU);
+		s.chunks[0].push_back(0xBBU);
+		s.chunks[1].push_back(0xCCU);
+		s.ids.push_back(12345U);
+		s.ids.push_back(67890U);
+		return s;
+	};
+
+	auto verifyEqual = [](const NonTrivialWithCArrays& dst, const NonTrivialWithCArrays& src) {
+		GAIA_FOR(3) CHECK(dst.v[i] == doctest::Approx(src.v[i]));
+		GAIA_FOR(2) GAIA_FOR_(2, j) CHECK(dst.m[i][j] == doctest::Approx(src.m[i][j]));
+		GAIA_FOR(2) {
+			CHECK(dst.chunks[i].size() == src.chunks[i].size());
+			if (dst.chunks[i].size() == src.chunks[i].size()) {
+				GAIA_FOR_(dst.chunks[i].size(), j) CHECK(dst.chunks[i][j] == src.chunks[i][j]);
+			}
+		}
+		CHECK(dst.ids.size() == src.ids.size());
+		if (dst.ids.size() == src.ids.size()) {
+			GAIA_FOR(dst.ids.size()) CHECK(dst.ids[i] == src.ids[i]);
+		}
+	};
+
+	const auto src = makeSample();
+
+	SUBCASE("bin_stream round-trip") {
+		ser::bin_stream bs;
+		bs.save(src);
+		CHECK_FALSE(bs.failed());
+
+		NonTrivialWithCArrays dst;
+		bs.seek(0);
+		bs.load(dst);
+		CHECK_FALSE(bs.failed());
+		verifyEqual(dst, src);
+	}
+
+	SUBCASE("ser_buffer_binary compile-time and runtime serializer round-trip") {
+		ser::ser_buffer_binary buf;
+		ser::save(buf, src);
+		CHECK_FALSE(buf.failed());
+
+		NonTrivialWithCArrays dstCt;
+		buf.seek(0);
+		ser::load(buf, dstCt);
+		CHECK_FALSE(buf.failed());
+		verifyEqual(dstCt, src);
+
+		ser::ser_buffer_binary rtBuf;
+		auto rtSer = ser::make_serializer(rtBuf);
+		rtSer.save(src);
+		CHECK_FALSE(rtSer.failed());
+
+		NonTrivialWithCArrays dstRt;
+		rtSer.seek(0);
+		rtSer.load(dstRt);
+		CHECK_FALSE(rtSer.failed());
+		verifyEqual(dstRt, src);
+	}
+
+	SUBCASE("truncated stream fails cleanly while loading C-array members") {
+		ser::ser_buffer_binary buf;
+		ser::save(buf, src);
+		const uint32_t truncatedBytes = buf.bytes() / 2U;
+		ser::ser_buffer_binary shortBuf;
+		shortBuf.save_raw(buf.data(), truncatedBytes, ser::serialization_type_id::data_and_size);
+		shortBuf.seek(0);
+
+		NonTrivialWithCArrays dst;
+		ser::load(shortBuf, dst);
+		CHECK(shortBuf.failed());
+	}
+
+	SUBCASE("World save and load round-trip") {
+		ecs::World w;
+		(void)w.add<NonTrivialWithCArrays>();
+		const auto e = w.add();
+		w.add<NonTrivialWithCArrays>(e);
+		w.set<NonTrivialWithCArrays>(e) = src;
+
+		ser::ser_buffer_binary buf;
+		w.set_serializer(buf);
+		w.save();
+		CHECK_FALSE(buf.failed());
+
+		ecs::World loaded;
+		(void)loaded.add<NonTrivialWithCArrays>();
+		buf.seek(0);
+		loaded.set_serializer(buf);
+		CHECK(loaded.load());
+		CHECK(loaded.valid(e));
+		CHECK(loaded.has<NonTrivialWithCArrays>(e));
+		if (loaded.valid(e) && loaded.has<NonTrivialWithCArrays>(e))
+			verifyEqual(loaded.get<NonTrivialWithCArrays>(e), src);
+	}
+}

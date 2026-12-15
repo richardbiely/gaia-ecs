@@ -4866,6 +4866,156 @@ namespace gaia {
 
 			template <typename T, typename... TArgs>
 			using is_braces_constructible_t = decltype(detail::is_braces_constructible<T, TArgs...>(0));
+
+			// Tests aggregate initialization with N empty braced-init-lists `{}`.
+			// Explicit braces prevent brace elision across C-array and nested aggregate members,
+			// work for empty and non-movable default-constructible members, and avoid instantiating
+			// any_type conversion operators.
+			template <typename T, size_t N, typename = void>
+			struct is_empty_brace_constructible: std::false_type {};
+			template <typename T>
+			struct is_empty_brace_constructible<T, 0>: std::true_type {};
+			template <typename T>
+			struct is_empty_brace_constructible<T, 1, std::void_t<decltype((void)T{{}})>>: std::true_type {};
+			template <typename T>
+			struct is_empty_brace_constructible<T, 2, std::void_t<decltype((void)T{{}, {}})>>: std::true_type {};
+			template <typename T>
+			struct is_empty_brace_constructible<T, 3, std::void_t<decltype((void)T{{}, {}, {}})>>: std::true_type {};
+			template <typename T>
+			struct is_empty_brace_constructible<T, 4, std::void_t<decltype((void)T{{}, {}, {}, {}})>>: std::true_type {};
+			template <typename T>
+			struct is_empty_brace_constructible<T, 5, std::void_t<decltype((void)T{{}, {}, {}, {}, {}})>>: std::true_type {};
+			template <typename T>
+			struct is_empty_brace_constructible<T, 6, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_brace_constructible<T, 7, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_brace_constructible<T, 8, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}, {}})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_brace_constructible<T, 9, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}, {}, {}})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_brace_constructible<
+					T, 10, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}})>>: std::true_type {};
+			template <typename T>
+			struct is_empty_brace_constructible<
+					T, 11, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}})>>: std::true_type {};
+			template <typename T>
+			struct is_empty_brace_constructible<
+					T, 12, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}})>>: std::true_type {};
+			template <typename T>
+			struct is_empty_brace_constructible<
+					T, 13, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}})>>: std::true_type {};
+			template <typename T>
+			struct is_empty_brace_constructible<
+					T, 14, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_brace_constructible<
+					T, 15, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_brace_constructible<
+					T, 16, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}})>>:
+					std::true_type {};
+
+			template <typename T, int Lo, int Hi>
+			constexpr int search_max_empty_brace() noexcept {
+				if constexpr (Lo >= Hi) {
+					return Lo;
+				} else {
+					constexpr int Mid = (Lo + Hi + 1) / 2;
+					if constexpr (is_empty_brace_constructible<T, (size_t)Mid>::value)
+						return search_max_empty_brace<T, Mid, Hi>();
+					else
+						return search_max_empty_brace<T, Lo, Mid - 1>();
+				}
+			}
+
+			GAIA_CLANG_WARNING_PUSH()
+			GAIA_CLANG_WARNING_DISABLE("-Wmissing-braces")
+			GAIA_CLANG_WARNING_DISABLE("-Wmissing-field-initializers")
+			GAIA_GCC_WARNING_PUSH()
+			GAIA_GCC_WARNING_DISABLE("-Wmissing-braces")
+			GAIA_GCC_WARNING_DISABLE("-Wmissing-field-initializers")
+
+			template <size_t>
+			using any_for_idx = any_type;
+
+			template <typename T, typename Seq, typename = void>
+			struct is_braced_any_seq: std::false_type {};
+			template <typename T, size_t... Is>
+			struct is_braced_any_seq<
+					T, std::index_sequence<Is...>, std::void_t<decltype((void)T{{std::declval<any_for_idx<Is>>()}...})>>:
+					std::true_type {};
+
+			template <typename T, size_t N>
+			struct is_braced_any: is_braced_any_seq<T, std::make_index_sequence<N>> {};
+
+			template <typename T, typename Seq, typename = void>
+			struct is_flat_any_seq: std::false_type {};
+			template <typename T, size_t... Is>
+			struct is_flat_any_seq<
+					T, std::index_sequence<Is...>, std::void_t<decltype((void)T{std::declval<any_for_idx<Is>>()...})>>:
+					std::true_type {};
+
+			template <typename T, size_t N>
+			struct is_flat_any: is_flat_any_seq<T, std::make_index_sequence<N>> {};
+
+			template <typename T, template <typename, size_t> class Pred, int N>
+			constexpr int detect_linear_count() noexcept {
+				if constexpr (N <= 0)
+					return 0;
+				else if constexpr (Pred<T, (size_t)N>::value)
+					return N;
+				else
+					return detect_linear_count<T, Pred, N - 1>();
+			}
+
+			template <typename T>
+			constexpr int detect_struct_member_count_fallback() noexcept {
+				constexpr int MaxSupported = 15;
+				constexpr int nBraced = detect_linear_count<T, is_braced_any, MaxSupported + 1>();
+				if constexpr (nBraced > MaxSupported) {
+					return -1;
+				} else if constexpr (nBraced > 0) {
+					return nBraced;
+				} else {
+					constexpr int nFlat = detect_linear_count<T, is_flat_any, MaxSupported + 1>();
+					return (nFlat <= 0 || nFlat > MaxSupported) ? -1 : nFlat;
+				}
+			}
+
+			template <typename T>
+			constexpr int detect_struct_member_count() noexcept {
+				if constexpr (std::is_empty_v<T>) {
+					return 0;
+				} else {
+					constexpr int MaxSupported = 15;
+					// Fast path for default-constructible aggregates: binary search with `{}` takes
+					// 4-5 probes, avoids brace elision, and instantiates zero conversion operators.
+					if constexpr (std::is_default_constructible_v<T>) {
+						constexpr int nEmpty = search_max_empty_brace<T, 0, MaxSupported + 1>();
+						if constexpr (nEmpty > MaxSupported)
+							return -1;
+						else if constexpr (nEmpty > 0)
+							return nEmpty;
+						else
+							return detect_struct_member_count_fallback<T>();
+					} else {
+						return detect_struct_member_count_fallback<T>();
+					}
+				}
+			}
+
+			template <typename T>
+			inline constexpr int struct_member_count_v = detect_struct_member_count<T>();
+
+			GAIA_GCC_WARNING_POP()
+			GAIA_CLANG_WARNING_POP()
 		} // namespace detail
 		//! \endcond
 
@@ -4908,189 +5058,78 @@ namespace gaia {
 		//! Converts a struct to a tuple. The struct must support brace-initialization
 		//! \tparam T Aggregate type.
 		//! \param object Aggregate to decompose.
-		//! \return Tuple containing references to the aggregate members.
+		//! \return Tuple containing decayed values of the aggregate members.
 		template <typename T>
 		auto struct_to_tuple(T&& object) noexcept {
 			using type = core::raw_t<T>;
+			constexpr int Count = detail::struct_member_count_v<type>;
 
-			if constexpr (std::is_empty_v<type>) {
+			if constexpr (Count == 0) {
 				return std::make_tuple();
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 15) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15] = GAIA_FWD(object);
 				return std::make_tuple(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 14) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14] = GAIA_FWD(object);
 				return std::make_tuple(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 13) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13] = GAIA_FWD(object);
 				return std::make_tuple(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 12) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12] = GAIA_FWD(object);
 				return std::make_tuple(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type>{}) {
+			} else if constexpr (Count == 11) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11] = GAIA_FWD(object);
 				return std::make_tuple(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 10) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10] = GAIA_FWD(object);
 				return std::make_tuple(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 9) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7, p8, p9] = GAIA_FWD(object);
 				return std::make_tuple(p1, p2, p3, p4, p5, p6, p7, p8, p9);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 8) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7, p8] = GAIA_FWD(object);
 				return std::make_tuple(p1, p2, p3, p4, p5, p6, p7, p8);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 7) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7] = GAIA_FWD(object);
 				return std::make_tuple(p1, p2, p3, p4, p5, p6, p7);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type>{}) {
+			} else if constexpr (Count == 6) {
 				auto&& [p1, p2, p3, p4, p5, p6] = GAIA_FWD(object);
 				return std::make_tuple(p1, p2, p3, p4, p5, p6);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 5) {
 				auto&& [p1, p2, p3, p4, p5] = GAIA_FWD(object);
 				return std::make_tuple(p1, p2, p3, p4, p5);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 4) {
 				auto&& [p1, p2, p3, p4] = GAIA_FWD(object);
 				return std::make_tuple(p1, p2, p3, p4);
-			} else if constexpr (
-					detail::is_braces_constructible_t<type, detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 3) {
 				auto&& [p1, p2, p3] = GAIA_FWD(object);
 				return std::make_tuple(p1, p2, p3);
-			} else if constexpr (detail::is_braces_constructible_t<type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 2) {
 				auto&& [p1, p2] = GAIA_FWD(object);
 				return std::make_tuple(p1, p2);
-			} else if constexpr (detail::is_braces_constructible_t<type, detail::any_type>{}) {
+			} else if constexpr (Count == 1) {
 				auto&& [p1] = GAIA_FWD(object);
 				return std::make_tuple(p1);
+			} else {
+				GAIA_ASSERT2(false, "Unsupported number of members");
 			}
-
-			GAIA_ASSERT2(false, "Unsupported number of members");
 		}
 
 		//----------------------------------------------------------------------
-		// Struct to tuple conversion
+		// Struct member inspection
 		//----------------------------------------------------------------------
 
 		//! Returns the supported aggregate member count.
 		//! \tparam T Aggregate type to inspect.
-		//! \return Number of brace-constructible members in T.
+		//! \return Number of direct members in T (0..StructToTupleMaxTypes), or -1 if unsupported.
 		template <typename T>
-		auto struct_member_count() {
+		GAIA_NODISCARD constexpr int struct_member_count() noexcept {
 			using type = core::raw_t<T>;
-
-			if constexpr (std::is_empty_v<type>) {
-				return 0;
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
-				return 15;
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
-				return 14;
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type>{}) {
-				return 13;
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type>{}) {
-				return 12;
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type>{}) {
-				return 11;
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
-				return 10;
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
-				return 9;
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type>{}) {
-				return 8;
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type>{}) {
-				return 7;
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type>{}) {
-				return 6;
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
-				return 5;
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
-				return 4;
-			} else if constexpr (
-					detail::is_braces_constructible_t<type, detail::any_type, detail::any_type, detail::any_type>{}) {
-				return 3;
-			} else if constexpr (detail::is_braces_constructible_t<type, detail::any_type, detail::any_type>{}) {
-				return 2;
-			} else if constexpr (detail::is_braces_constructible_t<type, detail::any_type>{}) {
-				return 1;
-			}
-
-			GAIA_ASSERT2(false, "Unsupported number of members");
+			constexpr int Count = detail::struct_member_count_v<type>;
+			if constexpr (Count < 0)
+				GAIA_ASSERT2(false, "Unsupported number of members");
+			return Count;
 		}
 
 		//! Invokes a visitor with every aggregate member as an argument.
@@ -5102,97 +5141,58 @@ namespace gaia {
 		template <typename T, typename Func>
 		auto each_member(T&& object, Func&& visitor) {
 			using type = core::raw_t<T>;
+			constexpr int Count = detail::struct_member_count_v<type>;
 
-			if constexpr (std::is_empty_v<type>) {
+			if constexpr (Count == 0) {
 				visitor();
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 15) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15] = object;
 				return visitor(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 14) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14] = object;
 				return visitor(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 13) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13] = object;
 				return visitor(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 12) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12] = object;
 				return visitor(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type>{}) {
+			} else if constexpr (Count == 11) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11] = object;
 				return visitor(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 10) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10] = object;
 				return visitor(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 9) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7, p8, p9] = object;
 				return visitor(p1, p2, p3, p4, p5, p6, p7, p8, p9);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 8) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7, p8] = object;
 				return visitor(p1, p2, p3, p4, p5, p6, p7, p8);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 7) {
 				auto&& [p1, p2, p3, p4, p5, p6, p7] = object;
 				return visitor(p1, p2, p3, p4, p5, p6, p7);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type,
-							detail::any_type>{}) {
+			} else if constexpr (Count == 6) {
 				auto&& [p1, p2, p3, p4, p5, p6] = object;
 				return visitor(p1, p2, p3, p4, p5, p6);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 5) {
 				auto&& [p1, p2, p3, p4, p5] = object;
 				return visitor(p1, p2, p3, p4, p5);
-			} else if constexpr (
-					detail::is_braces_constructible_t<
-							type, detail::any_type, detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 4) {
 				auto&& [p1, p2, p3, p4] = object;
 				return visitor(p1, p2, p3, p4);
-			} else if constexpr (
-					detail::is_braces_constructible_t<type, detail::any_type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 3) {
 				auto&& [p1, p2, p3] = object;
 				return visitor(p1, p2, p3);
-			} else if constexpr (detail::is_braces_constructible_t<type, detail::any_type, detail::any_type>{}) {
+			} else if constexpr (Count == 2) {
 				auto&& [p1, p2] = object;
 				return visitor(p1, p2);
-			} else if constexpr (detail::is_braces_constructible_t<type, detail::any_type>{}) {
+			} else if constexpr (Count == 1) {
 				auto&& [p1] = object;
 				return visitor(p1);
+			} else {
+				GAIA_ASSERT2(false, "Unsupported number of members");
 			}
-
-			GAIA_ASSERT2(false, "Unsupported number of members");
 		}
 
 		GAIA_MSVC_WARNING_POP() // C4702
@@ -15414,15 +15414,25 @@ namespace gaia {
 	namespace ser {
 		namespace detail {
 			//! \cond INTERNAL
+			template <typename T>
+			using dispatch_t = std::conditional_t<
+					std::is_array_v<std::remove_cv_t<std::remove_reference_t<T>>>, std::remove_cv_t<std::remove_reference_t<T>>,
+					core::raw_t<T>>;
+
 			template <typename Serializer, typename T, typename SaveTrivial>
 			void save_dispatch(Serializer& s, const T& arg, SaveTrivial&& saveTrivial) {
-				using U = core::raw_t<T>;
+				using U = dispatch_t<T>;
 
 				// Custom save() has precedence
 				if constexpr (has_func_save<U, Serializer&>::value) {
 					arg.save(s);
 				} else if constexpr (has_tag_save<Serializer, U>::value) {
 					tag_invoke(save_v, s, static_cast<const U&>(arg));
+				}
+				// Fixed-size C-arrays
+				else if constexpr (std::is_array_v<U>) {
+					for (const auto& e: arg)
+						save_dispatch(s, e, saveTrivial);
 				}
 				// Trivially serializable types
 				else if constexpr (is_trivially_serializable<U>::value) {
@@ -15514,10 +15524,14 @@ namespace gaia {
 
 			template <typename Serializer, typename T>
 			constexpr uint32_t min_serialized_size() {
-				using U = core::raw_t<T>;
+				using U = dispatch_t<T>;
 				if constexpr (has_func_load<U, Serializer&>::value || has_tag_load<Serializer, U>::value)
 					return 0U;
-				else if constexpr (is_trivially_serializable<U>::value)
+				else if constexpr (std::is_array_v<U>) {
+					constexpr uint64_t elemMin = min_serialized_size<Serializer, std::remove_extent_t<U>>();
+					constexpr uint64_t totalMin = (uint64_t)std::extent_v<U> * elemMin;
+					return totalMin > (uint64_t)uint32_t(-1) ? uint32_t(-1) : (uint32_t)totalMin;
+				} else if constexpr (is_trivially_serializable<U>::value)
 					return std::is_empty_v<U> ? 0U : (uint32_t)sizeof(U);
 				else if constexpr (core::has_size_begin_end<U>::value)
 					return (uint32_t)sizeof(decltype(std::declval<const U&>().size()));
@@ -15530,13 +15544,21 @@ namespace gaia {
 				if (serializer_failed(s))
 					return;
 
-				using U = core::raw_t<T>;
+				using U = dispatch_t<T>;
 
 				// Custom load() has precedence
 				if constexpr (has_func_load<U, Serializer&>::value) {
 					arg.load(s);
 				} else if constexpr (has_tag_load<Serializer, U>::value) {
 					tag_invoke(load_v, s, static_cast<U&>(arg));
+				}
+				// Fixed-size C-arrays
+				else if constexpr (std::is_array_v<U>) {
+					for (auto& e: arg) {
+						load_dispatch(s, e, loadTrivial);
+						if (serializer_failed(s))
+							return;
+					}
 				}
 				// Trivially serializable types
 				else if constexpr (is_trivially_serializable<U>::value) {
