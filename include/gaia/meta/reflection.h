@@ -234,7 +234,7 @@ namespace gaia {
 		//! \param object Aggregate to decompose.
 		//! \return Tuple containing decayed values of the aggregate members.
 		template <typename T>
-		auto struct_to_tuple(T&& object) noexcept {
+		auto struct_to_tuple(T&& object) {
 			using type = core::raw_t<T>;
 			constexpr int Count = detail::struct_member_count_v<type>;
 
