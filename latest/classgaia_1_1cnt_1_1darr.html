@@ -238,8 +238,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>shrink_to_fit</b> ()<
 <tr class="memdesc:ad484d16336501853a8256c842ed77fb6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks whether the container has no elements.  <br /></td></tr>
 <tr class="memitem:a640b693409e0c26f655e93f34ad15a68" id="r_a640b693409e0c26f655e93f34ad15a68"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="#a3b70278aa08a57eafbae744fad77c51d">size_type</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a640b693409e0c26f655e93f34ad15a68">capacity</a> () const noexcept</td></tr>
 <tr class="memdesc:a640b693409e0c26f655e93f34ad15a68"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the number of elements that fit without reallocation.  <br /></td></tr>
-<tr class="memitem:af5046ef3e7bf51406b687dab60a9e525" id="r_af5046ef3e7bf51406b687dab60a9e525"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="#a3b70278aa08a57eafbae744fad77c51d">size_type</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af5046ef3e7bf51406b687dab60a9e525">max_size</a> () const noexcept</td></tr>
-<tr class="memdesc:af5046ef3e7bf51406b687dab60a9e525"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the maximum number of elements supported by this container.  <br /></td></tr>
+<tr class="memitem:a127082400b87f02bbe89b75a3bbf044f" id="r_a127082400b87f02bbe89b75a3bbf044f"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr <a class="el" href="#a3b70278aa08a57eafbae744fad77c51d">size_type</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a127082400b87f02bbe89b75a3bbf044f">max_size</a> () const noexcept</td></tr>
+<tr class="memdesc:a127082400b87f02bbe89b75a3bbf044f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Maximum element count allowed by the byte layout and signed iterator distance.  <br /></td></tr>
 <tr class="memitem:ab73f9dd9c83d511b0808059e47ca9f23" id="r_ab73f9dd9c83d511b0808059e47ca9f23"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD decltype(auto)&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab73f9dd9c83d511b0808059e47ca9f23">front</a> () noexcept</td></tr>
 <tr class="memdesc:ab73f9dd9c83d511b0808059e47ca9f23"><td class="mdescLeft">&#160;</td><td class="mdescRight">Accesses the first element.  <br /></td></tr>
 <tr class="memitem:a5926246f40e1132eb157d233badaa5d9" id="r_a5926246f40e1132eb157d233badaa5d9"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD decltype(auto)&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5926246f40e1132eb157d233badaa5d9">front</a> () const noexcept</td></tr>
@@ -1206,8 +1206,8 @@ template&lt;typename T, typename Allocator = mem::DefaultAllocatorAdaptor&gt; </
 
 </div>
 </div>
-<a id="af5046ef3e7bf51406b687dab60a9e525" name="af5046ef3e7bf51406b687dab60a9e525"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#af5046ef3e7bf51406b687dab60a9e525">&#9670;&#160;</a></span>max_size()</h2>
+<a id="a127082400b87f02bbe89b75a3bbf044f" name="a127082400b87f02bbe89b75a3bbf044f"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a127082400b87f02bbe89b75a3bbf044f">&#9670;&#160;</a></span>max_size()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1218,7 +1218,7 @@ template&lt;typename T, typename Allocator = mem::DefaultAllocatorAdaptor&gt; </
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">GAIA_NODISCARD <a class="el" href="#a3b70278aa08a57eafbae744fad77c51d">size_type</a> <a class="el" href="classgaia_1_1cnt_1_1darr.html">gaia::cnt::darr</a>&lt; T, Allocator &gt;::max_size </td>
+          <td class="memname">GAIA_NODISCARD constexpr <a class="el" href="#a3b70278aa08a57eafbae744fad77c51d">size_type</a> <a class="el" href="classgaia_1_1cnt_1_1darr.html">gaia::cnt::darr</a>&lt; T, Allocator &gt;::max_size </td>
           <td>(</td>
           <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
           <td> const</td>
@@ -1226,12 +1226,12 @@ template&lt;typename T, typename Allocator = mem::DefaultAllocatorAdaptor&gt; </
       </table>
   </td>
   <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel noexcept">noexcept</span></span>  </td>
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel constexpr">constexpr</span><span class="mlabel noexcept">noexcept</span></span>  </td>
   </tr>
 </table>
 </div><div class="memdoc">
 
-<p>Returns the maximum number of elements supported by this container. </p>
+<p>Maximum element count allowed by the byte layout and signed iterator distance. </p>
 <dl class="section return"><dt>Returns</dt><dd>Maximum supported element count. </dd></dl>
 
 </div>

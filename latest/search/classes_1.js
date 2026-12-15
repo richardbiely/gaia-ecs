@@ -13,5 +13,6 @@ var searchData=
   ['archetypeinheriteddata_10',['ArchetypeInheritedData',['../structgaia_1_1ecs_1_1ArchetypeInheritedData.html',1,'gaia::ecs']]],
   ['archetypelookupchecker_11',['ArchetypeLookupChecker',['../classgaia_1_1ecs_1_1ArchetypeLookupChecker.html',1,'gaia::ecs']]],
   ['archetypelookupkey_12',['ArchetypeLookupKey',['../classgaia_1_1ecs_1_1ArchetypeLookupKey.html',1,'gaia::ecs']]],
-  ['archetypelookupview_13',['ArchetypeLookupView',['../structgaia_1_1ecs_1_1vm_1_1ArchetypeLookupView.html',1,'gaia::ecs::vm']]]
+  ['archetypelookupview_13',['ArchetypeLookupView',['../structgaia_1_1ecs_1_1vm_1_1ArchetypeLookupView.html',1,'gaia::ecs::vm']]],
+  ['arrow_5fproxy_14',['arrow_proxy',['../structgaia_1_1mem_1_1data__view__policy__soa_1_1arrow__proxy.html',1,'gaia::mem::data_view_policy_soa']]]
 ];

@@ -66,10 +66,10 @@ var namespacegaia_1_1cnt =
     [ "sarr_soa", "namespacegaia_1_1cnt.html#ac6c68591ad8d3eee0a4e2d5312c011f3", null ],
     [ "sringbuffer", "namespacegaia_1_1cnt.html#ac24b7f4961c0f845ab03e8ff3252e355", null ],
     [ "to_array", "namespacegaia_1_1cnt.html#a64e2cdf01ab9599303888aaabade82d7", null ],
-    [ "to_array", "namespacegaia_1_1cnt.html#a065034aec9afb2f04a21b556083ae488", null ],
-    [ "to_sarray", "namespacegaia_1_1cnt.html#a979dd7e68737e5a7f60fc62659f07ab9", null ],
-    [ "to_sarray", "namespacegaia_1_1cnt.html#a18fd25a460187d92dc0aa16c417bf98b", null ],
+    [ "to_array_soa", "namespacegaia_1_1cnt.html#a61e3c9b67650729484eb51e65f6308fb", null ],
+    [ "to_darray_ext", "namespacegaia_1_1cnt.html#aa535d7427ab864fe3df540e853e389eb", null ],
+    [ "to_darray_ext_soa", "namespacegaia_1_1cnt.html#a619093da9a24ddd5e3a76579a3f32d96", null ],
     [ "to_sarray", "namespacegaia_1_1cnt.html#adc12a4c0a57acadabb22b770880f8d7a", null ],
-    [ "to_sarray", "namespacegaia_1_1cnt.html#a9c1b61de7bc1b11387349c3b07e23cd2", null ],
+    [ "to_sarray_soa", "namespacegaia_1_1cnt.html#a67f4e12840958ad4e8b2d95713b8c021", null ],
     [ "to_sringbuffer", "namespacegaia_1_1cnt.html#a9d8a2bbc4ebc51a90ac531e4a665d216", null ]
 ];

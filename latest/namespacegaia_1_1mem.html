@@ -183,7 +183,7 @@ Classes</h2></td></tr>
 <tr class="memitem:SmallBlockAllocatorStats" id="r_SmallBlockAllocatorStats"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1mem_1_1SmallBlockAllocatorStats.html">SmallBlockAllocatorStats</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Allocation statistics for every small-block size class.  <a href="structgaia_1_1mem_1_1SmallBlockAllocatorStats.html#details">More...</a><br /></td></tr>
 <tr class="memitem:StackAllocator" id="r_StackAllocator"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1mem_1_1StackAllocator.html">StackAllocator</a></td></tr>
-<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Stack allocator capable of instantiating any default-constructible object on stack. Every allocation comes with a 16-bytes long sentinel object.  <a href="classgaia_1_1mem_1_1StackAllocator.html#details">More...</a><br /></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Stack allocator capable of instantiating any default-constructible object on stack. A header precedes each payload. Over-aligned and non-trivial types also need a StackRecord. Only records form a linked list, so reset skips ordinary trivial allocations.  <a href="classgaia_1_1mem_1_1StackAllocator.html#details">More...</a><br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-typedef-members" class="groupheader"><a id="typedef-members" name="typedef-members"></a>
 Typedefs</h2></td></tr>
@@ -272,16 +272,16 @@ Functions</h2></td></tr>
 <tr class="memdesc:a83081a751f0ca284224c058304157c91"><td class="mdescLeft">&#160;</td><td class="mdescRight">Constructs an AoS destination from a live source at the specified indices. The source remains alive. SoA assigns fields using the two capacities.  <br /></td></tr>
 <tr class="memitem:aa0d609853596394ccde355489dfda2d7" id="r_aa0d609853596394ccde355489dfda2d7"><td class="memTemplParams" colspan="2">template&lt;typename T, bool SOA = mem::is_soa_layout_v&lt;T&gt;&gt; </td></tr>
 <tr class="memitem:aa0d609853596394ccde355489dfda2d7 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa0d609853596394ccde355489dfda2d7">move_element</a> (uint8_t *dst, uint8_t *src, uint32_t idxDst, uint32_t idxSrc, uint32_t sizeDst, uint32_t sizeSrc)</td></tr>
-<tr class="memdesc:aa0d609853596394ccde355489dfda2d7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Assigns one live source element into a live destination at the specified indices. AoS uses move or copy assignment. SoA assigns fields using the two capacities. Neither source nor destination is constructed or destroyed.  <br /></td></tr>
+<tr class="memdesc:aa0d609853596394ccde355489dfda2d7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Assigns one live source element into a live destination at the specified indices. AoS uses move or copy assignment. SoA assigns fields using the two capacities. For non-assignable types the destination is destroyed and reconstructed in place.  <br /></td></tr>
 <tr class="memitem:af51005cc4ff92c2f2d6889a4ceca3104" id="r_af51005cc4ff92c2f2d6889a4ceca3104"><td class="memTemplParams" colspan="2">template&lt;typename T, bool SOA = mem::is_soa_layout_v&lt;T&gt;&gt; </td></tr>
 <tr class="memitem:af51005cc4ff92c2f2d6889a4ceca3104 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af51005cc4ff92c2f2d6889a4ceca3104">move_elements</a> (uint8_t *GAIA_RESTRICT dst, uint8_t *GAIA_RESTRICT src, uint32_t idxDst, uint32_t idxSrc, uint32_t sizeDst, uint32_t sizeSrc)</td></tr>
 <tr class="memdesc:af51005cc4ff92c2f2d6889a4ceca3104"><td class="mdescLeft">&#160;</td><td class="mdescRight">Assigns the range [idxSrc, idxDst) to the same indices in separate storage. AoS destinations must already be alive. Use move_ctor_elements for raw AoS storage. SoA copies field ranges using the source and destination capacities for their strides. Does not destroy source elements. Use shift_elements_left for overlapping ranges.  <br /></td></tr>
 <tr class="memitem:aa48019e104afc0c508cf5a6db35192cd" id="r_aa48019e104afc0c508cf5a6db35192cd"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
 <tr class="memitem:aa48019e104afc0c508cf5a6db35192cd template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa48019e104afc0c508cf5a6db35192cd">move_ctor_elements</a> (uint8_t *dst, uint8_t *src, uint32_t count)</td></tr>
 <tr class="memdesc:aa48019e104afc0c508cf5a6db35192cd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Constructs a range in raw AoS storage by moving or copying live source values. The source values remain alive and must be destroyed by the caller.  <br /></td></tr>
-<tr class="memitem:a4688600b6d844e5189cff24fc8b44639" id="r_a4688600b6d844e5189cff24fc8b44639"><td class="memTemplParams" colspan="2">template&lt;typename T, bool SOA = mem::is_soa_layout_v&lt;T&gt;&gt; </td></tr>
-<tr class="memitem:a4688600b6d844e5189cff24fc8b44639 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4688600b6d844e5189cff24fc8b44639">swap_elements</a> (uint8_t *GAIA_RESTRICT dst, uint8_t *GAIA_RESTRICT src, uint32_t idxDst, uint32_t idxSrc, uint32_t sizeDst, uint32_t sizeSrc)</td></tr>
-<tr class="memdesc:a4688600b6d844e5189cff24fc8b44639"><td class="mdescLeft">&#160;</td><td class="mdescRight">Move or copy <em class="arg">cnt</em> elements of type <em class="arg">T</em> from the address pointed to by <em class="arg">src</em> to <em class="arg">dst</em>.  <br /></td></tr>
+<tr class="memitem:af0b45cc24cbd96877132b5f86f896e57" id="r_af0b45cc24cbd96877132b5f86f896e57"><td class="memTemplParams" colspan="2">template&lt;typename T, bool SOA = mem::is_soa_layout_v&lt;T&gt;&gt; </td></tr>
+<tr class="memitem:af0b45cc24cbd96877132b5f86f896e57 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af0b45cc24cbd96877132b5f86f896e57">swap_elements</a> (uint8_t *dst, uint8_t *src, uint32_t idxDst, uint32_t idxSrc, uint32_t sizeDst, uint32_t sizeSrc)</td></tr>
+<tr class="memdesc:af0b45cc24cbd96877132b5f86f896e57"><td class="mdescLeft">&#160;</td><td class="mdescRight">Exchanges two live elements, including within one buffer.  <br /></td></tr>
 <tr class="memitem:a32ae55ff726c2e308ab904f5d42b468e" id="r_a32ae55ff726c2e308ab904f5d42b468e"><td class="memTemplParams" colspan="2">template&lt;typename T, bool SOA = mem::is_soa_layout_v&lt;T&gt;&gt; </td></tr>
 <tr class="memitem:a32ae55ff726c2e308ab904f5d42b468e template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a32ae55ff726c2e308ab904f5d42b468e">shift_elements_left</a> (uint8_t *dst, uint32_t idxDst, uint32_t idxSrc, uint32_t size)</td></tr>
 <tr class="memdesc:a32ae55ff726c2e308ab904f5d42b468e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Shift elements at the address pointed to by <em class="arg">dst</em> to the left by one element.  <br /></td></tr>
@@ -1319,7 +1319,7 @@ template&lt;typename T, bool SOA = mem::is_soa_layout_v&lt;T&gt;&gt; </div>
       </table>
 </div><div class="memdoc">
 
-<p>Assigns one live source element into a live destination at the specified indices. AoS uses move or copy assignment. SoA assigns fields using the two capacities. Neither source nor destination is constructed or destroyed. </p>
+<p>Assigns one live source element into a live destination at the specified indices. AoS uses move or copy assignment. SoA assigns fields using the two capacities. For non-assignable types the destination is destroyed and reconstructed in place. </p>
 <dl class="tparams"><dt>Template Parameters</dt><dd>
   <table class="tparams">
     <tr><td class="paramname">T</td><td>Stored value type. </td></tr>
@@ -1585,8 +1585,8 @@ template&lt;typename T, bool SOA = mem::is_soa_layout_v&lt;T&gt;&gt; </div>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramdir">[out]</td><td class="paramname">dst</td><td>Destination pointer </td></tr>
-    <tr><td class="paramdir"></td><td class="paramname">idxDst</td><td>Destination index </td></tr>
-    <tr><td class="paramdir"></td><td class="paramname">idxSrc</td><td>Source index </td></tr>
+    <tr><td class="paramdir"></td><td class="paramname">idxDst</td><td>Exclusive end of the live range, including the shifted slots. </td></tr>
+    <tr><td class="paramdir"></td><td class="paramname">idxSrc</td><td>First index of the live range. </td></tr>
     <tr><td class="paramdir"></td><td class="paramname">n</td><td>Offset </td></tr>
     <tr><td class="paramdir"></td><td class="paramname">size</td><td>Number of elements </td></tr>
   </table>
@@ -1693,8 +1693,8 @@ template&lt;typename T, bool SOA = mem::is_soa_layout_v&lt;T&gt;&gt; </div>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramdir">[out]</td><td class="paramname">dst</td><td>Destination pointer </td></tr>
-    <tr><td class="paramdir"></td><td class="paramname">idxDst</td><td>Destination index </td></tr>
-    <tr><td class="paramdir"></td><td class="paramname">idxSrc</td><td>Source index </td></tr>
+    <tr><td class="paramdir"></td><td class="paramname">idxDst</td><td>Exclusive end of the live range, including the shifted slots. </td></tr>
+    <tr><td class="paramdir"></td><td class="paramname">idxSrc</td><td>First index of the live range. </td></tr>
     <tr><td class="paramdir"></td><td class="paramname">n</td><td>Offset </td></tr>
     <tr><td class="paramdir"></td><td class="paramname">size</td><td>Number of elements </td></tr>
   </table>
@@ -1771,8 +1771,8 @@ template&lt;typename T, bool SOA = mem::is_soa_layout_v&lt;T&gt;&gt; </div>
 
 </div>
 </div>
-<a id="a4688600b6d844e5189cff24fc8b44639" name="a4688600b6d844e5189cff24fc8b44639"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a4688600b6d844e5189cff24fc8b44639">&#9670;&#160;</a></span>swap_elements()</h2>
+<a id="af0b45cc24cbd96877132b5f86f896e57" name="af0b45cc24cbd96877132b5f86f896e57"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af0b45cc24cbd96877132b5f86f896e57">&#9670;&#160;</a></span>swap_elements()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1782,12 +1782,12 @@ template&lt;typename T, bool SOA = mem::is_soa_layout_v&lt;T&gt;&gt; </div>
         <tr>
           <td class="memname">void gaia::mem::swap_elements </td>
           <td>(</td>
-          <td class="paramtype">uint8_t *GAIA_RESTRICT</td>          <td class="paramname"><span class="paramname"><em>dst</em></span>, </td>
+          <td class="paramtype">uint8_t *</td>          <td class="paramname"><span class="paramname"><em>dst</em></span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">uint8_t *GAIA_RESTRICT</td>          <td class="paramname"><span class="paramname"><em>src</em></span>, </td>
+          <td class="paramtype">uint8_t *</td>          <td class="paramname"><span class="paramname"><em>src</em></span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>
@@ -1812,7 +1812,7 @@ template&lt;typename T, bool SOA = mem::is_soa_layout_v&lt;T&gt;&gt; </div>
       </table>
 </div><div class="memdoc">
 
-<p>Move or copy <em class="arg">cnt</em> elements of type <em class="arg">T</em> from the address pointed to by <em class="arg">src</em> to <em class="arg">dst</em>. </p>
+<p>Exchanges two live elements, including within one buffer. </p>
 <dl class="tparams"><dt>Template Parameters</dt><dd>
   <table class="tparams">
     <tr><td class="paramname">T</td><td>Data type </td></tr>
@@ -1831,6 +1831,7 @@ template&lt;typename T, bool SOA = mem::is_soa_layout_v&lt;T&gt;&gt; </div>
   </table>
   </dd>
 </dl>
+<p>Assignment-only elements still need a live temporary.</p>
 
 </div>
 </div>
@@ -1921,7 +1922,7 @@ template&lt;typename T&gt; </div>
 <b>Initial value:</b><div class="fragment"><div class="line">=</div>
 <div class="line">        <a class="code hl_function" href="#adbe63d38497896af9c9c50d4d33f613b">align</a>((uint32_t)<span class="keyword">sizeof</span>(detail::SmallBlockHeader), <a class="code hl_variable" href="#a01ef3255163bb1e8f42e11f0d9c721e3">SmallBlockAlignment</a>)</div>
 <div class="ttc" id="anamespacegaia_1_1mem_html_a01ef3255163bb1e8f42e11f0d9c721e3"><div class="ttname"><a href="#a01ef3255163bb1e8f42e11f0d9c721e3">gaia::mem::SmallBlockAlignment</a></div><div class="ttdeci">static constexpr uint32_t SmallBlockAlignment</div><div class="ttdoc">Required alignment of returned small-block allocations.</div><div class="ttdef"><b>Definition</b> smallblock_allocator.h:20</div></div>
-<div class="ttc" id="anamespacegaia_1_1mem_html_adbe63d38497896af9c9c50d4d33f613b"><div class="ttname"><a href="#adbe63d38497896af9c9c50d4d33f613b">gaia::mem::align</a></div><div class="ttdeci">GAIA_NODISCARD constexpr T align(T num, V alignment)</div><div class="ttdoc">Align a number to the requested byte alignment.</div><div class="ttdef"><b>Definition</b> mem_alloc.h:369</div></div>
+<div class="ttc" id="anamespacegaia_1_1mem_html_adbe63d38497896af9c9c50d4d33f613b"><div class="ttname"><a href="#adbe63d38497896af9c9c50d4d33f613b">gaia::mem::align</a></div><div class="ttdeci">GAIA_NODISCARD constexpr T align(T num, V alignment)</div><div class="ttdoc">Align a number to the requested byte alignment.</div><div class="ttdef"><b>Definition</b> mem_alloc.h:379</div></div>
 </div><!-- fragment -->
 <p>Byte offset from an internal block header to caller-visible storage. </p>
 

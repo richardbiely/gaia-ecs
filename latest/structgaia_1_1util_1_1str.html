@@ -128,14 +128,14 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>clear</b> ()</td></tr
 <tr class="memitem:a770aac166d22d2cc28eb686addcbc23d" id="r_a770aac166d22d2cc28eb686addcbc23d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a770aac166d22d2cc28eb686addcbc23d">reserve</a> (uint32_t len)</td></tr>
 <tr class="memdesc:a770aac166d22d2cc28eb686addcbc23d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Reserves capacity for at least <em class="arg">len</em> characters.  <br /></td></tr>
 <tr class="memitem:a7773775ed96606c287e7c183fdf9096e" id="r_a7773775ed96606c287e7c183fdf9096e"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7773775ed96606c287e7c183fdf9096e">assign</a> (const char *<a class="el" href="#a85b8418ecd6d6147353347725d7c30a3">data</a>, uint32_t <a class="el" href="#a21c58260f322cf45966c72395f2f1b8e">size</a>)</td></tr>
-<tr class="memdesc:a7773775ed96606c287e7c183fdf9096e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Replaces contents with <em class="arg">size</em> characters from <em class="arg">data</em>.  <br /></td></tr>
+<tr class="memdesc:a7773775ed96606c287e7c183fdf9096e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Replaces contents with <em class="arg">size</em> characters from <em class="arg">data</em>, which may be a substring of this string.  <br /></td></tr>
 <tr class="memitem:a983ff3cf8f5f812579fa8481aed31ee9" id="r_a983ff3cf8f5f812579fa8481aed31ee9"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a983ff3cf8f5f812579fa8481aed31ee9">assign</a> (<a class="el" href="structgaia_1_1util_1_1str__view.html">str_view</a> <a class="el" href="#a76fc00e7a68ac94fbb337b92a000a895">view</a>)</td></tr>
 <tr class="memdesc:a983ff3cf8f5f812579fa8481aed31ee9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Replaces contents with <em class="arg">view</em> contents.  <br /></td></tr>
 <tr class="memitem:a513a49a9461ed6f33e7edab9f3c7cce9" id="r_a513a49a9461ed6f33e7edab9f3c7cce9"><td class="memTemplParams" colspan="2">template&lt;size_t N&gt; </td></tr>
 <tr class="memitem:a513a49a9461ed6f33e7edab9f3c7cce9 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a513a49a9461ed6f33e7edab9f3c7cce9">assign</a> (const char(&amp;lit)[N])</td></tr>
 <tr class="memdesc:a513a49a9461ed6f33e7edab9f3c7cce9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Replaces contents with literal <em class="arg">lit</em>.  <br /></td></tr>
 <tr class="memitem:a5466f59245d69ee7bbc1422577ce5e8e" id="r_a5466f59245d69ee7bbc1422577ce5e8e"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5466f59245d69ee7bbc1422577ce5e8e">append</a> (const char *<a class="el" href="#a85b8418ecd6d6147353347725d7c30a3">data</a>, uint32_t <a class="el" href="#a21c58260f322cf45966c72395f2f1b8e">size</a>)</td></tr>
-<tr class="memdesc:a5466f59245d69ee7bbc1422577ce5e8e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Appends <em class="arg">size</em> characters from <em class="arg">data</em>. Appends that would push the length past 32 bits are rejected.  <br /></td></tr>
+<tr class="memdesc:a5466f59245d69ee7bbc1422577ce5e8e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Appends <em class="arg">size</em> characters from <em class="arg">data</em>. The source may be a view of this string, even if growth invalidates the view. Appends exceeding the backing array limit are rejected.  <br /></td></tr>
 <tr class="memitem:a118dcb0a48351ee380fe807f566e35d2" id="r_a118dcb0a48351ee380fe807f566e35d2"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a118dcb0a48351ee380fe807f566e35d2">append</a> (<a class="el" href="structgaia_1_1util_1_1str__view.html">str_view</a> <a class="el" href="#a76fc00e7a68ac94fbb337b92a000a895">view</a>)</td></tr>
 <tr class="memdesc:a118dcb0a48351ee380fe807f566e35d2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Appends <em class="arg">view</em> contents.  <br /></td></tr>
 <tr class="memitem:a5cd56b7125d674896d456beb02a63170" id="r_a5cd56b7125d674896d456beb02a63170"><td class="memTemplParams" colspan="2">template&lt;size_t N&gt; </td></tr>
@@ -352,7 +352,7 @@ template&lt;size_t N&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Appends <em class="arg">size</em> characters from <em class="arg">data</em>. Appends that would push the length past 32 bits are rejected. </p>
+<p>Appends <em class="arg">size</em> characters from <em class="arg">data</em>. The source may be a view of this string, even if growth invalidates the view. Appends exceeding the backing array limit are rejected. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">data</td><td>Source pointer. </td></tr>
@@ -360,6 +360,8 @@ template&lt;size_t N&gt; </div>
   </table>
   </dd>
 </dl>
+<p>Check the remaining capacity before adding the lengths.</p>
+<p>Keep the old allocation alive until both ranges have been copied.</p>
 
 </div>
 </div>
@@ -464,7 +466,7 @@ template&lt;size_t N&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Replaces contents with <em class="arg">size</em> characters from <em class="arg">data</em>. </p>
+<p>Replaces contents with <em class="arg">size</em> characters from <em class="arg">data</em>, which may be a substring of this string. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">data</td><td>Source pointer. </td></tr>
@@ -472,6 +474,7 @@ template&lt;size_t N&gt; </div>
   </table>
   </dd>
 </dl>
+<p>Copy before shrinking so the source stays live even with container poisoning enabled.</p>
 
 </div>
 </div>

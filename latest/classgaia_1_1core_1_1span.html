@@ -127,7 +127,7 @@ using&#160;</td><td class="memItemRight" valign="bottom"><b>value_type</b> = typ
 using&#160;</td><td class="memItemRight" valign="bottom"><b>size_type</b> = <a class="el" href="namespacegaia_1_1core.html#a49bde8885f899b3f5dd62a11d01e75d1">span_size_type</a></td></tr>
 <tr class="memdesc:a494915256b3002d9d7bceb0e321c3eed"><td class="mdescLeft">&#160;</td><td class="mdescRight">Type used for element counts. <br /></td></tr>
 <tr class="memitem:a48cd8355b8a6c2327c4f789913aa70be" id="r_a48cd8355b8a6c2327c4f789913aa70be"><td class="memItemLeft" align="right" valign="top"><a id="a48cd8355b8a6c2327c4f789913aa70be" name="a48cd8355b8a6c2327c4f789913aa70be"></a>
-using&#160;</td><td class="memItemRight" valign="bottom"><b>difference_type</b> = <a class="el" href="namespacegaia_1_1core.html#a8c4b730471568a47fd96f6c363f7e2b6">span_difference_type</a></td></tr>
+using&#160;</td><td class="memItemRight" valign="bottom"><b>difference_type</b> = <a class="el" href="namespacegaia_1_1core.html#a3913301bcf54764e2430c5739b948b28">span_difference_type</a></td></tr>
 <tr class="memdesc:a48cd8355b8a6c2327c4f789913aa70be"><td class="mdescLeft">&#160;</td><td class="mdescRight">Type used for iterator differences. <br /></td></tr>
 <tr class="memitem:a3e1ae557ea433504cb15dd74ce443d39" id="r_a3e1ae557ea433504cb15dd74ce443d39"><td class="memItemLeft" align="right" valign="top"><a id="a3e1ae557ea433504cb15dd74ce443d39" name="a3e1ae557ea433504cb15dd74ce443d39"></a>
 using&#160;</td><td class="memItemRight" valign="bottom"><b>pointer</b> = <a class="el" href="#adb86948ec19fab6f9dd4dac5fc6a189e">element_kind</a>*</td></tr>
@@ -198,8 +198,8 @@ constexpr <a class="el" href="#a392704c1d8db51aea85110303f4c5181">span</a> &amp;
 <tr class="memdesc:ae8307ad9aef2ced393cb52e86a7c6430"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns a const iterator to the first element.  <br /></td></tr>
 <tr class="memitem:adfd19dec20c6dcc60727f7d856ded96d" id="r_adfd19dec20c6dcc60727f7d856ded96d"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr <a class="el" href="#a74323b002ec45d5a6168d1d8c54f8ec3">iterator</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#adfd19dec20c6dcc60727f7d856ded96d">end</a> () noexcept</td></tr>
 <tr class="memdesc:adfd19dec20c6dcc60727f7d856ded96d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns an iterator one past the final element.  <br /></td></tr>
-<tr class="memitem:a78838895281740d355f9b096146f5109" id="r_a78838895281740d355f9b096146f5109"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr <a class="el" href="#a469e0088e7f2e66d7811a7fa8ea3c799">const_iterator</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a78838895281740d355f9b096146f5109">end</a> () const noexcept</td></tr>
-<tr class="memdesc:a78838895281740d355f9b096146f5109"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns a const iterator one past the final element.  <br /></td></tr>
+<tr class="memitem:a7d01c394548f51f9694601097b6bd90a" id="r_a7d01c394548f51f9694601097b6bd90a"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr <a class="el" href="#a74323b002ec45d5a6168d1d8c54f8ec3">iterator</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7d01c394548f51f9694601097b6bd90a">end</a> () const noexcept</td></tr>
+<tr class="memdesc:a7d01c394548f51f9694601097b6bd90a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns an iterator one past the final element.  <br /></td></tr>
 <tr class="memitem:a5747d5fa804b7274c850bc66f3b7ee7b" id="r_a5747d5fa804b7274c850bc66f3b7ee7b"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr <a class="el" href="#a469e0088e7f2e66d7811a7fa8ea3c799">const_iterator</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5747d5fa804b7274c850bc66f3b7ee7b">cend</a> () const noexcept</td></tr>
 <tr class="memdesc:a5747d5fa804b7274c850bc66f3b7ee7b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns a const iterator one past the final element.  <br /></td></tr>
 <tr class="memitem:ad5f3be561610633707418f22090b53cd" id="r_ad5f3be561610633707418f22090b53cd"><td class="memTemplParams" colspan="2">template&lt;<a class="el" href="namespacegaia_1_1core.html#a49bde8885f899b3f5dd62a11d01e75d1">span_size_type</a> Count&gt; </td></tr>
@@ -256,8 +256,8 @@ template&lt;<a class="el" href="namespacegaia_1_1core.html#a49bde8885f899b3f5dd6
 </div><div class="memdoc">
 <b>Initial value:</b><div class="fragment"><div class="line"> <a class="code hl_function" href="#a392704c1d8db51aea85110303f4c5181">span</a>&lt;</div>
 <div class="line">          T, Count != <a class="code hl_variable" href="namespacegaia_1_1core.html#a1f6981b00ef408ae7603b481b313c092">DynamicSpanExtent</a> ? Count : (Extent != <a class="code hl_variable" href="namespacegaia_1_1core.html#a1f6981b00ef408ae7603b481b313c092">DynamicSpanExtent</a> ? Extent - Offset : <a class="code hl_variable" href="namespacegaia_1_1core.html#a1f6981b00ef408ae7603b481b313c092">DynamicSpanExtent</a>)&gt;</div>
-<div class="ttc" id="aclassgaia_1_1core_1_1span_html_a392704c1d8db51aea85110303f4c5181"><div class="ttname"><a href="#a392704c1d8db51aea85110303f4c5181">gaia::core::span::span</a></div><div class="ttdeci">constexpr span() noexcept</div><div class="ttdoc">Constructs an empty span when its extent permits an empty view.</div><div class="ttdef"><b>Definition</b> span_impl.h:157</div></div>
-<div class="ttc" id="anamespacegaia_1_1core_html_a1f6981b00ef408ae7603b481b313c092"><div class="ttname"><a href="namespacegaia_1_1core.html#a1f6981b00ef408ae7603b481b313c092">gaia::core::DynamicSpanExtent</a></div><div class="ttdeci">constexpr span_size_type DynamicSpanExtent</div><div class="ttdoc">Sentinel extent indicating that a span size is stored at runtime.</div><div class="ttdef"><b>Definition</b> span_impl.h:36</div></div>
+<div class="ttc" id="aclassgaia_1_1core_1_1span_html_a392704c1d8db51aea85110303f4c5181"><div class="ttname"><a href="#a392704c1d8db51aea85110303f4c5181">gaia::core::span::span</a></div><div class="ttdeci">constexpr span() noexcept</div><div class="ttdoc">Constructs an empty span when its extent permits an empty view.</div><div class="ttdef"><b>Definition</b> span_impl.h:158</div></div>
+<div class="ttc" id="anamespacegaia_1_1core_html_a1f6981b00ef408ae7603b481b313c092"><div class="ttname"><a href="namespacegaia_1_1core.html#a1f6981b00ef408ae7603b481b313c092">gaia::core::DynamicSpanExtent</a></div><div class="ttdeci">constexpr span_size_type DynamicSpanExtent</div><div class="ttdoc">Sentinel extent indicating that a span size is stored at runtime.</div><div class="ttdef"><b>Definition</b> span_impl.h:37</div></div>
 </div><!-- fragment -->
 <p>Result type for a compile-time subspan selection. </p>
 <dl class="tparams"><dt>Template Parameters</dt><dd>
@@ -812,8 +812,8 @@ template&lt;typename T, <a class="el" href="namespacegaia_1_1core.html#a49bde888
 
 </div>
 </div>
-<a id="a78838895281740d355f9b096146f5109" name="a78838895281740d355f9b096146f5109"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a78838895281740d355f9b096146f5109">&#9670;&#160;</a></span>end() <span class="overload">[1/2]</span></h2>
+<a id="a7d01c394548f51f9694601097b6bd90a" name="a7d01c394548f51f9694601097b6bd90a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a7d01c394548f51f9694601097b6bd90a">&#9670;&#160;</a></span>end() <span class="overload">[1/2]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -824,7 +824,7 @@ template&lt;typename T, <a class="el" href="namespacegaia_1_1core.html#a49bde888
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">GAIA_NODISCARD constexpr <a class="el" href="#a469e0088e7f2e66d7811a7fa8ea3c799">const_iterator</a> <a class="el" href="classgaia_1_1core_1_1span.html">gaia::core::span</a>&lt; T, Extent &gt;::end </td>
+          <td class="memname">GAIA_NODISCARD constexpr <a class="el" href="#a74323b002ec45d5a6168d1d8c54f8ec3">iterator</a> <a class="el" href="classgaia_1_1core_1_1span.html">gaia::core::span</a>&lt; T, Extent &gt;::end </td>
           <td>(</td>
           <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
           <td> const</td>
@@ -837,8 +837,8 @@ template&lt;typename T, <a class="el" href="namespacegaia_1_1core.html#a49bde888
 </table>
 </div><div class="memdoc">
 
-<p>Returns a const iterator one past the final element. </p>
-<dl class="section return"><dt>Returns</dt><dd>Const ending iterator. </dd></dl>
+<p>Returns an iterator one past the final element. </p>
+<dl class="section return"><dt>Returns</dt><dd>Ending iterator. </dd></dl>
 
 </div>
 </div>

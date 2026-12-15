@@ -112,61 +112,84 @@ $(function(){initNavTree('array__utils_8h_source.html','',''); });
 <div class="fragment"><div class="line"><a id="l00001" name="l00001"></a><span class="lineno">    1</span><span class="preprocessor">#pragma once</span></div>
 <div class="line"><a id="l00002" name="l00002"></a><span class="lineno">    2</span><span class="preprocessor">#include &quot;gaia/config/config.h&quot;</span></div>
 <div class="line"><a id="l00003" name="l00003"></a><span class="lineno">    3</span> </div>
-<div class="line"><a id="l00004" name="l00004"></a><span class="lineno">    4</span><span class="preprocessor">#include &quot;gaia/core/utility.h&quot;</span></div>
-<div class="line"><a id="l00005" name="l00005"></a><span class="lineno">    5</span><span class="preprocessor">#include &quot;gaia/mem/mem_utils.h&quot;</span></div>
-<div class="line"><a id="l00006" name="l00006"></a><span class="lineno">    6</span> </div>
-<div class="line"><a id="l00007" name="l00007"></a><span class="lineno">    7</span><span class="keyword">namespace </span><a class="code hl_namespace" href="namespacegaia.html">gaia</a> {</div>
-<div class="line"><a id="l00008" name="l00008"></a><span class="lineno">    8</span>  <span class="keyword">namespace </span><a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a> {</div>
-<div class="foldopen" id="foldopen00010" data-start="{" data-end="};">
-<div class="line"><a id="l00010" name="l00010"></a><span class="lineno"><a class="line" href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744">   10</a></span>    <span class="keyword">enum class</span> <a class="code hl_enumeration" href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744">ResizePolicy</a> : uint8_t {</div>
-<div class="line"><a id="l00012" name="l00012"></a><span class="lineno"><a class="line" href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744a1649aed298f99d587e2eb30c1db5946b">   12</a></span>      <a class="code hl_enumvalue" href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744a1649aed298f99d587e2eb30c1db5946b">Exact</a>,</div>
-<div class="line"><a id="l00016" name="l00016"></a><span class="lineno"><a class="line" href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744a85a7cd587d6142dbfc1a4de05af7b75d">   16</a></span>      <a class="code hl_enumvalue" href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744a85a7cd587d6142dbfc1a4de05af7b75d">Scale</a>,</div>
-<div class="line"><a id="l00017" name="l00017"></a><span class="lineno">   17</span>    };</div>
+<div class="line"><a id="l00004" name="l00004"></a><span class="lineno">    4</span><span class="preprocessor">#include &lt;cstdlib&gt;</span></div>
+<div class="line"><a id="l00005" name="l00005"></a><span class="lineno">    5</span> </div>
+<div class="line"><a id="l00006" name="l00006"></a><span class="lineno">    6</span><span class="preprocessor">#include &quot;gaia/core/utility.h&quot;</span></div>
+<div class="line"><a id="l00007" name="l00007"></a><span class="lineno">    7</span><span class="preprocessor">#include &quot;gaia/mem/mem_utils.h&quot;</span></div>
+<div class="line"><a id="l00008" name="l00008"></a><span class="lineno">    8</span> </div>
+<div class="line"><a id="l00009" name="l00009"></a><span class="lineno">    9</span><span class="keyword">namespace </span><a class="code hl_namespace" href="namespacegaia.html">gaia</a> {</div>
+<div class="line"><a id="l00010" name="l00010"></a><span class="lineno">   10</span>  <span class="keyword">namespace </span><a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a> {</div>
+<div class="foldopen" id="foldopen00012" data-start="{" data-end="};">
+<div class="line"><a id="l00012" name="l00012"></a><span class="lineno"><a class="line" href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744">   12</a></span>    <span class="keyword">enum class</span> <a class="code hl_enumeration" href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744">ResizePolicy</a> : uint8_t {</div>
+<div class="line"><a id="l00014" name="l00014"></a><span class="lineno"><a class="line" href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744a1649aed298f99d587e2eb30c1db5946b">   14</a></span>      <a class="code hl_enumvalue" href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744a1649aed298f99d587e2eb30c1db5946b">Exact</a>,</div>
+<div class="line"><a id="l00018" name="l00018"></a><span class="lineno"><a class="line" href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744a85a7cd587d6142dbfc1a4de05af7b75d">   18</a></span>      <a class="code hl_enumvalue" href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744a85a7cd587d6142dbfc1a4de05af7b75d">Scale</a>,</div>
+<div class="line"><a id="l00019" name="l00019"></a><span class="lineno">   19</span>    };</div>
 </div>
-<div class="line"><a id="l00018" name="l00018"></a><span class="lineno">   18</span></div>
-<div class="line"><a id="l00020" name="l00020"></a><span class="lineno">   20</span>    <span class="keyword">namespace </span>detail {</div>
-<div class="line"><a id="l00029" name="l00029"></a><span class="lineno">   29</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> SizeType&gt;</div>
-<div class="line"><a id="l00030" name="l00030"></a><span class="lineno">   30</span>      GAIA_NODISCARD <span class="keyword">constexpr</span> SizeType resize_capacity(<a class="code hl_enumeration" href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744">ResizePolicy</a> policy, SizeType cap, SizeType count) <span class="keyword">noexcept</span> {</div>
-<div class="line"><a id="l00031" name="l00031"></a><span class="lineno">   31</span>        <span class="keywordflow">return</span> policy == <a class="code hl_enumvalue" href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744a85a7cd587d6142dbfc1a4de05af7b75d">ResizePolicy::Scale</a> ? <a class="code hl_function" href="namespacegaia_1_1core.html#a4b28928f710351bb7ea3a68fe497b748">core::get_max</a>(count, (SizeType)((cap * 3 + 1) / 2)) : count;</div>
-<div class="line"><a id="l00032" name="l00032"></a><span class="lineno">   32</span>      }</div>
-<div class="line"><a id="l00033" name="l00033"></a><span class="lineno">   33</span></div>
-<div class="line"><a id="l00045" name="l00045"></a><span class="lineno">   45</span>      <span class="keyword">template</span> &lt;<span class="keywordtype">bool</span> SOA, <span class="keyword">typename</span> Array, <span class="keyword">typename</span> Func&gt;</div>
-<div class="line"><a id="l00046" name="l00046"></a><span class="lineno">   46</span>      uint32_t retain_array(Array&amp; arr, uint32_t&amp; count, Func&amp;&amp; func) {</div>
-<div class="line"><a id="l00047" name="l00047"></a><span class="lineno">   47</span>        <span class="keyword">using </span>T = <span class="keyword">typename</span> Array::value_type;</div>
-<div class="line"><a id="l00048" name="l00048"></a><span class="lineno">   48</span>        uint32_t erased = 0;</div>
-<div class="line"><a id="l00049" name="l00049"></a><span class="lineno">   49</span>        uint32_t idxDst = 0;</div>
-<div class="line"><a id="l00050" name="l00050"></a><span class="lineno">   50</span>        uint32_t idxSrc = 0;</div>
-<div class="line"><a id="l00051" name="l00051"></a><span class="lineno">   51</span> </div>
-<div class="line"><a id="l00052" name="l00052"></a><span class="lineno">   52</span>        <span class="keywordflow">while</span> (idxSrc &lt; count) {</div>
-<div class="line"><a id="l00053" name="l00053"></a><span class="lineno">   53</span>          <span class="keywordflow">if</span> (func(arr[idxSrc])) {</div>
-<div class="line"><a id="l00054" name="l00054"></a><span class="lineno">   54</span>            <span class="keywordflow">if</span> (idxDst &lt; idxSrc) {</div>
-<div class="line"><a id="l00055" name="l00055"></a><span class="lineno">   55</span>              <span class="keyword">auto</span>* ptr = (uint8_t*)arr.data();</div>
-<div class="line"><a id="l00056" name="l00056"></a><span class="lineno">   56</span>              <a class="code hl_function" href="namespacegaia_1_1mem.html#aa0d609853596394ccde355489dfda2d7">mem::move_element&lt;T, SOA&gt;</a>(ptr, ptr, idxDst, idxSrc, arr.capacity(), arr.capacity());</div>
-<div class="line"><a id="l00057" name="l00057"></a><span class="lineno">   57</span>            }</div>
-<div class="line"><a id="l00058" name="l00058"></a><span class="lineno">   58</span>            ++idxDst;</div>
-<div class="line"><a id="l00059" name="l00059"></a><span class="lineno">   59</span>          } <span class="keywordflow">else</span> {</div>
-<div class="line"><a id="l00060" name="l00060"></a><span class="lineno">   60</span>            ++erased;</div>
-<div class="line"><a id="l00061" name="l00061"></a><span class="lineno">   61</span>          }</div>
-<div class="line"><a id="l00062" name="l00062"></a><span class="lineno">   62</span>          ++idxSrc;</div>
-<div class="line"><a id="l00063" name="l00063"></a><span class="lineno">   63</span>        }</div>
-<div class="line"><a id="l00064" name="l00064"></a><span class="lineno">   64</span></div>
-<div class="line"><a id="l00066" name="l00066"></a><span class="lineno">   66</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (!SOA) {</div>
-<div class="line"><a id="l00067" name="l00067"></a><span class="lineno">   67</span>          <span class="keywordflow">if</span> (erased != 0)</div>
-<div class="line"><a id="l00068" name="l00068"></a><span class="lineno">   68</span>            <a class="code hl_function" href="namespacegaia_1_1core.html#ad9c74703bee60369368d3132e617280c">core::call_dtor_n</a>(arr.data() + idxDst, erased);</div>
-<div class="line"><a id="l00069" name="l00069"></a><span class="lineno">   69</span>        }</div>
-<div class="line"><a id="l00070" name="l00070"></a><span class="lineno">   70</span>        count -= erased;</div>
-<div class="line"><a id="l00071" name="l00071"></a><span class="lineno">   71</span>        <span class="keywordflow">return</span> idxDst;</div>
-<div class="line"><a id="l00072" name="l00072"></a><span class="lineno">   72</span>      }</div>
-<div class="line"><a id="l00073" name="l00073"></a><span class="lineno">   73</span>    } <span class="comment">// namespace detail</span></div>
-<div class="line"><a id="l00075" name="l00075"></a><span class="lineno">   75</span>  } <span class="comment">// namespace cnt</span></div>
-<div class="line"><a id="l00076" name="l00076"></a><span class="lineno">   76</span>} <span class="comment">// namespace gaia</span></div>
+<div class="line"><a id="l00020" name="l00020"></a><span class="lineno">   20</span></div>
+<div class="line"><a id="l00022" name="l00022"></a><span class="lineno">   22</span>    <span class="keyword">namespace </span>detail {</div>
+<div class="line"><a id="l00024" name="l00024"></a><span class="lineno">   24</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Policy&gt;</div>
+<div class="line"><a id="l00025" name="l00025"></a><span class="lineno">   25</span>      <span class="keyword">inline</span> <span class="keyword">constexpr</span> uint32_t array_limit = <a class="code hl_function" href="namespacegaia_1_1core.html#a95bac028f20eea2bbd8822ee19a7ff30">core::get_min</a>(Policy::max_count(), (uint32_t)INT32_MAX);</div>
+<div class="line"><a id="l00026" name="l00026"></a><span class="lineno">   26</span></div>
+<div class="line"><a id="l00028" name="l00028"></a><span class="lineno">   28</span>      <span class="keyword">constexpr</span> <span class="keywordtype">void</span> check_capacity(uint32_t count, uint32_t limit) <span class="keyword">noexcept</span> {</div>
+<div class="line"><a id="l00029" name="l00029"></a><span class="lineno">   29</span>        <span class="keywordflow">if</span> GAIA_UNLIKELY (count &gt; limit) {</div>
+<div class="line"><a id="l00030" name="l00030"></a><span class="lineno">   30</span>          GAIA_ASSERT(<span class="keyword">false</span> &amp;&amp; <span class="stringliteral">&quot;Dynamic array capacity exceeded&quot;</span>);</div>
+<div class="line"><a id="l00031" name="l00031"></a><span class="lineno">   31</span>          std::abort();</div>
+<div class="line"><a id="l00032" name="l00032"></a><span class="lineno">   32</span>        }</div>
+<div class="line"><a id="l00033" name="l00033"></a><span class="lineno">   33</span>      }</div>
+<div class="line"><a id="l00034" name="l00034"></a><span class="lineno">   34</span></div>
+<div class="line"><a id="l00036" name="l00036"></a><span class="lineno">   36</span>      GAIA_NODISCARD <span class="keyword">constexpr</span> uint32_t</div>
+<div class="line"><a id="l00037" name="l00037"></a><span class="lineno">   37</span>      resize_capacity(<a class="code hl_enumeration" href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744">ResizePolicy</a> policy, uint32_t cap, uint32_t count, uint32_t limit) <span class="keyword">noexcept</span> {</div>
+<div class="line"><a id="l00038" name="l00038"></a><span class="lineno">   38</span>        check_capacity(count, limit);</div>
+<div class="line"><a id="l00039" name="l00039"></a><span class="lineno">   39</span>        <span class="keywordflow">if</span> (policy == <a class="code hl_enumvalue" href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744a1649aed298f99d587e2eb30c1db5946b">ResizePolicy::Exact</a>)</div>
+<div class="line"><a id="l00040" name="l00040"></a><span class="lineno">   40</span>          <span class="keywordflow">return</span> count;</div>
+<div class="line"><a id="l00041" name="l00041"></a><span class="lineno">   41</span>        <span class="keyword">const</span> <span class="keyword">auto</span> scaled = cap + (cap + 1) / 2;</div>
+<div class="line"><a id="l00042" name="l00042"></a><span class="lineno">   42</span>        <span class="keywordflow">return</span> <a class="code hl_function" href="namespacegaia_1_1core.html#a95bac028f20eea2bbd8822ee19a7ff30">core::get_min</a>(limit, <a class="code hl_function" href="namespacegaia_1_1core.html#a4b28928f710351bb7ea3a68fe497b748">core::get_max</a>(count, scaled));</div>
+<div class="line"><a id="l00043" name="l00043"></a><span class="lineno">   43</span>      }</div>
+<div class="line"><a id="l00044" name="l00044"></a><span class="lineno">   44</span></div>
+<div class="line"><a id="l00046" name="l00046"></a><span class="lineno">   46</span>      GAIA_NODISCARD <span class="keyword">constexpr</span> uint32_t append_capacity(uint32_t cap, uint32_t limit) <span class="keyword">noexcept</span> {</div>
+<div class="line"><a id="l00047" name="l00047"></a><span class="lineno">   47</span>        <span class="keywordflow">if</span> (cap == 0)</div>
+<div class="line"><a id="l00048" name="l00048"></a><span class="lineno">   48</span>          <span class="keywordflow">return</span> <a class="code hl_function" href="namespacegaia_1_1core.html#a95bac028f20eea2bbd8822ee19a7ff30">core::get_min</a>(4U, limit);</div>
+<div class="line"><a id="l00049" name="l00049"></a><span class="lineno">   49</span>        <span class="keywordflow">return</span> resize_capacity(<a class="code hl_enumvalue" href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744a85a7cd587d6142dbfc1a4de05af7b75d">ResizePolicy::Scale</a>, cap, cap + 1, limit);</div>
+<div class="line"><a id="l00050" name="l00050"></a><span class="lineno">   50</span>      }</div>
+<div class="line"><a id="l00051" name="l00051"></a><span class="lineno">   51</span></div>
+<div class="line"><a id="l00063" name="l00063"></a><span class="lineno">   63</span>      <span class="keyword">template</span> &lt;<span class="keywordtype">bool</span> SOA, <span class="keyword">typename</span> Array, <span class="keyword">typename</span> Func&gt;</div>
+<div class="line"><a id="l00064" name="l00064"></a><span class="lineno">   64</span>      uint32_t retain_array(Array&amp; arr, uint32_t&amp; count, Func&amp;&amp; func) {</div>
+<div class="line"><a id="l00065" name="l00065"></a><span class="lineno">   65</span>        <span class="keyword">using </span>T = <span class="keyword">typename</span> Array::value_type;</div>
+<div class="line"><a id="l00066" name="l00066"></a><span class="lineno">   66</span>        uint32_t erased = 0;</div>
+<div class="line"><a id="l00067" name="l00067"></a><span class="lineno">   67</span>        uint32_t idxDst = 0;</div>
+<div class="line"><a id="l00068" name="l00068"></a><span class="lineno">   68</span>        uint32_t idxSrc = 0;</div>
+<div class="line"><a id="l00069" name="l00069"></a><span class="lineno">   69</span> </div>
+<div class="line"><a id="l00070" name="l00070"></a><span class="lineno">   70</span>        <span class="keywordflow">while</span> (idxSrc &lt; count) {</div>
+<div class="line"><a id="l00071" name="l00071"></a><span class="lineno">   71</span>          <span class="keywordflow">if</span> (func(arr[idxSrc])) {</div>
+<div class="line"><a id="l00072" name="l00072"></a><span class="lineno">   72</span>            <span class="keywordflow">if</span> (idxDst &lt; idxSrc) {</div>
+<div class="line"><a id="l00073" name="l00073"></a><span class="lineno">   73</span>              <span class="keyword">auto</span>* ptr = (uint8_t*)arr.data();</div>
+<div class="line"><a id="l00074" name="l00074"></a><span class="lineno">   74</span>              <a class="code hl_function" href="namespacegaia_1_1mem.html#aa0d609853596394ccde355489dfda2d7">mem::move_element&lt;T, SOA&gt;</a>(ptr, ptr, idxDst, idxSrc, arr.capacity(), arr.capacity());</div>
+<div class="line"><a id="l00075" name="l00075"></a><span class="lineno">   75</span>            }</div>
+<div class="line"><a id="l00076" name="l00076"></a><span class="lineno">   76</span>            ++idxDst;</div>
+<div class="line"><a id="l00077" name="l00077"></a><span class="lineno">   77</span>          } <span class="keywordflow">else</span> {</div>
+<div class="line"><a id="l00078" name="l00078"></a><span class="lineno">   78</span>            ++erased;</div>
+<div class="line"><a id="l00079" name="l00079"></a><span class="lineno">   79</span>          }</div>
+<div class="line"><a id="l00080" name="l00080"></a><span class="lineno">   80</span>          ++idxSrc;</div>
+<div class="line"><a id="l00081" name="l00081"></a><span class="lineno">   81</span>        }</div>
+<div class="line"><a id="l00082" name="l00082"></a><span class="lineno">   82</span></div>
+<div class="line"><a id="l00084" name="l00084"></a><span class="lineno">   84</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (!SOA) {</div>
+<div class="line"><a id="l00085" name="l00085"></a><span class="lineno">   85</span>          <span class="keywordflow">if</span> (erased != 0)</div>
+<div class="line"><a id="l00086" name="l00086"></a><span class="lineno">   86</span>            <a class="code hl_function" href="namespacegaia_1_1core.html#ad9c74703bee60369368d3132e617280c">core::call_dtor_n</a>(arr.data() + idxDst, erased);</div>
+<div class="line"><a id="l00087" name="l00087"></a><span class="lineno">   87</span>        }</div>
+<div class="line"><a id="l00088" name="l00088"></a><span class="lineno">   88</span>        count -= erased;</div>
+<div class="line"><a id="l00089" name="l00089"></a><span class="lineno">   89</span>        <span class="keywordflow">return</span> idxDst;</div>
+<div class="line"><a id="l00090" name="l00090"></a><span class="lineno">   90</span>      }</div>
+<div class="line"><a id="l00091" name="l00091"></a><span class="lineno">   91</span>    } <span class="comment">// namespace detail</span></div>
+<div class="line"><a id="l00093" name="l00093"></a><span class="lineno">   93</span>  } <span class="comment">// namespace cnt</span></div>
+<div class="line"><a id="l00094" name="l00094"></a><span class="lineno">   94</span>} <span class="comment">// namespace gaia</span></div>
 <div class="ttc" id="anamespacegaia_1_1cnt_html"><div class="ttname"><a href="namespacegaia_1_1cnt.html">gaia::cnt</a></div><div class="ttdef"><b>Definition</b> bitset.h:10</div></div>
-<div class="ttc" id="anamespacegaia_1_1cnt_html_a18e3687a66372854022f7264974c2744"><div class="ttname"><a href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744">gaia::cnt::ResizePolicy</a></div><div class="ttdeci">ResizePolicy</div><div class="ttdoc">How a dynamic array&#39;s resize() grows its capacity once the new size outgrows it.</div><div class="ttdef"><b>Definition</b> array_utils.h:10</div></div>
-<div class="ttc" id="anamespacegaia_1_1cnt_html_a18e3687a66372854022f7264974c2744a1649aed298f99d587e2eb30c1db5946b"><div class="ttname"><a href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744a1649aed298f99d587e2eb30c1db5946b">gaia::cnt::ResizePolicy::Exact</a></div><div class="ttdeci">@ Exact</div><div class="ttdoc">Allocate exactly the new size.</div><div class="ttdef"><b>Definition</b> array_utils.h:12</div></div>
-<div class="ttc" id="anamespacegaia_1_1cnt_html_a18e3687a66372854022f7264974c2744a85a7cd587d6142dbfc1a4de05af7b75d"><div class="ttname"><a href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744a85a7cd587d6142dbfc1a4de05af7b75d">gaia::cnt::ResizePolicy::Scale</a></div><div class="ttdeci">@ Scale</div><div class="ttdoc">Grow capacity by half again, as appending does, or to the new size when that is larger,...</div><div class="ttdef"><b>Definition</b> array_utils.h:16</div></div>
-<div class="ttc" id="anamespacegaia_1_1core_html_a4b28928f710351bb7ea3a68fe497b748"><div class="ttname"><a href="namespacegaia_1_1core.html#a4b28928f710351bb7ea3a68fe497b748">gaia::core::get_max</a></div><div class="ttdeci">constexpr const T &amp; get_max(const T &amp;a, const T &amp;b)</div><div class="ttdoc">Returns the greater of two values.</div><div class="ttdef"><b>Definition</b> utility.h:244</div></div>
-<div class="ttc" id="anamespacegaia_1_1core_html_ad9c74703bee60369368d3132e617280c"><div class="ttname"><a href="namespacegaia_1_1core.html#ad9c74703bee60369368d3132e617280c">gaia::core::call_dtor_n</a></div><div class="ttdeci">void call_dtor_n(T *pData, size_t cnt)</div><div class="ttdoc">Destructs cnt objects of type T at the memory address pData.</div><div class="ttdef"><b>Definition</b> utility.h:201</div></div>
-<div class="ttc" id="anamespacegaia_1_1mem_html_aa0d609853596394ccde355489dfda2d7"><div class="ttname"><a href="namespacegaia_1_1mem.html#aa0d609853596394ccde355489dfda2d7">gaia::mem::move_element</a></div><div class="ttdeci">void move_element(uint8_t *dst, uint8_t *src, uint32_t idxDst, uint32_t idxSrc, uint32_t sizeDst, uint32_t sizeSrc)</div><div class="ttdoc">Assigns one live source element into a live destination at the specified indices. AoS uses move or co...</div><div class="ttdef"><b>Definition</b> mem_utils.h:491</div></div>
+<div class="ttc" id="anamespacegaia_1_1cnt_html_a18e3687a66372854022f7264974c2744"><div class="ttname"><a href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744">gaia::cnt::ResizePolicy</a></div><div class="ttdeci">ResizePolicy</div><div class="ttdoc">How a dynamic array&#39;s resize() grows its capacity once the new size outgrows it.</div><div class="ttdef"><b>Definition</b> array_utils.h:12</div></div>
+<div class="ttc" id="anamespacegaia_1_1cnt_html_a18e3687a66372854022f7264974c2744a1649aed298f99d587e2eb30c1db5946b"><div class="ttname"><a href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744a1649aed298f99d587e2eb30c1db5946b">gaia::cnt::ResizePolicy::Exact</a></div><div class="ttdeci">@ Exact</div><div class="ttdoc">Allocate exactly the new size.</div><div class="ttdef"><b>Definition</b> array_utils.h:14</div></div>
+<div class="ttc" id="anamespacegaia_1_1cnt_html_a18e3687a66372854022f7264974c2744a85a7cd587d6142dbfc1a4de05af7b75d"><div class="ttname"><a href="namespacegaia_1_1cnt.html#a18e3687a66372854022f7264974c2744a85a7cd587d6142dbfc1a4de05af7b75d">gaia::cnt::ResizePolicy::Scale</a></div><div class="ttdeci">@ Scale</div><div class="ttdoc">Grow capacity by half again, as appending does, or to the new size when that is larger,...</div><div class="ttdef"><b>Definition</b> array_utils.h:18</div></div>
+<div class="ttc" id="anamespacegaia_1_1core_html_a4b28928f710351bb7ea3a68fe497b748"><div class="ttname"><a href="namespacegaia_1_1core.html#a4b28928f710351bb7ea3a68fe497b748">gaia::core::get_max</a></div><div class="ttdeci">constexpr const T &amp; get_max(const T &amp;a, const T &amp;b)</div><div class="ttdoc">Returns the greater of two values.</div><div class="ttdef"><b>Definition</b> utility.h:252</div></div>
+<div class="ttc" id="anamespacegaia_1_1core_html_a95bac028f20eea2bbd8822ee19a7ff30"><div class="ttname"><a href="namespacegaia_1_1core.html#a95bac028f20eea2bbd8822ee19a7ff30">gaia::core::get_min</a></div><div class="ttdeci">constexpr const T &amp; get_min(const T &amp;a, const T &amp;b)</div><div class="ttdoc">Returns the smaller of two values.</div><div class="ttdef"><b>Definition</b> utility.h:242</div></div>
+<div class="ttc" id="anamespacegaia_1_1core_html_ad9c74703bee60369368d3132e617280c"><div class="ttname"><a href="namespacegaia_1_1core.html#ad9c74703bee60369368d3132e617280c">gaia::core::call_dtor_n</a></div><div class="ttdeci">void call_dtor_n(T *pData, size_t cnt)</div><div class="ttdoc">Destructs cnt objects of type T at the memory address pData.</div><div class="ttdef"><b>Definition</b> utility.h:209</div></div>
+<div class="ttc" id="anamespacegaia_1_1mem_html_aa0d609853596394ccde355489dfda2d7"><div class="ttname"><a href="namespacegaia_1_1mem.html#aa0d609853596394ccde355489dfda2d7">gaia::mem::move_element</a></div><div class="ttdeci">void move_element(uint8_t *dst, uint8_t *src, uint32_t idxDst, uint32_t idxSrc, uint32_t sizeDst, uint32_t sizeSrc)</div><div class="ttdoc">Assigns one live source element into a live destination at the specified indices. AoS uses move or co...</div><div class="ttdef"><b>Definition</b> mem_utils.h:401</div></div>
 <div class="ttc" id="anamespacegaia_html"><div class="ttname"><a href="namespacegaia.html">gaia</a></div><div class="ttdef"><b>Definition</b> bitset.h:9</div></div>
 </div><!-- fragment --></div><!-- contents -->
 </div><!-- doc-content -->

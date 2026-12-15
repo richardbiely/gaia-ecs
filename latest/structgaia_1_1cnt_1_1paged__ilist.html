@@ -222,9 +222,9 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>clear</b> ()</td></tr
 <tr class="memitem:ab4934af71c0762ef552a0962271ee76a" id="r_ab4934af71c0762ef552a0962271ee76a"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab4934af71c0762ef552a0962271ee76a">add_live</a> (TListItem &amp;&amp;item)</td></tr>
 <tr class="memdesc:ab4934af71c0762ef552a0962271ee76a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Restores a live slot with a preassigned id/generation.  <br /></td></tr>
 <tr class="memitem:a27ee17d9b3ff0509a9df7d929fc39b69" id="r_a27ee17d9b3ff0509a9df7d929fc39b69"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a27ee17d9b3ff0509a9df7d929fc39b69">add_free</a> (TItemHandle <a class="el" href="#a94f97203c966e7b9ed1d1ecd047aad2e">handle</a>, uint32_t nextFreeIdx)</td></tr>
-<tr class="memdesc:a27ee17d9b3ff0509a9df7d929fc39b69"><td class="mdescLeft">&#160;</td><td class="mdescRight">Restores a free slot with a preassigned id/generation and free-list link.  <br /></td></tr>
+<tr class="memdesc:a27ee17d9b3ff0509a9df7d929fc39b69"><td class="mdescLeft">&#160;</td><td class="mdescRight">Restores a free slot with a preassigned id/generation and free-list link. Supply all links of a single chain before allocating, validating or replacing a free slot with a live one.  <br /></td></tr>
 <tr class="memitem:a9b43fb93264e5def41433ca530f42581" id="r_a9b43fb93264e5def41433ca530f42581"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9b43fb93264e5def41433ca530f42581">add_free</a> (<a class="el" href="#a2261cda6d6933594543c3a126b578c55">size_type</a> index, uint32_t <a class="el" href="#a7db470a0305ad707d9158e932a27794b">generation</a>, uint32_t nextFreeIdx)</td></tr>
-<tr class="memdesc:a9b43fb93264e5def41433ca530f42581"><td class="mdescLeft">&#160;</td><td class="mdescRight">Restores a free slot with a preassigned id/generation and free-list link.  <br /></td></tr>
+<tr class="memdesc:a9b43fb93264e5def41433ca530f42581"><td class="mdescLeft">&#160;</td><td class="mdescRight">Restores a free slot with a preassigned id/generation and free-list link. Supply all links of a single chain before allocating, validating or replacing a free slot with a live one.  <br /></td></tr>
 <tr class="memitem:a7ee2639c3a0a69650ec1e31eb78bbbcc" id="r_a7ee2639c3a0a69650ec1e31eb78bbbcc"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7ee2639c3a0a69650ec1e31eb78bbbcc">truncate</a> (<a class="el" href="#a2261cda6d6933594543c3a126b578c55">size_type</a> newSize)</td></tr>
 <tr class="memdesc:a7ee2639c3a0a69650ec1e31eb78bbbcc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Truncates the list to <em class="arg">newSize</em> live slots, destroying all slots at or above <em class="arg">newSize</em> and resetting the implicit free-list.  <br /></td></tr>
 <tr class="memitem:a7c36186229c6d2212e1a5e774dc70f0a" id="r_a7c36186229c6d2212e1a5e774dc70f0a"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD TItemHandle&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7c36186229c6d2212e1a5e774dc70f0a">alloc</a> (void *ctx)</td></tr>
@@ -233,6 +233,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>clear</b> ()</td></tr
 <tr class="memdesc:a48954c2dfdde91954b0ba8597b3a5b52"><td class="mdescLeft">&#160;</td><td class="mdescRight">Allocates a new item in the list.  <br /></td></tr>
 <tr class="memitem:ae9b31f2956212823e45f92b44a9ae6da" id="r_ae9b31f2956212823e45f92b44a9ae6da"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae9b31f2956212823e45f92b44a9ae6da">free</a> (TItemHandle <a class="el" href="#a94f97203c966e7b9ed1d1ecd047aad2e">handle</a>)</td></tr>
 <tr class="memdesc:ae9b31f2956212823e45f92b44a9ae6da"><td class="mdescLeft">&#160;</td><td class="mdescRight">Frees a live item and destroys its payload immediately.  <br /></td></tr>
+<tr class="memitem:a66077008f60936cc0d9bbfba09968b80" id="r_a66077008f60936cc0d9bbfba09968b80"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a66077008f60936cc0d9bbfba09968b80">revive</a> (TItemHandle <a class="el" href="#a94f97203c966e7b9ed1d1ecd047aad2e">handle</a>)</td></tr>
+<tr class="memdesc:a66077008f60936cc0d9bbfba09968b80"><td class="mdescLeft">&#160;</td><td class="mdescRight">Reuse the retained free-list head without ending the payload lifetime. The caller supplies the next generation with updated metadata and reinitializes the payload in place. This keeps atomic fields alive for concurrent readers.  <br /></td></tr>
 <tr class="memitem:aea5d92ea6731e8824dbdd9903a29ec45" id="r_aea5d92ea6731e8824dbdd9903a29ec45"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aea5d92ea6731e8824dbdd9903a29ec45">free_keep_live</a> (TItemHandle <a class="el" href="#a94f97203c966e7b9ed1d1ecd047aad2e">handle</a>)</td></tr>
 <tr class="memdesc:aea5d92ea6731e8824dbdd9903a29ec45"><td class="mdescLeft">&#160;</td><td class="mdescRight">Frees a handle while keeping the payload alive until slot reuse or <a class="el" href="#a50c4eb6703c89ce7c54a96e57ea92e8c" title="Destroys all live payloads, releases all pages, and resets slot metadata.">clear()</a>.  <br /></td></tr>
 <tr class="memitem:a4dc27bfd8cea462fec86cd98ea7e1659" id="r_a4dc27bfd8cea462fec86cd98ea7e1659"><td class="memItemLeft" align="right" valign="top"><a id="a4dc27bfd8cea462fec86cd98ea7e1659" name="a4dc27bfd8cea462fec86cd98ea7e1659"></a>
@@ -341,7 +343,7 @@ template&lt;typename TListItem, typename TItemHandle, uint32_t MaxPages&gt; </di
 </table>
 </div><div class="memdoc">
 
-<p>Restores a free slot with a preassigned id/generation and free-list link. </p>
+<p>Restores a free slot with a preassigned id/generation and free-list link. Supply all links of a single chain before allocating, validating or replacing a free slot with a live one. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">index</td><td>Slot index to restore. </td></tr>
@@ -382,7 +384,7 @@ template&lt;typename TListItem, typename TItemHandle, uint32_t MaxPages&gt; </di
 </table>
 </div><div class="memdoc">
 
-<p>Restores a free slot with a preassigned id/generation and free-list link. </p>
+<p>Restores a free slot with a preassigned id/generation and free-list link. Supply all links of a single chain before allocating, validating or replacing a free slot with a live one. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">handle</td><td>Handle metadata to restore for the free slot. </td></tr>
@@ -390,6 +392,7 @@ template&lt;typename TListItem, typename TItemHandle, uint32_t MaxPages&gt; </di
   </table>
   </dd>
 </dl>
+<p>Every non-head index occurs once as a slot and once as a successor. XOR cancels those pairs regardless of the order the records arrive in.</p>
 
 </div>
 </div>
@@ -1100,7 +1103,7 @@ template&lt;typename TListItem, typename TItemHandle, uint32_t MaxPages&gt; </di
 </div><div class="memdoc">
 
 <p>Returns the number of live payloads. </p>
-<dl class="section return"><dt>Returns</dt><dd>Total slot count minus recyclable slot count. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>Number of live slots, excluding gaps during restore. </dd></dl>
 
 </div>
 </div>
@@ -1533,6 +1536,41 @@ template&lt;typename TListItem, typename TItemHandle, uint32_t MaxPages&gt; </di
 <dl class="section note"><dt>Note</dt><dd>This is stronger than <a class="el" href="#aa7991eb6e20b897e28b87c963a3b4d25" title="Reserves page-table capacity for at least cap slots.">reserve()</a> in dynamic mode because it resizes the pointer table to contain null page entries. It does not allocate payload pages. </dd>
 <dd>
 In fixed-page-table mode this only verifies that <em class="arg">cap</em> fits into MaxPages. </dd></dl>
+
+</div>
+</div>
+<a id="a66077008f60936cc0d9bbfba09968b80" name="a66077008f60936cc0d9bbfba09968b80"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a66077008f60936cc0d9bbfba09968b80">&#9670;&#160;</a></span>revive()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;typename TListItem, typename TItemHandle, uint32_t MaxPages&gt; </div>
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void <a class="el" href="structgaia_1_1cnt_1_1paged__ilist.html">gaia::cnt::paged_ilist</a>&lt; TListItem, TItemHandle, MaxPages &gt;::revive </td>
+          <td>(</td>
+          <td class="paramtype">TItemHandle</td>          <td class="paramname"><span class="paramname"><em>handle</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Reuse the retained free-list head without ending the payload lifetime. The caller supplies the next generation with updated metadata and reinitializes the payload in place. This keeps atomic fields alive for concurrent readers. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">handle</td><td>Stored slot and generation, with any new handle metadata. </td></tr>
+  </table>
+  </dd>
+</dl>
 
 </div>
 </div>

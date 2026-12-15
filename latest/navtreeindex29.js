@@ -1,5 +1,7 @@
 var NAVTREEINDEX29 =
 {
+"structgaia_1_1ecs_1_1SingleArchetypeLookupItem.html#a399da5d0890e8c59341dbff25da926b6":[9,0,0,2,91,2],
+"structgaia_1_1ecs_1_1SingleArchetypeLookupItem.html#a399da5d0890e8c59341dbff25da926b6":[10,0,0,2,91,2],
 "structgaia_1_1ecs_1_1SingleArchetypeLookupItem.html#a970990f963be3f86af4d6d3f44dfc359":[9,0,0,2,91,1],
 "structgaia_1_1ecs_1_1SingleArchetypeLookupItem.html#a970990f963be3f86af4d6d3f44dfc359":[10,0,0,2,91,1],
 "structgaia_1_1ecs_1_1SingleArchetypeLookupItem.html#aa3b025d5bdcc34f5af54e12d8a2f0dca":[9,0,0,2,91,0],
@@ -247,7 +249,5 @@ var NAVTREEINDEX29 =
 "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeEnabled.html":[9,0,0,2,0,7,5],
 "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeEnabled.html":[10,0,0,2,0,7,5],
 "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelBatchExecState.html":[9,0,0,2,0,7,2],
-"structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelBatchExecState.html":[10,0,0,2,0,7,2],
-"structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryCacheRange.html":[9,0,0,2,0,7,4],
-"structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryCacheRange.html":[10,0,0,2,0,7,4]
+"structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelBatchExecState.html":[10,0,0,2,0,7,2]
 };

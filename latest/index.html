@@ -3814,6 +3814,7 @@ Worlds, threads, and allocation arenas</h3>
 <p>For manual scheduler integration, <span class="tt">Query::job()</span> prepares work eagerly on the coordinator and <span class="tt">ecs::QueryJobScope</span> groups its completion effects. Neither API makes arbitrary concurrent <span class="tt">each()</span> calls or concurrent job preparation safe. See <a class="el" href="#scheduler-adapters">scheduler adapters</a> for both workflows.</p>
 <p><span class="tt">mem::SmallBlockAllocator</span>, <span class="tt">ecs::ChunkAllocator</span>, and <span class="tt">mem::PagedAllocator</span> are shared by every World in the process and are not locked by default.</p>
 <p>To run several Worlds at once, set <span class="tt">GAIA_ALLOC_ARENA_LOCK</span> to <span class="tt">1</span> before including gaia.h, or pass <span class="tt">-DGAIA_ALLOC_ARENA_LOCK=1</span>. The allocators then take a spinlock on <span class="tt">alloc</span> / <span class="tt">free</span> / <span class="tt">flush</span>. That does not make one World safe to mutate from two threads. The default is <span class="tt">0</span>. With the lock off, assert builds abort if two threads enter an allocator together.</p>
+<p>At shutdown the arenas release cached pages and keep their control state available to older static owners. Later frees release each page as soon as it becomes empty.</p>
 <p>The job system (<span class="tt">mt::ThreadPool</span>) has its own synchronization and is not affected by this flag.</p>
 <h3 class="doxsection"><a class="anchor" id="jobs"></a>
 Jobs</h3>
@@ -3976,7 +3977,7 @@ Threads</h3>
 <div class="line"><span class="comment">// No frame worker threads are used. If there were any before, they are destroyed.</span></div>
 <div class="line"><span class="comment">// All processing is happening on the main thread.</span></div>
 <div class="line">tp.set_max_workers(0, 0);</div>
-</div><!-- fragment --><p>The number of frame worker threads for a given performance level can be adjusted via <span class="tt">ThreadPool::set_workers_high_prio</span> and <span class="tt">ThreadPool::set_workers_low_prio</span>. By default, all frame workers created are high-priority ones.</p>
+</div><!-- fragment --><p>The number of frame worker threads for a given performance level can be adjusted via <span class="tt">ThreadPool::set_workers_high_prio</span> and <span class="tt">ThreadPool::set_workers_low_prio</span>. The default split uses the detected efficiency-core count where available. If detection is unavailable, all frame workers use high priority.</p>
 <div class="fragment"><div class="line"><span class="keyword">auto</span>&amp; tp = mt::ThreadPool::get();</div>
 <div class="line"> </div>
 <div class="line"><span class="comment">// Get the number of worker threads available for this system.</span></div>
@@ -4399,7 +4400,7 @@ Examples</h2>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><a href="https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example1">Standalone</a>  </td><td class="markdownTableBodyNone">A dummy example showing how to use the framework in a standalone project.  </td></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone"><a href="https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/app">DLL</a>  </td><td class="markdownTableBodyNone">A dummy example showing how to use the framework as a dynamic library that is used by an executable.  </td></tr>
+<td class="markdownTableBodyNone"><a href="src/examples/example_dll">DLL</a> and <a href="src/examples/example_app">app</a>  </td><td class="markdownTableBodyNone">The DLL exports the World wrapper’s constructor, cleanup and destructor so allocation and release stay in the same module.  </td></tr>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><a href="https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example2">Basic</a>  </td><td class="markdownTableBodyNone">Simple example using some basic features of the framework.  </td></tr>
 <tr class="markdownTableRowOdd">

@@ -186,12 +186,16 @@ GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><b>operat
 GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><b>operator==</b> (const <a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a> &amp;entity, const <a class="el" href="structgaia_1_1mt_1_1JobNull__t.html">JobNull_t</a> &amp;null) noexcept</td></tr>
 <tr class="memitem:a3990abba8b2734559c704f0c3e5c5bf3" id="r_a3990abba8b2734559c704f0c3e5c5bf3"><td class="memItemLeft" align="right" valign="top"><a id="a3990abba8b2734559c704f0c3e5c5bf3" name="a3990abba8b2734559c704f0c3e5c5bf3"></a>
 GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><b>operator!=</b> (const <a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a> &amp;entity, const <a class="el" href="structgaia_1_1mt_1_1JobNull__t.html">JobNull_t</a> &amp;null) noexcept</td></tr>
-<tr class="memitem:a596322ac4452531cdb362179d64821c0" id="r_a596322ac4452531cdb362179d64821c0"><td class="memTemplParams" colspan="2"><a id="a596322ac4452531cdb362179d64821c0" name="a596322ac4452531cdb362179d64821c0"></a>
+<tr class="memitem:a2f0d1f5499f6c75eb686394389575a95" id="r_a2f0d1f5499f6c75eb686394389575a95"><td class="memTemplParams" colspan="2"><a id="a2f0d1f5499f6c75eb686394389575a95" name="a2f0d1f5499f6c75eb686394389575a95"></a>
 template&lt;const uint32_t N = 1 &lt;&lt; 12&gt; </td></tr>
-<tr class="memitem:a596322ac4452531cdb362179d64821c0 template"><td class="memItemLeft" align="right" valign="top">sequence&#160;</td><td class="memItemRight" valign="bottom"><b>store</b> (pos+1, std::memory_order_release)</td></tr>
-<tr class="memdesc:a596322ac4452531cdb362179d64821c0"><td class="mdescLeft">&#160;</td><td class="mdescRight">Lock-less job stealing queue. FIFO, fixed size. Inspired heavily by: <a href="http://www.dre.vanderbilt.edu/~schmidt/PDF/work-stealing-dequeue.pdf">http://www.dre.vanderbilt.edu/~schmidt/PDF/work-stealing-dequeue.pdf</a>. <br /></td></tr>
-<tr class="memitem:af6b809507b0eb655cd6376144d7750a7" id="r_af6b809507b0eb655cd6376144d7750a7"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af6b809507b0eb655cd6376144d7750a7">try_pop</a> (T &amp;item)</td></tr>
-<tr class="memdesc:af6b809507b0eb655cd6376144d7750a7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Tries to pop an item from the queue.  <br /></td></tr>
+<tr class="memitem:a2f0d1f5499f6c75eb686394389575a95 template"><td class="memItemLeft" align="right" valign="top">sequence&#160;</td><td class="memItemRight" valign="bottom"><b>load</b> (std::memory_order_acquire)</td></tr>
+<tr class="memdesc:a2f0d1f5499f6c75eb686394389575a95"><td class="mdescLeft">&#160;</td><td class="mdescRight">Lock-less job stealing queue. FIFO, fixed size. Inspired heavily by: <a href="http://www.dre.vanderbilt.edu/~schmidt/PDF/work-stealing-dequeue.pdf">http://www.dre.vanderbilt.edu/~schmidt/PDF/work-stealing-dequeue.pdf</a>. <br /></td></tr>
+<tr class="memitem:af265949a7c0baabb173381b149d1da66" id="r_af265949a7c0baabb173381b149d1da66"><td class="memItemLeft" align="right" valign="top"><a id="af265949a7c0baabb173381b149d1da66" name="af265949a7c0baabb173381b149d1da66"></a>
+&#160;</td><td class="memItemRight" valign="bottom"><b>if</b> (diff==0)</td></tr>
+<tr class="memitem:a6ec5ba2144ab596ec0ff73be7350c91a" id="r_a6ec5ba2144ab596ec0ff73be7350c91a"><td class="memItemLeft" align="right" valign="top"><a id="a6ec5ba2144ab596ec0ff73be7350c91a" name="a6ec5ba2144ab596ec0ff73be7350c91a"></a>
+else&#160;</td><td class="memItemRight" valign="bottom"><b>if</b> (diff&lt; 0)</td></tr>
+<tr class="memitem:a75b0bc5460eb133a88c81d4d5dc9fe9d" id="r_a75b0bc5460eb133a88c81d4d5dc9fe9d"><td class="memItemLeft" align="right" valign="top"><a id="a75b0bc5460eb133a88c81d4d5dc9fe9d" name="a75b0bc5460eb133a88c81d4d5dc9fe9d"></a>
+pNode sequence&#160;</td><td class="memItemRight" valign="bottom"><b>store</b> (pos+MASK+1, std::memory_order_release)</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-var-members" class="groupheader"><a id="var-members" name="var-members"></a>
 Variables</h2></td></tr>
@@ -204,6 +208,13 @@ static constexpr uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>
 <tr class="memitem:a2d0249c3dc3c0c4498ba9ba6860cb1e1" id="r_a2d0249c3dc3c0c4498ba9ba6860cb1e1"><td class="memItemLeft" align="right" valign="top"><a id="a2d0249c3dc3c0c4498ba9ba6860cb1e1" name="a2d0249c3dc3c0c4498ba9ba6860cb1e1"></a>
 constexpr <a class="el" href="structgaia_1_1mt_1_1JobNull__t.html">JobNull_t</a>&#160;</td><td class="memItemRight" valign="bottom"><b>JobNull</b> {}</td></tr>
 <tr class="memdesc:a2d0249c3dc3c0c4498ba9ba6860cb1e1"><td class="mdescLeft">&#160;</td><td class="mdescRight">Global null-job sentinel. <br /></td></tr>
+<tr class="memitem:afc95ec4434560890e647362a2040e100" id="r_afc95ec4434560890e647362a2040e100"><td class="memItemLeft" align="right" valign="top"><a id="afc95ec4434560890e647362a2040e100" name="afc95ec4434560890e647362a2040e100"></a>
+int32_t&#160;</td><td class="memItemRight" valign="bottom"><b>diff</b> = int32_t(seq - (pos + 1))</td></tr>
+<tr class="memitem:a953b3dedc40adda7525211aec4d336a4" id="r_a953b3dedc40adda7525211aec4d336a4"><td class="memItemLeft" align="right" valign="top">&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a953b3dedc40adda7525211aec4d336a4">else</a></td></tr>
+<tr class="memitem:ab4e8cc122e72581327fb7d321bb3ff88" id="r_ab4e8cc122e72581327fb7d321bb3ff88"><td class="memItemLeft" align="right" valign="top"><a id="ab4e8cc122e72581327fb7d321bb3ff88" name="ab4e8cc122e72581327fb7d321bb3ff88"></a>
+&#160;</td><td class="memItemRight" valign="bottom"><b>item</b> = GAIA_MOV(pNode-&gt;item)</td></tr>
+<tr class="memitem:a562fb4876b535b9d30a1946e8a76f263" id="r_a562fb4876b535b9d30a1946e8a76f263"><td class="memItemLeft" align="right" valign="top"><a id="a562fb4876b535b9d30a1946e8a76f263" name="a562fb4876b535b9d30a1946e8a76f263"></a>
+<a class="el" href="namespacegaia_1_1core.html#a35ed5fc7e07b3d4ba9fa198d71762440">core::call_dtor</a> &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>pNode</b></td></tr>
 <tr class="memitem:ae874cc9e4f0d35613dff1436d7448675" id="r_ae874cc9e4f0d35613dff1436d7448675"><td class="memItemLeft" align="right" valign="top"><a id="ae874cc9e4f0d35613dff1436d7448675" name="ae874cc9e4f0d35613dff1436d7448675"></a>
 return&#160;</td><td class="memItemRight" valign="bottom"><b>true</b></td></tr>
 </table>
@@ -264,31 +275,21 @@ return&#160;</td><td class="memItemRight" valign="bottom"><b>true</b></td></tr>
 
 </div>
 </div>
-<a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Function Documentation</h2>
-<a id="af6b809507b0eb655cd6376144d7750a7" name="af6b809507b0eb655cd6376144d7750a7"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#af6b809507b0eb655cd6376144d7750a7">&#9670;&#160;</a></span>try_pop()</h2>
+<a name="doc-var-members" id="doc-var-members"></a><h2 id="header-doc-var-members" class="groupheader">Variable Documentation</h2>
+<a id="a953b3dedc40adda7525211aec4d336a4" name="a953b3dedc40adda7525211aec4d336a4"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a953b3dedc40adda7525211aec4d336a4">&#9670;&#160;</a></span>else</h2>
 
 <div class="memitem">
 <div class="memproto">
       <table class="memname">
         <tr>
-          <td class="memname">bool gaia::mt::try_pop </td>
-          <td>(</td>
-          <td class="paramtype">T &amp;</td>          <td class="paramname"><span class="paramname"><em>item</em></span></td><td>)</td>
-          <td></td>
+          <td class="memname">gaia::mt::else</td>
         </tr>
       </table>
 </div><div class="memdoc">
-
-<p>Tries to pop an item from the queue. </p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramdir">[out]</td><td class="paramname">item</td><td>Destination to which the output will be moved if possible. </td></tr>
-  </table>
-  </dd>
-</dl>
-<dl class="section return"><dt>Returns</dt><dd>True if an item was popped. False otherwise (aka empty). </dd></dl>
-
+<b>Initial value:</b><div class="fragment"><div class="line">{</div>
+<div class="line">            pos = m_popPos.load(std::memory_order_relaxed)</div>
+</div><!-- fragment -->
 </div>
 </div>
 </div><!-- contents -->

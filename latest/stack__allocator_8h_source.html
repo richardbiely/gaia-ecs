@@ -119,152 +119,146 @@ $(function(){initNavTree('stack__allocator_8h_source.html','',''); });
 <div class="line"><a id="l00008" name="l00008"></a><span class="lineno">    8</span><span class="keyword">namespace </span><a class="code hl_namespace" href="namespacegaia.html">gaia</a> {</div>
 <div class="line"><a id="l00009" name="l00009"></a><span class="lineno">    9</span>  <span class="keyword">namespace </span><a class="code hl_namespace" href="namespacegaia_1_1mem.html">mem</a> {</div>
 <div class="line"><a id="l00011" name="l00011"></a><span class="lineno">   11</span>    <span class="keyword">namespace </span>detail {</div>
-<div class="line"><a id="l00012" name="l00012"></a><span class="lineno">   12</span>      <span class="keyword">struct </span>AllocationInfo {</div>
-<div class="line"><a id="l00014" name="l00014"></a><span class="lineno">   14</span>        uint32_t prev;</div>
-<div class="line"><a id="l00016" name="l00016"></a><span class="lineno">   16</span>        uint32_t off : 8;</div>
-<div class="line"><a id="l00018" name="l00018"></a><span class="lineno">   18</span>        uint32_t cnt : 24;</div>
-<div class="line"><a id="l00019" name="l00019"></a><span class="lineno">   19</span>        void (*dtor)(<span class="keywordtype">void</span>*, uint32_t);</div>
-<div class="line"><a id="l00020" name="l00020"></a><span class="lineno">   20</span>      };</div>
-<div class="line"><a id="l00021" name="l00021"></a><span class="lineno">   21</span>    } <span class="comment">// namespace detail</span></div>
-<div class="line"><a id="l00023" name="l00023"></a><span class="lineno">   23</span> </div>
-<div class="line"><a id="l00024" name="l00024"></a><span class="lineno">   24</span>    <span class="comment">// MSVC might warn about applying additional padding to an instance of StackAllocator.</span></div>
-<div class="line"><a id="l00025" name="l00025"></a><span class="lineno">   25</span>    <span class="comment">// This is perfectly fine, but might make builds with warning-as-error turned on to fail.</span></div>
-<div class="line"><a id="l00026" name="l00026"></a><span class="lineno">   26</span>    GAIA_MSVC_WARNING_PUSH()</div>
-<div class="line"><a id="l00027" name="l00027"></a><span class="lineno">   27</span>    GAIA_MSVC_WARNING_DISABLE(4324)</div>
-<div class="line"><a id="l00028" name="l00028"></a><span class="lineno">   28</span></div>
-<div class="line"><a id="l00032" name="l00032"></a><span class="lineno">   32</span>    template &lt;uint32_t CapacityInBytes = 1024&gt;</div>
-<div class="foldopen" id="foldopen00033" data-start="{" data-end="};">
-<div class="line"><a id="l00033" name="l00033"></a><span class="lineno"><a class="line" href="classgaia_1_1mem_1_1StackAllocator.html">   33</a></span>    class StackAllocator {</div>
-<div class="line"><a id="l00034" name="l00034"></a><span class="lineno">   34</span>      <span class="keyword">using </span>alloc_info = detail::AllocationInfo;</div>
-<div class="line"><a id="l00035" name="l00035"></a><span class="lineno">   35</span></div>
-<div class="line"><a id="l00037" name="l00037"></a><span class="lineno">   37</span>      detail::raw_data_holder&lt;CapacityInBytes, 16&gt; m_buffer;</div>
-<div class="line"><a id="l00039" name="l00039"></a><span class="lineno">   39</span>      uint32_t m_pos = 0;</div>
-<div class="line"><a id="l00041" name="l00041"></a><span class="lineno">   41</span>      uint32_t m_posPrev = 0;</div>
-<div class="line"><a id="l00043" name="l00043"></a><span class="lineno">   43</span>      uint32_t m_allocs = 0;</div>
-<div class="line"><a id="l00044" name="l00044"></a><span class="lineno">   44</span> </div>
-<div class="line"><a id="l00045" name="l00045"></a><span class="lineno">   45</span>    <span class="keyword">public</span>:</div>
-<div class="line"><a id="l00046" name="l00046"></a><span class="lineno">   46</span>      StackAllocator() {</div>
-<div class="line"><a id="l00047" name="l00047"></a><span class="lineno">   47</span>        <span class="comment">// Aligned used so the sentinel object can be stored properly</span></div>
-<div class="line"><a id="l00048" name="l00048"></a><span class="lineno">   48</span>        <span class="keyword">const</span> <span class="keyword">auto</span> bufferMemAddr = (uintptr_t)((uint8_t*)m_buffer);</div>
-<div class="line"><a id="l00049" name="l00049"></a><span class="lineno">   49</span>        m_posPrev = m_pos = <a class="code hl_function" href="namespacegaia_1_1mem.html#a7b4e1b5a5fdc074a95b985450739e36e">padding&lt;alignof(alloc_info)&gt;</a>(bufferMemAddr);</div>
-<div class="line"><a id="l00050" name="l00050"></a><span class="lineno">   50</span>      }</div>
-<div class="line"><a id="l00051" name="l00051"></a><span class="lineno">   51</span> </div>
-<div class="line"><a id="l00052" name="l00052"></a><span class="lineno">   52</span>      ~StackAllocator() {</div>
-<div class="line"><a id="l00053" name="l00053"></a><span class="lineno">   53</span>        <a class="code hl_function" href="classgaia_1_1mem_1_1StackAllocator.html#a6670ddeea53bd4cb1ba4fb0d596f541d">reset</a>();</div>
-<div class="line"><a id="l00054" name="l00054"></a><span class="lineno">   54</span>      }</div>
-<div class="line"><a id="l00055" name="l00055"></a><span class="lineno">   55</span> </div>
-<div class="line"><a id="l00056" name="l00056"></a><span class="lineno">   56</span>      StackAllocator(<span class="keyword">const</span> StackAllocator&amp;) = <span class="keyword">delete</span>;</div>
-<div class="line"><a id="l00057" name="l00057"></a><span class="lineno">   57</span>      StackAllocator(StackAllocator&amp;&amp;) = <span class="keyword">delete</span>;</div>
-<div class="line"><a id="l00058" name="l00058"></a><span class="lineno">   58</span>      StackAllocator&amp; operator=(<span class="keyword">const</span> StackAllocator&amp;) = <span class="keyword">delete</span>;</div>
-<div class="line"><a id="l00059" name="l00059"></a><span class="lineno">   59</span>      StackAllocator&amp; operator=(StackAllocator&amp;&amp;) = <span class="keyword">delete</span>;</div>
-<div class="line"><a id="l00060" name="l00060"></a><span class="lineno">   60</span></div>
-<div class="line"><a id="l00067" name="l00067"></a><span class="lineno">   67</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
-<div class="foldopen" id="foldopen00068" data-start="{" data-end="}">
-<div class="line"><a id="l00068" name="l00068"></a><span class="lineno"><a class="line" href="classgaia_1_1mem_1_1StackAllocator.html#a890d7d357874397045f98d05f4daf9c8">   68</a></span>      GAIA_NODISCARD T* <a class="code hl_function" href="classgaia_1_1mem_1_1StackAllocator.html#a890d7d357874397045f98d05f4daf9c8">alloc</a>(uint32_t <a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a>) {</div>
-<div class="line"><a id="l00069" name="l00069"></a><span class="lineno">   69</span>        <span class="keyword">constexpr</span> <span class="keyword">auto</span> sizeT = (uint32_t)<span class="keyword">sizeof</span>(T);</div>
-<div class="line"><a id="l00070" name="l00070"></a><span class="lineno">   70</span>        <span class="keyword">const</span> <span class="keyword">auto</span> addrBuff = (uintptr_t)((uint8_t*)m_buffer);</div>
-<div class="line"><a id="l00071" name="l00071"></a><span class="lineno">   71</span>        <span class="keyword">const</span> <span class="keyword">auto</span> addrAllocInfo = <a class="code hl_function" href="namespacegaia_1_1mem.html#adbe63d38497896af9c9c50d4d33f613b">align&lt;alignof(alloc_info)&gt;</a>(addrBuff + m_pos);</div>
-<div class="line"><a id="l00072" name="l00072"></a><span class="lineno">   72</span>        <span class="keyword">const</span> <span class="keyword">auto</span> addrAllocData = <a class="code hl_function" href="namespacegaia_1_1mem.html#adbe63d38497896af9c9c50d4d33f613b">align&lt;alignof(T)&gt;</a>(addrAllocInfo + <span class="keyword">sizeof</span>(alloc_info));</div>
-<div class="line"><a id="l00073" name="l00073"></a><span class="lineno">   73</span>        <span class="keyword">const</span> <span class="keyword">auto</span> off = (uint32_t)(addrAllocData - addrAllocInfo);</div>
-<div class="line"><a id="l00074" name="l00074"></a><span class="lineno">   74</span> </div>
-<div class="line"><a id="l00075" name="l00075"></a><span class="lineno">   75</span>        <span class="comment">// There has to be some space left in the buffer</span></div>
-<div class="line"><a id="l00076" name="l00076"></a><span class="lineno">   76</span>        <span class="keyword">const</span> <span class="keywordtype">bool</span> isFull = (uint32_t)(addrAllocData - addrBuff) + sizeT * <a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a> &gt;= CapacityInBytes;</div>
-<div class="line"><a id="l00077" name="l00077"></a><span class="lineno">   77</span>        <span class="keywordflow">if</span> GAIA_UNLIKELY (isFull) {</div>
-<div class="line"><a id="l00078" name="l00078"></a><span class="lineno">   78</span>          GAIA_ASSERT(!isFull &amp;&amp; <span class="stringliteral">&quot;Allocation space exceeded on StackAllocator&quot;</span>);</div>
-<div class="line"><a id="l00079" name="l00079"></a><span class="lineno">   79</span>          <span class="keywordflow">return</span> <span class="keyword">nullptr</span>;</div>
-<div class="line"><a id="l00080" name="l00080"></a><span class="lineno">   80</span>        }</div>
-<div class="line"><a id="l00081" name="l00081"></a><span class="lineno">   81</span> </div>
-<div class="line"><a id="l00082" name="l00082"></a><span class="lineno">   82</span>        <span class="comment">// Memory sentinel</span></div>
-<div class="line"><a id="l00083" name="l00083"></a><span class="lineno">   83</span>        <span class="keyword">auto</span>* pInfo = (alloc_info*)addrAllocInfo;</div>
-<div class="line"><a id="l00084" name="l00084"></a><span class="lineno">   84</span>        pInfo-&gt;prev = m_posPrev;</div>
-<div class="line"><a id="l00085" name="l00085"></a><span class="lineno">   85</span>        pInfo-&gt;off = off;</div>
-<div class="line"><a id="l00086" name="l00086"></a><span class="lineno">   86</span>        pInfo-&gt;cnt = <a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a>;</div>
-<div class="line"><a id="l00087" name="l00087"></a><span class="lineno">   87</span>        pInfo-&gt;dtor = [](<span class="keywordtype">void</span>* ptr, uint32_t <a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a>) {</div>
-<div class="line"><a id="l00088" name="l00088"></a><span class="lineno">   88</span>          <a class="code hl_function" href="namespacegaia_1_1core.html#ad9c74703bee60369368d3132e617280c">core::call_dtor_n</a>((T*)ptr, <a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a>);</div>
-<div class="line"><a id="l00089" name="l00089"></a><span class="lineno">   89</span>        };</div>
-<div class="line"><a id="l00090" name="l00090"></a><span class="lineno">   90</span> </div>
-<div class="line"><a id="l00091" name="l00091"></a><span class="lineno">   91</span>        <span class="comment">// Constructing the object is necessary</span></div>
-<div class="line"><a id="l00092" name="l00092"></a><span class="lineno">   92</span>        <span class="keyword">auto</span>* pData = (T*)addrAllocData;</div>
-<div class="line"><a id="l00093" name="l00093"></a><span class="lineno">   93</span>        <a class="code hl_function" href="namespacegaia_1_1core.html#afa62b150418f1c4b5a39fb0f3ca0caad">core::call_ctor_raw_n</a>(pData, <a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a>);</div>
-<div class="line"><a id="l00094" name="l00094"></a><span class="lineno">   94</span> </div>
-<div class="line"><a id="l00095" name="l00095"></a><span class="lineno">   95</span>        <span class="comment">// Allocation start offset</span></div>
-<div class="line"><a id="l00096" name="l00096"></a><span class="lineno">   96</span>        m_posPrev = (uint32_t)(addrAllocInfo - addrBuff);</div>
-<div class="line"><a id="l00097" name="l00097"></a><span class="lineno">   97</span>        <span class="comment">// Point to the next free space (not necessary aligned yet)</span></div>
-<div class="line"><a id="l00098" name="l00098"></a><span class="lineno">   98</span>        m_pos = m_posPrev + pInfo-&gt;off + sizeT * <a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a>;</div>
-<div class="line"><a id="l00099" name="l00099"></a><span class="lineno">   99</span> </div>
-<div class="line"><a id="l00100" name="l00100"></a><span class="lineno">  100</span>        ++m_allocs;</div>
-<div class="line"><a id="l00101" name="l00101"></a><span class="lineno">  101</span>        <span class="keywordflow">return</span> pData;</div>
-<div class="line"><a id="l00102" name="l00102"></a><span class="lineno">  102</span>      }</div>
+<div class="line"><a id="l00013" name="l00013"></a><span class="lineno">   13</span>      <span class="keyword">struct </span><span class="keyword">alignas</span>(void*) AllocationInfo {</div>
+<div class="line"><a id="l00014" name="l00014"></a><span class="lineno">   14</span>        uint32_t prevTop;</div>
+<div class="line"><a id="l00015" name="l00015"></a><span class="lineno">   15</span>        uint32_t cnt;</div>
+<div class="line"><a id="l00016" name="l00016"></a><span class="lineno">   16</span>      };</div>
+<div class="line"><a id="l00017" name="l00017"></a><span class="lineno">   17</span></div>
+<div class="line"><a id="l00019" name="l00019"></a><span class="lineno">   19</span>      <span class="keyword">struct </span>StackRecord {</div>
+<div class="line"><a id="l00020" name="l00020"></a><span class="lineno">   20</span>        void (*destroy)(<span class="keywordtype">void</span>*, uint32_t);</div>
+<div class="line"><a id="l00021" name="l00021"></a><span class="lineno">   21</span>        uint32_t prev;</div>
+<div class="line"><a id="l00022" name="l00022"></a><span class="lineno">   22</span>        uint32_t pos;</div>
+<div class="line"><a id="l00023" name="l00023"></a><span class="lineno">   23</span>      };</div>
+<div class="line"><a id="l00024" name="l00024"></a><span class="lineno">   24</span>    } <span class="comment">// namespace detail</span></div>
+<div class="line"><a id="l00026" name="l00026"></a><span class="lineno">   26</span> </div>
+<div class="line"><a id="l00027" name="l00027"></a><span class="lineno">   27</span>    <span class="comment">// MSVC might warn about applying additional padding to an instance of StackAllocator.</span></div>
+<div class="line"><a id="l00028" name="l00028"></a><span class="lineno">   28</span>    <span class="comment">// This is perfectly fine, but might make builds with warning-as-error turned on to fail.</span></div>
+<div class="line"><a id="l00029" name="l00029"></a><span class="lineno">   29</span>    GAIA_MSVC_WARNING_PUSH()</div>
+<div class="line"><a id="l00030" name="l00030"></a><span class="lineno">   30</span>    GAIA_MSVC_WARNING_DISABLE(4324)</div>
+<div class="line"><a id="l00031" name="l00031"></a><span class="lineno">   31</span></div>
+<div class="line"><a id="l00036" name="l00036"></a><span class="lineno">   36</span>    template &lt;uint32_t CapacityInBytes = 1024&gt;</div>
+<div class="foldopen" id="foldopen00037" data-start="{" data-end="};">
+<div class="line"><a id="l00037" name="l00037"></a><span class="lineno"><a class="line" href="classgaia_1_1mem_1_1StackAllocator.html">   37</a></span>    class StackAllocator {</div>
+<div class="line"><a id="l00038" name="l00038"></a><span class="lineno">   38</span>      <span class="keyword">using </span>alloc_info = detail::AllocationInfo;</div>
+<div class="line"><a id="l00039" name="l00039"></a><span class="lineno">   39</span>      <span class="keyword">using </span>record = detail::StackRecord;</div>
+<div class="line"><a id="l00040" name="l00040"></a><span class="lineno">   40</span>      <span class="keyword">static_assert</span>(<span class="keyword">alignof</span>(record) &lt;= <span class="keyword">alignof</span>(alloc_info));</div>
+<div class="line"><a id="l00041" name="l00041"></a><span class="lineno">   41</span></div>
+<div class="line"><a id="l00043" name="l00043"></a><span class="lineno">   43</span>      detail::raw_data_holder&lt;CapacityInBytes, 16&gt; m_buffer;</div>
+<div class="line"><a id="l00045" name="l00045"></a><span class="lineno">   45</span>      uint64_t m_pos = 0;</div>
+<div class="line"><a id="l00047" name="l00047"></a><span class="lineno">   47</span>      uint32_t m_lastRecord = 0;</div>
+<div class="line"><a id="l00048" name="l00048"></a><span class="lineno">   48</span><span class="preprocessor">#if GAIA_ASSERT_ENABLED</span></div>
+<div class="line"><a id="l00050" name="l00050"></a><span class="lineno">   50</span>      uint32_t m_top = 0;</div>
+<div class="line"><a id="l00051" name="l00051"></a><span class="lineno">   51</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00052" name="l00052"></a><span class="lineno">   52</span></div>
+<div class="line"><a id="l00054" name="l00054"></a><span class="lineno">   54</span>      uint32_t release_record(uint8_t* ptr, <span class="keyword">const</span> alloc_info* info) {</div>
+<div class="line"><a id="l00055" name="l00055"></a><span class="lineno">   55</span>        <span class="keyword">auto</span>* rec = (<span class="keyword">const</span> record*)(<span class="keyword">const</span> <span class="keywordtype">void</span>*)(ptr - <span class="keyword">sizeof</span>(alloc_info) - <span class="keyword">sizeof</span>(record));</div>
+<div class="line"><a id="l00056" name="l00056"></a><span class="lineno">   56</span>        <span class="keywordflow">if</span> (rec-&gt;destroy != <span class="keyword">nullptr</span>)</div>
+<div class="line"><a id="l00057" name="l00057"></a><span class="lineno">   57</span>          rec-&gt;destroy(ptr, info-&gt;cnt);</div>
+<div class="line"><a id="l00058" name="l00058"></a><span class="lineno">   58</span>        m_lastRecord = rec-&gt;prev;</div>
+<div class="line"><a id="l00059" name="l00059"></a><span class="lineno">   59</span>        <span class="keywordflow">return</span> rec-&gt;pos;</div>
+<div class="line"><a id="l00060" name="l00060"></a><span class="lineno">   60</span>      }</div>
+<div class="line"><a id="l00061" name="l00061"></a><span class="lineno">   61</span> </div>
+<div class="line"><a id="l00062" name="l00062"></a><span class="lineno">   62</span>    <span class="keyword">public</span>:</div>
+<div class="line"><a id="l00063" name="l00063"></a><span class="lineno">   63</span>      StackAllocator() = <span class="keywordflow">default</span>;</div>
+<div class="line"><a id="l00064" name="l00064"></a><span class="lineno">   64</span> </div>
+<div class="line"><a id="l00065" name="l00065"></a><span class="lineno">   65</span>      ~StackAllocator() {</div>
+<div class="line"><a id="l00066" name="l00066"></a><span class="lineno">   66</span>        <a class="code hl_function" href="classgaia_1_1mem_1_1StackAllocator.html#a6670ddeea53bd4cb1ba4fb0d596f541d">reset</a>();</div>
+<div class="line"><a id="l00067" name="l00067"></a><span class="lineno">   67</span>      }</div>
+<div class="line"><a id="l00068" name="l00068"></a><span class="lineno">   68</span> </div>
+<div class="line"><a id="l00069" name="l00069"></a><span class="lineno">   69</span>      StackAllocator(<span class="keyword">const</span> StackAllocator&amp;) = <span class="keyword">delete</span>;</div>
+<div class="line"><a id="l00070" name="l00070"></a><span class="lineno">   70</span>      StackAllocator(StackAllocator&amp;&amp;) = <span class="keyword">delete</span>;</div>
+<div class="line"><a id="l00071" name="l00071"></a><span class="lineno">   71</span>      StackAllocator&amp; operator=(<span class="keyword">const</span> StackAllocator&amp;) = <span class="keyword">delete</span>;</div>
+<div class="line"><a id="l00072" name="l00072"></a><span class="lineno">   72</span>      StackAllocator&amp; operator=(StackAllocator&amp;&amp;) = <span class="keyword">delete</span>;</div>
+<div class="line"><a id="l00073" name="l00073"></a><span class="lineno">   73</span></div>
+<div class="line"><a id="l00080" name="l00080"></a><span class="lineno">   80</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
+<div class="foldopen" id="foldopen00081" data-start="{" data-end="}">
+<div class="line"><a id="l00081" name="l00081"></a><span class="lineno"><a class="line" href="classgaia_1_1mem_1_1StackAllocator.html#a890d7d357874397045f98d05f4daf9c8">   81</a></span>      GAIA_NODISCARD T* <a class="code hl_function" href="classgaia_1_1mem_1_1StackAllocator.html#a890d7d357874397045f98d05f4daf9c8">alloc</a>(uint32_t <a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a>) {</div>
+<div class="line"><a id="l00082" name="l00082"></a><span class="lineno">   82</span>        <span class="keyword">constexpr</span> <span class="keywordtype">bool</span> trivial = std::is_trivially_destructible_v&lt;T&gt;;</div>
+<div class="line"><a id="l00083" name="l00083"></a><span class="lineno">   83</span>        <span class="keyword">constexpr</span> <span class="keywordtype">bool</span> needsRecord = !trivial || <span class="keyword">alignof</span>(T) &gt; <span class="keyword">alignof</span>(alloc_info);</div>
+<div class="line"><a id="l00084" name="l00084"></a><span class="lineno">   84</span>        <span class="keyword">constexpr</span> <span class="keyword">auto</span> overhead = <span class="keyword">sizeof</span>(alloc_info) + (needsRecord ? <span class="keyword">sizeof</span>(record) : 0U);</div>
+<div class="line"><a id="l00085" name="l00085"></a><span class="lineno">   85</span>        <span class="keyword">constexpr</span> <span class="keyword">auto</span> alignment = <span class="keyword">alignof</span>(T) &gt; <span class="keyword">alignof</span>(alloc_info) ? <span class="keyword">alignof</span>(T) : <span class="keyword">alignof</span>(alloc_info);</div>
+<div class="line"><a id="l00086" name="l00086"></a><span class="lineno">   86</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (<span class="keyword">sizeof</span>(T) &gt; CapacityInBytes)</div>
+<div class="line"><a id="l00087" name="l00087"></a><span class="lineno">   87</span>          <span class="keywordflow">return</span> <span class="keyword">nullptr</span>;</div>
+<div class="line"><a id="l00088" name="l00088"></a><span class="lineno">   88</span> </div>
+<div class="line"><a id="l00089" name="l00089"></a><span class="lineno">   89</span>        <span class="keyword">const</span> <span class="keyword">auto</span> addrBuff = (uintptr_t)((uint8_t*)m_buffer);</div>
+<div class="line"><a id="l00090" name="l00090"></a><span class="lineno">   90</span>        uint64_t start = m_pos + overhead;</div>
+<div class="line"><a id="l00091" name="l00091"></a><span class="lineno">   91</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (alignment &gt; <span class="keyword">alignof</span>(alloc_info))</div>
+<div class="line"><a id="l00092" name="l00092"></a><span class="lineno">   92</span>          start += <a class="code hl_function" href="namespacegaia_1_1mem.html#a7b4e1b5a5fdc074a95b985450739e36e">padding&lt;alignment&gt;</a>((uintptr_t)(addrBuff + start));</div>
+<div class="line"><a id="l00093" name="l00093"></a><span class="lineno">   93</span>        <span class="keyword">const</span> uint64_t end = start + (uint64_t)<span class="keyword">sizeof</span>(T) * <a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a>;</div>
+<div class="line"><a id="l00094" name="l00094"></a><span class="lineno">   94</span>        <span class="keywordflow">if</span> GAIA_UNLIKELY (<a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a> == 0 || end &gt; CapacityInBytes)</div>
+<div class="line"><a id="l00095" name="l00095"></a><span class="lineno">   95</span>          <span class="keywordflow">return</span> <span class="keyword">nullptr</span>;</div>
+<div class="line"><a id="l00096" name="l00096"></a><span class="lineno">   96</span>        <span class="keyword">const</span> <span class="keyword">auto</span> aligned = addrBuff + (uintptr_t)start;</div>
+<div class="line"><a id="l00097" name="l00097"></a><span class="lineno">   97</span>        <span class="keyword">auto</span>* pData = (T*)aligned;</div>
+<div class="line"><a id="l00098" name="l00098"></a><span class="lineno">   98</span>        <span class="keyword">auto</span>* info = ::new ((<span class="keywordtype">void</span>*)(aligned - <span class="keyword">sizeof</span>(alloc_info))) alloc_info;</div>
+<div class="line"><a id="l00099" name="l00099"></a><span class="lineno">   99</span>        info-&gt;cnt = <a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a>;</div>
+<div class="line"><a id="l00100" name="l00100"></a><span class="lineno">  100</span><span class="preprocessor">#if GAIA_ASSERT_ENABLED</span></div>
+<div class="line"><a id="l00101" name="l00101"></a><span class="lineno">  101</span>        info-&gt;prevTop = m_top;</div>
+<div class="line"><a id="l00102" name="l00102"></a><span class="lineno">  102</span>        m_top = (uint32_t)start;</div>
+<div class="line"><a id="l00103" name="l00103"></a><span class="lineno">  103</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00104" name="l00104"></a><span class="lineno">  104</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (needsRecord) {</div>
+<div class="line"><a id="l00105" name="l00105"></a><span class="lineno">  105</span>          [[maybe_unused]] <span class="keyword">auto</span>* rec = ::new ((<span class="keywordtype">void</span>*)(aligned - overhead)) record{<span class="keyword">nullptr</span>, m_lastRecord, (uint32_t)m_pos};</div>
+<div class="line"><a id="l00106" name="l00106"></a><span class="lineno">  106</span>          <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (!trivial)</div>
+<div class="line"><a id="l00107" name="l00107"></a><span class="lineno">  107</span>            rec-&gt;destroy = [](<span class="keywordtype">void</span>* ptr, uint32_t n) { <a class="code hl_function" href="namespacegaia_1_1core.html#ad9c74703bee60369368d3132e617280c">core::call_dtor_n</a>((T*)ptr, n); };</div>
+<div class="line"><a id="l00108" name="l00108"></a><span class="lineno">  108</span>          m_lastRecord = (uint32_t)start;</div>
+<div class="line"><a id="l00109" name="l00109"></a><span class="lineno">  109</span>        }</div>
+<div class="line"><a id="l00110" name="l00110"></a><span class="lineno">  110</span> </div>
+<div class="line"><a id="l00111" name="l00111"></a><span class="lineno">  111</span>        <a class="code hl_function" href="namespacegaia_1_1core.html#afa62b150418f1c4b5a39fb0f3ca0caad">core::call_ctor_raw_n</a>(pData, <a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a>);</div>
+<div class="line"><a id="l00112" name="l00112"></a><span class="lineno">  112</span>        <span class="keyword">constexpr</span> <span class="keyword">auto</span> mask = (uint64_t)<span class="keyword">alignof</span>(alloc_info) - 1;</div>
+<div class="line"><a id="l00113" name="l00113"></a><span class="lineno">  113</span>        m_pos = (end + mask) &amp; ~mask;</div>
+<div class="line"><a id="l00114" name="l00114"></a><span class="lineno">  114</span>        <span class="keywordflow">return</span> pData;</div>
+<div class="line"><a id="l00115" name="l00115"></a><span class="lineno">  115</span>      }</div>
 </div>
-<div class="line"><a id="l00103" name="l00103"></a><span class="lineno">  103</span></div>
-<div class="foldopen" id="foldopen00107" data-start="{" data-end="}">
-<div class="line"><a id="l00107" name="l00107"></a><span class="lineno"><a class="line" href="classgaia_1_1mem_1_1StackAllocator.html#aa4352d0f3e00f7dca68800cd0bdc6bb2">  107</a></span>      <span class="keywordtype">void</span> <a class="code hl_function" href="classgaia_1_1mem_1_1StackAllocator.html#aa4352d0f3e00f7dca68800cd0bdc6bb2">free</a>([[maybe_unused]] <span class="keywordtype">void</span>* pData, [[maybe_unused]] uint32_t <a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a>) {</div>
-<div class="line"><a id="l00108" name="l00108"></a><span class="lineno">  108</span>        GAIA_ASSERT(pData != <span class="keyword">nullptr</span>);</div>
-<div class="line"><a id="l00109" name="l00109"></a><span class="lineno">  109</span>        GAIA_ASSERT(<a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a> &gt; 0);</div>
-<div class="line"><a id="l00110" name="l00110"></a><span class="lineno">  110</span>        GAIA_ASSERT(m_allocs &gt; 0);</div>
-<div class="line"><a id="l00111" name="l00111"></a><span class="lineno">  111</span> </div>
-<div class="line"><a id="l00112" name="l00112"></a><span class="lineno">  112</span>        <span class="keyword">const</span> <span class="keyword">auto</span> addrBuff = (uintptr_t)((uint8_t*)m_buffer);</div>
-<div class="line"><a id="l00113" name="l00113"></a><span class="lineno">  113</span> </div>
-<div class="line"><a id="l00114" name="l00114"></a><span class="lineno">  114</span>        <span class="comment">// Destroy the last allocated object</span></div>
-<div class="line"><a id="l00115" name="l00115"></a><span class="lineno">  115</span>        <span class="keyword">const</span> <span class="keyword">auto</span> addrAllocInfo = addrBuff + m_posPrev;</div>
-<div class="line"><a id="l00116" name="l00116"></a><span class="lineno">  116</span>        <span class="keyword">auto</span>* pInfo = (alloc_info*)addrAllocInfo;</div>
-<div class="line"><a id="l00117" name="l00117"></a><span class="lineno">  117</span>        <span class="keyword">const</span> <span class="keyword">auto</span> addrAllocData = addrAllocInfo + pInfo-&gt;off;</div>
-<div class="line"><a id="l00118" name="l00118"></a><span class="lineno">  118</span>        <span class="keywordtype">void</span>* pInfoData = (<span class="keywordtype">void</span>*)addrAllocData;</div>
-<div class="line"><a id="l00119" name="l00119"></a><span class="lineno">  119</span>        GAIA_ASSERT(pData == pInfoData);</div>
-<div class="line"><a id="l00120" name="l00120"></a><span class="lineno">  120</span>        GAIA_ASSERT(pInfo-&gt;cnt == <a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a>);</div>
-<div class="line"><a id="l00121" name="l00121"></a><span class="lineno">  121</span>        pInfo-&gt;dtor(pInfoData, pInfo-&gt;cnt);</div>
-<div class="line"><a id="l00122" name="l00122"></a><span class="lineno">  122</span> </div>
-<div class="line"><a id="l00123" name="l00123"></a><span class="lineno">  123</span>        m_pos = m_posPrev;</div>
-<div class="line"><a id="l00124" name="l00124"></a><span class="lineno">  124</span>        m_posPrev = pInfo-&gt;prev;</div>
-<div class="line"><a id="l00125" name="l00125"></a><span class="lineno">  125</span>        --m_allocs;</div>
-<div class="line"><a id="l00126" name="l00126"></a><span class="lineno">  126</span>      }</div>
+<div class="line"><a id="l00116" name="l00116"></a><span class="lineno">  116</span></div>
+<div class="foldopen" id="foldopen00120" data-start="{" data-end="}">
+<div class="line"><a id="l00120" name="l00120"></a><span class="lineno"><a class="line" href="classgaia_1_1mem_1_1StackAllocator.html#aa4352d0f3e00f7dca68800cd0bdc6bb2">  120</a></span>      <span class="keywordtype">void</span> <a class="code hl_function" href="classgaia_1_1mem_1_1StackAllocator.html#aa4352d0f3e00f7dca68800cd0bdc6bb2">free</a>([[maybe_unused]] <span class="keywordtype">void</span>* pData, [[maybe_unused]] uint32_t <a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a>) {</div>
+<div class="line"><a id="l00121" name="l00121"></a><span class="lineno">  121</span>        <span class="keyword">auto</span>* ptr = (uint8_t*)pData;</div>
+<div class="line"><a id="l00122" name="l00122"></a><span class="lineno">  122</span>        <span class="keyword">auto</span>* base = (uint8_t*)m_buffer;</div>
+<div class="line"><a id="l00123" name="l00123"></a><span class="lineno">  123</span>        GAIA_ASSERT(ptr != <span class="keyword">nullptr</span> &amp;&amp; m_pos != 0 &amp;&amp; ptr == base + m_top);</div>
+<div class="line"><a id="l00124" name="l00124"></a><span class="lineno">  124</span>        <span class="keyword">const</span> <span class="keyword">auto</span>* info = (<span class="keyword">const</span> alloc_info*)(<span class="keyword">const</span> <span class="keywordtype">void</span>*)(ptr - <span class="keyword">sizeof</span>(alloc_info));</div>
+<div class="line"><a id="l00125" name="l00125"></a><span class="lineno">  125</span>        GAIA_ASSERT(<a class="code hl_namespace" href="namespacegaia_1_1cnt.html">cnt</a> == info-&gt;cnt);</div>
+<div class="line"><a id="l00126" name="l00126"></a><span class="lineno">  126</span>        <span class="keywordflow">if</span> (ptr == base + m_lastRecord)</div>
+<div class="line"><a id="l00127" name="l00127"></a><span class="lineno">  127</span>          m_pos = release_record(ptr, info);</div>
+<div class="line"><a id="l00128" name="l00128"></a><span class="lineno">  128</span>        <span class="keywordflow">else</span></div>
+<div class="line"><a id="l00129" name="l00129"></a><span class="lineno">  129</span>          m_pos = (uintptr_t)ptr - (uintptr_t)base - <span class="keyword">sizeof</span>(alloc_info);</div>
+<div class="line"><a id="l00130" name="l00130"></a><span class="lineno">  130</span><span class="preprocessor">#if GAIA_ASSERT_ENABLED</span></div>
+<div class="line"><a id="l00131" name="l00131"></a><span class="lineno">  131</span>        m_top = info-&gt;prevTop;</div>
+<div class="line"><a id="l00132" name="l00132"></a><span class="lineno">  132</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00133" name="l00133"></a><span class="lineno">  133</span>      }</div>
 </div>
-<div class="line"><a id="l00127" name="l00127"></a><span class="lineno">  127</span></div>
-<div class="foldopen" id="foldopen00129" data-start="{" data-end="}">
-<div class="line"><a id="l00129" name="l00129"></a><span class="lineno"><a class="line" href="classgaia_1_1mem_1_1StackAllocator.html#a6670ddeea53bd4cb1ba4fb0d596f541d">  129</a></span>      <span class="keywordtype">void</span> <a class="code hl_function" href="classgaia_1_1mem_1_1StackAllocator.html#a6670ddeea53bd4cb1ba4fb0d596f541d">reset</a>() {</div>
-<div class="line"><a id="l00130" name="l00130"></a><span class="lineno">  130</span>        <span class="keyword">const</span> <span class="keyword">auto</span> addrBuff = (uintptr_t)((uint8_t*)m_buffer);</div>
-<div class="line"><a id="l00131" name="l00131"></a><span class="lineno">  131</span> </div>
-<div class="line"><a id="l00132" name="l00132"></a><span class="lineno">  132</span>        <span class="comment">// Destroy allocated objects back-to-front</span></div>
-<div class="line"><a id="l00133" name="l00133"></a><span class="lineno">  133</span>        <span class="keyword">auto</span> pos = m_posPrev;</div>
-<div class="line"><a id="l00134" name="l00134"></a><span class="lineno">  134</span>        <span class="keywordflow">while</span> (m_allocs &gt; 0) {</div>
-<div class="line"><a id="l00135" name="l00135"></a><span class="lineno">  135</span>          <span class="keyword">const</span> <span class="keyword">auto</span> addrAllocInfo = addrBuff + pos;</div>
-<div class="line"><a id="l00136" name="l00136"></a><span class="lineno">  136</span>          <span class="keyword">auto</span>* pInfo = (alloc_info*)addrAllocInfo;</div>
-<div class="line"><a id="l00137" name="l00137"></a><span class="lineno">  137</span>          <span class="keyword">const</span> <span class="keyword">auto</span> addrAllocData = addrAllocInfo + pInfo-&gt;off;</div>
-<div class="line"><a id="l00138" name="l00138"></a><span class="lineno">  138</span>          pInfo-&gt;dtor((<span class="keywordtype">void</span>*)addrAllocData, pInfo-&gt;cnt);</div>
-<div class="line"><a id="l00139" name="l00139"></a><span class="lineno">  139</span>          pos = pInfo-&gt;prev;</div>
-<div class="line"><a id="l00140" name="l00140"></a><span class="lineno">  140</span> </div>
-<div class="line"><a id="l00141" name="l00141"></a><span class="lineno">  141</span>          --m_allocs;</div>
-<div class="line"><a id="l00142" name="l00142"></a><span class="lineno">  142</span>        }</div>
-<div class="line"><a id="l00143" name="l00143"></a><span class="lineno">  143</span> </div>
-<div class="line"><a id="l00144" name="l00144"></a><span class="lineno">  144</span>        GAIA_ASSERT(m_allocs == 0);</div>
-<div class="line"><a id="l00145" name="l00145"></a><span class="lineno">  145</span> </div>
-<div class="line"><a id="l00146" name="l00146"></a><span class="lineno">  146</span>        m_pos = 0;</div>
-<div class="line"><a id="l00147" name="l00147"></a><span class="lineno">  147</span>        m_posPrev = 0;</div>
-<div class="line"><a id="l00148" name="l00148"></a><span class="lineno">  148</span>        m_allocs = 0;</div>
-<div class="line"><a id="l00149" name="l00149"></a><span class="lineno">  149</span>      }</div>
+<div class="line"><a id="l00134" name="l00134"></a><span class="lineno">  134</span></div>
+<div class="foldopen" id="foldopen00136" data-start="{" data-end="}">
+<div class="line"><a id="l00136" name="l00136"></a><span class="lineno"><a class="line" href="classgaia_1_1mem_1_1StackAllocator.html#a6670ddeea53bd4cb1ba4fb0d596f541d">  136</a></span>      <span class="keywordtype">void</span> <a class="code hl_function" href="classgaia_1_1mem_1_1StackAllocator.html#a6670ddeea53bd4cb1ba4fb0d596f541d">reset</a>() {</div>
+<div class="line"><a id="l00137" name="l00137"></a><span class="lineno">  137</span>        <span class="keywordflow">while</span> (m_lastRecord != 0) {</div>
+<div class="line"><a id="l00138" name="l00138"></a><span class="lineno">  138</span>          <span class="keyword">auto</span>* ptr = (uint8_t*)m_buffer + m_lastRecord;</div>
+<div class="line"><a id="l00139" name="l00139"></a><span class="lineno">  139</span>          release_record(ptr, (<span class="keyword">const</span> alloc_info*)(<span class="keyword">const</span> <span class="keywordtype">void</span>*)(ptr - <span class="keyword">sizeof</span>(alloc_info)));</div>
+<div class="line"><a id="l00140" name="l00140"></a><span class="lineno">  140</span>        }</div>
+<div class="line"><a id="l00141" name="l00141"></a><span class="lineno">  141</span>        m_pos = 0;</div>
+<div class="line"><a id="l00142" name="l00142"></a><span class="lineno">  142</span><span class="preprocessor">#if GAIA_ASSERT_ENABLED</span></div>
+<div class="line"><a id="l00143" name="l00143"></a><span class="lineno">  143</span>        m_top = 0;</div>
+<div class="line"><a id="l00144" name="l00144"></a><span class="lineno">  144</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00145" name="l00145"></a><span class="lineno">  145</span>      }</div>
 </div>
-<div class="line"><a id="l00150" name="l00150"></a><span class="lineno">  150</span></div>
-<div class="foldopen" id="foldopen00153" data-start="{" data-end="}">
-<div class="line"><a id="l00153" name="l00153"></a><span class="lineno"><a class="line" href="classgaia_1_1mem_1_1StackAllocator.html#ad1cc1e1cc2a6a220cefce540ce7de6da">  153</a></span>      GAIA_NODISCARD <span class="keyword">constexpr</span> uint32_t <a class="code hl_function" href="classgaia_1_1mem_1_1StackAllocator.html#ad1cc1e1cc2a6a220cefce540ce7de6da">capacity</a>() {</div>
-<div class="line"><a id="l00154" name="l00154"></a><span class="lineno">  154</span>        <span class="keywordflow">return</span> CapacityInBytes;</div>
-<div class="line"><a id="l00155" name="l00155"></a><span class="lineno">  155</span>      }</div>
+<div class="line"><a id="l00146" name="l00146"></a><span class="lineno">  146</span></div>
+<div class="foldopen" id="foldopen00149" data-start="{" data-end="}">
+<div class="line"><a id="l00149" name="l00149"></a><span class="lineno"><a class="line" href="classgaia_1_1mem_1_1StackAllocator.html#ad1cc1e1cc2a6a220cefce540ce7de6da">  149</a></span>      GAIA_NODISCARD <span class="keyword">constexpr</span> uint32_t <a class="code hl_function" href="classgaia_1_1mem_1_1StackAllocator.html#ad1cc1e1cc2a6a220cefce540ce7de6da">capacity</a>() {</div>
+<div class="line"><a id="l00150" name="l00150"></a><span class="lineno">  150</span>        <span class="keywordflow">return</span> CapacityInBytes;</div>
+<div class="line"><a id="l00151" name="l00151"></a><span class="lineno">  151</span>      }</div>
 </div>
-<div class="line"><a id="l00156" name="l00156"></a><span class="lineno">  156</span>    };</div>
+<div class="line"><a id="l00152" name="l00152"></a><span class="lineno">  152</span>    };</div>
 </div>
-<div class="line"><a id="l00157" name="l00157"></a><span class="lineno">  157</span> </div>
-<div class="line"><a id="l00158" name="l00158"></a><span class="lineno">  158</span>    GAIA_MSVC_WARNING_POP()</div>
-<div class="line"><a id="l00159" name="l00159"></a><span class="lineno">  159</span>  } <span class="comment">// namespace mem</span></div>
-<div class="line"><a id="l00160" name="l00160"></a><span class="lineno">  160</span>} <span class="comment">// namespace gaia</span></div>
-<div class="ttc" id="aclassgaia_1_1mem_1_1StackAllocator_html_a6670ddeea53bd4cb1ba4fb0d596f541d"><div class="ttname"><a href="classgaia_1_1mem_1_1StackAllocator.html#a6670ddeea53bd4cb1ba4fb0d596f541d">gaia::mem::StackAllocator::reset</a></div><div class="ttdeci">void reset()</div><div class="ttdoc">Frees all allocated objects from the buffer.</div><div class="ttdef"><b>Definition</b> stack_allocator.h:129</div></div>
-<div class="ttc" id="aclassgaia_1_1mem_1_1StackAllocator_html_a890d7d357874397045f98d05f4daf9c8"><div class="ttname"><a href="classgaia_1_1mem_1_1StackAllocator.html#a890d7d357874397045f98d05f4daf9c8">gaia::mem::StackAllocator::alloc</a></div><div class="ttdeci">GAIA_NODISCARD T * alloc(uint32_t cnt)</div><div class="ttdoc">Allocates objects inside the buffer. No default initialization is done so the object is returned in a...</div><div class="ttdef"><b>Definition</b> stack_allocator.h:68</div></div>
-<div class="ttc" id="aclassgaia_1_1mem_1_1StackAllocator_html_aa4352d0f3e00f7dca68800cd0bdc6bb2"><div class="ttname"><a href="classgaia_1_1mem_1_1StackAllocator.html#aa4352d0f3e00f7dca68800cd0bdc6bb2">gaia::mem::StackAllocator::free</a></div><div class="ttdeci">void free(void *pData, uint32_t cnt)</div><div class="ttdoc">Frees the last allocated object from the stack.</div><div class="ttdef"><b>Definition</b> stack_allocator.h:107</div></div>
-<div class="ttc" id="aclassgaia_1_1mem_1_1StackAllocator_html_ad1cc1e1cc2a6a220cefce540ce7de6da"><div class="ttname"><a href="classgaia_1_1mem_1_1StackAllocator.html#ad1cc1e1cc2a6a220cefce540ce7de6da">gaia::mem::StackAllocator::capacity</a></div><div class="ttdeci">GAIA_NODISCARD constexpr uint32_t capacity()</div><div class="ttdoc">Returns the fixed buffer capacity.</div><div class="ttdef"><b>Definition</b> stack_allocator.h:153</div></div>
+<div class="line"><a id="l00153" name="l00153"></a><span class="lineno">  153</span> </div>
+<div class="line"><a id="l00154" name="l00154"></a><span class="lineno">  154</span>    GAIA_MSVC_WARNING_POP()</div>
+<div class="line"><a id="l00155" name="l00155"></a><span class="lineno">  155</span>  } <span class="comment">// namespace mem</span></div>
+<div class="line"><a id="l00156" name="l00156"></a><span class="lineno">  156</span>} <span class="comment">// namespace gaia</span></div>
+<div class="ttc" id="aclassgaia_1_1mem_1_1StackAllocator_html_a6670ddeea53bd4cb1ba4fb0d596f541d"><div class="ttname"><a href="classgaia_1_1mem_1_1StackAllocator.html#a6670ddeea53bd4cb1ba4fb0d596f541d">gaia::mem::StackAllocator::reset</a></div><div class="ttdeci">void reset()</div><div class="ttdoc">Destroys outstanding objects in reverse order and rewinds the allocation cursor.</div><div class="ttdef"><b>Definition</b> stack_allocator.h:136</div></div>
+<div class="ttc" id="aclassgaia_1_1mem_1_1StackAllocator_html_a890d7d357874397045f98d05f4daf9c8"><div class="ttname"><a href="classgaia_1_1mem_1_1StackAllocator.html#a890d7d357874397045f98d05f4daf9c8">gaia::mem::StackAllocator::alloc</a></div><div class="ttdeci">GAIA_NODISCARD T * alloc(uint32_t cnt)</div><div class="ttdoc">Allocates objects inside the buffer. No default initialization is done so the object is returned in a...</div><div class="ttdef"><b>Definition</b> stack_allocator.h:81</div></div>
+<div class="ttc" id="aclassgaia_1_1mem_1_1StackAllocator_html_aa4352d0f3e00f7dca68800cd0bdc6bb2"><div class="ttname"><a href="classgaia_1_1mem_1_1StackAllocator.html#aa4352d0f3e00f7dca68800cd0bdc6bb2">gaia::mem::StackAllocator::free</a></div><div class="ttdeci">void free(void *pData, uint32_t cnt)</div><div class="ttdoc">Frees the last allocated object from the stack.</div><div class="ttdef"><b>Definition</b> stack_allocator.h:120</div></div>
+<div class="ttc" id="aclassgaia_1_1mem_1_1StackAllocator_html_ad1cc1e1cc2a6a220cefce540ce7de6da"><div class="ttname"><a href="classgaia_1_1mem_1_1StackAllocator.html#ad1cc1e1cc2a6a220cefce540ce7de6da">gaia::mem::StackAllocator::capacity</a></div><div class="ttdeci">GAIA_NODISCARD constexpr uint32_t capacity()</div><div class="ttdoc">Returns the fixed buffer capacity.</div><div class="ttdef"><b>Definition</b> stack_allocator.h:149</div></div>
 <div class="ttc" id="anamespacegaia_1_1cnt_html"><div class="ttname"><a href="namespacegaia_1_1cnt.html">gaia::cnt</a></div><div class="ttdef"><b>Definition</b> bitset.h:10</div></div>
-<div class="ttc" id="anamespacegaia_1_1core_html_ad9c74703bee60369368d3132e617280c"><div class="ttname"><a href="namespacegaia_1_1core.html#ad9c74703bee60369368d3132e617280c">gaia::core::call_dtor_n</a></div><div class="ttdeci">void call_dtor_n(T *pData, size_t cnt)</div><div class="ttdoc">Destructs cnt objects of type T at the memory address pData.</div><div class="ttdef"><b>Definition</b> utility.h:201</div></div>
-<div class="ttc" id="anamespacegaia_1_1core_html_afa62b150418f1c4b5a39fb0f3ca0caad"><div class="ttname"><a href="namespacegaia_1_1core.html#afa62b150418f1c4b5a39fb0f3ca0caad">gaia::core::call_ctor_raw_n</a></div><div class="ttdeci">void call_ctor_raw_n(T *pData, size_t cnt)</div><div class="ttdoc">Constructs cnt objects of type T in the uninitialized storage at the memory address pData.</div><div class="ttdef"><b>Definition</b> utility.h:115</div></div>
-<div class="ttc" id="anamespacegaia_1_1mem_html"><div class="ttname"><a href="namespacegaia_1_1mem.html">gaia::mem</a></div><div class="ttdef"><b>Definition</b> data_layout_policy.h:15</div></div>
-<div class="ttc" id="anamespacegaia_1_1mem_html_a7b4e1b5a5fdc074a95b985450739e36e"><div class="ttname"><a href="namespacegaia_1_1mem.html#a7b4e1b5a5fdc074a95b985450739e36e">gaia::mem::padding</a></div><div class="ttdeci">GAIA_NODISCARD constexpr uint32_t padding(T num, V alignment)</div><div class="ttdoc">Returns the padding.</div><div class="ttdef"><b>Definition</b> mem_alloc.h:388</div></div>
-<div class="ttc" id="anamespacegaia_1_1mem_html_adbe63d38497896af9c9c50d4d33f613b"><div class="ttname"><a href="namespacegaia_1_1mem.html#adbe63d38497896af9c9c50d4d33f613b">gaia::mem::align</a></div><div class="ttdeci">GAIA_NODISCARD constexpr T align(T num, V alignment)</div><div class="ttdoc">Align a number to the requested byte alignment.</div><div class="ttdef"><b>Definition</b> mem_alloc.h:369</div></div>
+<div class="ttc" id="anamespacegaia_1_1core_html_ad9c74703bee60369368d3132e617280c"><div class="ttname"><a href="namespacegaia_1_1core.html#ad9c74703bee60369368d3132e617280c">gaia::core::call_dtor_n</a></div><div class="ttdeci">void call_dtor_n(T *pData, size_t cnt)</div><div class="ttdoc">Destructs cnt objects of type T at the memory address pData.</div><div class="ttdef"><b>Definition</b> utility.h:209</div></div>
+<div class="ttc" id="anamespacegaia_1_1core_html_afa62b150418f1c4b5a39fb0f3ca0caad"><div class="ttname"><a href="namespacegaia_1_1core.html#afa62b150418f1c4b5a39fb0f3ca0caad">gaia::core::call_ctor_raw_n</a></div><div class="ttdeci">void call_ctor_raw_n(T *pData, size_t cnt)</div><div class="ttdoc">Constructs cnt objects of type T in the uninitialized storage at the memory address pData.</div><div class="ttdef"><b>Definition</b> utility.h:123</div></div>
+<div class="ttc" id="anamespacegaia_1_1mem_html"><div class="ttname"><a href="namespacegaia_1_1mem.html">gaia::mem</a></div><div class="ttdef"><b>Definition</b> data_layout_policy.h:16</div></div>
+<div class="ttc" id="anamespacegaia_1_1mem_html_a7b4e1b5a5fdc074a95b985450739e36e"><div class="ttname"><a href="namespacegaia_1_1mem.html#a7b4e1b5a5fdc074a95b985450739e36e">gaia::mem::padding</a></div><div class="ttdeci">GAIA_NODISCARD constexpr uint32_t padding(T num, V alignment)</div><div class="ttdoc">Returns the padding.</div><div class="ttdef"><b>Definition</b> mem_alloc.h:398</div></div>
 <div class="ttc" id="anamespacegaia_html"><div class="ttname"><a href="namespacegaia.html">gaia</a></div><div class="ttdef"><b>Definition</b> bitset.h:9</div></div>
 </div><!-- fragment --></div><!-- contents -->
 </div><!-- doc-content -->

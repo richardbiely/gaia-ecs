@@ -83,7 +83,7 @@ var namespacegaia_1_1mem =
     [ "shift_elements_right_fast", "namespacegaia_1_1mem.html#a1e25c78485e941a1881013142213978f", null ],
     [ "small_block_size", "namespacegaia_1_1mem.html#afa06daf9a98f06d0a9311322aab813a5", null ],
     [ "small_block_size_type", "namespacegaia_1_1mem.html#a92410ab30c69b850768952170178c9ea", null ],
-    [ "swap_elements", "namespacegaia_1_1mem.html#a4688600b6d844e5189cff24fc8b44639", null ],
+    [ "swap_elements", "namespacegaia_1_1mem.html#af0b45cc24cbd96877132b5f86f896e57", null ],
     [ "is_soa_layout_v", "namespacegaia_1_1mem.html#aeb60ee2de7975afee48179133be4f9c0", null ],
     [ "is_strided_aos_v", "namespacegaia_1_1mem.html#a71cd226c1e3b7e5ddfb28409c3205b5f", null ],
     [ "MemoryBlockAlignment", "namespacegaia_1_1mem.html#a1487c0a8c5d9921fd7b452c4aa5c7083", null ],

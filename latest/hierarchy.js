@@ -24,6 +24,7 @@ var hierarchy =
     [ "gaia::ecs::ArchetypeInheritedData", "structgaia_1_1ecs_1_1ArchetypeInheritedData.html", null ],
     [ "gaia::ecs::ArchetypeLookupKey", "classgaia_1_1ecs_1_1ArchetypeLookupKey.html", null ],
     [ "gaia::ecs::vm::ArchetypeLookupView", "structgaia_1_1ecs_1_1vm_1_1ArchetypeLookupView.html", null ],
+    [ "gaia::mem::data_view_policy_soa&lt; TDataLayout, ValueType &gt;::arrow_proxy", "structgaia_1_1mem_1_1data__view__policy__soa_1_1arrow__proxy.html", null ],
     [ "gaia::ser::bin_stream", "classgaia_1_1ser_1_1bin__stream.html", null ],
     [ "gaia::core::bit_view&lt; BlockBits &gt;", "structgaia_1_1core_1_1bit__view.html", null ],
     [ "gaia::cnt::bitset&lt; NBits &gt;", "classgaia_1_1cnt_1_1bitset.html", null ],

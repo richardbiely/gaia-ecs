@@ -206,7 +206,7 @@ Public Attributes</h2></td></tr>
 <a class="el" href="#adb915e3ccebb844d81e24d4fc9860081">internal_storage</a>&#160;</td><td class="memItemRight" valign="bottom"><b>m_items</b></td></tr>
 <tr class="memdesc:adedcbff15f9c6bfa8b3695628376364f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Implicit list items. <br /></td></tr>
 <tr class="memitem:a355e3416bd97d2c07effb126c8535e27" id="r_a355e3416bd97d2c07effb126c8535e27"><td class="memItemLeft" align="right" valign="top"><a id="a355e3416bd97d2c07effb126c8535e27" name="a355e3416bd97d2c07effb126c8535e27"></a>
-<a class="el" href="#a84a242554e0f557cc91257eecc317c0d">size_type</a>&#160;</td><td class="memItemRight" valign="bottom"><b>m_nextFreeIdx</b> = (<a class="el" href="#a84a242554e0f557cc91257eecc317c0d">size_type</a>)-1</td></tr>
+<a class="el" href="#a84a242554e0f557cc91257eecc317c0d">size_type</a>&#160;</td><td class="memItemRight" valign="bottom"><b>m_nextFreeIdx</b> = TItemHandle::IdMask</td></tr>
 <tr class="memdesc:a355e3416bd97d2c07effb126c8535e27"><td class="mdescLeft">&#160;</td><td class="mdescRight">Index of the next item to recycle. <br /></td></tr>
 <tr class="memitem:a878dda94defbf664619087f30ffea03b" id="r_a878dda94defbf664619087f30ffea03b"><td class="memItemLeft" align="right" valign="top"><a id="a878dda94defbf664619087f30ffea03b" name="a878dda94defbf664619087f30ffea03b"></a>
 <a class="el" href="#a84a242554e0f557cc91257eecc317c0d">size_type</a>&#160;</td><td class="memItemRight" valign="bottom"><b>m_freeItems</b> = 0</td></tr>
@@ -624,6 +624,7 @@ template&lt;typename TListItem, typename TItemHandle, typename TInternalStorage 
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Reference to the recycled item slot. </dd></dl>
+<p>The empty head is already the tail sentinel, even for narrower handle IDs.</p>
 
 </div>
 </div>

@@ -1,5 +1,13 @@
 var NAVTREEINDEX33 =
 {
+"structgaia_1_1ser_1_1detail_1_1has__failed__fn_3_01T_00_01std_1_1void__t_3_01decltype_07static__c1414cc00c0967ab028fd669d28a0c73.html":[9,0,0,3,0,17],
+"structgaia_1_1ser_1_1detail_1_1has__failed__fn_3_01T_00_01std_1_1void__t_3_01decltype_07static__c1414cc00c0967ab028fd669d28a0c73.html":[10,0,0,3,0,17],
+"structgaia_1_1ser_1_1detail_1_1has__load__raw__ptr.html":[9,0,0,3,0,2],
+"structgaia_1_1ser_1_1detail_1_1has__load__raw__ptr.html":[10,0,0,3,0,2],
+"structgaia_1_1ser_1_1detail_1_1has__load__raw__ptr_3_01T_00_01std_1_1void__t_3_01decltype_07std_c7f992cfb0294954c1bac9f9d1fc1e64.html":[9,0,0,3,0,3],
+"structgaia_1_1ser_1_1detail_1_1has__load__raw__ptr_3_01T_00_01std_1_1void__t_3_01decltype_07std_c7f992cfb0294954c1bac9f9d1fc1e64.html":[10,0,0,3,0,3],
+"structgaia_1_1ser_1_1detail_1_1has__reset__fn.html":[9,0,0,3,0,6],
+"structgaia_1_1ser_1_1detail_1_1has__reset__fn.html":[10,0,0,3,0,6],
 "structgaia_1_1ser_1_1detail_1_1has__reset__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1dee4d6fcff1588f9093c259ebf893e533d.html":[9,0,0,3,0,7],
 "structgaia_1_1ser_1_1detail_1_1has__reset__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1dee4d6fcff1588f9093c259ebf893e533d.html":[10,0,0,3,0,7],
 "structgaia_1_1ser_1_1detail_1_1has__resize__fn.html":[9,0,0,3,0,14],
@@ -241,13 +249,5 @@ var NAVTREEINDEX33 =
 "system__schedule__scratch_8h_source.html":[11,0,0,0,3,49],
 "threadpool_8h_source.html":[11,0,0,0,6,9],
 "type__info_8h_source.html":[11,0,0,0,5,1],
-"type__traits_8h_source.html":[11,0,0,0,2,9],
-"utility_8h_source.html":[11,0,0,0,2,10],
-"version_8h_source.html":[11,0,0,0,1,4],
-"vm_8h_source.html":[11,0,0,0,3,50],
-"win32_8h_source.html":[11,0,0,0,6,10],
-"world_8h_source.html":[11,0,0,0,3,51],
-"world__json_8h_source.html":[11,0,0,0,3,0,0],
-"world__json__patch_8h_source.html":[11,0,0,0,3,0,1],
-"world__schema__json_8h_source.html":[11,0,0,0,3,0,2]
+"type__traits_8h_source.html":[11,0,0,0,2,9]
 };

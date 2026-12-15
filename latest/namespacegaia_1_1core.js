@@ -47,7 +47,7 @@ var namespacegaia_1_1core =
     [ "raw_t", "namespacegaia_1_1core.html#a5c0216981d43b757f2c443b710bea625", null ],
     [ "rem_cvref_t", "namespacegaia_1_1core.html#a9d7999bead449429da0a3ed46c19dde3", null ],
     [ "rem_rp_t", "namespacegaia_1_1core.html#af619e1811138d117e96c2c58b079deba", null ],
-    [ "span_difference_type", "namespacegaia_1_1core.html#a8c4b730471568a47fd96f6c363f7e2b6", null ],
+    [ "span_difference_type", "namespacegaia_1_1core.html#a3913301bcf54764e2430c5739b948b28", null ],
     [ "span_size_type", "namespacegaia_1_1core.html#a49bde8885f899b3f5dd62a11d01e75d1", null ],
     [ "unique_tuple", "namespacegaia_1_1core.html#a75dc2838ccee4d5fa5b5aa2d0c58443c", null ],
     [ "addressof", "namespacegaia_1_1core.html#a7a0f488815c35c7c9a55a81b7003c5bb", null ],

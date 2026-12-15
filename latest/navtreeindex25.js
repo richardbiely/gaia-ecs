@@ -1,5 +1,7 @@
 var NAVTREEINDEX25 =
 {
+"structgaia_1_1ecs_1_1ComponentSetter.html#a5a35b282a5a2dec6b106ad8f09a4e7b1":[9,0,0,2,36,9],
+"structgaia_1_1ecs_1_1ComponentSetter.html#a5a35b282a5a2dec6b106ad8f09a4e7b1":[10,0,0,2,36,9],
 "structgaia_1_1ecs_1_1ComponentSetter.html#a62e80d821ca22f644dfc0e912c228dfa":[9,0,0,2,36,10],
 "structgaia_1_1ecs_1_1ComponentSetter.html#a62e80d821ca22f644dfc0e912c228dfa":[10,0,0,2,36,10],
 "structgaia_1_1ecs_1_1ComponentSetter.html#a646565eeaa4b8301b0eb231d5262a296":[9,0,0,2,36,1],
@@ -247,7 +249,5 @@ var NAVTREEINDEX25 =
 "structgaia_1_1ecs_1_1Is__.html":[9,0,0,2,66],
 "structgaia_1_1ecs_1_1Is__.html":[10,0,0,2,66],
 "structgaia_1_1ecs_1_1Observer__.html":[9,0,0,2,84],
-"structgaia_1_1ecs_1_1Observer__.html":[10,0,0,2,84],
-"structgaia_1_1ecs_1_1OnDeleteTarget__.html":[9,0,0,2,53],
-"structgaia_1_1ecs_1_1OnDeleteTarget__.html":[10,0,0,2,53]
+"structgaia_1_1ecs_1_1Observer__.html":[10,0,0,2,84]
 };

@@ -160,7 +160,7 @@ $(function(){initNavTree('bit__utils_8h_source.html','',''); });
 <div class="line"><a id="l00058" name="l00058"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#a3056f14f7605521d16eae443392f4b78">   58</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">bool</span> <a class="code hl_function" href="namespacegaia_1_1core.html#a3056f14f7605521d16eae443392f4b78">is_pow2</a>(T number) {</div>
 <div class="line"><a id="l00059" name="l00059"></a><span class="lineno">   59</span>      <span class="keyword">static_assert</span>(std::is_integral&lt;T&gt;::value, <span class="stringliteral">&quot;is_pow2 must be used with integer types&quot;</span>);</div>
 <div class="line"><a id="l00060" name="l00060"></a><span class="lineno">   60</span> </div>
-<div class="line"><a id="l00061" name="l00061"></a><span class="lineno">   61</span>      <span class="keywordflow">return</span> (number &amp; (number - 1)) == 0;</div>
+<div class="line"><a id="l00061" name="l00061"></a><span class="lineno">   61</span>      <span class="keywordflow">return</span> number &gt; 0 &amp;&amp; (number &amp; (number - 1)) == 0;</div>
 <div class="line"><a id="l00062" name="l00062"></a><span class="lineno">   62</span>    }</div>
 </div>
 <div class="line"><a id="l00063" name="l00063"></a><span class="lineno">   63</span></div>
@@ -269,7 +269,7 @@ $(function(){initNavTree('bit__utils_8h_source.html','',''); });
 </div>
 <div class="line"><a id="l00176" name="l00176"></a><span class="lineno">  176</span>  } <span class="comment">// namespace core</span></div>
 <div class="line"><a id="l00177" name="l00177"></a><span class="lineno">  177</span>} <span class="comment">// namespace gaia</span></div>
-<div class="ttc" id="anamespacegaia_1_1core_html"><div class="ttname"><a href="namespacegaia_1_1core.html">gaia::core</a></div><div class="ttdef"><b>Definition</b> sarray_ext_impl.h:592</div></div>
+<div class="ttc" id="anamespacegaia_1_1core_html"><div class="ttname"><a href="namespacegaia_1_1core.html">gaia::core</a></div><div class="ttdef"><b>Definition</b> sarray_ext_impl.h:571</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_a3056f14f7605521d16eae443392f4b78"><div class="ttname"><a href="namespacegaia_1_1core.html#a3056f14f7605521d16eae443392f4b78">gaia::core::is_pow2</a></div><div class="ttdeci">constexpr bool is_pow2(T number)</div><div class="ttdoc">Checks whether number is a power of two.</div><div class="ttdef"><b>Definition</b> bit_utils.h:58</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_a361454e729e0d72f5f13109b4097ffad"><div class="ttname"><a href="namespacegaia_1_1core.html#a361454e729e0d72f5f13109b4097ffad">gaia::core::count_bits</a></div><div class="ttdeci">constexpr uint32_t count_bits(T number)</div><div class="ttdoc">Counts how many bits are required to represent number.</div><div class="ttdef"><b>Definition</b> bit_utils.h:44</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_a74b8cb61d41516f73b816ff81b808ca4"><div class="ttname"><a href="namespacegaia_1_1core.html#a74b8cb61d41516f73b816ff81b808ca4">gaia::core::swap_bits</a></div><div class="ttdeci">void swap_bits(T &amp;mask, uint32_t left, uint32_t right) noexcept</div><div class="ttdoc">Swaps two individual bits in an integer-like mask.</div><div class="ttdef"><b>Definition</b> bit_utils.h:152</div></div>

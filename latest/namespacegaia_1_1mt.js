@@ -32,8 +32,7 @@ var namespacegaia_1_1mt =
       [ "High", "namespacegaia_1_1mt.html#a44ed23dc65ea0479fc73df64b8d6035aa655d20c1ca69519ca647684edbb2db35", null ],
       [ "Low", "namespacegaia_1_1mt.html#a44ed23dc65ea0479fc73df64b8d6035aa28d0edd045e05cf5af64e35ae0c4c6ef", null ]
     ] ],
-    [ "store", "namespacegaia_1_1mt.html#a596322ac4452531cdb362179d64821c0", null ],
-    [ "try_pop", "namespacegaia_1_1mt.html#af6b809507b0eb655cd6376144d7750a7", null ],
+    [ "load", "namespacegaia_1_1mt.html#a2f0d1f5499f6c75eb686394389575a95", null ],
     [ "BadWorkerIdx", "namespacegaia_1_1mt.html#a3c470bd33c6950100f40e02ceca1bfbf", null ],
     [ "JobNull", "namespacegaia_1_1mt.html#a2d0249c3dc3c0c4498ba9ba6860cb1e1", null ],
     [ "JobPriorityCnt", "namespacegaia_1_1mt.html#ab9a8c31288cbdfeff280560e77712409", null ]

@@ -1,5 +1,7 @@
 var NAVTREEINDEX28 =
 {
+"structgaia_1_1ecs_1_1QueryTermOptions.html":[9,0,0,2,95],
+"structgaia_1_1ecs_1_1QueryTermOptions.html":[10,0,0,2,95],
 "structgaia_1_1ecs_1_1QueryTermOptions.html#a02057c27a90752ebbaeee2424c3c7473":[9,0,0,2,95,13],
 "structgaia_1_1ecs_1_1QueryTermOptions.html#a02057c27a90752ebbaeee2424c3c7473":[10,0,0,2,95,13],
 "structgaia_1_1ecs_1_1QueryTermOptions.html#a149601819cd87f3e81fa6cb4d8860a5c":[9,0,0,2,95,20],
@@ -247,7 +249,5 @@ var NAVTREEINDEX28 =
 "structgaia_1_1ecs_1_1SchedToken.html#a787e1e48bf2825f3f4ed374d405fff18":[9,0,0,2,108,0],
 "structgaia_1_1ecs_1_1SchedToken.html#a787e1e48bf2825f3f4ed374d405fff18":[10,0,0,2,108,0],
 "structgaia_1_1ecs_1_1SingleArchetypeLookupItem.html":[9,0,0,2,91],
-"structgaia_1_1ecs_1_1SingleArchetypeLookupItem.html":[10,0,0,2,91],
-"structgaia_1_1ecs_1_1SingleArchetypeLookupItem.html#a399da5d0890e8c59341dbff25da926b6":[9,0,0,2,91,2],
-"structgaia_1_1ecs_1_1SingleArchetypeLookupItem.html#a399da5d0890e8c59341dbff25da926b6":[10,0,0,2,91,2]
+"structgaia_1_1ecs_1_1SingleArchetypeLookupItem.html":[10,0,0,2,91]
 };

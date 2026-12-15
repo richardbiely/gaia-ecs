@@ -42,7 +42,7 @@ var classgaia_1_1cnt_1_1darr__soa =
     [ "front", "classgaia_1_1cnt_1_1darr__soa.html#aad244fbc56c6a5c6b82d802f03abb314", null ],
     [ "insert", "classgaia_1_1cnt_1_1darr__soa.html#af71258875179e9d65af4a7b6dc5021f2", null ],
     [ "insert", "classgaia_1_1cnt_1_1darr__soa.html#a191ebe2ea020b241f85d25b0fc876457", null ],
-    [ "max_size", "classgaia_1_1cnt_1_1darr__soa.html#adf36c2f84995049c43c16dda3a546076", null ],
+    [ "max_size", "classgaia_1_1cnt_1_1darr__soa.html#ac0c9da1b28279a483d6174c0a3e305fd", null ],
     [ "operator!=", "classgaia_1_1cnt_1_1darr__soa.html#aad091e9fa412f757283ffdac2d7320ea", null ],
     [ "operator=", "classgaia_1_1cnt_1_1darr__soa.html#ad740059eaed093286315031b34d8fa15", null ],
     [ "operator=", "classgaia_1_1cnt_1_1darr__soa.html#a88a6f78ef9104536f4f2e4b4e2a33a5f", null ],

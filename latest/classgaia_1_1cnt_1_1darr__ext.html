@@ -228,8 +228,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>shrink_to_fit</b> ()<
 <tr class="memdesc:af99589ac6b1e4e6ff20f89f6f8b2e3d2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks whether the container has no elements.  <br /></td></tr>
 <tr class="memitem:afac4d6497561d97fc9e564617ba3527e" id="r_afac4d6497561d97fc9e564617ba3527e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="#aa611f039d262b19f284cad7e375a5266">size_type</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#afac4d6497561d97fc9e564617ba3527e">capacity</a> () const noexcept</td></tr>
 <tr class="memdesc:afac4d6497561d97fc9e564617ba3527e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the number of elements that fit without reallocation.  <br /></td></tr>
-<tr class="memitem:a18b90e0cc4b4e23c4abb3587c04187cc" id="r_a18b90e0cc4b4e23c4abb3587c04187cc"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="#aa611f039d262b19f284cad7e375a5266">size_type</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a18b90e0cc4b4e23c4abb3587c04187cc">max_size</a> () const noexcept</td></tr>
-<tr class="memdesc:a18b90e0cc4b4e23c4abb3587c04187cc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the maximum number of elements supported by this container.  <br /></td></tr>
+<tr class="memitem:abe9238f2f8bc2ab82a5775caee091fcb" id="r_abe9238f2f8bc2ab82a5775caee091fcb"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr <a class="el" href="#aa611f039d262b19f284cad7e375a5266">size_type</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abe9238f2f8bc2ab82a5775caee091fcb">max_size</a> () const noexcept</td></tr>
+<tr class="memdesc:abe9238f2f8bc2ab82a5775caee091fcb"><td class="mdescLeft">&#160;</td><td class="mdescRight">Maximum element count allowed by the byte layout and signed iterator distance. N (extent) is the inline capacity. This limit includes heap storage.  <br /></td></tr>
 <tr class="memitem:a6a6a405a2bfbd6a60ba413e6fc21e00e" id="r_a6a6a405a2bfbd6a60ba413e6fc21e00e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD decltype(auto)&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6a6a405a2bfbd6a60ba413e6fc21e00e">front</a> () noexcept</td></tr>
 <tr class="memdesc:a6a6a405a2bfbd6a60ba413e6fc21e00e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Accesses the first element.  <br /></td></tr>
 <tr class="memitem:a0f5743ed43b85e3965c6f5d28c556658" id="r_a0f5743ed43b85e3965c6f5d28c556658"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD decltype(auto)&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0f5743ed43b85e3965c6f5d28c556658">front</a> () const noexcept</td></tr>
@@ -274,7 +274,7 @@ static constexpr size_t&#160;</td><td class="memItemRight" valign="bottom"><b>va
 <tr class="memdesc:ab012fcb372bf32d29ff388b6c5b48555"><td class="mdescLeft">&#160;</td><td class="mdescRight">Size of one element in bytes. <br /></td></tr>
 <tr class="memitem:ac1f9ba7d40ca72594a15d9f121b58927" id="r_ac1f9ba7d40ca72594a15d9f121b58927"><td class="memItemLeft" align="right" valign="top"><a id="ac1f9ba7d40ca72594a15d9f121b58927" name="ac1f9ba7d40ca72594a15d9f121b58927"></a>
 static constexpr <a class="el" href="#aa611f039d262b19f284cad7e375a5266">size_type</a>&#160;</td><td class="memItemRight" valign="bottom"><b>extent</b> = N</td></tr>
-<tr class="memdesc:ac1f9ba7d40ca72594a15d9f121b58927"><td class="mdescLeft">&#160;</td><td class="mdescRight">Fixed capacity of the container. <br /></td></tr>
+<tr class="memdesc:ac1f9ba7d40ca72594a15d9f121b58927"><td class="mdescLeft">&#160;</td><td class="mdescRight">Inline capacity. Larger arrays use heap storage. <br /></td></tr>
 <tr class="memitem:af3bea39816c7586f53828154557022c4" id="r_af3bea39816c7586f53828154557022c4"><td class="memItemLeft" align="right" valign="top"><a id="af3bea39816c7586f53828154557022c4" name="af3bea39816c7586f53828154557022c4"></a>
 static constexpr uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>allocated_bytes</b> = <a class="el" href="structgaia_1_1mem_1_1data__view__policy__aos.html#a121616d30948c5462399821ee8b34df2">view_policy::get_min_byte_size</a>(0, N)</td></tr>
 <tr class="memdesc:af3bea39816c7586f53828154557022c4"><td class="mdescLeft">&#160;</td><td class="mdescRight">Number of bytes reserved by the inline storage. <br /></td></tr>
@@ -1205,8 +1205,8 @@ template&lt;typename T, darr_ext_detail::size_type N, typename Allocator = mem::
 
 </div>
 </div>
-<a id="a18b90e0cc4b4e23c4abb3587c04187cc" name="a18b90e0cc4b4e23c4abb3587c04187cc"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a18b90e0cc4b4e23c4abb3587c04187cc">&#9670;&#160;</a></span>max_size()</h2>
+<a id="abe9238f2f8bc2ab82a5775caee091fcb" name="abe9238f2f8bc2ab82a5775caee091fcb"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#abe9238f2f8bc2ab82a5775caee091fcb">&#9670;&#160;</a></span>max_size()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1217,7 +1217,7 @@ template&lt;typename T, darr_ext_detail::size_type N, typename Allocator = mem::
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">GAIA_NODISCARD <a class="el" href="#aa611f039d262b19f284cad7e375a5266">size_type</a> <a class="el" href="classgaia_1_1cnt_1_1darr__ext.html">gaia::cnt::darr_ext</a>&lt; T, N, Allocator &gt;::max_size </td>
+          <td class="memname">GAIA_NODISCARD constexpr <a class="el" href="#aa611f039d262b19f284cad7e375a5266">size_type</a> <a class="el" href="classgaia_1_1cnt_1_1darr__ext.html">gaia::cnt::darr_ext</a>&lt; T, N, Allocator &gt;::max_size </td>
           <td>(</td>
           <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
           <td> const</td>
@@ -1225,12 +1225,12 @@ template&lt;typename T, darr_ext_detail::size_type N, typename Allocator = mem::
       </table>
   </td>
   <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel noexcept">noexcept</span></span>  </td>
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel constexpr">constexpr</span><span class="mlabel noexcept">noexcept</span></span>  </td>
   </tr>
 </table>
 </div><div class="memdoc">
 
-<p>Returns the maximum number of elements supported by this container. </p>
+<p>Maximum element count allowed by the byte layout and signed iterator distance. N (extent) is the inline capacity. This limit includes heap storage. </p>
 <dl class="section return"><dt>Returns</dt><dd>Maximum supported element count. </dd></dl>
 
 </div>
