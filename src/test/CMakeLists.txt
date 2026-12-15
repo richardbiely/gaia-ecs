@@ -166,6 +166,13 @@ target_include_directories(${PROJ_NAME_ARENA_LOCK} PRIVATE ${PROJECT_SOURCE_DIR}
 target_compile_definitions(${PROJ_NAME_ARENA_LOCK} PRIVATE GAIA_ALLOC_ARENA_LOCK=1)
 add_test(NAME ${PROJ_NAME_ARENA_LOCK} COMMAND $<TARGET_FILE:${PROJ_NAME_ARENA_LOCK}>)
 
+set(PROJ_NAME_AUTO_FIELDS "gaia_test_auto_fields")
+add_executable(${PROJ_NAME_AUTO_FIELDS} src/test_auto_fields.cpp)
+target_link_libraries(${PROJ_NAME_AUTO_FIELDS} PRIVATE Threads::Threads)
+target_include_directories(${PROJ_NAME_AUTO_FIELDS} PRIVATE ${PROJECT_SOURCE_DIR}/include)
+target_compile_definitions(${PROJ_NAME_AUTO_FIELDS} PRIVATE GAIA_ECS_AUTO_COMPONENT_FIELDS=1)
+add_test(NAME ${PROJ_NAME_AUTO_FIELDS} COMMAND $<TARGET_FILE:${PROJ_NAME_AUTO_FIELDS}>)
+
 add_executable(gaia_test_component_inheritance_assert src/test_component_inheritance_assert.cpp)
 target_link_libraries(gaia_test_component_inheritance_assert PRIVATE Threads::Threads)
 target_include_directories(gaia_test_component_inheritance_assert PRIVATE ${PROJECT_SOURCE_DIR}/include)

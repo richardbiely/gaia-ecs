@@ -840,14 +840,13 @@ namespace gaia {
 						util::str_view(nameTmp, nameTmpLen), std::span<uint8_t, meta::StructToTupleMaxTypes>{soaSizes});
 				if (pRuntimeType != nullptr) {
 					desc.runtimeType = *pRuntimeType;
+					return create(entity, symbols, desc);
 				}
 #if GAIA_ECS_AUTO_COMPONENT_FIELDS
-				else {
-					RuntimeFieldInit fields[meta::StructToTupleMaxTypes]{};
-					desc.runtimeType.fields = fields;
-					desc.runtimeType.fieldCount =
-							detail::ComponentDesc<T>::auto_fields(std::span<RuntimeFieldInit, meta::StructToTupleMaxTypes>{fields});
-				}
+				RuntimeFieldInit fields[meta::StructToTupleMaxTypes]{};
+				desc.runtimeType.fieldCount =
+						detail::ComponentDesc<T>::auto_fields(std::span<RuntimeFieldInit, meta::StructToTupleMaxTypes>{fields});
+				desc.runtimeType.fields = desc.runtimeType.fieldCount > 0 ? fields : nullptr;
 #endif
 				return create(entity, symbols, desc);
 			}

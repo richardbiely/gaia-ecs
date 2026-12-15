@@ -35929,7 +35929,7 @@ namespace gaia {
 				//! \return Primitive type entity, or EntityBad when unsupported.
 				template <typename Field>
 				static Entity auto_field_type() noexcept {
-					using FU = core::raw_t<Field>;
+					using FU = std::remove_cv_t<std::remove_reference_t<Field>>;
 					if constexpr (std::is_same_v<FU, bool>)
 						return Bool;
 					else if constexpr (std::is_same_v<FU, char>)
@@ -35953,7 +35953,9 @@ namespace gaia {
 							return 0;
 						fields[0] = {util::str_view("value", 5), fieldType, 0, 0};
 						return 1;
-					} else if constexpr (!std::is_aggregate_v<Raw>) {
+					} else if constexpr (
+							!std::is_aggregate_v<Raw> || !std::is_default_constructible_v<Raw> ||
+							meta::detail::struct_member_count_v<Raw> <= 0) {
 						return 0;
 					} else {
 						Raw tmp{};
@@ -35963,8 +35965,15 @@ namespace gaia {
 						uint32_t fieldCount = 0;
 						meta::each_member(tmp, [&](auto&... members) {
 							auto add_field = [&](auto& member) {
-								using Field = core::raw_t<decltype(member)>;
-								const auto fieldType = auto_field_type<Field>();
+								using Field = std::remove_cv_t<std::remove_reference_t<decltype(member)>>;
+								Entity fieldType = EntityBad;
+								uint32_t elemCount = 0;
+								if constexpr (std::is_array_v<Field>) {
+									fieldType = auto_field_type<std::remove_extent_t<Field>>();
+									elemCount = (uint32_t)std::extent_v<Field>;
+								} else {
+									fieldType = auto_field_type<Field>();
+								}
 								if (fieldType == EntityBad)
 									return;
 								GAIA_ASSERT(fieldCount < meta::StructToTupleMaxTypes);
@@ -35972,7 +35981,7 @@ namespace gaia {
 								const auto offset = (uint32_t)(pField - pBase);
 								const auto* fieldName = FieldNames[fieldCount];
 								const auto fieldNameLen = (uint32_t)GAIA_STRLEN(fieldName, 4);
-								fields[fieldCount] = {util::str_view(fieldName, fieldNameLen), fieldType, offset, 0};
+								fields[fieldCount] = {util::str_view(fieldName, fieldNameLen), fieldType, offset, elemCount};
 								++fieldCount;
 							};
 							(add_field(members), ...);
@@ -36837,14 +36846,13 @@ namespace gaia {
 						util::str_view(nameTmp, nameTmpLen), std::span<uint8_t, meta::StructToTupleMaxTypes>{soaSizes});
 				if (pRuntimeType != nullptr) {
 					desc.runtimeType = *pRuntimeType;
+					return create(entity, symbols, desc);
 				}
 #if GAIA_ECS_AUTO_COMPONENT_FIELDS
-				else {
-					RuntimeFieldInit fields[meta::StructToTupleMaxTypes]{};
-					desc.runtimeType.fields = fields;
-					desc.runtimeType.fieldCount =
-							detail::ComponentDesc<T>::auto_fields(std::span<RuntimeFieldInit, meta::StructToTupleMaxTypes>{fields});
-				}
+				RuntimeFieldInit fields[meta::StructToTupleMaxTypes]{};
+				desc.runtimeType.fieldCount =
+						detail::ComponentDesc<T>::auto_fields(std::span<RuntimeFieldInit, meta::StructToTupleMaxTypes>{fields});
+				desc.runtimeType.fields = desc.runtimeType.fieldCount > 0 ? fields : nullptr;
 #endif
 				return create(entity, symbols, desc);
 			}
