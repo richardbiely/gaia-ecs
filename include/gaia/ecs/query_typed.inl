@@ -494,7 +494,7 @@ namespace gaia {
 				const bool barrierPasses = !needsBarrierCache || queryInfo.barrier_passes(archetypeIdx);
 				if GAIA_UNLIKELY (!query.can_process_archetype_inter(queryInfo, *pArchetype, it.constraints(), barrierPasses))
 					return;
-				if GAIA_UNLIKELY (from == to)
+				if GAIA_UNLIKELY (from >= to)
 					return;
 
 				GAIA_PROF_SCOPE(query::arr);
@@ -2131,19 +2131,20 @@ namespace gaia {
 																	queryInfo, *cacheView[view.archetypeIdx], constraints, barrierPasses))
 							continue;
 
-						const auto viewFrom = view.startRow;
-						const auto viewTo = (uint16_t)(view.startRow + view.count);
-						uint16_t minStartRow = 0;
-						uint16_t minEndRow = 0;
-						chunk_effective_range(view.pChunk, constraints, needsBarrierCache, barrierPasses, minStartRow, minEndRow);
-						const auto startRow = core::get_max(minStartRow, viewFrom);
-						const auto endRow = core::get_min(minEndRow, viewTo);
-						if (startRow == endRow)
+						SortSliceRangeDesc sliceDesc{};
+						sliceDesc.pChunk = view.pChunk;
+						sliceDesc.startRow = view.startRow;
+						sliceDesc.count = view.count;
+						sliceDesc.constraints = constraints;
+						sliceDesc.needsBarrierCache = needsBarrierCache;
+						sliceDesc.barrierPasses = barrierPasses;
+						const auto sliceRange = sort_slice_effective_range(sliceDesc);
+						if (!sliceRange.valid)
 							continue;
 
 						run_typed_arr_rows<UseFilters>(
 								*this, queryInfo, it, outArray, m_changedWorldVersion, view.archetypeIdx, cacheView[view.archetypeIdx],
-								view.pChunk, startRow, endRow, needsBarrierCache, canUseDirectChunkEval);
+								view.pChunk, sliceRange.from, sliceRange.to, needsBarrierCache, canUseDirectChunkEval);
 					}
 					return;
 				}

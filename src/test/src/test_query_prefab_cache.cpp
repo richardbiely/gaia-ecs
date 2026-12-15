@@ -2445,6 +2445,212 @@ TEST_CASE("Query - sorted query merges disabled and enabled partitions across ch
 	}
 }
 
+TEST_CASE("Query - sorted query slice clamping skips excluded slices without underflow") {
+	TestWorld twld;
+
+	const auto t0 = wld.add();
+	const auto t1 = wld.add();
+
+	auto makeEnt = [&](ecs::Entity tag, float x, bool enabled) {
+		const auto e = wld.add();
+		wld.build(e).add(tag).add<Position>();
+		wld.set<Position>(e) = {x, 0, 0};
+		if (!enabled)
+			wld.enable(e, false);
+		return e;
+	};
+
+	// Archetype 0 has rowFirstEnabledEntity == 2:
+	//   disabled slices [0, 1) (x=1) and [1, 2) (x=10)
+	//   enabled slices  [2, 3) (x=2) and [3, 4) (x=20)
+	// Interleaving with archetype 1 splits slices so EnabledOnly sees [0, 1) strictly before minStartRow (2)
+	// and DisabledOnly sees [3, 4) strictly after minEndRow (2).
+	makeEnt(t0, 1.0f, false);
+	makeEnt(t0, 10.0f, false);
+	makeEnt(t0, 2.0f, true);
+	makeEnt(t0, 20.0f, true);
+
+	makeEnt(t1, 5.0f, false);
+	makeEnt(t1, 15.0f, true);
+
+	auto sortPosX = []([[maybe_unused]] const ecs::World& world, const void* pData0, const void* pData1) {
+		const auto& p0 = *static_cast<const Position*>(pData0);
+		const auto& p1 = *static_cast<const Position*>(pData1);
+		return (p0.x < p1.x) ? -1 : ((p0.x > p1.x) ? 1 : 0);
+	};
+
+	auto q = wld.query().all<Position>().sort_by<Position>(sortPosX);
+
+	// Verify typed each (EnabledOnly)
+	{
+		cnt::darray<float> xs;
+		q.each([&](const Position& p) {
+			xs.push_back(p.x);
+		});
+		CHECK(xs.size() == 3);
+		if (xs.size() == 3) {
+			CHECK(xs[0] == doctest::Approx(2.0f));
+			CHECK(xs[1] == doctest::Approx(15.0f));
+			CHECK(xs[2] == doctest::Approx(20.0f));
+		}
+	}
+
+	// Verify Iter each across EnabledOnly, DisabledOnly, AcceptAll
+	{
+		cnt::darray<float> enabledXs;
+		q.each(
+				[&](ecs::Iter& it) {
+					auto pos = it.view<Position>();
+					GAIA_EACH(it) enabledXs.push_back(pos[i].x);
+				},
+				ecs::Constraints::EnabledOnly);
+		CHECK(enabledXs.size() == 3);
+		if (enabledXs.size() == 3) {
+			CHECK(enabledXs[0] == doctest::Approx(2.0f));
+			CHECK(enabledXs[1] == doctest::Approx(15.0f));
+			CHECK(enabledXs[2] == doctest::Approx(20.0f));
+		}
+
+		cnt::darray<float> disabledXs;
+		q.each(
+				[&](ecs::Iter& it) {
+					auto pos = it.view<Position>();
+					GAIA_EACH(it) disabledXs.push_back(pos[i].x);
+				},
+				ecs::Constraints::DisabledOnly);
+		CHECK(disabledXs.size() == 3);
+		if (disabledXs.size() == 3) {
+			CHECK(disabledXs[0] == doctest::Approx(1.0f));
+			CHECK(disabledXs[1] == doctest::Approx(5.0f));
+			CHECK(disabledXs[2] == doctest::Approx(10.0f));
+		}
+
+		cnt::darray<float> allXs;
+		q.each(
+				[&](ecs::Iter& it) {
+					auto pos = it.view<Position>();
+					GAIA_EACH(it) allXs.push_back(pos[i].x);
+				},
+				ecs::Constraints::AcceptAll);
+		const float expectedAll[] = {1.0f, 2.0f, 5.0f, 10.0f, 15.0f, 20.0f};
+		CHECK(allXs.size() == 6);
+		if (allXs.size() == 6) {
+			GAIA_FOR(6) CHECK(allXs[i] == doctest::Approx(expectedAll[i]));
+		}
+	}
+
+	// Verify parallel typed each and parallel Iter each
+	{
+		std::atomic<uint32_t> seenTyped{0};
+		std::atomic<uint32_t> sumTyped{0};
+		q.each(
+				[&](const Position& p) {
+					seenTyped.fetch_add(1, std::memory_order_relaxed);
+					sumTyped.fetch_add((uint32_t)p.x, std::memory_order_relaxed);
+				},
+				ecs::QueryExecType::Parallel);
+		CHECK(seenTyped.load() == 3);
+		CHECK(sumTyped.load() == 37);
+
+		std::atomic<uint32_t> seenEnabled{0};
+		std::atomic<uint32_t> sumEnabled{0};
+		q.each(
+				[&](ecs::Iter& it) {
+					auto pos = it.view<Position>();
+					GAIA_EACH(it) {
+						seenEnabled.fetch_add(1, std::memory_order_relaxed);
+						sumEnabled.fetch_add((uint32_t)pos[i].x, std::memory_order_relaxed);
+					}
+				},
+				ecs::QueryExecType::Parallel, ecs::Constraints::EnabledOnly);
+		CHECK(seenEnabled.load() == 3);
+		CHECK(sumEnabled.load() == 37);
+
+		std::atomic<uint32_t> seenDisabled{0};
+		std::atomic<uint32_t> sumDisabled{0};
+		q.each(
+				[&](ecs::Iter& it) {
+					auto pos = it.view<Position>();
+					GAIA_EACH(it) {
+						seenDisabled.fetch_add(1, std::memory_order_relaxed);
+						sumDisabled.fetch_add((uint32_t)pos[i].x, std::memory_order_relaxed);
+					}
+				},
+				ecs::QueryExecType::Parallel, ecs::Constraints::DisabledOnly);
+		CHECK(seenDisabled.load() == 3);
+		CHECK(sumDisabled.load() == 16);
+	}
+
+	// Verify arr across EnabledOnly, DisabledOnly, AcceptAll
+	{
+		cnt::darray<Position> enabledArr;
+		q.arr(enabledArr, ecs::Constraints::EnabledOnly);
+		CHECK(enabledArr.size() == 3);
+		if (enabledArr.size() == 3) {
+			CHECK(enabledArr[0].x == doctest::Approx(2.0f));
+			CHECK(enabledArr[1].x == doctest::Approx(15.0f));
+			CHECK(enabledArr[2].x == doctest::Approx(20.0f));
+		}
+
+		cnt::darray<Position> disabledArr;
+		q.arr(disabledArr, ecs::Constraints::DisabledOnly);
+		CHECK(disabledArr.size() == 3);
+		if (disabledArr.size() == 3) {
+			CHECK(disabledArr[0].x == doctest::Approx(1.0f));
+			CHECK(disabledArr[1].x == doctest::Approx(5.0f));
+			CHECK(disabledArr[2].x == doctest::Approx(10.0f));
+		}
+
+		cnt::darray<Position> allArr;
+		q.arr(allArr, ecs::Constraints::AcceptAll);
+		const float expectedAll[] = {1.0f, 2.0f, 5.0f, 10.0f, 15.0f, 20.0f};
+		CHECK(allArr.size() == 6);
+		if (allArr.size() == 6) {
+			GAIA_FOR(6) CHECK(allArr[i].x == doctest::Approx(expectedAll[i]));
+		}
+	}
+
+	// Verify job() collection (Default and Parallel)
+	{
+		cnt::darray<float> jobXs;
+		auto jobDefault = q.job(
+				[&](const Position& p) {
+					jobXs.push_back(p.x);
+				},
+				ecs::QueryExecType::Default);
+		CHECK(jobDefault.valid());
+		if (jobDefault.valid()) {
+			jobDefault.submit();
+			jobDefault.wait();
+		}
+		CHECK(jobXs.size() == 3);
+		if (jobXs.size() == 3) {
+			CHECK(jobXs[0] == doctest::Approx(2.0f));
+			CHECK(jobXs[1] == doctest::Approx(15.0f));
+			CHECK(jobXs[2] == doctest::Approx(20.0f));
+		}
+
+		std::atomic<uint32_t> jobParSeen{0};
+		std::atomic<uint32_t> jobParSum{0};
+		auto jobPar = q.job(
+				[&](ecs::Iter& it) {
+					auto pos = it.view<Position>();
+					GAIA_EACH(it) {
+						jobParSeen.fetch_add(1, std::memory_order_relaxed);
+						jobParSum.fetch_add((uint32_t)pos[i].x, std::memory_order_relaxed);
+					}
+				},
+				ecs::QueryExecType::Parallel);
+		CHECK(jobPar.valid());
+		if (jobPar.valid()) {
+			jobPar.submit();
+			jobPar.wait();
+		}
+		CHECK(jobParSeen.load() == 3);
+		CHECK(jobParSum.load() == 37);
+	}
+}
+
 TEST_CASE("Query - cached grouped query after archetype creation") {
 	TestWorld twld;
 

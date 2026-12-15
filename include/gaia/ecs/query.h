@@ -2332,6 +2332,47 @@ namespace gaia {
 					to = detail::ChunkIterImpl::end_index(pChunk, constraints);
 				}
 
+				//! Inputs used to clamp a sorted chunk slice against active row constraints and hierarchy barriers.
+				struct SortSliceRangeDesc final {
+					//! Chunk owning the sorted slice.
+					Chunk* pChunk = nullptr;
+					//! First row of the sorted slice within \a pChunk.
+					uint16_t startRow = 0;
+					//! Number of rows in the sorted slice.
+					uint16_t count = 0;
+					//! Entity-row subset exposed to the callback.
+					Constraints constraints = Constraints::EnabledOnly;
+					//! True when depth-order hierarchy barriers participate in row selection.
+					bool needsBarrierCache = false;
+					//! Cached barrier result for the archetype owning \a pChunk.
+					bool barrierPasses = true;
+				};
+
+				//! Clamped chunk row range produced by intersecting a sorted slice with active row constraints.
+				struct SortSliceRange final {
+					//! First row to iterate.
+					uint16_t from = 0;
+					//! One-past-the-end row to iterate.
+					uint16_t to = 0;
+					//! True when the clamped range contains at least one row.
+					bool valid = false;
+				};
+
+				//! Clamps a sorted chunk slice to the rows selected by \a desc.
+				//! \param desc Slice bounds, owning chunk, and active row-filtering constraints.
+				//! \return Clamped row range with `valid == true` only when `from < to`.
+				GAIA_NODISCARD static SortSliceRange sort_slice_effective_range(const SortSliceRangeDesc& desc) noexcept {
+					const auto viewFrom = desc.startRow;
+					const auto viewTo = (uint16_t)(desc.startRow + desc.count);
+					uint16_t minStartRow = 0;
+					uint16_t minEndRow = 0;
+					chunk_effective_range(
+							desc.pChunk, desc.constraints, desc.needsBarrierCache, desc.barrierPasses, minStartRow, minEndRow);
+					const auto startRow = core::get_max(minStartRow, viewFrom);
+					const auto endRow = core::get_min(minEndRow, viewTo);
+					return {startRow, endRow, startRow < endRow};
+				}
+
 				//! Checks whether cached depth-order barrier results can prune any matched archetype.
 				//! \param queryInfo Prepared query cache and execution metadata.
 				//! \return True when depth-order hierarchy barriers are active and the cache can prune rows.
@@ -2960,14 +3001,15 @@ namespace gaia {
 							if GAIA_UNLIKELY (!can_process_archetype_inter(queryInfo, *pArchetype, constraints, barrierPasses))
 								continue;
 
-							const auto viewFrom = view.startRow;
-							const auto viewTo = (uint16_t)(view.startRow + view.count);
-							uint16_t minStartRow = 0;
-							uint16_t minEndRow = 0;
-							chunk_effective_range(view.pChunk, constraints, needsBarrierCache, barrierPasses, minStartRow, minEndRow);
-							const auto startRow = core::get_max(minStartRow, viewFrom);
-							const auto endRow = core::get_min(minEndRow, viewTo);
-							if (endRow == startRow)
+							SortSliceRangeDesc sliceDesc{};
+							sliceDesc.pChunk = view.pChunk;
+							sliceDesc.startRow = view.startRow;
+							sliceDesc.count = view.count;
+							sliceDesc.constraints = constraints;
+							sliceDesc.needsBarrierCache = needsBarrierCache;
+							sliceDesc.barrierPasses = barrierPasses;
+							const auto sliceRange = sort_slice_effective_range(sliceDesc);
+							if (!sliceRange.valid)
 								continue;
 
 							if constexpr (HasFilters) {
@@ -2980,8 +3022,8 @@ namespace gaia {
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
 							push_matching_chunk_batch(
 									m_batches, queryInfo, pArchetype, view.pChunk, indicesView.data(), inheritedDataView,
-									((plan.flags & QueryPlanFlag_Grouped) != 0 ? queryInfo.group_id(view.archetypeIdx) : 0), startRow,
-									endRow);
+									((plan.flags & QueryPlanFlag_Grouped) != 0 ? queryInfo.group_id(view.archetypeIdx) : 0),
+									sliceRange.from, sliceRange.to);
 						}
 						return;
 					}
@@ -3048,15 +3090,15 @@ namespace gaia {
 							if GAIA_UNLIKELY (!can_process_archetype_inter(queryInfo, *pArchetype, constraints, barrierPasses))
 								continue;
 
-							const auto viewFrom = view.startRow;
-							const auto viewTo = (uint16_t)(view.startRow + view.count);
-							uint16_t minStartRow = 0;
-							uint16_t minEndRow = 0;
-							chunk_effective_range(view.pChunk, constraints, needsBarrierCache, barrierPasses, minStartRow, minEndRow);
-							const auto startRow = core::get_max(minStartRow, viewFrom);
-							const auto endRow = core::get_min(minEndRow, viewTo);
-							const auto totalRows = endRow - startRow;
-							if (totalRows == 0)
+							SortSliceRangeDesc sliceDesc{};
+							sliceDesc.pChunk = view.pChunk;
+							sliceDesc.startRow = view.startRow;
+							sliceDesc.count = view.count;
+							sliceDesc.constraints = constraints;
+							sliceDesc.needsBarrierCache = needsBarrierCache;
+							sliceDesc.barrierPasses = barrierPasses;
+							const auto sliceRange = sort_slice_effective_range(sliceDesc);
+							if (!sliceRange.valid)
 								continue;
 
 							if constexpr (HasFilters) {
@@ -3069,7 +3111,7 @@ namespace gaia {
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
 
 							chunkBatches.push_back(
-									{pArchetype, view.pChunk, indicesView.data(), inheritedDataView, 0U, startRow, endRow});
+									{pArchetype, view.pChunk, indicesView.data(), inheritedDataView, 0U, sliceRange.from, sliceRange.to});
 
 							if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
 								run_query_func<Func, TMode>(m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()});
@@ -3157,15 +3199,15 @@ namespace gaia {
 							if GAIA_UNLIKELY (!can_process_archetype_inter(queryInfo, *pArchetype, constraints, barrierPasses))
 								continue;
 
-							const auto viewFrom = view.startRow;
-							const auto viewTo = (uint16_t)(view.startRow + view.count);
-							uint16_t minStartRow = 0;
-							uint16_t minEndRow = 0;
-							chunk_effective_range(view.pChunk, constraints, needsBarrierCache, barrierPasses, minStartRow, minEndRow);
-							const auto startRow = core::get_max(minStartRow, viewFrom);
-							const auto endRow = core::get_min(minEndRow, viewTo);
-							const auto totalRows = endRow - startRow;
-							if (totalRows == 0)
+							SortSliceRangeDesc sliceDesc{};
+							sliceDesc.pChunk = view.pChunk;
+							sliceDesc.startRow = view.startRow;
+							sliceDesc.count = view.count;
+							sliceDesc.constraints = constraints;
+							sliceDesc.needsBarrierCache = needsBarrierCache;
+							sliceDesc.barrierPasses = barrierPasses;
+							const auto sliceRange = sort_slice_effective_range(sliceDesc);
+							if (!sliceRange.valid)
 								continue;
 
 							if constexpr (HasFilters) {
@@ -3178,7 +3220,7 @@ namespace gaia {
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
 
 							m_batches.push_back(
-									{pArchetype, view.pChunk, indicesView.data(), inheritedDataView, 0U, startRow, endRow});
+									{pArchetype, view.pChunk, indicesView.data(), inheritedDataView, 0U, sliceRange.from, sliceRange.to});
 						}
 					} else {
 						for (uint32_t i = idxFrom; i < idxTo; ++i) {
@@ -3616,15 +3658,15 @@ namespace gaia {
 							if GAIA_UNLIKELY (!can_process_archetype_inter(queryInfo, *pArchetype, constraints, barrierPasses))
 								continue;
 
-							const auto viewFrom = view.startRow;
-							const auto viewTo = (uint16_t)(view.startRow + view.count);
-							uint16_t minStartRow = 0;
-							uint16_t minEndRow = 0;
-							chunk_effective_range(view.pChunk, constraints, needsBarrierCache, barrierPasses, minStartRow, minEndRow);
-							const auto startRow = core::get_max(minStartRow, viewFrom);
-							const auto endRow = core::get_min(minEndRow, viewTo);
-							const auto totalRows = endRow - startRow;
-							if (totalRows == 0)
+							SortSliceRangeDesc sliceDesc{};
+							sliceDesc.pChunk = view.pChunk;
+							sliceDesc.startRow = view.startRow;
+							sliceDesc.count = view.count;
+							sliceDesc.constraints = constraints;
+							sliceDesc.needsBarrierCache = needsBarrierCache;
+							sliceDesc.barrierPasses = barrierPasses;
+							const auto sliceRange = sort_slice_effective_range(sliceDesc);
+							if (!sliceRange.valid)
 								continue;
 
 							if constexpr (HasFilters) {
@@ -3637,8 +3679,8 @@ namespace gaia {
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
 
 							push_matching_chunk_batch(
-									chunkBatches, queryInfo, pArchetype, view.pChunk, indicesView.data(), inheritedDataView, 0U, startRow,
-									endRow, flush_chunk_batches);
+									chunkBatches, queryInfo, pArchetype, view.pChunk, indicesView.data(), inheritedDataView, 0U,
+									sliceRange.from, sliceRange.to, flush_chunk_batches);
 
 							if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
 								run_query_func_runtime(
@@ -3724,15 +3766,15 @@ namespace gaia {
 							if GAIA_UNLIKELY (!can_process_archetype_inter(queryInfo, *pArchetype, constraints, barrierPasses))
 								continue;
 
-							const auto viewFrom = view.startRow;
-							const auto viewTo = (uint16_t)(view.startRow + view.count);
-							uint16_t minStartRow = 0;
-							uint16_t minEndRow = 0;
-							chunk_effective_range(view.pChunk, constraints, needsBarrierCache, barrierPasses, minStartRow, minEndRow);
-							const auto startRow = core::get_max(minStartRow, viewFrom);
-							const auto endRow = core::get_min(minEndRow, viewTo);
-							const auto totalRows = endRow - startRow;
-							if (totalRows == 0)
+							SortSliceRangeDesc sliceDesc{};
+							sliceDesc.pChunk = view.pChunk;
+							sliceDesc.startRow = view.startRow;
+							sliceDesc.count = view.count;
+							sliceDesc.constraints = constraints;
+							sliceDesc.needsBarrierCache = needsBarrierCache;
+							sliceDesc.barrierPasses = barrierPasses;
+							const auto sliceRange = sort_slice_effective_range(sliceDesc);
+							if (!sliceRange.valid)
 								continue;
 
 							if constexpr (HasFilters) {
@@ -3745,8 +3787,8 @@ namespace gaia {
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
 
 							push_matching_chunk_batch(
-									m_batches, queryInfo, pArchetype, view.pChunk, indicesView.data(), inheritedDataView, 0U, startRow,
-									endRow);
+									m_batches, queryInfo, pArchetype, view.pChunk, indicesView.data(), inheritedDataView, 0U,
+									sliceRange.from, sliceRange.to);
 						}
 					} else {
 						for (uint32_t i = plan.idxFrom; i < plan.idxTo; ++i) {
