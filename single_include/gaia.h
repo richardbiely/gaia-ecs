@@ -5458,8 +5458,8 @@ namespace gaia {
 #if GAIA_ALLOC_ARENA_LOCK
 				inline static std::atomic_int32_t s_lock{0};
 #elif GAIA_ASSERT_ENABLED
-				inline static std::atomic_flag s_entered = ATOMIC_FLAG_INIT;
-				inline static std::atomic<std::thread::id> s_owner{};
+				inline static std::atomic<std::thread::id> s_owner{std::thread::id{}};
+				bool m_acquired = false;
 	#if GAIA_ECS_TEST_HOOKS
 				inline static std::atomic_uint32_t s_testViolations = 0;
 	#endif
@@ -5478,8 +5478,9 @@ namespace gaia {
 					}
 #elif GAIA_ASSERT_ENABLED
 					const auto me = std::this_thread::get_id();
-					if (s_entered.test_and_set(std::memory_order_acquire)) {
-						const auto other = s_owner.load(std::memory_order_relaxed);
+					std::thread::id other{};
+					m_acquired = s_owner.compare_exchange_strong(other, me, std::memory_order_acquire);
+					if (!m_acquired) {
 	#if GAIA_ECS_TEST_HOOKS
 						if (other != me)
 							++s_testViolations;
@@ -5491,8 +5492,6 @@ namespace gaia {
 															 "threads. Define GAIA_ALLOC_ARENA_LOCK=1 to serialize the arenas, or "
 															 "keep one mutating World per process.");
 	#endif
-					} else {
-						s_owner.store(me, std::memory_order_relaxed);
 					}
 #endif
 				}
@@ -5501,7 +5500,8 @@ namespace gaia {
 #if GAIA_ALLOC_ARENA_LOCK
 					s_lock.store(0, std::memory_order_release);
 #elif GAIA_ASSERT_ENABLED
-					s_entered.clear(std::memory_order_release);
+					if (m_acquired)
+						s_owner.store(std::thread::id{}, std::memory_order_release);
 #endif
 				}
 

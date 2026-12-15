@@ -5180,3 +5180,17 @@ TEST_CASE("PagedAllocator bounds profiler names for long types") {
 	arena.free(block);
 	arena.flush();
 }
+
+#if GAIA_ASSERT_ENABLED && GAIA_ECS_TEST_HOOKS && !GAIA_ALLOC_ARENA_LOCK
+TEST_CASE("Nested arena checks retain ownership until the outer scope exits") {
+	using Guard = mem::detail::ArenaLock;
+	const auto before = Guard::test_violations();
+	const Guard outer;
+	{
+		const Guard inner;
+	}
+	std::thread other([]() { const Guard overlap; });
+	other.join();
+	CHECK(Guard::test_violations() == before + 1);
+}
+#endif
