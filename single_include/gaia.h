@@ -28339,8 +28339,7 @@ namespace gaia {
 	#define GAIA_THREAD pthread_t
 	#define GAIA_THREAD_PLATFORM GAIA_THREAD_PTHREAD
 #elif GAIA_PLATFORM_LINUX
-	#include <dirent.h>
-	#include <fcntl.h>
+	#include <cstdio>
 	#include <pthread.h>
 	#include <unistd.h>
 	#define GAIA_THREAD pthread_t
@@ -30364,6 +30363,44 @@ namespace gaia {
 	namespace mt {
 
 		namespace detail {
+			//! Count the CPUs in a sorted sysfs list of single IDs and inclusive ranges.
+			//! Return zero for an absent, malformed or overlapping range.
+			inline uint32_t cpu_list_count(const char* list) {
+				auto readId = [&](uint32_t& id) {
+					id = 0;
+					if (*list < '0' || *list > '9')
+						return false;
+					do {
+						const auto digit = (uint32_t)(*list++ - '0');
+						if (id > (UINT32_MAX - digit) / 10)
+							return false;
+						id = id * 10 + digit;
+					} while (*list >= '0' && *list <= '9');
+					return true;
+				};
+
+				uint32_t count = 0;
+				uint32_t previous = 0;
+				for (;;) {
+					uint32_t first;
+					if (!readId(first) || (count != 0 && first <= previous))
+						return 0;
+					uint32_t last = first;
+					if (*list == '-') {
+						++list;
+						if (!readId(last) || last < first)
+							return 0;
+					}
+					if (last - first >= UINT32_MAX - count)
+						return 0;
+					count += last - first + 1;
+					previous = last;
+					if (*list != ',')
+						return *list == 0 || (*list == '\n' && list[1] == 0) ? count : 0;
+					++list;
+				}
+			}
+
 			//! Worker context for threads allocated by our thread pool
 			inline thread_local ThreadCtx* tl_workerCtx;
 
@@ -31425,8 +31462,9 @@ namespace gaia {
 
 				unsigned long length = 0;
 
-				// First, determine required buffer size
-				if (!getProcessorInfo(win32::RelationProcessorCore, nullptr, &length))
+				//! The size probe reports insufficient buffer and sets the required byte count.
+				(void)getProcessorInfo(win32::RelationProcessorCore, nullptr, &length);
+				if (length == 0)
 					return 0;
 
 				// Allocate enough memory
@@ -31476,36 +31514,14 @@ namespace gaia {
 
 				free(pBuffer);
 #elif GAIA_PLATFORM_LINUX
-				{
-					// Intel has /sys/devices/cpu_core/cpus, /sys/devices/cpu_atom/cpus on some systems
-					DIR* dir = opendir("/sys/devices/cpu_atom/cpus/");
-					if (dir == nullptr)
-						return 0;
-
-					dirent* entry;
-					while ((entry = readdir(dir)) != nullptr) {
-						if (strncmp(entry->d_name, "cpu", 3) == 0 && entry->d_name[3] >= '0' && entry->d_name[3] <= '9')
-							++efficiencyCores;
-					}
-
-					closedir(dir);
-				}
-
-				if (efficiencyCores == 0) {
-					// TODO: Go through all CPUs packages and CPUs and determine the differences between them.
-					//       There are many metrics.
-					//       1) We will assume all CPUs to be of the same architecture.
-					//       2) Same CPU architecture but different cache sizes. Smaller ones are "efficiency" cores.
-					//          This is the AMD way. Still, these are about the same things so maybe we would just treat
-					//          all such cores as performance cores.
-					//       3) Different max frequencies on different cores. This might be indicative enough.
-					//       There is also an optional parameter present on ARM CPUs:
-					//       https://www.kernel.org/doc/Documentation/devicetree/bindings/arm/cpu-capacity.txt
-					//       In this case, we'd treat CPUs with the highest capacity-dmips-mhz as performance cores,
-					//       and consider the rest as efficiency cores.
-
-					// ...
-				}
+				//! Intel hybrid systems expose a CPU list in a regular sysfs attribute.
+				auto* file = std::fopen("/sys/devices/cpu_atom/cpus", "r");
+				if (file == nullptr)
+					return 0;
+				char list[4096];
+				if (std::fgets(list, sizeof(list), file) != nullptr && std::fgetc(file) == EOF && !std::ferror(file))
+					efficiencyCores = detail::cpu_list_count(list);
+				std::fclose(file);
 #endif
 				return efficiencyCores;
 			}

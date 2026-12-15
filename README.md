@@ -4866,7 +4866,7 @@ tp.set_max_workers(hwThreads, 1);
 tp.set_max_workers(0, 0);
 ```
 
-The number of frame worker threads for a given performance level can be adjusted via `ThreadPool::set_workers_high_prio` and `ThreadPool::set_workers_low_prio`. By default, all frame workers created are high-priority ones.
+The number of frame worker threads for a given performance level can be adjusted via `ThreadPool::set_workers_high_prio` and `ThreadPool::set_workers_low_prio`. The default split uses the detected efficiency-core count where available. If detection is unavailable, all frame workers use high priority.
 
 ```cpp
 auto& tp = mt::ThreadPool::get();

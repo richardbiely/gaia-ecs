@@ -5222,3 +5222,13 @@ TEST_CASE("Multithreading - Conflicting sort_by parallel systems and ExecGraph p
 }
 
 #endif
+
+TEST_CASE("Multithreading - Parse hybrid processor CPU lists") {
+	CHECK(mt::detail::cpu_list_count("0-3,5,7-9\n") == 8);
+	CHECK(mt::detail::cpu_list_count("12") == 1);
+	CHECK(mt::detail::cpu_list_count("") == 0);
+	CHECK(mt::detail::cpu_list_count("1-0") == 0);
+	CHECK(mt::detail::cpu_list_count("0-3,3-5") == 0);
+	CHECK(mt::detail::cpu_list_count("3-") == 0);
+	CHECK(mt::detail::cpu_list_count("4294967296") == 0);
+}
