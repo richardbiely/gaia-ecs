@@ -3201,19 +3201,19 @@ TEST_CASE("Containers - ilist") {
 		handles[0] = il.alloc();
 		CHECK(handles[0].id() == 0);
 		CHECK(il[0].value == 100);
-		CHECK(il[0].idx == 1);
+		CHECK(il[0].idx == handles[0].id());
 		CHECK(handles[0].gen() == il[0].data.gen);
 		CHECK(il[0].data.gen == 1);
 		handles[1] = il.alloc();
 		CHECK(handles[1].id() == 1);
 		CHECK(il[1].value == 200);
-		CHECK(il[1].idx == 2);
+		CHECK(il[1].idx == handles[1].id());
 		CHECK(handles[1].gen() == il[1].data.gen);
 		CHECK(il[1].data.gen == 1);
 		handles[2] = il.alloc();
 		CHECK(handles[2].id() == 2);
 		CHECK(il[2].value == 300);
-		CHECK(il[2].idx == ecs::Entity::IdMask);
+		CHECK(il[2].idx == handles[2].id());
 		CHECK(handles[2].gen() == il[2].data.gen);
 		CHECK(il[2].data.gen == 1);
 	}
@@ -3254,21 +3254,21 @@ TEST_CASE("Containers - ilist") {
 		CHECK(handles[0].id() == 2);
 		const auto idx0 = handles[0].id();
 		CHECK(il[idx0].value == 300);
-		CHECK(il[idx0].idx == 1);
+		CHECK(il[idx0].idx == handles[0].id());
 		CHECK(handles[0].gen() == il[idx0].data.gen);
 		CHECK(il[idx0].data.gen == 1);
 		handles[1] = il.alloc();
 		CHECK(handles[1].id() == 1);
 		const auto idx1 = handles[1].id();
 		CHECK(il[idx1].value == 200);
-		CHECK(il[idx1].idx == 0);
+		CHECK(il[idx1].idx == handles[1].id());
 		CHECK(handles[1].gen() == il[idx1].data.gen);
 		CHECK(il[idx1].data.gen == 1);
 		handles[2] = il.alloc();
 		CHECK(handles[2].id() == 0);
 		const auto idx2 = handles[2].id();
 		CHECK(il[idx2].value == 100);
-		CHECK(il[idx2].idx == ecs::Entity::IdMask);
+		CHECK(il[idx2].idx == handles[2].id());
 		CHECK(handles[2].gen() == il[idx2].data.gen);
 		CHECK(il[idx2].data.gen == 1);
 	}
@@ -5419,3 +5419,12 @@ TEST_CASE("Dynamic array annotations track fresh capacity and inline transitions
 	CHECK(__asan_address_is_poisoned((uint8_t*)fresh.data() + 4) != 0);
 }
 #endif
+
+TEST_CASE("ilist restores a recycled slot index without a creation context") {
+	cnt::ilist<ListItem, ListHandle> list;
+	const auto h = list.alloc();
+	(void)list.free(h);
+	const auto next = list.alloc();
+	CHECK(list[next.id()].idx == next.id());
+	CHECK(next.gen() == h.gen() + 1);
+}

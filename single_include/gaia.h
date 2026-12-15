@@ -13844,7 +13844,7 @@ namespace gaia {
 			//! Implicit list items
 			internal_storage m_items;
 			//! Index of the next item to recycle
-			size_type m_nextFreeIdx = (size_type)-1;
+			size_type m_nextFreeIdx = TItemHandle::IdMask;
 			//! Number of items to recycle
 			size_type m_freeItems = 0;
 
@@ -13876,7 +13876,7 @@ namespace gaia {
 			//! Removes all slots and resets the free list.
 			void clear() {
 				m_items.clear();
-				m_nextFreeIdx = (size_type)-1;
+				m_nextFreeIdx = TItemHandle::IdMask;
 				m_freeItems = 0;
 			}
 
@@ -14015,7 +14015,8 @@ namespace gaia {
 				const auto index = m_nextFreeIdx;
 				auto& j = m_items[m_nextFreeIdx];
 				m_nextFreeIdx = ilist_item_traits<TListItem>::idx(j);
-				return {index, ilist_item_traits<TListItem>::gen(m_items[index])};
+				ilist_item_traits<TListItem>::set_idx(j, index);
+				return {index, ilist_item_traits<TListItem>::gen(j)};
 			}
 
 			//! Invalidates \a handle.
@@ -14027,10 +14028,8 @@ namespace gaia {
 				m_items.del_item(item);
 
 				// Update our implicit list
-				if GAIA_UNLIKELY (m_freeItems == 0)
-					ilist_item_traits<TListItem>::set_idx(item, TItemHandle::IdMask);
-				else
-					ilist_item_traits<TListItem>::set_idx(item, m_nextFreeIdx);
+				//! The empty head is already the tail sentinel, even for narrower handle IDs.
+				ilist_item_traits<TListItem>::set_idx(item, m_nextFreeIdx);
 				ilist_item_traits<TListItem>::set_gen(item, ilist_item_traits<TListItem>::gen(item) + 1);
 
 				m_nextFreeIdx = handle.id();
