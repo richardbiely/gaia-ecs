@@ -659,12 +659,10 @@ namespace gaia {
 			//! \param first Iterator to the element to remove
 			//! \param last Iterator to the one beyond the last element to remove
 			iterator erase(iterator first, iterator last) noexcept {
-				GAIA_ASSERT(empty() || (first >= begin() && first < end()));
-				GAIA_ASSERT(last > first);
-				GAIA_ASSERT(last <= end());
-
-				if (empty())
-					return end();
+				GAIA_ASSERT(first >= begin() && first <= end());
+				GAIA_ASSERT(last >= first && last <= end());
+				if (first == last)
+					return first;
 
 				const auto idxSrc = (size_type)(first - begin());
 				const auto idxDst = size();

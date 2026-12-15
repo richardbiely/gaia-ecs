@@ -5258,3 +5258,28 @@ TEST_CASE("Fast shifts stay inside the same half-open AoS and SoA range") {
 	CHECK(((PagedSoAItem)items[4]).id == 2);
 	CHECK(((PagedSoAItem)items[5]).id == 5);
 }
+
+TEST_CASE("Empty erase ranges preserve elements, including at end") {
+	auto check = [](auto& a) {
+		CHECK(a.erase(a.end(), a.end()) == a.end());
+		a.resize(2);
+		CHECK(a.erase(a.begin(), a.begin()) == a.begin());
+		CHECK(a.erase(a.end(), a.end()) == a.end());
+		CHECK(a.size() == 2);
+	};
+	cnt::darray<cnt::darray<int>> a;
+	cnt::darray_ext<int, 4> b;
+	cnt::sarray_ext<int, 4> c;
+	cnt::darray_soa<PagedSoAItem> d;
+	cnt::darray_ext_soa<PagedSoAItem, 4> e;
+	cnt::sarray_ext_soa<PagedSoAItem, 4> f;
+	check(a);
+	a[0].push_back(3);
+	a.erase(a.begin(), a.begin());
+	CHECK(a[0].size() == 1);
+	check(b);
+	check(c);
+	check(d);
+	check(e);
+	check(f);
+}
