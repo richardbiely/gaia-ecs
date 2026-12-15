@@ -2182,8 +2182,10 @@ namespace gaia {
 							const auto* pArchetype = (*ctx.pMatchesArr)[i];
 
 							// Try early exit
-							if (OpNo::check_mask(pArchetype->queryMask(), ctx.queryMask))
+							if (OpNo::check_mask(pArchetype->queryMask(), ctx.queryMask)) {
+								++i;
 								continue;
+							}
 
 							if (match_res<OpNo>(*pArchetype, ctx.idsToMatch)) {
 								++i;

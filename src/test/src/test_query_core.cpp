@@ -7223,3 +7223,107 @@ TEST_CASE("Query - 1024+ archetype direct-chunk typed fast path maps fields and 
 		CHECK(seen == expectedEnabled);
 	}
 }
+
+TEST_CASE("Query - source-gated OR/ALL with NOT completes when archetype mask is disjoint") {
+	struct SrcTagA {};
+	struct ExcludedTagB {};
+	struct OrTagC {};
+	struct UnrelatedTagD {};
+
+	auto run_case = [](bool useCached) {
+		TestWorld twld;
+
+		const auto src = wld.add();
+		wld.add<SrcTagA>(src);
+
+		const auto eEmpty = wld.add();
+		const auto eB = wld.add();
+		wld.add<ExcludedTagB>(eB);
+		const auto eC = wld.add();
+		wld.add<OrTagC>(eC);
+		const auto eBC = wld.add();
+		wld.add<ExcludedTagB>(eBC);
+		wld.add<OrTagC>(eBC);
+		const auto eD = wld.add();
+		wld.add<UnrelatedTagD>(eD);
+		const auto eBD = wld.add();
+		wld.add<ExcludedTagB>(eBD);
+		wld.add<UnrelatedTagD>(eBD);
+
+		// Ensure at least one entity carries a tag whose bloom mask is disjoint from OrTagC and ExcludedTagB.
+		const auto tagBEnt = wld.add<ExcludedTagB>().entity;
+		const auto tagCEnt = wld.add<OrTagC>().entity;
+		const auto maskB = ecs::build_entity_mask({&tagBEnt, 1});
+		const auto maskC = ecs::build_entity_mask({&tagCEnt, 1});
+		ecs::Entity disjointTag = wld.add();
+		while (ecs::match_entity_mask(ecs::build_entity_mask({&disjointTag, 1}), maskB) ||
+					 ecs::match_entity_mask(ecs::build_entity_mask({&disjointTag, 1}), maskC)) {
+			disjointTag = wld.add();
+		}
+		const auto eDisjoint = wld.add();
+		wld.add(eDisjoint, disjointTag);
+
+		auto collect_seen = [&](auto& q) {
+			cnt::darr<ecs::Entity> seen;
+			q.each([&](ecs::Entity e) {
+				seen.push_back(e);
+			});
+			return seen;
+		};
+
+		auto qOrSrc = useCached ? wld.query() : wld.uquery();
+		qOrSrc.or_<SrcTagA>(ecs::QueryTermOptions{}.src(src)).or_<OrTagC>().no<ExcludedTagB>();
+
+		{
+			const auto seen = collect_seen(qOrSrc);
+			CHECK(core::has(seen, src));
+			CHECK(core::has(seen, eEmpty));
+			CHECK(core::has(seen, eC));
+			CHECK(core::has(seen, eD));
+			CHECK(core::has(seen, eDisjoint));
+			CHECK_FALSE(core::has(seen, eB));
+			CHECK_FALSE(core::has(seen, eBC));
+			CHECK_FALSE(core::has(seen, eBD));
+			CHECK(qOrSrc.count() == seen.size());
+		}
+
+		// When source no longer satisfies SrcTagA, OR falls back to OrTagC and still excludes ExcludedTagB.
+		wld.del<SrcTagA>(src);
+		{
+			const auto seen = collect_seen(qOrSrc);
+			CHECK(core::has(seen, eC));
+			CHECK_FALSE(core::has(seen, src));
+			CHECK_FALSE(core::has(seen, eEmpty));
+			CHECK_FALSE(core::has(seen, eB));
+			CHECK_FALSE(core::has(seen, eBC));
+			CHECK_FALSE(core::has(seen, eD));
+			CHECK_FALSE(core::has(seen, eBD));
+			CHECK_FALSE(core::has(seen, eDisjoint));
+			CHECK(qOrSrc.count() == seen.size());
+		}
+
+		// Re-add SrcTagA and verify source-gated ALL with NOT as well.
+		wld.add<SrcTagA>(src);
+		auto qAllSrc = useCached ? wld.query() : wld.uquery();
+		qAllSrc.all<SrcTagA>(ecs::QueryTermOptions{}.src(src)).no<ExcludedTagB>();
+		{
+			const auto seen = collect_seen(qAllSrc);
+			CHECK(core::has(seen, src));
+			CHECK(core::has(seen, eEmpty));
+			CHECK(core::has(seen, eC));
+			CHECK(core::has(seen, eD));
+			CHECK(core::has(seen, eDisjoint));
+			CHECK_FALSE(core::has(seen, eB));
+			CHECK_FALSE(core::has(seen, eBC));
+			CHECK_FALSE(core::has(seen, eBD));
+			CHECK(qAllSrc.count() == seen.size());
+		}
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}
