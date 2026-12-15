@@ -72998,102 +72998,205 @@ namespace gaia {
 				//! \param entity Id being attached.
 				//! \param relationPath Storage path selected for a pair id.
 				//! \return True when add processing may continue.
+				//! Checks whether \a id is already present on m_entity in either pending archetype or non-fragmenting storage.
+				//! \param id Component, tag, or pair to check.
+				//! \return True when \a id is currently present on m_entity.
+				GAIA_NODISCARD bool has_pending_id(Entity id) const {
+					if (id.pair()) {
+						const auto rel = m_world.try_get(id.id());
+						if (rel != EntityBad && m_world.relation_uses_non_fragmenting_storage(rel))
+							return has_nonfragmenting_relation_id(id);
+						return m_pArchetype->has(id);
+					}
+					if (m_pArchetype->has(id))
+						return true;
+					return m_world.component_is_non_fragmenting(id) && m_world.has_direct_sparse_component_inter(m_entity, id);
+				}
+
+				//! Verifies that \a candidate does not conflict via CantCombine with any pending id or batch peer.
+				//! \param candidate Id being validated for attachment.
+				//! \param pendingBatch Full set of ids being attached together (primary + required targets).
+				//! \return True when no CantCombine conflict exists. False otherwise.
+				GAIA_NODISCARD bool check_cant_combine(Entity candidate, EntitySpan pendingBatch) const {
+					const auto& ecCand = m_world.fetch(candidate);
+					if ((ecCand.flags & EntityContainerFlags::HasCantCombine) == 0)
+						return true;
+
+					bool ok = true;
+					m_world.targets(candidate, CantCombine, [&](Entity conflict) {
+						if (!ok)
+							return;
+						if (has_pending_id(conflict) || core::has(pendingBatch, conflict)) {
+#if GAIA_ASSERT_ENABLED
+							GAIA_ASSERT2(false, "Trying to add an entity which can't be combined with the source");
+							print_archetype_entities(m_world, *m_pArchetype, candidate, true);
+#endif
+							ok = false;
+						}
+					});
+					return ok;
+				}
+
+				//! Validates an archetype-backed exclusive relation pair before displacing any existing target.
+				//! \param pair Incoming pair to validate.
+				//! \param relationPath Selected storage path for \a pair.
+				//! \param outDisplacedPair Set to the existing pair to displace when one exists, or EntityBad.
+				//! \return True when the exclusive pair can be attached. False on violation.
+				GAIA_NODISCARD bool
+				validate_exclusive_pair_add(Entity pair, RelationMutationPath relationPath, Entity& outDisplacedPair) const {
+					outDisplacedPair = EntityBad;
+					if (!pair.pair() || relationPath == RelationMutationPath::NonFragmentingExclusive)
+						return true;
+
+					const auto& ecRel = m_world.m_recs.entities[pair.id()];
+					if ((ecRel.flags & EntityContainerFlags::IsExclusive) == 0 || m_pArchetype->pairs() == 0)
+						return true;
+
+					const auto rel = Entity(pair.id(), ecRel.data.gen, (bool)ecRel.data.ent, (bool)ecRel.data.pair);
+					const auto tgt = m_world.try_get(pair.gen());
+					if (tgt == EntityBad)
+						return false;
+
+					const auto targetsCntMax = m_pArchetype->pair_matches(Pair(rel, All));
+					if (targetsCntMax > 1) {
+#if GAIA_ASSERT_ENABLED
+						GAIA_ASSERT2(
+								false, "Trying to add a pair with exclusive relationship but there are multiple targets present. "
+											 "Make sure to add the Exclusive property before any relationships with it are created.");
+						print_archetype_entities(m_world, *m_pArchetype, pair, true);
+#endif
+						return false;
+					}
+
+					if (targetsCntMax == 1) {
+						Entity oldPair = EntityBad;
+						for (auto id: m_pArchetype->ids_view()) {
+							if (id.pair() && id.id() == rel.id()) {
+								oldPair = id;
+								break;
+							}
+						}
+
+						if (oldPair != EntityBad && oldPair.gen() != tgt.id()) {
+							if (!can_del(oldPair)) {
+#if GAIA_ASSERT_ENABLED
+								GAIA_ASSERT2(
+										false, "Trying to replace an exclusive relationship but the entity which is getting removed has "
+													 "dependencies.");
+								print_archetype_entities(m_world, *m_pArchetype, oldPair, true);
+#endif
+								return false;
+							}
+							outDisplacedPair = oldPair;
+						}
+					}
+
+					return true;
+				}
+
+				//! Validates and attaches the transitive Requires closure for \a entity without partial mutations on rejection.
+				//! Out of line so the common no-Requires path in handle_add_entity() stays small and fast.
+				//! \param entity Primary id being attached.
+				//! \param relationPath Storage path of \a entity.
+				//! \return True when all policies pass and required targets are attached. False otherwise.
+				GAIA_NOINLINE bool handle_add_entity_with_requires(Entity entity, RelationMutationPath relationPath) {
+					cnt::darray_ext<Entity, 16> visited;
+					cnt::darray_ext<Entity, 16> reqToAdd;
+					visited.push_back(entity);
+
+					// Collect the full transitive Requires closure, traversing through DontFragment and already-present targets.
+					for (uint32_t i = 0; i < visited.size(); ++i) {
+						const auto curr = visited[i];
+						m_world.targets(curr, Requires, [&](Entity target) {
+							if (core::has(visited, target))
+								return;
+							visited.push_back(target);
+							if (!has_pending_id(target))
+								reqToAdd.push_back(target);
+						});
+					}
+
+					// Validate CantCombine for primary + all required targets before mutating archetype or sparse storage.
+					if (m_world.m_hasCantCombinePolicy) {
+						cnt::darray_ext<Entity, 16> batch;
+						batch.reserve((uint32_t)reqToAdd.size() + 1u);
+						batch.push_back(entity);
+						for (auto r: reqToAdd)
+							batch.push_back(r);
+
+						const auto batchSpan = EntitySpan{batch.data(), batch.size()};
+						for (auto cand: batch) {
+							if (!check_cant_combine(cand, batchSpan))
+								return false;
+						}
+					}
+
+					// Validate exclusive relation replacement for primary and any required pairs before mutating.
+					Entity displacedMain = EntityBad;
+					if (!validate_exclusive_pair_add(entity, relationPath, displacedMain))
+						return false;
+
+					for (auto r: reqToAdd) {
+						if (!r.pair())
+							continue;
+						const auto reqPath = relation_mutation_path_add(r);
+						Entity displacedReq = EntityBad;
+						if (!validate_exclusive_pair_add(r, reqPath, displacedReq))
+							return false;
+					}
+
+					// Validation passed; apply exclusive displacement and attach every missing required target.
+					if (displacedMain != EntityBad)
+						handle_del(displacedMain);
+
+					for (auto r: reqToAdd) {
+						if (has_pending_id(r))
+							continue;
+						if (r.pair()) {
+							const auto reqPath = relation_mutation_path_add(r);
+							if (!prepare_pair_add(r, reqPath))
+								return false;
+							Entity displacedReq = EntityBad;
+							if (!validate_exclusive_pair_add(r, reqPath, displacedReq))
+								return false;
+							if (displacedReq != EntityBad)
+								handle_del(displacedReq);
+							if (reqPath == RelationMutationPath::NonFragmentingExclusive)
+								(void)handle_add_nonfragmenting_relation<false>(r, true, true);
+							else
+								(void)handle_add_archetype_relation<false>(r, true);
+						} else {
+							(void)handle_add<false>(r);
+						}
+					}
+
+					return true;
+				}
+
 				bool handle_add_entity(Entity entity, RelationMutationPath relationPath) {
-					cnt::sarray_ext<Entity, ChunkHeader::MAX_COMPONENTS> targets;
 					const bool isPair = entity.pair();
 					GAIA_ASSERT(isPair || relationPath == RelationMutationPath::Fragmenting);
 
 					if (isPair)
 						m_world.invalidate_scope_path_cache();
 
+					if GAIA_UNLIKELY (m_world.m_hasRequiresPolicy)
+						return handle_add_entity_with_requires(entity, relationPath);
+
 					// Handle entity combinations that can't be together
-					if (m_world.m_hasCantCombinePolicy) {
-						const auto& ecMain = m_world.fetch(entity);
-						if ((ecMain.flags & EntityContainerFlags::HasCantCombine) != 0) {
-							m_world.targets(entity, CantCombine, [&targets](Entity target) {
-								targets.push_back(target);
-							});
-							for (auto e: targets) {
-								if (m_pArchetype->has(e)) {
-#if GAIA_ASSERT_ENABLED
-									GAIA_ASSERT2(false, "Trying to add an entity which can't be combined with the source");
-									print_archetype_entities(m_world, *m_pArchetype, entity, true);
-#endif
-									return false;
-								}
-							}
-						}
+					if GAIA_UNLIKELY (m_world.m_hasCantCombinePolicy) {
+						if (!check_cant_combine(entity, {}))
+							return false;
 					}
 
 					// Handle archetype-backed exclusive pairs. Exclusive non-fragmenting relations replace their target in
 					// non-fragmenting relation storage and never need archetype-pair replacement checks.
 					if (isPair && relationPath != RelationMutationPath::NonFragmentingExclusive) {
-						// Check if (rel, tgt)'s rel part is exclusive
-						const auto& ecRel = m_world.m_recs.entities[entity.id()];
-						//! An archetype with no pairs cannot already contain another target for this exclusive relation.
-						if ((ecRel.flags & EntityContainerFlags::IsExclusive) != 0 && m_pArchetype->pairs() != 0) {
-							auto rel = Entity(entity.id(), ecRel.data.gen, (bool)ecRel.data.ent, (bool)ecRel.data.pair);
-							auto tgt = m_world.try_get(entity.gen());
-							if (tgt == EntityBad)
-								return false;
-
-							const auto targetsCntMax = m_pArchetype->pair_matches(Pair(rel, All));
-							if (targetsCntMax > 1) {
-#if GAIA_ASSERT_ENABLED
-								GAIA_ASSERT2(
-										false, "Trying to add a pair with exclusive relationship but there are multiple targets present. "
-													 "Make sure to add the Exclusive property before any relationships with it are created.");
-								print_archetype_entities(m_world, *m_pArchetype, entity, true);
-#endif
-								return false;
-							}
-
-							if (targetsCntMax == 1) {
-								// Resolve the currently pending pair from m_pArchetype so intra-builder replacements see
-								// pairs added earlier in the same builder, not just committed storage.
-								Entity oldPair = EntityBad;
-								for (auto id: m_pArchetype->ids_view()) {
-									if (id.pair() && id.id() == rel.id()) {
-										oldPair = id;
-										break;
-									}
-								}
-
-								if (oldPair != EntityBad && oldPair.gen() != tgt.id()) {
-									// Exclusive relationship replaces the previous one.
-									// Verify that the displaced pair (not the incoming pair) can be removed.
-									if (!can_del(oldPair)) {
-#if GAIA_ASSERT_ENABLED
-										GAIA_ASSERT2(
-												false,
-												"Trying to replace an exclusive relationship but the entity which is getting removed has "
-												"dependencies.");
-										print_archetype_entities(m_world, *m_pArchetype, oldPair, true);
-#endif
-										return false;
-									}
-
-									handle_del(oldPair);
-								}
-							}
-						}
-					}
-
-					// Handle requirements
-					if (m_world.m_hasRequiresPolicy) {
-						targets.clear();
-						m_world.targets(entity, Requires, [&targets](Entity target) {
-							targets.push_back(target);
-						});
-
-						for (auto e: targets) {
-							auto* pArchetype = m_pArchetype;
-							handle_add<false>(e);
-							if (m_pArchetype != pArchetype) {
-								const auto requiredPath = e.pair() ? relation_mutation_path_add(e) : RelationMutationPath::Fragmenting;
-								handle_add_entity(e, requiredPath);
-							}
-						}
+						Entity displacedPair = EntityBad;
+						if (!validate_exclusive_pair_add(entity, relationPath, displacedPair))
+							return false;
+						if (displacedPair != EntityBad)
+							handle_del(displacedPair);
 					}
 
 					return true;
@@ -75751,14 +75854,18 @@ namespace gaia {
 				for (uint32_t i = 0; i < queue.size(); ++i) {
 					const auto curr = queue[i];
 					targets(curr, Requires, [&](Entity target) {
-						if (target == object || core::has(outReqs, target))
+						if (target == object || core::has(queue, target))
+							return;
+						// Always traverse through DontFragment and already-present targets so transitive fragmenting
+						// requirements behind them are still discovered.
+						queue.push_back(target);
+						if (core::has(outReqs, target))
 							return;
 						if (target.pair() ? srcArchetype.has(target) : core::has(srcArchetype.ids_view(), target))
 							return;
 						if (!target.pair() && component_is_non_fragmenting(target))
 							return;
 						outReqs.push_back(target);
-						queue.push_back(target);
 					});
 				}
 			}

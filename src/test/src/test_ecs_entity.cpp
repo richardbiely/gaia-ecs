@@ -596,6 +596,69 @@ TEST_CASE("EntityBuilder name and alias sequencing") {
 	}
 }
 
+struct TransitiveReqDfTag {
+	GAIA_STORAGE(DontFragment);
+};
+
+TEST_CASE("EntityBuilder Requires and CantCombine interaction") {
+	SUBCASE("transitive Requires traverses through DontFragment required targets") {
+		TestWorld twld;
+		const auto a = wld.add();
+		const auto bDf = wld.add<TransitiveReqDfTag>().entity;
+		const auto c = wld.add();
+		wld.add(a, ecs::Pair(ecs::Requires, bDf));
+		wld.add(bDf, ecs::Pair(ecs::Requires, c));
+
+		const auto e = wld.add();
+		wld.add(e, a);
+		CHECK(wld.has(e, a));
+		CHECK(wld.has<TransitiveReqDfTag>(e));
+		CHECK(wld.has(e, c));
+	}
+
+#if !GAIA_ASSERT_ENABLED
+	SUBCASE("CantCombine on required target rejects add without partial mutation") {
+		TestWorld twld;
+		const auto a = wld.add();
+		const auto b = wld.add();
+		const auto b2 = wld.add();
+		const auto x = wld.add();
+		wld.add(a, ecs::Pair(ecs::Requires, b2));
+		wld.add(a, ecs::Pair(ecs::Requires, b));
+		wld.add(b, ecs::Pair(ecs::CantCombine, x));
+
+		const auto e = wld.add();
+		wld.add(e, x);
+		wld.add(e, a);
+
+		CHECK(wld.has(e, x));
+		CHECK_FALSE(wld.has(e, a));
+		CHECK_FALSE(wld.has(e, b));
+		CHECK_FALSE(wld.has(e, b2));
+	}
+
+	SUBCASE("CantCombine on transitive requirement behind DontFragment rejects cleanly") {
+		TestWorld twld;
+		const auto a = wld.add();
+		const auto bDf = wld.add<TransitiveReqDfTag>().entity;
+		const auto c = wld.add();
+		const auto x = wld.add();
+		wld.add(a, ecs::Pair(ecs::Requires, bDf));
+		wld.add(bDf, ecs::Pair(ecs::Requires, c));
+		wld.add(c, ecs::Pair(ecs::CantCombine, x));
+
+		const auto e = wld.add();
+		wld.add(e, x);
+		wld.add(e, a);
+
+		CHECK(wld.has(e, x));
+		CHECK_FALSE(wld.has(e, a));
+		CHECK_FALSE(wld.has<TransitiveReqDfTag>(e));
+		CHECK_FALSE(wld.has(e, c));
+	}
+#endif
+}
+
 TEST_CASE("Entity copy") {
 	TestWorld twld;
 
