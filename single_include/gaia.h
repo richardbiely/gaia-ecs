@@ -30551,6 +30551,11 @@ namespace gaia {
 			//! Test hook invoked right before a finished job publishes its Done state.
 			//! Lets tests stall a job inside that window to check what other threads may observe.
 			inline static void (*s_testBeforeFinalize)(JobHandle jobHandle) = nullptr;
+
+			//! True once a waiter has registered to sleep on the pool event.
+			bool test_has_waiter() const {
+				return m_waiterCount.load(std::memory_order_acquire) != 0;
+			}
 #endif
 
 		private:

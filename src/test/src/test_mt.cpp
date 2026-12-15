@@ -5346,3 +5346,33 @@ TEST_CASE("Multithreading - Pool reconfiguration drains frame and background dep
 	tp.set_worker_hooks({});
 	CHECK(calls.load() == 4);
 }
+
+#if GAIA_ECS_TEST_HOOKS
+TEST_CASE("Multithreading - Worker completion wakes a waiter on an unstaffed queue") {
+	auto& tp = mt::ThreadPool::get();
+	tp.set_background_workers(0);
+	for (const bool background: {false, true}) {
+		tp.set_max_workers(2, background ? 1U : 0U);
+		std::atomic_bool running{false};
+		std::atomic_bool ran{false};
+		mt::Job source, target;
+		source.priority = background ? mt::JobPriority::High : mt::JobPriority::Low;
+		source.func = [&] {
+			running.store(true);
+			while (!tp.test_has_waiter())
+				std::this_thread::yield();
+		};
+		target.flags = background ? mt::JobCreationFlags::Background : mt::JobCreationFlags::Default;
+		target.func = [&] { ran.store(true); };
+		const auto a = tp.add(GAIA_MOV(source));
+		const auto b = tp.add(GAIA_MOV(target));
+		tp.dep(a, b);
+		tp.submit(b);
+		tp.submit(a);
+		while (!running.load())
+			std::this_thread::yield();
+		tp.wait(b);
+		CHECK(ran.load());
+	}
+}
+#endif
