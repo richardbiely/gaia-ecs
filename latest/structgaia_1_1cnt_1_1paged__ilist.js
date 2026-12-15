@@ -49,6 +49,7 @@ var structgaia_1_1cnt_1_1paged__ilist =
     [ "reserve", "structgaia_1_1cnt_1_1paged__ilist.html#aa7991eb6e20b897e28b87c963a3b4d25", null ],
     [ "reserve_slot_table", "structgaia_1_1cnt_1_1paged__ilist.html#af6375783833b165f6c484822f6f2c0c7", null ],
     [ "size", "structgaia_1_1cnt_1_1paged__ilist.html#a06d102bee71e4cdcf6c978b2ededc6fa", null ],
+    [ "truncate", "structgaia_1_1cnt_1_1paged__ilist.html#a7ee2639c3a0a69650ec1e31eb78bbbcc", null ],
     [ "try_get", "structgaia_1_1cnt_1_1paged__ilist.html#add8b6feeab766b47d816b6b52800414d", null ],
     [ "try_get", "structgaia_1_1cnt_1_1paged__ilist.html#a19c3f464fd206b54a3d4f3a90d06ddcf", null ],
     [ "validate", "structgaia_1_1cnt_1_1paged__ilist.html#a4dc27bfd8cea462fec86cd98ea7e1659", null ],

@@ -2257,7 +2257,7 @@ Running several queries</h3>
 </div><!-- fragment --><p><span class="tt">dep(move, bounds)</span> means the first query and its effects finish before the second query is matched and executed. Independent registrations can run concurrently. <span class="tt">run()</span> waits for the whole batch and returns its result. Register once and call <span class="tt">run()</span> again for each update.</p>
 <p>Keep the queries and World alive and at stable addresses while the batch exists. Declare queries before the batch, as above. Callbacks use copies of the registered callable on each run. Store persistent state outside those copies. Declare all component reads and writes, including accesses through captured objects.</p>
 <p>The application code is the same with a custom scheduler. Install its adapter with <span class="tt">w.set_sched(...)</span> and keep using the batch. Direct <span class="tt">job()</span> and <span class="tt">QueryJobScope</span> are only needed when your application must manage individual scheduler jobs itself.</p>
-<p>See the runnable <a href="src/examples/example_query_jobs">query jobs example</a> for parallel iteration, dependent queries and an external scheduler. See <a class="el" href="#query-batch-details">query batch details</a> for result handling and optional scheduling controls, or <a class="el" href="#manual-query-jobs">manual query jobs</a> for low-level integration.</p>
+<p>See the runnable <a href="https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example_query_jobs">query jobs example</a> for parallel iteration, dependent queries and an external scheduler. See <a class="el" href="#query-batch-details">query batch details</a> for result handling and optional scheduling controls, or <a class="el" href="#manual-query-jobs">manual query jobs</a> for low-level integration.</p>
 <h2 class="doxsection"><a class="anchor" id="relationships"></a>
 Relationships</h2>
 <h3 class="doxsection"><a class="anchor" id="relationship-basics"></a>
@@ -3361,7 +3361,7 @@ Runtime serialization</h3>
 <div class="line">    <span class="keywordflow">return</span> m_writtenBytes;</div>
 <div class="line">  }</div>
 <div class="line">};</div>
-<div class="ttc" id="anamespacegaia_1_1ser_html_a0079e1ecf080d80bf1b71ede15340659"><div class="ttname"><a href="namespacegaia_1_1ser.html#a0079e1ecf080d80bf1b71ede15340659">gaia::ser::bytes</a></div><div class="ttdeci">GAIA_NODISCARD uint32_t bytes(const T &amp;data)</div><div class="ttdoc">Calculates how many bytes data would need when serialized via ser::save. Useful when a destination st...</div><div class="ttdef"><b>Definition</b> ser_ct.h:88</div></div>
+<div class="ttc" id="anamespacegaia_1_1ser_html_a0079e1ecf080d80bf1b71ede15340659"><div class="ttname"><a href="namespacegaia_1_1ser.html#a0079e1ecf080d80bf1b71ede15340659">gaia::ser::bytes</a></div><div class="ttdeci">GAIA_NODISCARD uint32_t bytes(const T &amp;data)</div><div class="ttdoc">Calculates how many bytes data would need when serialized via ser::save. Useful when a destination st...</div><div class="ttdef"><b>Definition</b> ser_ct.h:111</div></div>
 </div><!-- fragment --><p>This way you can create your own runtime format and behavior (alignment policy, versioning, metadata handling, etc.).</p>
 <p>Runtime serialization is tied to ECS world. You can hook it up via <span class="tt">World::set_serializer</span>.</p>
 <div class="fragment"><div class="line">ecs::World world;</div>
@@ -4403,7 +4403,7 @@ Examples</h2>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><a href="https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example2">Basic</a>  </td><td class="markdownTableBodyNone">Simple example using some basic features of the framework.  </td></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone"><a href="src/examples/example_query_jobs">Query jobs</a>  </td><td class="markdownTableBodyNone">Parallel iteration and dependent query batches. Runs the same batch with Gaia's scheduler and a small external scheduler adapter, with no manual job management in application code.  </td></tr>
+<td class="markdownTableBodyNone"><a href="https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example_query_jobs">Query jobs</a>  </td><td class="markdownTableBodyNone">Parallel iteration and dependent query batches. Runs the same batch with Gaia's scheduler and a small external scheduler adapter, with no manual job management in application code.  </td></tr>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><a href="https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example_roguelike">Roguelike</a>  </td><td class="markdownTableBodyNone">Playable five-floor dungeon demonstrating application architecture, systems, phases, prefabs, relationships, change detection, command buffers, and deterministic collision. See the <a href="https://github.com/richardbiely/gaia-ecs/blob/main/src/examples/example_roguelike/README.md">example README</a>.  </td></tr>
 <tr class="markdownTableRowOdd">

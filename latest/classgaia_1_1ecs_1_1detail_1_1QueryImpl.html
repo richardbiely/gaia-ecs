@@ -117,6 +117,10 @@ $(function(){initNavTree('classgaia_1_1ecs_1_1detail_1_1QueryImpl.html','','clas
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-nested-classes" class="groupheader"><a id="nested-classes" name="nested-classes"></a>
 Classes</h2></td></tr>
+<tr class="memitem:SortSliceRangeDesc" id="r_SortSliceRangeDesc"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1SortSliceRangeDesc.html">SortSliceRangeDesc</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Inputs used to clamp a sorted chunk slice against active row constraints and hierarchy barriers.  <a href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1SortSliceRangeDesc.html#details">More...</a><br /></td></tr>
+<tr class="memitem:SortSliceRange" id="r_SortSliceRange"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1SortSliceRange.html">SortSliceRange</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Clamped chunk row range produced by intersecting a sorted slice with active row constraints.  <a href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1SortSliceRange.html#details">More...</a><br /></td></tr>
 <tr class="memitem:ParallelBatchExecState" id="r_ParallelBatchExecState"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelBatchExecState.html">ParallelBatchExecState</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Per-worker batch key metadata passed when running parallel chunk ranges.  <a href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelBatchExecState.html#details">More...</a><br /></td></tr>
 <tr class="memitem:QueryPlan" id="r_QueryPlan"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryPlan.html">QueryPlan</a></td></tr>
@@ -171,6 +175,8 @@ Public Member Functions</h2></td></tr>
 <tr class="memdesc:ad9f5fe1380f8da5983916fced5565f51"><td class="mdescLeft">&#160;</td><td class="mdescRight">Fetches the <a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html" title="Compiled query plan and its incrementally maintained result caches.">QueryInfo</a> object. Creates or refreshes the backing <a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html" title="Compiled query plan and its incrementally maintained result caches.">QueryInfo</a> if needed.  <br /></td></tr>
 <tr class="memitem:aa99b47c8857c1b8e0d337745ae6ac6ec" id="r_aa99b47c8857c1b8e0d337745ae6ac6ec"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa99b47c8857c1b8e0d337745ae6ac6ec">match_all</a> (<a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html">QueryInfo</a> &amp;queryInfo)</td></tr>
 <tr class="memdesc:aa99b47c8857c1b8e0d337745ae6ac6ec"><td class="mdescLeft">&#160;</td><td class="mdescRight">Matches the query against all relevant archetypes.  <br /></td></tr>
+<tr class="memitem:a7bbf3f8f451b224605bc8d306fcd8adf" id="r_a7bbf3f8f451b224605bc8d306fcd8adf"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7bbf3f8f451b224605bc8d306fcd8adf">sync_uncached_caches</a> (<a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html">QueryInfo</a> &amp;queryInfo)</td></tr>
+<tr class="memdesc:a7bbf3f8f451b224605bc8d306fcd8adf"><td class="mdescLeft">&#160;</td><td class="mdescRight">Finalizes private metadata caches for uncached queries before frozen read-only execution.  <br /></td></tr>
 <tr class="memitem:af437341789c5c85cd26ab4512f129b55" id="r_af437341789c5c85cd26ab4512f129b55"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af437341789c5c85cd26ab4512f129b55">match_one</a> (<a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html">QueryInfo</a> &amp;queryInfo, const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;archetype, EntitySpan targetEntities)</td></tr>
 <tr class="memdesc:af437341789c5c85cd26ab4512f129b55"><td class="mdescLeft">&#160;</td><td class="mdescRight">Matches the query against a single archetype.  <br /></td></tr>
 <tr class="memitem:a31425f01da41a2e76c3af9711c53a699" id="r_a31425f01da41a2e76c3af9711c53a699"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a31425f01da41a2e76c3af9711c53a699">matches_any</a> (<a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html">QueryInfo</a> &amp;queryInfo, const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;archetype, EntitySpan targetEntities)</td></tr>
@@ -456,6 +462,8 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memdesc:a1df24f5c79752a679535122e2e4732d0"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks whether the current row constraints require the depth-order hierarchy barrier cache.  <br /></td></tr>
 <tr class="memitem:a06b4e5733b6a7cc04bc3ee94cc6080a7" id="r_a06b4e5733b6a7cc04bc3ee94cc6080a7"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a06b4e5733b6a7cc04bc3ee94cc6080a7">chunk_effective_range</a> (<a class="el" href="classgaia_1_1ecs_1_1Chunk.html">Chunk</a> *pChunk, <a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5">Constraints</a> constraints, bool needsBarrierCache, bool barrierPasses, uint16_t &amp;from, uint16_t &amp;to) noexcept</td></tr>
 <tr class="memdesc:a06b4e5733b6a7cc04bc3ee94cc6080a7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Calculates the row range of a chunk after applying row constraints and depth-order barrier state.  <br /></td></tr>
+<tr class="memitem:a09eb8bab610582fd3e2c00dab7a338c0" id="r_a09eb8bab610582fd3e2c00dab7a338c0"><td class="memItemLeft" align="right" valign="top">static GAIA_NODISCARD <a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1SortSliceRange.html">SortSliceRange</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a09eb8bab610582fd3e2c00dab7a338c0">sort_slice_effective_range</a> (const <a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1SortSliceRangeDesc.html">SortSliceRangeDesc</a> &amp;desc) noexcept</td></tr>
+<tr class="memdesc:a09eb8bab610582fd3e2c00dab7a338c0"><td class="mdescLeft">&#160;</td><td class="mdescRight">Clamps a sorted chunk slice to the rows selected by <em class="arg">desc</em>.  <br /></td></tr>
 <tr class="memitem:a94a552d98dd977e7bb3201c0a3911130" id="r_a94a552d98dd977e7bb3201c0a3911130"><td class="memItemLeft" align="right" valign="top">static GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a94a552d98dd977e7bb3201c0a3911130">depth_order_hierarchy_barrier_prunes</a> (const <a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html">QueryInfo</a> &amp;queryInfo)</td></tr>
 <tr class="memdesc:a94a552d98dd977e7bb3201c0a3911130"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks whether cached depth-order barrier results can prune any matched archetype.  <br /></td></tr>
 <tr class="memitem:a3718541c1d6a2075e369aa0901095200" id="r_a3718541c1d6a2075e369aa0901095200"><td class="memItemLeft" align="right" valign="top">static GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3718541c1d6a2075e369aa0901095200">survives_cascade_hierarchy_enabled_barrier</a> (const <a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html">QueryInfo</a> &amp;queryInfo, const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;archetype)</td></tr>
@@ -4936,6 +4944,40 @@ template&lt;typename T&gt; </div>
 
 </div>
 </div>
+<a id="a09eb8bab610582fd3e2c00dab7a338c0" name="a09eb8bab610582fd3e2c00dab7a338c0"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a09eb8bab610582fd3e2c00dab7a338c0">&#9670;&#160;</a></span>sort_slice_effective_range()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD <a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1SortSliceRange.html">SortSliceRange</a> gaia::ecs::detail::QueryImpl::sort_slice_effective_range </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1SortSliceRangeDesc.html">SortSliceRangeDesc</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>desc</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span><span class="mlabel noexcept">noexcept</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Clamps a sorted chunk slice to the rows selected by <em class="arg">desc</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">desc</td><td>Slice bounds, owning chunk, and active row-filtering constraints. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Clamped row range with <span class="tt"><a class="el" href="#aeefc15922f8bbaabc60c1ce58b9d72cd" title="Returns whether the current query shape satisfies the requested kind.">valid</a> == true</span> only when <span class="tt">from &lt; to</span>. </dd></dl>
+
+</div>
+</div>
 <a id="a89b23d89bd106cb2f662a2d12f831cfd" name="a89b23d89bd106cb2f662a2d12f831cfd"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a89b23d89bd106cb2f662a2d12f831cfd">&#9670;&#160;</a></span>structural()</h2>
 
@@ -5006,6 +5048,39 @@ template&lt;typename T&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>True when the archetype can be processed under the enabled hierarchy barrier. </dd></dl>
+
+</div>
+</div>
+<a id="a7bbf3f8f451b224605bc8d306fcd8adf" name="a7bbf3f8f451b224605bc8d306fcd8adf"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a7bbf3f8f451b224605bc8d306fcd8adf">&#9670;&#160;</a></span>sync_uncached_caches()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::detail::QueryImpl::sync_uncached_caches </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html">QueryInfo</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>queryInfo</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Finalizes private metadata caches for uncached queries before frozen read-only execution. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">queryInfo</td><td><a class="el" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> info owned directly by this <a class="el" href="classgaia_1_1ecs_1_1detail_1_1QueryImpl.html" title="Builds, caches, and executes a Gaia-ECS query.">QueryImpl</a> instance. </td></tr>
+  </table>
+  </dd>
+</dl>
 
 </div>
 </div>

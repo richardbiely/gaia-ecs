@@ -1,5 +1,7 @@
 var classgaia_1_1ecs_1_1Chunk =
 [
+    [ "ChunkRowRef", "structgaia_1_1ecs_1_1Chunk_1_1ChunkRowRef.html", null ],
+    [ "RowRange", "structgaia_1_1ecs_1_1Chunk_1_1RowRange.html", null ],
     [ "ComponentArray", "classgaia_1_1ecs_1_1Chunk.html#aafc74d15d0526dffa1980e26a710107e", null ],
     [ "ComponentOffsetArray", "classgaia_1_1ecs_1_1Chunk.html#a4de174403b1a835de521bbf7aae54efb", null ],
     [ "EntityArray", "classgaia_1_1ecs_1_1Chunk.html#a480cd63731b49f264a8cb561e43ce0f6", null ],
@@ -9,6 +11,7 @@ var classgaia_1_1ecs_1_1Chunk =
     [ "call_all_dtors", "classgaia_1_1ecs_1_1Chunk.html#a43184a81574ff53e9cc36d34bb1249c5", null ],
     [ "call_ctor", "classgaia_1_1ecs_1_1Chunk.html#a86b5f4873ef794bfcd92a557292f82fc", null ],
     [ "call_ctors", "classgaia_1_1ecs_1_1Chunk.html#a12e8ce73c6574439b2b40f2b9f302ebe", null ],
+    [ "call_dtors", "classgaia_1_1ecs_1_1Chunk.html#aa8d32cd58b60e8b82de33d620794e3fc", null ],
     [ "capacity", "classgaia_1_1ecs_1_1Chunk.html#a07bdcfaadf6035a43fae85934213b4aa", null ],
     [ "changed", "classgaia_1_1ecs_1_1Chunk.html#aaa7734edea9ce62028af6f11fe47353e", null ],
     [ "changed", "classgaia_1_1ecs_1_1Chunk.html#a9322561426017874fbf20d9edd8c301c", null ],
@@ -59,10 +62,11 @@ var classgaia_1_1ecs_1_1Chunk =
     [ "ids_view", "classgaia_1_1ecs_1_1Chunk.html#a341453b57a0cf49460ff84785c7a082c", null ],
     [ "idx", "classgaia_1_1ecs_1_1Chunk.html#a3dea74ff911f1680ab2802d0a0e51628", null ],
     [ "is_semi", "classgaia_1_1ecs_1_1Chunk.html#a56188531a8fb9de52eb0caa990d3ca3c", null ],
-    [ "load", "classgaia_1_1ecs_1_1Chunk.html#a6e73f19f8e802563c347dc7a371315c9", null ],
+    [ "load", "classgaia_1_1ecs_1_1Chunk.html#a7439bb25940ebb852ae01f91efb68ff8", null ],
     [ "modify", "classgaia_1_1ecs_1_1Chunk.html#a1d8684292f7bd431f21b3d44abfbe454", null ],
     [ "move_entity_data", "classgaia_1_1ecs_1_1Chunk.html#a77bded20a2e6d485b80e390dc5a174c3", null ],
     [ "move_foreign_entity_data", "classgaia_1_1ecs_1_1Chunk.html#aae015999228e5fac59a2c27a17e87b15", null ],
+    [ "move_row_from", "classgaia_1_1ecs_1_1Chunk.html#a4afc874909262a603d3751c5e93144db", null ],
     [ "progress_death", "classgaia_1_1ecs_1_1Chunk.html#a24a0d4552f65ce59af691ed489b24013", null ],
     [ "queued_for_deletion", "classgaia_1_1ecs_1_1Chunk.html#ac71efa84d84a23a95176895046455e8e", null ],
     [ "remove_entity", "classgaia_1_1ecs_1_1Chunk.html#a193baceb9aae181b7565555b5a6bd717", null ],

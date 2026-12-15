@@ -210,9 +210,9 @@ using&#160;</td><td class="memItemRight" valign="bottom"><b>span_size_type</b> =
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-func-members" class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
-<tr class="memitem:afbc77f668e15719d31bda3ad9883f1aa" id="r_afbc77f668e15719d31bda3ad9883f1aa"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
-<tr class="memitem:afbc77f668e15719d31bda3ad9883f1aa template"><td class="memItemLeft" align="right" valign="top">auto&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#afbc77f668e15719d31bda3ad9883f1aa">swap_bits</a> (T &amp;mask, uint32_t left, uint32_t right)</td></tr>
-<tr class="memdesc:afbc77f668e15719d31bda3ad9883f1aa"><td class="mdescLeft">&#160;</td><td class="mdescRight">Swaps two individual bits in an integer-like mask.  <br /></td></tr>
+<tr class="memitem:a74b8cb61d41516f73b816ff81b808ca4" id="r_a74b8cb61d41516f73b816ff81b808ca4"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
+<tr class="memitem:a74b8cb61d41516f73b816ff81b808ca4 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a74b8cb61d41516f73b816ff81b808ca4">swap_bits</a> (T &amp;mask, uint32_t left, uint32_t right) noexcept</td></tr>
+<tr class="memdesc:a74b8cb61d41516f73b816ff81b808ca4"><td class="mdescLeft">&#160;</td><td class="mdescRight">Swaps two individual bits in an integer-like mask.  <br /></td></tr>
 <tr class="memitem:a5b0354fe362344e63f2a45a602590094" id="r_a5b0354fe362344e63f2a45a602590094"><td class="memTemplParams" colspan="2">template&lt;typename... T&gt; </td></tr>
 <tr class="memitem:a5b0354fe362344e63f2a45a602590094 template"><td class="memItemLeft" align="right" valign="top">constexpr auto&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5b0354fe362344e63f2a45a602590094">combine_or</a> (T... t)</td></tr>
 <tr class="memdesc:a5b0354fe362344e63f2a45a602590094"><td class="mdescLeft">&#160;</td><td class="mdescRight">Combines values via OR.  <br /></td></tr>
@@ -3730,8 +3730,8 @@ template&lt;typename T&gt; </div>
 
 </div>
 </div>
-<a id="afbc77f668e15719d31bda3ad9883f1aa" name="afbc77f668e15719d31bda3ad9883f1aa"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#afbc77f668e15719d31bda3ad9883f1aa">&#9670;&#160;</a></span>swap_bits()</h2>
+<a id="a74b8cb61d41516f73b816ff81b808ca4" name="a74b8cb61d41516f73b816ff81b808ca4"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a74b8cb61d41516f73b816ff81b808ca4">&#9670;&#160;</a></span>swap_bits()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -3742,7 +3742,7 @@ template&lt;typename T&gt; </div>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">auto gaia::core::swap_bits </td>
+          <td class="memname">void gaia::core::swap_bits </td>
           <td>(</td>
           <td class="paramtype">T &amp;</td>          <td class="paramname"><span class="paramname"><em>mask</em></span>, </td>
         </tr>
@@ -3759,7 +3759,7 @@ template&lt;typename T&gt; </div>
       </table>
   </td>
   <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel noexcept">noexcept</span></span>  </td>
   </tr>
 </table>
 </div><div class="memdoc">
@@ -3773,13 +3773,12 @@ template&lt;typename T&gt; </div>
 </dl>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">mask</td><td>Mask to modify. </td></tr>
+    <tr><td class="paramname">mask</td><td>Mask to modify in place. </td></tr>
     <tr><td class="paramname">left</td><td>Position of the first bit. </td></tr>
     <tr><td class="paramname">right</td><td>Position of the second bit. </td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>No value. Mask is modified in place. </dd></dl>
 
 </div>
 </div>

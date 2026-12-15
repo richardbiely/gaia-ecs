@@ -7,6 +7,7 @@ var structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch =
     [ "firstChildren", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#acf9354be4cd87c19bce319389d9e0c97", null ],
     [ "firstEdges", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#aa88296472b5e3ba19d607122a11ef3dc", null ],
     [ "groupIndices", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a7a136b3950a2491f264db290d1ea04d5", null ],
+    [ "inUse", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a875e021cefdd57d8f8ff98f9bb0d3f96", null ],
     [ "items", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a5c76c99e768e54594b67b5dd5cb02b73", null ],
     [ "nextSiblings", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a3a1cce8a8067517150101faed7469792", null ],
     [ "ordered", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a8106f4f37d73ef6b99d66df21042ed53", null ],

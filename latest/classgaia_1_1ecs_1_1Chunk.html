@@ -115,6 +115,13 @@ $(function(){initNavTree('classgaia_1_1ecs_1_1Chunk.html','','classgaia_1_1ecs_1
 
 <p><code>#include &lt;<a class="el" href="chunk_8h_source.html">chunk.h</a>&gt;</code></p>
 <table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 id="header-nested-classes" class="groupheader"><a id="nested-classes" name="nested-classes"></a>
+Classes</h2></td></tr>
+<tr class="memitem:ChunkRowRef" id="r_ChunkRowRef"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1Chunk_1_1ChunkRowRef.html">ChunkRowRef</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Source chunk and row reference used when moving a single row across chunks.  <a href="structgaia_1_1ecs_1_1Chunk_1_1ChunkRowRef.html#details">More...</a><br /></td></tr>
+<tr class="memitem:RowRange" id="r_RowRange"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1Chunk_1_1RowRange.html">RowRange</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Row range describing contiguous slots inside a chunk.  <a href="structgaia_1_1ecs_1_1Chunk_1_1RowRange.html#details">More...</a><br /></td></tr>
+</table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-types" class="groupheader"><a id="pub-types" name="pub-types"></a>
 Public Types</h2></td></tr>
 <tr class="memitem:a480cd63731b49f264a8cb561e43ce0f6" id="r_a480cd63731b49f264a8cb561e43ce0f6"><td class="memItemLeft" align="right" valign="top"><a id="a480cd63731b49f264a8cb561e43ce0f6" name="a480cd63731b49f264a8cb561e43ce0f6"></a>
@@ -145,8 +152,10 @@ Chunk &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>operator=</b> 
 Chunk &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>operator=</b> (Chunk &amp;&amp;chunk)=delete</td></tr>
 <tr class="memitem:a18dc285b06b320d8b44cdbb312e33ebc" id="r_a18dc285b06b320d8b44cdbb312e33ebc"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a18dc285b06b320d8b44cdbb312e33ebc">save</a> (<a class="el" href="structgaia_1_1ser_1_1serializer.html">ser::serializer</a> &amp;s) const</td></tr>
 <tr class="memdesc:a18dc285b06b320d8b44cdbb312e33ebc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Serializes chunk contents: entity counts, lifespan state, entity ids and component data.  <br /></td></tr>
-<tr class="memitem:a6e73f19f8e802563c347dc7a371315c9" id="r_a6e73f19f8e802563c347dc7a371315c9"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6e73f19f8e802563c347dc7a371315c9">load</a> (<a class="el" href="structgaia_1_1ser_1_1serializer.html">ser::serializer</a> &amp;s)</td></tr>
-<tr class="memdesc:a6e73f19f8e802563c347dc7a371315c9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Deserializes chunk contents, restoring entity ids and component data.  <br /></td></tr>
+<tr class="memitem:a7439bb25940ebb852ae01f91efb68ff8" id="r_a7439bb25940ebb852ae01f91efb68ff8"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7439bb25940ebb852ae01f91efb68ff8">load</a> (<a class="el" href="structgaia_1_1ser_1_1serializer.html">ser::serializer</a> &amp;s)</td></tr>
+<tr class="memdesc:a7439bb25940ebb852ae01f91efb68ff8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Deserializes chunk contents, restoring entity ids and component data.  <br /></td></tr>
+<tr class="memitem:a4afc874909262a603d3751c5e93144db" id="r_a4afc874909262a603d3751c5e93144db"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4afc874909262a603d3751c5e93144db">move_row_from</a> (const <a class="el" href="structgaia_1_1ecs_1_1Chunk_1_1ChunkRowRef.html">ChunkRowRef</a> &amp;src, uint16_t dstRow)</td></tr>
+<tr class="memdesc:a4afc874909262a603d3751c5e93144db"><td class="mdescLeft">&#160;</td><td class="mdescRight">Move-constructs all table-stored component columns from <em class="arg">src</em> into <em class="arg">dstRow</em>.  <br /></td></tr>
 <tr class="memitem:aaae18f6ae9db5e73b35fcba463e7508c" id="r_aaae18f6ae9db5e73b35fcba463e7508c"><td class="memItemLeft" align="right" valign="top"><a id="aaae18f6ae9db5e73b35fcba463e7508c" name="aaae18f6ae9db5e73b35fcba463e7508c"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>remove_last_entity</b> ()</td></tr>
 <tr class="memdesc:aaae18f6ae9db5e73b35fcba463e7508c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Remove the last entity from a chunk. If as a result the chunk becomes empty it is scheduled for deletion. <br /></td></tr>
@@ -234,6 +243,8 @@ template&lt;typename T, bool TriggerSetHooks&gt; </td></tr>
 <tr class="memdesc:a86b5f4873ef794bfcd92a557292f82fc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Invokes the registered constructor for one component instance.  <br /></td></tr>
 <tr class="memitem:a12e8ce73c6574439b2b40f2b9f302ebe" id="r_a12e8ce73c6574439b2b40f2b9f302ebe"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a12e8ce73c6574439b2b40f2b9f302ebe">call_ctors</a> (uint32_t entIdx, uint32_t entCnt)</td></tr>
 <tr class="memdesc:a12e8ce73c6574439b2b40f2b9f302ebe"><td class="mdescLeft">&#160;</td><td class="mdescRight">Invokes registered constructors for component columns at a row range.  <br /></td></tr>
+<tr class="memitem:aa8d32cd58b60e8b82de33d620794e3fc" id="r_aa8d32cd58b60e8b82de33d620794e3fc"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa8d32cd58b60e8b82de33d620794e3fc">call_dtors</a> (<a class="el" href="structgaia_1_1ecs_1_1Chunk_1_1RowRange.html">RowRange</a> range)</td></tr>
+<tr class="memdesc:aa8d32cd58b60e8b82de33d620794e3fc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Invokes registered destructors for component columns across <em class="arg">range</em>.  <br /></td></tr>
 <tr class="memitem:a43184a81574ff53e9cc36d34bb1249c5" id="r_a43184a81574ff53e9cc36d34bb1249c5"><td class="memItemLeft" align="right" valign="top"><a id="a43184a81574ff53e9cc36d34bb1249c5" name="a43184a81574ff53e9cc36d34bb1249c5"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>call_all_dtors</b> ()</td></tr>
 <tr class="memdesc:a43184a81574ff53e9cc36d34bb1249c5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Invokes registered destructors for all custom component instances before release. <br /></td></tr>
@@ -290,7 +301,7 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>call_all_dtors</b> ()
 <tr class="memitem:ad97e7a950d1dc58ad5a7ea2fcca3e978" id="r_ad97e7a950d1dc58ad5a7ea2fcca3e978"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad97e7a950d1dc58ad5a7ea2fcca3e978">set_base_index</a> (const ArchetypeBaseIndex *pBases)</td></tr>
 <tr class="memdesc:ad97e7a950d1dc58ad5a7ea2fcca3e978"><td class="mdescLeft">&#160;</td><td class="mdescRight">Points the chunk at the bases its archetype provides through derived columns.  <br /></td></tr>
 <tr class="memitem:a1eee5b3a61249e91e34b18926644f0e5" id="r_a1eee5b3a61249e91e34b18926644f0e5"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1eee5b3a61249e91e34b18926644f0e5">comp_idx</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity, uint32_t offset) const</td></tr>
-<tr class="memdesc:a1eee5b3a61249e91e34b18926644f0e5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the internal index of a component based on the provided <em class="arg">entity</em>.  <br /></td></tr>
+<tr class="memdesc:a1eee5b3a61249e91e34b18926644f0e5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the internal index of a component based on the provided <em class="arg">entity</em> starting at <em class="arg">offset</em>.  <br /></td></tr>
 <tr class="memitem:a7f2accc665b79788b742924dc5fd7163" id="r_a7f2accc665b79788b742924dc5fd7163"><td class="memItemLeft" align="right" valign="top"><a id="a7f2accc665b79788b742924dc5fd7163" name="a7f2accc665b79788b742924dc5fd7163"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>set_idx</b> (uint32_t value)</td></tr>
 <tr class="memdesc:a7f2accc665b79788b742924dc5fd7163"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sets the index of this chunk in its archetype's storage. <br /></td></tr>
@@ -560,6 +571,39 @@ Static Public Member Functions</h2></td></tr>
   <table class="params">
     <tr><td class="paramname">entIdx</td><td>First entity row to construct. </td></tr>
     <tr><td class="paramname">entCnt</td><td>Number of entity rows to construct. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="aa8d32cd58b60e8b82de33d620794e3fc" name="aa8d32cd58b60e8b82de33d620794e3fc"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa8d32cd58b60e8b82de33d620794e3fc">&#9670;&#160;</a></span>call_dtors()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::Chunk::call_dtors </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Chunk_1_1RowRange.html">RowRange</a></td>          <td class="paramname"><span class="paramname"><em>range</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Invokes registered destructors for component columns across <em class="arg">range</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">range</td><td>First row and row count to destroy. </td></tr>
   </table>
   </dd>
 </dl>
@@ -861,16 +905,16 @@ template&lt;typename T&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Returns the internal index of a component based on the provided <em class="arg">entity</em>. </p>
+<p>Returns the internal index of a component based on the provided <em class="arg">entity</em> starting at <em class="arg">offset</em>. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">entity</td><td><a class="el" href="structgaia_1_1ecs_1_1Component.html" title="Identifier of a registered component type. Packs the component id, size, alignment,...">Component</a> </td></tr>
-    <tr><td class="paramname">offset</td><td><a class="el" href="structgaia_1_1ecs_1_1Component.html" title="Identifier of a registered component type. Packs the component id, size, alignment,...">Component</a> offset </td></tr>
+    <tr><td class="paramname">offset</td><td>Starting component column offset (must be &lt; cntEntities) </td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd><a class="el" href="structgaia_1_1ecs_1_1Component.html" title="Identifier of a registered component type. Packs the component id, size, alignment,...">Component</a> index if the component was found. -1 otherwise. </dd></dl>
-<dl class="section warning"><dt>Warning</dt><dd>The component id must be present in the array. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd><a class="el" href="structgaia_1_1ecs_1_1Component.html" title="Identifier of a registered component type. Packs the component id, size, alignment,...">Component</a> index if the component was found. BadIndex otherwise. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>The component id must be present in the array at or after <em class="arg">offset</em>. </dd></dl>
 
 </div>
 </div>
@@ -2222,8 +2266,8 @@ template&lt;typename T&gt; </div>
 
 </div>
 </div>
-<a id="a6e73f19f8e802563c347dc7a371315c9" name="a6e73f19f8e802563c347dc7a371315c9"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a6e73f19f8e802563c347dc7a371315c9">&#9670;&#160;</a></span>load()</h2>
+<a id="a7439bb25940ebb852ae01f91efb68ff8" name="a7439bb25940ebb852ae01f91efb68ff8"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a7439bb25940ebb852ae01f91efb68ff8">&#9670;&#160;</a></span>load()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -2232,7 +2276,7 @@ template&lt;typename T&gt; </div>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">void gaia::ecs::Chunk::load </td>
+          <td class="memname">bool gaia::ecs::Chunk::load </td>
           <td>(</td>
           <td class="paramtype"><a class="el" href="structgaia_1_1ser_1_1serializer.html">ser::serializer</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>s</em></span></td><td>)</td>
           <td></td>
@@ -2252,6 +2296,7 @@ template&lt;typename T&gt; </div>
   </table>
   </dd>
 </dl>
+<dl class="section return"><dt>Returns</dt><dd>True when the chunk payload is well-formed and loaded cleanly. </dd></dl>
 
 </div>
 </div>
@@ -2343,6 +2388,44 @@ template&lt;typename T&gt; </div>
     <tr><td class="paramname">srcRow</td><td>Row in source chunk </td></tr>
     <tr><td class="paramname">pDstChunk</td><td>Destination chunk </td></tr>
     <tr><td class="paramname">dstRow</td><td>Row in destination chunk </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a4afc874909262a603d3751c5e93144db" name="a4afc874909262a603d3751c5e93144db"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a4afc874909262a603d3751c5e93144db">&#9670;&#160;</a></span>move_row_from()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::Chunk::move_row_from </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1Chunk_1_1ChunkRowRef.html">ChunkRowRef</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>src</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint16_t</td>          <td class="paramname"><span class="paramname"><em>dstRow</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Move-constructs all table-stored component columns from <em class="arg">src</em> into <em class="arg">dstRow</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">src</td><td>Source chunk and row. </td></tr>
+    <tr><td class="paramname">dstRow</td><td>Destination row inside this chunk. </td></tr>
   </table>
   </dd>
 </dl>

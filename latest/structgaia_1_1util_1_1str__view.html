@@ -128,6 +128,10 @@ Public Member Functions</h2></td></tr>
 <tr class="memdesc:a2a7ffb4c780c5386d903f4208c2c05f4"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the number of characters in the view.  <br /></td></tr>
 <tr class="memitem:a6019a42711e68c0aeeb1376ea51e2fda" id="r_a6019a42711e68c0aeeb1376ea51e2fda"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6019a42711e68c0aeeb1376ea51e2fda">empty</a> () const</td></tr>
 <tr class="memdesc:a6019a42711e68c0aeeb1376ea51e2fda"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks whether the view contains no characters.  <br /></td></tr>
+<tr class="memitem:a6668b43b341bc1b3fea6afeeee0b1a37" id="r_a6668b43b341bc1b3fea6afeeee0b1a37"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr const char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6668b43b341bc1b3fea6afeeee0b1a37">begin</a> () const</td></tr>
+<tr class="memdesc:a6668b43b341bc1b3fea6afeeee0b1a37"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns a pointer to the first character in the view.  <br /></td></tr>
+<tr class="memitem:a0cf5b56e341135fa949d21ec75186a47" id="r_a0cf5b56e341135fa949d21ec75186a47"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr const char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0cf5b56e341135fa949d21ec75186a47">end</a> () const</td></tr>
+<tr class="memdesc:a0cf5b56e341135fa949d21ec75186a47"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns a pointer past the last character in the view.  <br /></td></tr>
 <tr class="memitem:aef16c2652bf768ae94f057b45ad1f5c6" id="r_aef16c2652bf768ae94f057b45ad1f5c6"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aef16c2652bf768ae94f057b45ad1f5c6">find</a> (str_view value, uint32_t pos=0) const</td></tr>
 <tr class="memdesc:aef16c2652bf768ae94f057b45ad1f5c6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Finds the first occurrence of substring <em class="arg">value</em> starting at index <em class="arg">pos</em>.  <br /></td></tr>
 <tr class="memitem:ac0e3267acb23127c5e9aded881234eaf" id="r_ac0e3267acb23127c5e9aded881234eaf"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac0e3267acb23127c5e9aded881234eaf">find</a> (const char *value, uint32_t len, uint32_t pos) const</td></tr>
@@ -265,6 +269,34 @@ template&lt;size_t N&gt; </div>
 </div>
 </div>
 <a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Member Function Documentation</h2>
+<a id="a6668b43b341bc1b3fea6afeeee0b1a37" name="a6668b43b341bc1b3fea6afeeee0b1a37"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a6668b43b341bc1b3fea6afeeee0b1a37">&#9670;&#160;</a></span>begin()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD constexpr const char * gaia::util::str_view::begin </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel constexpr">constexpr</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns a pointer to the first character in the view. </p>
+<dl class="section return"><dt>Returns</dt><dd>Iterator to the first character. </dd></dl>
+
+</div>
+</div>
 <a id="ae155757b16a8532d26cd937f1a2160b6" name="ae155757b16a8532d26cd937f1a2160b6"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ae155757b16a8532d26cd937f1a2160b6">&#9670;&#160;</a></span>data()</h2>
 
@@ -318,6 +350,34 @@ template&lt;size_t N&gt; </div>
 
 <p>Checks whether the view contains no characters. </p>
 <dl class="section return"><dt>Returns</dt><dd>True if <a class="el" href="#a2a7ffb4c780c5386d903f4208c2c05f4" title="Returns the number of characters in the view.">size()</a> == 0. </dd></dl>
+
+</div>
+</div>
+<a id="a0cf5b56e341135fa949d21ec75186a47" name="a0cf5b56e341135fa949d21ec75186a47"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0cf5b56e341135fa949d21ec75186a47">&#9670;&#160;</a></span>end()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD constexpr const char * gaia::util::str_view::end </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel constexpr">constexpr</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns a pointer past the last character in the view. </p>
+<dl class="section return"><dt>Returns</dt><dd>Iterator past the last character. </dd></dl>
 
 </div>
 </div>

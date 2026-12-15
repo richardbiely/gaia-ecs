@@ -2,8 +2,10 @@ var structgaia_1_1util_1_1str__view =
 [
     [ "str_view", "structgaia_1_1util_1_1str__view.html#a445126d8d719f427692bb393b665d3eb", null ],
     [ "str_view", "structgaia_1_1util_1_1str__view.html#ab49da3969c79b68f0b2b3d3880f4674c", null ],
+    [ "begin", "structgaia_1_1util_1_1str__view.html#a6668b43b341bc1b3fea6afeeee0b1a37", null ],
     [ "data", "structgaia_1_1util_1_1str__view.html#ae155757b16a8532d26cd937f1a2160b6", null ],
     [ "empty", "structgaia_1_1util_1_1str__view.html#a6019a42711e68c0aeeb1376ea51e2fda", null ],
+    [ "end", "structgaia_1_1util_1_1str__view.html#a0cf5b56e341135fa949d21ec75186a47", null ],
     [ "find", "structgaia_1_1util_1_1str__view.html#a59aacc6f2969ea9d2b7ff25e5bb4d1e5", null ],
     [ "find", "structgaia_1_1util_1_1str__view.html#ac0e3267acb23127c5e9aded881234eaf", null ],
     [ "find", "structgaia_1_1util_1_1str__view.html#ab80ccf7d2d5b9565c2df8848d0b1a3cb", null ],

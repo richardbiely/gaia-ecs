@@ -117,6 +117,8 @@ $(function(){initNavTree('classgaia_1_1ecs_1_1World.html','','classgaia_1_1ecs_1
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-nested-classes" class="groupheader"><a id="nested-classes" name="nested-classes"></a>
 Classes</h2></td></tr>
+<tr class="memitem:OnDeleteTargetRefQuery" id="r_OnDeleteTargetRefQuery"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1World_1_1OnDeleteTargetRefQuery.html">OnDeleteTargetRefQuery</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight"><a class="el" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> parameters for checking whether any live source references a target under an OnDeleteTarget policy.  <a href="structgaia_1_1ecs_1_1World_1_1OnDeleteTargetRefQuery.html#details">More...</a><br /></td></tr>
 <tr class="memitem:EntityBuilder" id="r_EntityBuilder"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1World_1_1EntityBuilder.html">EntityBuilder</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Applies structural and value changes to one entity.  <a href="structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#details">More...</a><br /></td></tr>
 </table><table class="memberdecls">
@@ -239,8 +241,9 @@ GAIA_NOINLINE void&#160;</td><td class="memItemRight" valign="bottom"><b>entity_
 <tr class="memdesc:a116371a8869ff53d26d9ac8690d8b43f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the erased sparse store for <em class="arg">component</em>, or nullptr when absent.  <br /></td></tr>
 <tr class="memitem:ab0a54a02981bc401e0e96516d2848a01" id="r_ab0a54a02981bc401e0e96516d2848a01"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD SparseComponentStoreErased &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab0a54a02981bc401e0e96516d2848a01">sparse_component_store_erased_mut</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> component, const ComponentCacheItem &amp;item)</td></tr>
 <tr class="memdesc:ab0a54a02981bc401e0e96516d2848a01"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the erased sparse store for <em class="arg">component</em>, creating runtime-sized storage when absent.  <br /></td></tr>
-<tr class="memitem:aee0bad5be7e54b944d747912905b9ccc" id="r_aee0bad5be7e54b944d747912905b9ccc"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aee0bad5be7e54b944d747912905b9ccc">finish_sparse_component_add_inter</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> object, SparseStorageMode mode)</td></tr>
-<tr class="memdesc:aee0bad5be7e54b944d747912905b9ccc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Finishes adding a sparse component after its payload has been created. Fragmenting components also add the id directly to the entity archetype.  <br /></td></tr>
+<tr class="memitem:a10354098b8af1dcbfce2e4bfc78a5326" id="r_a10354098b8af1dcbfce2e4bfc78a5326"><td class="memTemplParams" colspan="2">template&lt;typename InitPayloadFunc&gt; </td></tr>
+<tr class="memitem:a10354098b8af1dcbfce2e4bfc78a5326 template"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a10354098b8af1dcbfce2e4bfc78a5326">add_sparse_component_inter</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> object, SparseStorageMode mode, InitPayloadFunc &amp;&amp;initPayload)</td></tr>
+<tr class="memdesc:a10354098b8af1dcbfce2e4bfc78a5326"><td class="mdescLeft">&#160;</td><td class="mdescRight">Validates policy rules, initializes a sparse component payload, and finishes membership and notifications.  <br /></td></tr>
 <tr class="memitem:ab28208e2301d5fe9317a7ca634e378cd" id="r_ab28208e2301d5fe9317a7ca634e378cd"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab28208e2301d5fe9317a7ca634e378cd">del_sparse_components</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
 <tr class="memdesc:ab28208e2301d5fe9317a7ca634e378cd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Removes all sparse component instances owned by <em class="arg">entity</em>.  <br /></td></tr>
 <tr class="memitem:a511688713198e187c05fcef220920f34" id="r_a511688713198e187c05fcef220920f34"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a511688713198e187c05fcef220920f34">del_sparse_component_store</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> component)</td></tr>
@@ -263,6 +266,8 @@ GAIA_NOINLINE void&#160;</td><td class="memItemRight" valign="bottom"><b>entity_
 <tr class="memdesc:a4126edd31d4c5bfd2c29f226f32d4ace"><td class="mdescLeft">&#160;</td><td class="mdescRight">Removes every stored source-target mapping for a non-fragmenting relation.  <br /></td></tr>
 <tr class="memitem:a20632f9f9003691a920d0bb8ab4e4bd3" id="r_a20632f9f9003691a920d0bb8ab4e4bd3"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a20632f9f9003691a920d0bb8ab4e4bd3">has_nonfragmenting_relation_target_cond</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#af0cc1b133f49ebe3c2642b5204d9a227">target</a>, Pair cond) const</td></tr>
 <tr class="memdesc:a20632f9f9003691a920d0bb8ab4e4bd3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks whether any non-fragmenting exclusive relation targeting <code class="param">target</code> uses an OnDeleteTarget rule.  <br /></td></tr>
+<tr class="memitem:af206309a0fb18942d47df21eddc60cfe" id="r_af206309a0fb18942d47df21eddc60cfe"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af206309a0fb18942d47df21eddc60cfe">has_on_delete_target_reference</a> (const <a class="el" href="structgaia_1_1ecs_1_1World_1_1OnDeleteTargetRefQuery.html">OnDeleteTargetRefQuery</a> &amp;q) const</td></tr>
+<tr class="memdesc:af206309a0fb18942d47df21eddc60cfe"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks whether any live source still references <em class="arg">q.target</em> through a relation carrying <em class="arg">q.policyTarget</em>.  <br /></td></tr>
 <tr class="memitem:adbc422eb87ee19c6a8648bda28a0de7e" id="r_adbc422eb87ee19c6a8648bda28a0de7e"><td class="memItemLeft" align="right" valign="top"><a id="adbc422eb87ee19c6a8648bda28a0de7e" name="adbc422eb87ee19c6a8648bda28a0de7e"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>set_serializer</b> (std::nullptr_t)</td></tr>
 <tr class="memdesc:adbc422eb87ee19c6a8648bda28a0de7e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Resets runtime serializer binding to the default internal bin_stream backend. <br /></td></tr>
@@ -763,9 +768,14 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memitem:a8ca9aa6e6fa7f3bac31923ff20c2c89a" id="r_a8ca9aa6e6fa7f3bac31923ff20c2c89a"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
 <tr class="memitem:a8ca9aa6e6fa7f3bac31923ff20c2c89a template"><td class="memItemLeft" align="right" valign="top">static GAIA_NODISCARD constexpr bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8ca9aa6e6fa7f3bac31923ff20c2c89a">uses_ct_sparse_storage</a> ()</td></tr>
 <tr class="memdesc:a8ca9aa6e6fa7f3bac31923ff20c2c89a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether <em class="arg">T</em> has compile-time sparse payload storage.  <br /></td></tr>
+<tr class="memitem:a2698187555b44b3effcc242776ec00f7" id="r_a2698187555b44b3effcc242776ec00f7"><td class="memItemLeft" align="right" valign="top">static GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2698187555b44b3effcc242776ec00f7">archetype_has_more_than_rows</a> (const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;archetype, uint32_t minRows) noexcept</td></tr>
+<tr class="memdesc:a2698187555b44b3effcc242776ec00f7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks whether an archetype is live and contains strictly more than <em class="arg">minRows</em> entities.  <br /></td></tr>
 <tr class="memitem:ad046122f8040142fe2cf37435b0de72f" id="r_ad046122f8040142fe2cf37435b0de72f"><td class="memItemLeft" align="right" valign="top"><a id="ad046122f8040142fe2cf37435b0de72f" name="ad046122f8040142fe2cf37435b0de72f"></a>
 static bool &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>frozen_rel_scratch_destroyed</b> ()</td></tr>
 <tr class="memdesc:ad046122f8040142fe2cf37435b0de72f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Tracks whether the calling thread's frozen relation scratch has been destroyed during thread/process teardown. <br /></td></tr>
+<tr class="memitem:a5409577af8eb7b9896e4773278d4be06" id="r_a5409577af8eb7b9896e4773278d4be06"><td class="memItemLeft" align="right" valign="top"><a id="a5409577af8eb7b9896e4773278d4be06" name="a5409577af8eb7b9896e4773278d4be06"></a>
+static GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>find_pair_separator</b> (std::span&lt; const char &gt; idStr)</td></tr>
+<tr class="memdesc:a5409577af8eb7b9896e4773278d4be06"><td class="mdescLeft">&#160;</td><td class="mdescRight">Finds the single top-level comma separating a pair's relation and target, ignoring commas nested inside angle brackets, parentheses, or square brackets. <br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-static-attribs" class="groupheader"><a id="pub-static-attribs" name="pub-static-attribs"></a>
 Static Public Attributes</h2></td></tr>
@@ -857,6 +867,9 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>detail::world_compone
 <tr class="memdesc:a7aae35834ed5e240c529e04c94cb9856"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the current version of <code class="param">relation-specific</code> traversal metadata.  <br /></td></tr>
 <tr class="memitem:a045e0362d6201da20e31118491e11386" id="r_a045e0362d6201da20e31118491e11386"><td class="memItemLeft" align="right" valign="top">uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a045e0362d6201da20e31118491e11386">world_version</a> (const World &amp;world)</td></tr>
 <tr class="memdesc:a045e0362d6201da20e31118491e11386"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the current world structural version.  <br /></td></tr>
+<tr class="memitem:a2a416fa75354448568b00ab20e71d10b" id="r_a2a416fa75354448568b00ab20e71d10b"><td class="memItemLeft" align="right" valign="top"><a id="a2a416fa75354448568b00ab20e71d10b" name="a2a416fa75354448568b00ab20e71d10b"></a>
+uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>world_structural_version</b> (const World &amp;world)</td></tr>
+<tr class="memdesc:a2a416fa75354448568b00ab20e71d10b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the world's structural chunk/row version. Increments whenever entities change chunks/rows or chunks are deleted. <br /></td></tr>
 <tr class="memitem:a604f2f6b57a16b579f703c89a762089d" id="r_a604f2f6b57a16b579f703c89a762089d"><td class="memItemLeft" align="right" valign="top">uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a604f2f6b57a16b579f703c89a762089d">world_archetype_delete_version</a> (const World &amp;world)</td></tr>
 <tr class="memdesc:a604f2f6b57a16b579f703c89a762089d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the version that changes when an archetype enters or leaves the deletion-request set.  <br /></td></tr>
 <tr class="memitem:a5f5117bfe6572aef53b3862b66d8bf8c" id="r_a5f5117bfe6572aef53b3862b66d8bf8c"><td class="memItemLeft" align="right" valign="top">uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5f5117bfe6572aef53b3862b66d8bf8c">world_entity_archetype_version</a> (const World &amp;world, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
@@ -1754,6 +1767,65 @@ template&lt;typename Func = TFunc_Void_With_Entity&gt; </div>
 
 </div>
 </div>
+<a id="a10354098b8af1dcbfce2e4bfc78a5326" name="a10354098b8af1dcbfce2e4bfc78a5326"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a10354098b8af1dcbfce2e4bfc78a5326">&#9670;&#160;</a></span>add_sparse_component_inter()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;typename InitPayloadFunc&gt; </div>
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool gaia::ecs::World::add_sparse_component_inter </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>entity</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>object</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">SparseStorageMode</td>          <td class="paramname"><span class="paramname"><em>mode</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">InitPayloadFunc &amp;&amp;</td>          <td class="paramname"><span class="paramname"><em>initPayload</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Validates policy rules, initializes a sparse component payload, and finishes membership and notifications. </p>
+<dl class="tparams"><dt>Template Parameters</dt><dd>
+  <table class="tparams">
+    <tr><td class="paramname">InitPayloadFunc</td><td>Callable invoked once validation succeeds to insert and initialize the sparse payload. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">entity</td><td><a class="el" href="structgaia_1_1ecs_1_1Entity.html" title="Identifier of an entity or component instance in the world. Packs the entity index,...">Entity</a> receiving the component. </td></tr>
+    <tr><td class="paramname">object</td><td><a class="el" href="structgaia_1_1ecs_1_1Component.html" title="Identifier of a registered component type. Packs the component id, size, alignment,...">Component</a> entity or exact pair id being added. </td></tr>
+    <tr><td class="paramname">mode</td><td>Sparse storage mode for the component. </td></tr>
+    <tr><td class="paramname">initPayload</td><td>Callable inserting and initializing the sparse payload. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when the component was added. False when rejected by policy checks. </dd></dl>
+
+</div>
+</div>
 <a id="aeea8fc2fa6ae239723d5444aef901c84" name="aeea8fc2fa6ae239723d5444aef901c84"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#aeea8fc2fa6ae239723d5444aef901c84">&#9670;&#160;</a></span>alias() <span class="overload">[1/3]</span></h2>
 
@@ -1948,6 +2020,45 @@ The alias can't contain the character '.', which lookups use to step down the hi
 
 <p>Returns the version that changes when archetype deletion visibility changes. </p>
 <dl class="section return"><dt>Returns</dt><dd><a class="el" href="classgaia_1_1ecs_1_1Archetype.html" title="Fixed-shape group of chunks storing entities that share the same component layout....">Archetype</a> deletion-request version. </dd></dl>
+
+</div>
+</div>
+<a id="a2698187555b44b3effcc242776ec00f7" name="a2698187555b44b3effcc242776ec00f7"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a2698187555b44b3effcc242776ec00f7">&#9670;&#160;</a></span>archetype_has_more_than_rows()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::World::archetype_has_more_than_rows </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>archetype</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint32_t</td>          <td class="paramname"><span class="paramname"><em>minRows</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span><span class="mlabel noexcept">noexcept</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Checks whether an archetype is live and contains strictly more than <em class="arg">minRows</em> entities. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">archetype</td><td><a class="el" href="classgaia_1_1ecs_1_1Archetype.html" title="Fixed-shape group of chunks storing entities that share the same component layout....">Archetype</a> to inspect. </td></tr>
+    <tr><td class="paramname">minRows</td><td>Minimum row threshold to exceed. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when <em class="arg">archetype</em> is not delete-requested and has &gt; <em class="arg">minRows</em> entities. </dd></dl>
 
 </div>
 </div>
@@ -4177,50 +4288,6 @@ It is expected <em class="arg">entity</em> is valid. Undefined behavior otherwis
 
 </div>
 </div>
-<a id="aee0bad5be7e54b944d747912905b9ccc" name="aee0bad5be7e54b944d747912905b9ccc"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#aee0bad5be7e54b944d747912905b9ccc">&#9670;&#160;</a></span>finish_sparse_component_add_inter()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">void gaia::ecs::World::finish_sparse_component_add_inter </td>
-          <td>(</td>
-          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>entity</em></span>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>object</em></span>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype">SparseStorageMode</td>          <td class="paramname"><span class="paramname"><em>mode</em></span>&#160;)</td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Finishes adding a sparse component after its payload has been created. Fragmenting components also add the id directly to the entity archetype. </p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">entity</td><td><a class="el" href="structgaia_1_1ecs_1_1Entity.html" title="Identifier of an entity or component instance in the world. Packs the entity index,...">Entity</a> receiving the component. </td></tr>
-    <tr><td class="paramname">object</td><td><a class="el" href="structgaia_1_1ecs_1_1Component.html" title="Identifier of a registered component type. Packs the component id, size, alignment,...">Component</a> entity being added. </td></tr>
-    <tr><td class="paramname">mode</td><td>Sparse storage mode for the component. </td></tr>
-  </table>
-  </dd>
-</dl>
-
-</div>
-</div>
 <a id="aad2cc9053ab29b9d3706764d5fa51092" name="aad2cc9053ab29b9d3706764d5fa51092"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#aad2cc9053ab29b9d3706764d5fa51092">&#9670;&#160;</a></span>frame_cleanup()</h2>
 
@@ -5261,6 +5328,40 @@ Undefined behavior if <em class="arg">entity</em> changes archetype after <a cla
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>True when a matching relation has <code class="param">cond</code>. False otherwise. </dd></dl>
+
+</div>
+</div>
+<a id="af206309a0fb18942d47df21eddc60cfe" name="af206309a0fb18942d47df21eddc60cfe"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af206309a0fb18942d47df21eddc60cfe">&#9670;&#160;</a></span>has_on_delete_target_reference()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::World::has_on_delete_target_reference </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1World_1_1OnDeleteTargetRefQuery.html">OnDeleteTargetRefQuery</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>q</em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Checks whether any live source still references <em class="arg">q.target</em> through a relation carrying <em class="arg">q.policyTarget</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">q</td><td>Target, policy, and optional pair being detached. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when at least one matching reference remains. False otherwise. </dd></dl>
 
 </div>
 </div>

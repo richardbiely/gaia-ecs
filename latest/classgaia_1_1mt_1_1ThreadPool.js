@@ -35,6 +35,7 @@ var classgaia_1_1mt_1_1ThreadPool =
     [ "total_workers", "classgaia_1_1mt_1_1ThreadPool.html#af008705c5f00c1b04e387df5c5d42aac", null ],
     [ "update", "classgaia_1_1mt_1_1ThreadPool.html#a208c24048e8b702dced46716d0c79ba3", null ],
     [ "wait", "classgaia_1_1mt_1_1ThreadPool.html#abae2dc1ab79367b708af43dfa2cae810", null ],
+    [ "wait_if_submitted", "classgaia_1_1mt_1_1ThreadPool.html#a0167ca148f0a06e1933ec0ea57bf992d", null ],
     [ "worker_idx", "classgaia_1_1mt_1_1ThreadPool.html#a6ca16a13086798eb2cba6efc4f5a7fa8", null ],
     [ "workers", "classgaia_1_1mt_1_1ThreadPool.html#ad34530603ddff9f01e0a04236f7e736d", null ]
 ];

@@ -10,7 +10,7 @@ var searchData=
   ['requires_7',['Requires',['../namespacegaia_1_1ecs.html#a9193594bf559c09c0d4b2761994fe774',1,'gaia::ecs']]],
   ['reserved_8',['reserved',['../structgaia_1_1ecs_1_1Entity_1_1InternalData.html#a235ac2119bca7aedaf8381551f18cc55',1,'gaia::ecs::Entity::InternalData']]],
   ['reset_9',['reset',['../structgaia_1_1ser_1_1serializer__ctx.html#adda4a6014abbdc3df89206658dc62d2a',1,'gaia::ser::serializer_ctx']]],
-  ['resize_10',['resize',['../structgaia_1_1ecs_1_1RuntimeSequenceAdapter.html#af367fdbd2003d1ab90d55405210b7477',1,'gaia::ecs::RuntimeSequenceAdapter']]],
+  ['resize_10',['resize',['../structgaia_1_1ecs_1_1RuntimeSequenceAdapter.html#af367fdbd2003d1ab90d55405210b7477',1,'gaia::ecs::RuntimeSequenceAdapter::resize'],['../structgaia_1_1ser_1_1serializer__ctx.html#ac25fe7f49f6f9c2a96ced911bbcf06ca',1,'gaia::ser::serializer_ctx::resize']]],
   ['revision_11',['revision',['../structgaia_1_1ecs_1_1QueryArchetypeCacheCursor.html#ac19677c38e7be36477b91f90782294bc',1,'gaia::ecs::QueryArchetypeCacheCursor']]],
   ['rowfrom_12',['rowFrom',['../structgaia_1_1ecs_1_1DirectChunkEntry.html#aae7d3fc9979375a7803717c4f04f3f45',1,'gaia::ecs::DirectChunkEntry']]],
   ['rowto_13',['rowTo',['../structgaia_1_1ecs_1_1DirectChunkEntry.html#afb6d94dcbf1bb90de5fe09482a8b680b',1,'gaia::ecs::DirectChunkEntry']]],

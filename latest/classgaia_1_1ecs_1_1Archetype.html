@@ -148,8 +148,12 @@ Archetype &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>operator=<
 Archetype &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>operator=</b> (const Archetype &amp;)=delete</td></tr>
 <tr class="memitem:a7f17404ba18a3fd416c13f66d28768bb" id="r_a7f17404ba18a3fd416c13f66d28768bb"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7f17404ba18a3fd416c13f66d28768bb">save</a> (<a class="el" href="structgaia_1_1ser_1_1serializer.html">ser::serializer</a> &amp;s)</td></tr>
 <tr class="memdesc:a7f17404ba18a3fd416c13f66d28768bb"><td class="mdescLeft">&#160;</td><td class="mdescRight">Serializes the archetype: free-chunk index, list index, and each chunk.  <br /></td></tr>
-<tr class="memitem:a94d30c363de7cb693f70887a2f79f06d" id="r_a94d30c363de7cb693f70887a2f79f06d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a94d30c363de7cb693f70887a2f79f06d">load</a> (<a class="el" href="structgaia_1_1ser_1_1serializer.html">ser::serializer</a> &amp;s)</td></tr>
-<tr class="memdesc:a94d30c363de7cb693f70887a2f79f06d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Deserializes the archetype, recreating missing chunks from the shape description.  <br /></td></tr>
+<tr class="memitem:ab007c5a3fa8912feeb8fd7230a918628" id="r_ab007c5a3fa8912feeb8fd7230a918628"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="classgaia_1_1ecs_1_1Chunk.html">Chunk</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab007c5a3fa8912feeb8fd7230a918628">create_chunk</a> (uint32_t chunkIdx) const</td></tr>
+<tr class="memdesc:ab007c5a3fa8912feeb8fd7230a918628"><td class="mdescLeft">&#160;</td><td class="mdescRight">Allocates and initializes a chunk matching this archetype's shape.  <br /></td></tr>
+<tr class="memitem:ab857608744d20aa352758117b551ced1" id="r_ab857608744d20aa352758117b551ced1"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab857608744d20aa352758117b551ced1">load</a> (<a class="el" href="structgaia_1_1ser_1_1serializer.html">ser::serializer</a> &amp;s, uint32_t &amp;outSavedListIdx)</td></tr>
+<tr class="memdesc:ab857608744d20aa352758117b551ced1"><td class="mdescLeft">&#160;</td><td class="mdescRight">Deserializes the archetype, recreating missing chunks from the shape description without overwriting this archetype's target world list index.  <br /></td></tr>
+<tr class="memitem:a488820febe46a318a42eb98a54940971" id="r_a488820febe46a318a42eb98a54940971"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a488820febe46a318a42eb98a54940971">load</a> (<a class="el" href="structgaia_1_1ser_1_1serializer.html">ser::serializer</a> &amp;s)</td></tr>
+<tr class="memdesc:a488820febe46a318a42eb98a54940971"><td class="mdescLeft">&#160;</td><td class="mdescRight">Deserializes the archetype, recreating missing chunks from the shape description.  <br /></td></tr>
 <tr class="memitem:ab2178903d5ecd5648fab54e4cc521307" id="r_ab2178903d5ecd5648fab54e4cc521307"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab2178903d5ecd5648fab54e4cc521307">list_idx</a> (uint32_t idx)</td></tr>
 <tr class="memdesc:ab2178903d5ecd5648fab54e4cc521307"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sets the archetype index in the world list of active archetypes.  <br /></td></tr>
 <tr class="memitem:ad878217b1ebe90c1362fbdddc50ebb29" id="r_ad878217b1ebe90c1362fbdddc50ebb29"><td class="memItemLeft" align="right" valign="top">uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad878217b1ebe90c1362fbdddc50ebb29">list_idx</a> () const</td></tr>
@@ -607,6 +611,40 @@ ArchetypeId&#160;</td><td class="memItemRight" valign="bottom"><b>m_archetypeId<
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Newly created archetype. </dd></dl>
+
+</div>
+</div>
+<a id="ab007c5a3fa8912feeb8fd7230a918628" name="ab007c5a3fa8912feeb8fd7230a918628"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab007c5a3fa8912feeb8fd7230a918628">&#9670;&#160;</a></span>create_chunk()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD <a class="el" href="classgaia_1_1ecs_1_1Chunk.html">Chunk</a> * gaia::ecs::Archetype::create_chunk </td>
+          <td>(</td>
+          <td class="paramtype">uint32_t</td>          <td class="paramname"><span class="paramname"><em>chunkIdx</em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Allocates and initializes a chunk matching this archetype's shape. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">chunkIdx</td><td><a class="el" href="classgaia_1_1ecs_1_1Chunk.html" title="Fixed-capacity archetype storage unit holding entities and their component columns.">Chunk</a> index assigned to the new chunk. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Newly created chunk. </dd></dl>
 
 </div>
 </div>
@@ -1722,8 +1760,8 @@ template&lt;typename T&gt; </div>
 
 </div>
 </div>
-<a id="a94d30c363de7cb693f70887a2f79f06d" name="a94d30c363de7cb693f70887a2f79f06d"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a94d30c363de7cb693f70887a2f79f06d">&#9670;&#160;</a></span>load()</h2>
+<a id="a488820febe46a318a42eb98a54940971" name="a488820febe46a318a42eb98a54940971"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a488820febe46a318a42eb98a54940971">&#9670;&#160;</a></span>load() <span class="overload">[1/2]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1732,7 +1770,7 @@ template&lt;typename T&gt; </div>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">void gaia::ecs::Archetype::load </td>
+          <td class="memname">bool gaia::ecs::Archetype::load </td>
           <td>(</td>
           <td class="paramtype"><a class="el" href="structgaia_1_1ser_1_1serializer.html">ser::serializer</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>s</em></span></td><td>)</td>
           <td></td>
@@ -1752,6 +1790,46 @@ template&lt;typename T&gt; </div>
   </table>
   </dd>
 </dl>
+<dl class="section return"><dt>Returns</dt><dd>True when all chunks loaded cleanly within bounds. </dd></dl>
+
+</div>
+</div>
+<a id="ab857608744d20aa352758117b551ced1" name="ab857608744d20aa352758117b551ced1"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab857608744d20aa352758117b551ced1">&#9670;&#160;</a></span>load() <span class="overload">[2/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool gaia::ecs::Archetype::load </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ser_1_1serializer.html">ser::serializer</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>s</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">uint32_t &amp;</td>          <td class="paramname"><span class="paramname"><em>outSavedListIdx</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Deserializes the archetype, recreating missing chunks from the shape description without overwriting this archetype's target world list index. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramdir"></td><td class="paramname">s</td><td>serializer to read from. </td></tr>
+    <tr><td class="paramdir">[out]</td><td class="paramname">outSavedListIdx</td><td>Receives the serialized archetype list index read from <em class="arg">s</em>. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when all chunks loaded cleanly within bounds. </dd></dl>
 
 </div>
 </div>

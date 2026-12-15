@@ -15,6 +15,7 @@ var searchData=
   ['world_5fquery_5fentity_5farg_5fby_5fid_5fcached_5fconst_12',['world_query_entity_arg_by_id_cached_const',['../classgaia_1_1ecs_1_1World.html#aa06df0084664974635f55b6e19d18efd',1,'gaia::ecs::World']]],
   ['world_5fquery_5fentity_5farg_5fby_5fid_5fraw_13',['world_query_entity_arg_by_id_raw',['../classgaia_1_1ecs_1_1World.html#aef67861c095799464689a3b78502343f',1,'gaia::ecs::World']]],
   ['world_5frel_5fversion_14',['world_rel_version',['../classgaia_1_1ecs_1_1World.html#a7aae35834ed5e240c529e04c94cb9856',1,'gaia::ecs::World']]],
-  ['world_5fterm_5fuses_5finherit_5fpolicy_15',['world_term_uses_inherit_policy',['../classgaia_1_1ecs_1_1World.html#a51da62fde30e790926f1e0ff6a73040f',1,'gaia::ecs::World']]],
-  ['world_5fversion_16',['world_version',['../classgaia_1_1ecs_1_1World.html#a045e0362d6201da20e31118491e11386',1,'gaia::ecs::World']]]
+  ['world_5fstructural_5fversion_15',['world_structural_version',['../classgaia_1_1ecs_1_1World.html#a2a416fa75354448568b00ab20e71d10b',1,'gaia::ecs::World']]],
+  ['world_5fterm_5fuses_5finherit_5fpolicy_16',['world_term_uses_inherit_policy',['../classgaia_1_1ecs_1_1World.html#a51da62fde30e790926f1e0ff6a73040f',1,'gaia::ecs::World']]],
+  ['world_5fversion_17',['world_version',['../classgaia_1_1ecs_1_1World.html#a045e0362d6201da20e31118491e11386',1,'gaia::ecs::World']]]
 ];

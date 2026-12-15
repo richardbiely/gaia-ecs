@@ -225,6 +225,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>clear</b> ()</td></tr
 <tr class="memdesc:a27ee17d9b3ff0509a9df7d929fc39b69"><td class="mdescLeft">&#160;</td><td class="mdescRight">Restores a free slot with a preassigned id/generation and free-list link.  <br /></td></tr>
 <tr class="memitem:a9b43fb93264e5def41433ca530f42581" id="r_a9b43fb93264e5def41433ca530f42581"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9b43fb93264e5def41433ca530f42581">add_free</a> (<a class="el" href="#a2261cda6d6933594543c3a126b578c55">size_type</a> index, uint32_t <a class="el" href="#a7db470a0305ad707d9158e932a27794b">generation</a>, uint32_t nextFreeIdx)</td></tr>
 <tr class="memdesc:a9b43fb93264e5def41433ca530f42581"><td class="mdescLeft">&#160;</td><td class="mdescRight">Restores a free slot with a preassigned id/generation and free-list link.  <br /></td></tr>
+<tr class="memitem:a7ee2639c3a0a69650ec1e31eb78bbbcc" id="r_a7ee2639c3a0a69650ec1e31eb78bbbcc"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7ee2639c3a0a69650ec1e31eb78bbbcc">truncate</a> (<a class="el" href="#a2261cda6d6933594543c3a126b578c55">size_type</a> newSize)</td></tr>
+<tr class="memdesc:a7ee2639c3a0a69650ec1e31eb78bbbcc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Truncates the list to <em class="arg">newSize</em> live slots, destroying all slots at or above <em class="arg">newSize</em> and resetting the implicit free-list.  <br /></td></tr>
 <tr class="memitem:a7c36186229c6d2212e1a5e774dc70f0a" id="r_a7c36186229c6d2212e1a5e774dc70f0a"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD TItemHandle&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7c36186229c6d2212e1a5e774dc70f0a">alloc</a> (void *ctx)</td></tr>
 <tr class="memdesc:a7c36186229c6d2212e1a5e774dc70f0a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Allocates a new item in the list.  <br /></td></tr>
 <tr class="memitem:a48954c2dfdde91954b0ba8597b3a5b52" id="r_a48954c2dfdde91954b0ba8597b3a5b52"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD TItemHandle&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a48954c2dfdde91954b0ba8597b3a5b52">alloc</a> ()</td></tr>
@@ -1561,6 +1563,41 @@ template&lt;typename TListItem, typename TItemHandle, uint32_t MaxPages&gt; </di
 
 <p>Returns the total number of addressable slots in use. </p>
 <dl class="section return"><dt>Returns</dt><dd>Live and recyclable slot count. </dd></dl>
+
+</div>
+</div>
+<a id="a7ee2639c3a0a69650ec1e31eb78bbbcc" name="a7ee2639c3a0a69650ec1e31eb78bbbcc"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a7ee2639c3a0a69650ec1e31eb78bbbcc">&#9670;&#160;</a></span>truncate()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;typename TListItem, typename TItemHandle, uint32_t MaxPages&gt; </div>
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void <a class="el" href="structgaia_1_1cnt_1_1paged__ilist.html">gaia::cnt::paged_ilist</a>&lt; TListItem, TItemHandle, MaxPages &gt;::truncate </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="#a2261cda6d6933594543c3a126b578c55">size_type</a></td>          <td class="paramname"><span class="paramname"><em>newSize</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Truncates the list to <em class="arg">newSize</em> live slots, destroying all slots at or above <em class="arg">newSize</em> and resetting the implicit free-list. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">newSize</td><td>Number of leading live slots to retain. </td></tr>
+  </table>
+  </dd>
+</dl>
 
 </div>
 </div>

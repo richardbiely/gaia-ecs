@@ -119,6 +119,15 @@ $(function(){initNavTree('structgaia_1_1ser_1_1serializer.html','','structgaia_1
 Public Member Functions</h2></td></tr>
 <tr class="memitem:ade0702e3dd15b5ab637fdcc13482f522" id="r_ade0702e3dd15b5ab637fdcc13482f522"><td class="memItemLeft" align="right" valign="top">&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ade0702e3dd15b5ab637fdcc13482f522">serializer</a> (const <a class="el" href="structgaia_1_1ser_1_1serializer__ctx.html">serializer_ctx</a> &amp;ctx)</td></tr>
 <tr class="memdesc:ade0702e3dd15b5ab637fdcc13482f522"><td class="mdescLeft">&#160;</td><td class="mdescRight">Creates a serializer from an existing callback context.  <br /></td></tr>
+<tr class="memitem:a49f4678cbe1a39e81f77102a5eb6788b" id="r_a49f4678cbe1a39e81f77102a5eb6788b"><td class="memItemLeft" align="right" valign="top"><a id="a49f4678cbe1a39e81f77102a5eb6788b" name="a49f4678cbe1a39e81f77102a5eb6788b"></a>
+GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><b>failed</b> () const</td></tr>
+<tr class="memdesc:a49f4678cbe1a39e81f77102a5eb6788b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns true when the serializer or its bound backend has recorded a failure. <br /></td></tr>
+<tr class="memitem:aaa80d90b9831361cfb94f39105473b06" id="r_aaa80d90b9831361cfb94f39105473b06"><td class="memItemLeft" align="right" valign="top"><a id="aaa80d90b9831361cfb94f39105473b06" name="aaa80d90b9831361cfb94f39105473b06"></a>
+void&#160;</td><td class="memItemRight" valign="bottom"><b>fail</b> ()</td></tr>
+<tr class="memdesc:aaa80d90b9831361cfb94f39105473b06"><td class="mdescLeft">&#160;</td><td class="mdescRight">Marks the serializer and its bound backend as failed. <br /></td></tr>
+<tr class="memitem:adc0af98c04134b61b7fe184317c3e1b1" id="r_adc0af98c04134b61b7fe184317c3e1b1"><td class="memItemLeft" align="right" valign="top"><a id="adc0af98c04134b61b7fe184317c3e1b1" name="adc0af98c04134b61b7fe184317c3e1b1"></a>
+GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><b>has_bytes</b> () const</td></tr>
+<tr class="memdesc:adc0af98c04134b61b7fe184317c3e1b1"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns true when the bound backend reports total buffered byte size via <a class="el" href="#a1baedbd24f90c96f8c5a595bea00ef9c" title="Returns the backend byte count when exposed.">bytes()</a>. <br /></td></tr>
 <tr class="memitem:ac5626c621a43a13f309616dcd9d47c0f" id="r_ac5626c621a43a13f309616dcd9d47c0f"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac5626c621a43a13f309616dcd9d47c0f">valid</a> () const</td></tr>
 <tr class="memdesc:ac5626c621a43a13f309616dcd9d47c0f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks whether mandatory backend callbacks are bound.  <br /></td></tr>
 <tr class="memitem:aa188ed25784e52c79c634bb9f10ed796" id="r_aa188ed25784e52c79c634bb9f10ed796"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
@@ -148,6 +157,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>reset</b> ()</td></tr
 <tr class="memdesc:a1baedbd24f90c96f8c5a595bea00ef9c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the backend byte count when exposed.  <br /></td></tr>
 <tr class="memitem:aa95282f9571428cf6d3d1ed40f8db77d" id="r_aa95282f9571428cf6d3d1ed40f8db77d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa95282f9571428cf6d3d1ed40f8db77d">seek</a> (uint32_t pos)</td></tr>
 <tr class="memdesc:aa95282f9571428cf6d3d1ed40f8db77d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Moves the backend cursor.  <br /></td></tr>
+<tr class="memitem:ab1081d0d246080916c5308e0a490af08" id="r_ab1081d0d246080916c5308e0a490af08"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab1081d0d246080916c5308e0a490af08">resize</a> (uint32_t size)</td></tr>
+<tr class="memdesc:ab1081d0d246080916c5308e0a490af08"><td class="mdescLeft">&#160;</td><td class="mdescRight">Resizes buffered bytes when supported by the bound backend.  <br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-static-methods" class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
 Static Public Member Functions</h2></td></tr>
@@ -163,6 +174,9 @@ Public Attributes</h2></td></tr>
 <tr class="memitem:a269a0c24e774e6977fdded7165c80edd" id="r_a269a0c24e774e6977fdded7165c80edd"><td class="memItemLeft" align="right" valign="top"><a id="a269a0c24e774e6977fdded7165c80edd" name="a269a0c24e774e6977fdded7165c80edd"></a>
 <a class="el" href="structgaia_1_1ser_1_1serializer__ctx.html">serializer_ctx</a>&#160;</td><td class="memItemRight" valign="bottom"><b>m_ctx</b> {}</td></tr>
 <tr class="memdesc:a269a0c24e774e6977fdded7165c80edd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Bound backend context and callback table. <br /></td></tr>
+<tr class="memitem:a5799abad1ab5d839dcb33a67e885691d" id="r_a5799abad1ab5d839dcb33a67e885691d"><td class="memItemLeft" align="right" valign="top"><a id="a5799abad1ab5d839dcb33a67e885691d" name="a5799abad1ab5d839dcb33a67e885691d"></a>
+bool&#160;</td><td class="memItemRight" valign="bottom"><b>m_failed</b> = false</td></tr>
+<tr class="memdesc:a5799abad1ab5d839dcb33a67e885691d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sticky failure flag tracking deserialization or bounds errors. <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Runtime serializer type-erased handle. Traversal logic is shared with compile-time serialization, while raw I/O is delegated through function pointers bound to a concrete serializer instance. This is a binary traversal API. JSON document I/O uses ser::ser_json. </p>
@@ -461,6 +475,39 @@ template&lt;typename T&gt; </div>
     <tr><td class="paramdir">[out]</td><td class="paramname">src</td><td>Destination bytes. </td></tr>
     <tr><td class="paramdir"></td><td class="paramname">size</td><td>Number of bytes. </td></tr>
     <tr><td class="paramdir"></td><td class="paramname">id</td><td>Serialization representation. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="ab1081d0d246080916c5308e0a490af08" name="ab1081d0d246080916c5308e0a490af08"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab1081d0d246080916c5308e0a490af08">&#9670;&#160;</a></span>resize()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ser::serializer::resize </td>
+          <td>(</td>
+          <td class="paramtype">uint32_t</td>          <td class="paramname"><span class="paramname"><em>size</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Resizes buffered bytes when supported by the bound backend. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">size</td><td>New byte size. </td></tr>
   </table>
   </dd>
 </dl>

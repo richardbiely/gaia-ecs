@@ -222,7 +222,7 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>ensure_comp_indices</
 <tr class="memdesc:a35ba68bbab5f46f5983a14c7f4d3751c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns true when query iteration needs cached inherited data payloads.  <br /></td></tr>
 <tr class="memitem:a010b52bd97f749df8fb139eb1d8d935e" id="r_a010b52bd97f749df8fb139eb1d8d935e"><td class="memItemLeft" align="right" valign="top"><a id="a010b52bd97f749df8fb139eb1d8d935e" name="a010b52bd97f749df8fb139eb1d8d935e"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>ensure_inherited_data</b> ()</td></tr>
-<tr class="memdesc:a010b52bd97f749df8fb139eb1d8d935e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Rebuilds inherited-data payloads for matched archetypes when query terms require them. <br /></td></tr>
+<tr class="memdesc:a010b52bd97f749df8fb139eb1d8d935e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Rebuilds inherited-data payloads for matched archetypes when query terms require them. Rebuilds cached inherited-term data pointers for matched archetypes when pending or structurally stale. <br /></td></tr>
 <tr class="memitem:a0e9baa65fd6deb3ba9b76286da0b661a" id="r_a0e9baa65fd6deb3ba9b76286da0b661a"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0e9baa65fd6deb3ba9b76286da0b661a">apply_archetype_cache_order</a> (std::span&lt; const uint64_t &gt; sortedKeys)</td></tr>
 <tr class="memdesc:a0e9baa65fd6deb3ba9b76286da0b661a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Reorders the archetype cache so position i holds the entry whose initial cache index is stored in the low 32 bits of <em class="arg">sortedKeys</em>[i]. Moves every entry at most once, with one <a class="el" href="#a11c81653b108687b6d1ba5956cf46005" title="Swaps two result-cache entries and every parallel payload array that mirrors cache order.">swap_archetype_cache_entry()</a> each.  <br /></td></tr>
 <tr class="memitem:aec23c572ae4b9788e31c45ee1bb7bc56" id="r_aec23c572ae4b9788e31c45ee1bb7bc56"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aec23c572ae4b9788e31c45ee1bb7bc56">ensure_group_data</a> (bool orderGroups)</td></tr>
@@ -1508,7 +1508,7 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>gen</b> = 0</td><
   <table class="params">
     <tr><td class="paramname">idxFrom</td><td>First result-cache archetype index to include. </td></tr>
     <tr><td class="paramname">idxTo</td><td>One-past-the-end result-cache archetype index to include. </td></tr>
-    <tr><td class="paramname">pDataFields</td><td><a class="el" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> term indices to cache component data pointers for, in callback-argument order. </td></tr>
+    <tr><td class="paramname">pDataFields</td><td>Authored query field indices (<a class="el" href="structgaia_1_1ecs_1_1QueryTerm.html#a92912ed9b18bbb637021c1af68e42e26" title="Stable execution field index matching the user-defined query field order.">QueryTerm::fieldIndex</a>) to cache component data pointers for, in callback-argument order. </td></tr>
     <tr><td class="paramname">dataFieldCount</td><td>Number of valid entries in <em class="arg">pDataFields</em>. Pass zero to cache only chunks/ranges. </td></tr>
   </table>
   </dd>
@@ -1701,7 +1701,7 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>gen</b> = 0</td><
   <table class="params">
     <tr><td class="paramname">idxFrom</td><td>First result-cache archetype index to include. </td></tr>
     <tr><td class="paramname">idxTo</td><td>One-past-the-end result-cache archetype index to include. </td></tr>
-    <tr><td class="paramname">pDataFields</td><td><a class="el" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> term indices to cache component data pointers for, in callback-argument order. </td></tr>
+    <tr><td class="paramname">pDataFields</td><td>Authored query field indices (<a class="el" href="structgaia_1_1ecs_1_1QueryTerm.html#a92912ed9b18bbb637021c1af68e42e26" title="Stable execution field index matching the user-defined query field order.">QueryTerm::fieldIndex</a>) to cache component data pointers for, in callback-argument order. </td></tr>
     <tr><td class="paramname">dataFieldCount</td><td>Number of valid entries in <em class="arg">pDataFields</em>. Pass zero to cache only chunks/ranges. </td></tr>
   </table>
   </dd>

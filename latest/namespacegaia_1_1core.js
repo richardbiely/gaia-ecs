@@ -119,7 +119,7 @@ var namespacegaia_1_1core =
     [ "span", "namespacegaia_1_1core.html#a6fdd8002eb36f0618e097a4aeed05550", null ],
     [ "span", "namespacegaia_1_1core.html#a71eab0f67d5e628f1b493c9cacdf93df", null ],
     [ "swap", "namespacegaia_1_1core.html#ac2e653f1bf52609dac5bb186e86e9ce7", null ],
-    [ "swap_bits", "namespacegaia_1_1core.html#afbc77f668e15719d31bda3ad9883f1aa", null ],
+    [ "swap_bits", "namespacegaia_1_1core.html#a74b8cb61d41516f73b816ff81b808ca4", null ],
     [ "swap_erase", "namespacegaia_1_1core.html#a4243d49bb085eeae237b6330b9e76bd1", null ],
     [ "swap_erase_unsafe", "namespacegaia_1_1core.html#a5cca46165fa888f2b19201daff21fd10", null ],
     [ "swap_if", "namespacegaia_1_1core.html#a3b4cff1c1f03c7de21faed1fcec5a42d", null ],

@@ -13,5 +13,11 @@ var namespacegaia_1_1ser_1_1detail =
     [ "has_bytes_fn", "structgaia_1_1ser_1_1detail_1_1has__bytes__fn.html", null ],
     [ "has_bytes_fn&lt; T, std::void_t&lt; decltype(std::declval&lt; const T &amp; &gt;().bytes())&gt; &gt;", "structgaia_1_1ser_1_1detail_1_1has__bytes__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1de17d36e20086ed372e222cd5cabdcf227.html", null ],
     [ "has_seek_fn", "structgaia_1_1ser_1_1detail_1_1has__seek__fn.html", null ],
-    [ "has_seek_fn&lt; T, std::void_t&lt; decltype(std::declval&lt; T &amp; &gt;().seek(uint32_t{}))&gt; &gt;", "structgaia_1_1ser_1_1detail_1_1has__seek__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1decde0c993735b2058fbd9b080718d84786.html", null ]
+    [ "has_seek_fn&lt; T, std::void_t&lt; decltype(std::declval&lt; T &amp; &gt;().seek(uint32_t{}))&gt; &gt;", "structgaia_1_1ser_1_1detail_1_1has__seek__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1decde0c993735b2058fbd9b080718d84786.html", null ],
+    [ "has_resize_fn", "structgaia_1_1ser_1_1detail_1_1has__resize__fn.html", null ],
+    [ "has_resize_fn&lt; T, std::void_t&lt; decltype(std::declval&lt; T &amp; &gt;().resize(uint32_t{}))&gt; &gt;", "structgaia_1_1ser_1_1detail_1_1has__resize__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1d7d6fad0f9769fa6073ddb64150c0dd69.html", null ],
+    [ "has_failed_fn", "structgaia_1_1ser_1_1detail_1_1has__failed__fn.html", null ],
+    [ "has_failed_fn&lt; T, std::void_t&lt; decltype(static_cast&lt; bool &gt;(std::declval&lt; const T &amp; &gt;().failed()))&gt; &gt;", "structgaia_1_1ser_1_1detail_1_1has__failed__fn_3_01T_00_01std_1_1void__t_3_01decltype_07static__c1414cc00c0967ab028fd669d28a0c73.html", null ],
+    [ "has_fail_fn", "structgaia_1_1ser_1_1detail_1_1has__fail__fn.html", null ],
+    [ "has_fail_fn&lt; T, std::void_t&lt; decltype(std::declval&lt; T &amp; &gt;().fail())&gt; &gt;", "structgaia_1_1ser_1_1detail_1_1has__fail__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1dec0646ecb9e1954583ba67adcfccd6acf2.html", null ]
 ];

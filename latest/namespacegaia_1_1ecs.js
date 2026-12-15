@@ -412,6 +412,7 @@ var namespacegaia_1_1ecs =
     [ "world_relation_supports_depth_order", "namespacegaia_1_1ecs.html#a2dc7a30de15224a0aec33644e5cbe7d7", null ],
     [ "world_relation_uses_non_fragmenting_storage", "namespacegaia_1_1ecs.html#ab26486d838dd3a1b90c88b77c0cda45a", null ],
     [ "world_sched", "namespacegaia_1_1ecs.html#af4186640d041901f5374286462c93276", null ],
+    [ "world_structural_version", "namespacegaia_1_1ecs.html#ace81347b45dec191a4259b338fd639dc", null ],
     [ "world_term_uses_inherit_policy", "namespacegaia_1_1ecs.html#a658509516c5f2d8f56ba405bd7cfaaf5", null ],
     [ "world_typed_sparse_store_get", "namespacegaia_1_1ecs.html#a308132df13359602d3dcb857ca86c461", null ],
     [ "world_typed_sparse_store_has", "namespacegaia_1_1ecs.html#a0d68fd9b73d0b05387994917c727eedf", null ],

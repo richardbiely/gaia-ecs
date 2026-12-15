@@ -171,14 +171,10 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>clear</b> ()</td></tr
 <tr class="memdesc:aea2cab60757a27cc6d1223c1b2aaea30"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the number of identifiers registered in the storage.  <br /></td></tr>
 <tr class="memitem:a862edec4f8968ee554e3a32a49fe40d5" id="r_a862edec4f8968ee554e3a32a49fe40d5"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a862edec4f8968ee554e3a32a49fe40d5">empty</a> () const noexcept</td></tr>
 <tr class="memdesc:a862edec4f8968ee554e3a32a49fe40d5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks if the storage is empty (no items inserted).  <br /></td></tr>
-<tr class="memitem:ac31998b6d392871692dc1bab3b9a8dfc" id="r_ac31998b6d392871692dc1bab3b9a8dfc"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD decltype(auto)&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac31998b6d392871692dc1bab3b9a8dfc">front</a> () noexcept</td></tr>
-<tr class="memdesc:ac31998b6d392871692dc1bab3b9a8dfc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the first registered sparse identifier.  <br /></td></tr>
-<tr class="memitem:abbce8f4948665cd33317f5046686b415" id="r_abbce8f4948665cd33317f5046686b415"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD decltype(auto)&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abbce8f4948665cd33317f5046686b415">front</a> () const noexcept</td></tr>
-<tr class="memdesc:abbce8f4948665cd33317f5046686b415"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the first registered sparse identifier.  <br /></td></tr>
-<tr class="memitem:aaeba897b65f74e9663c365a408ebfe64" id="r_aaeba897b65f74e9663c365a408ebfe64"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD decltype(auto)&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aaeba897b65f74e9663c365a408ebfe64">back</a> () noexcept</td></tr>
-<tr class="memdesc:aaeba897b65f74e9663c365a408ebfe64"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the last registered sparse identifier.  <br /></td></tr>
-<tr class="memitem:a19b6db161f7574d78661277e389c1352" id="r_a19b6db161f7574d78661277e389c1352"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD decltype(auto)&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a19b6db161f7574d78661277e389c1352">back</a> () const noexcept</td></tr>
-<tr class="memdesc:a19b6db161f7574d78661277e389c1352"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the last registered sparse identifier.  <br /></td></tr>
+<tr class="memitem:a5df7851902537468b1c01343e9c2b1fe" id="r_a5df7851902537468b1c01343e9c2b1fe"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="namespacegaia_1_1cnt.html#ac386b06e21c8a1c891d622c614abf5ac">sparse_id</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5df7851902537468b1c01343e9c2b1fe">front</a> () const noexcept</td></tr>
+<tr class="memdesc:a5df7851902537468b1c01343e9c2b1fe"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the first registered sparse identifier.  <br /></td></tr>
+<tr class="memitem:a3f2698fcad0a42af55c93ae361d90d27" id="r_a3f2698fcad0a42af55c93ae361d90d27"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="namespacegaia_1_1cnt.html#ac386b06e21c8a1c891d622c614abf5ac">sparse_id</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3f2698fcad0a42af55c93ae361d90d27">back</a> () const noexcept</td></tr>
+<tr class="memdesc:a3f2698fcad0a42af55c93ae361d90d27"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the last registered sparse identifier.  <br /></td></tr>
 <tr class="memitem:ad81c8090119d711d4f0b01cff41e42f8" id="r_ad81c8090119d711d4f0b01cff41e42f8"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD auto&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad81c8090119d711d4f0b01cff41e42f8">begin</a> () noexcept</td></tr>
 <tr class="memdesc:ad81c8090119d711d4f0b01cff41e42f8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns an iterator to the first sparse identifier.  <br /></td></tr>
 <tr class="memitem:af21700da08bf9cb778737a9219bb8a73" id="r_af21700da08bf9cb778737a9219bb8a73"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD auto&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af21700da08bf9cb778737a9219bb8a73">begin</a> () const noexcept</td></tr>
@@ -380,8 +376,8 @@ template&lt;typename T, uint32_t PageCapacity, typename Allocator&gt; </div>
 
 </div>
 </div>
-<a id="a19b6db161f7574d78661277e389c1352" name="a19b6db161f7574d78661277e389c1352"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a19b6db161f7574d78661277e389c1352">&#9670;&#160;</a></span>back() <span class="overload">[1/2]</span></h2>
+<a id="a3f2698fcad0a42af55c93ae361d90d27" name="a3f2698fcad0a42af55c93ae361d90d27"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3f2698fcad0a42af55c93ae361d90d27">&#9670;&#160;</a></span>back()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -392,7 +388,7 @@ template&lt;typename T, uint32_t PageCapacity, typename Allocator&gt; </div>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">GAIA_NODISCARD decltype(auto) <a class="el" href="classgaia_1_1cnt_1_1sparse__storage.html">gaia::cnt::sparse_storage</a>&lt; T, PageCapacity, Allocator, std::enable_if_t&lt; std::is_empty_v&lt; T &gt; &gt; &gt;::back </td>
+          <td class="memname">GAIA_NODISCARD <a class="el" href="namespacegaia_1_1cnt.html#ac386b06e21c8a1c891d622c614abf5ac">sparse_id</a> <a class="el" href="classgaia_1_1cnt_1_1sparse__storage.html">gaia::cnt::sparse_storage</a>&lt; T, PageCapacity, Allocator, std::enable_if_t&lt; std::is_empty_v&lt; T &gt; &gt; &gt;::back </td>
           <td>(</td>
           <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
           <td> const</td>
@@ -406,37 +402,7 @@ template&lt;typename T, uint32_t PageCapacity, typename Allocator&gt; </div>
 </div><div class="memdoc">
 
 <p>Returns the last registered sparse identifier. </p>
-<dl class="section return"><dt>Returns</dt><dd>Constant reference representing the last identifier. </dd></dl>
-
-</div>
-</div>
-<a id="aaeba897b65f74e9663c365a408ebfe64" name="aaeba897b65f74e9663c365a408ebfe64"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#aaeba897b65f74e9663c365a408ebfe64">&#9670;&#160;</a></span>back() <span class="overload">[2/2]</span></h2>
-
-<div class="memitem">
-<div class="memproto">
-<div class="memtemplate">
-template&lt;typename T, uint32_t PageCapacity, typename Allocator&gt; </div>
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">GAIA_NODISCARD decltype(auto) <a class="el" href="classgaia_1_1cnt_1_1sparse__storage.html">gaia::cnt::sparse_storage</a>&lt; T, PageCapacity, Allocator, std::enable_if_t&lt; std::is_empty_v&lt; T &gt; &gt; &gt;::back </td>
-          <td>(</td>
-          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel noexcept">noexcept</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Returns the last registered sparse identifier. </p>
-<dl class="section return"><dt>Returns</dt><dd>Reference representing the last identifier. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>Last registered sparse identifier. </dd></dl>
 
 </div>
 </div>
@@ -685,8 +651,8 @@ template&lt;typename T, uint32_t PageCapacity, typename Allocator&gt; </div>
 
 </div>
 </div>
-<a id="abbce8f4948665cd33317f5046686b415" name="abbce8f4948665cd33317f5046686b415"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#abbce8f4948665cd33317f5046686b415">&#9670;&#160;</a></span>front() <span class="overload">[1/2]</span></h2>
+<a id="a5df7851902537468b1c01343e9c2b1fe" name="a5df7851902537468b1c01343e9c2b1fe"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5df7851902537468b1c01343e9c2b1fe">&#9670;&#160;</a></span>front()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -697,7 +663,7 @@ template&lt;typename T, uint32_t PageCapacity, typename Allocator&gt; </div>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">GAIA_NODISCARD decltype(auto) <a class="el" href="classgaia_1_1cnt_1_1sparse__storage.html">gaia::cnt::sparse_storage</a>&lt; T, PageCapacity, Allocator, std::enable_if_t&lt; std::is_empty_v&lt; T &gt; &gt; &gt;::front </td>
+          <td class="memname">GAIA_NODISCARD <a class="el" href="namespacegaia_1_1cnt.html#ac386b06e21c8a1c891d622c614abf5ac">sparse_id</a> <a class="el" href="classgaia_1_1cnt_1_1sparse__storage.html">gaia::cnt::sparse_storage</a>&lt; T, PageCapacity, Allocator, std::enable_if_t&lt; std::is_empty_v&lt; T &gt; &gt; &gt;::front </td>
           <td>(</td>
           <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
           <td> const</td>
@@ -711,37 +677,7 @@ template&lt;typename T, uint32_t PageCapacity, typename Allocator&gt; </div>
 </div><div class="memdoc">
 
 <p>Returns the first registered sparse identifier. </p>
-<dl class="section return"><dt>Returns</dt><dd>Constant reference representing the first identifier. </dd></dl>
-
-</div>
-</div>
-<a id="ac31998b6d392871692dc1bab3b9a8dfc" name="ac31998b6d392871692dc1bab3b9a8dfc"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ac31998b6d392871692dc1bab3b9a8dfc">&#9670;&#160;</a></span>front() <span class="overload">[2/2]</span></h2>
-
-<div class="memitem">
-<div class="memproto">
-<div class="memtemplate">
-template&lt;typename T, uint32_t PageCapacity, typename Allocator&gt; </div>
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">GAIA_NODISCARD decltype(auto) <a class="el" href="classgaia_1_1cnt_1_1sparse__storage.html">gaia::cnt::sparse_storage</a>&lt; T, PageCapacity, Allocator, std::enable_if_t&lt; std::is_empty_v&lt; T &gt; &gt; &gt;::front </td>
-          <td>(</td>
-          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel noexcept">noexcept</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Returns the first registered sparse identifier. </p>
-<dl class="section return"><dt>Returns</dt><dd>Reference representing the first identifier. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>First registered sparse identifier. </dd></dl>
 
 </div>
 </div>

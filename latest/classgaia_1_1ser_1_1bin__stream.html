@@ -138,6 +138,18 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>bytes</b> () cons
 <tr class="memitem:af42d7d153fe68af4cff735ac13e32c9a" id="r_af42d7d153fe68af4cff735ac13e32c9a"><td class="memItemLeft" align="right" valign="top"><a id="af42d7d153fe68af4cff735ac13e32c9a" name="af42d7d153fe68af4cff735ac13e32c9a"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>seek</b> (uint32_t pos)</td></tr>
 <tr class="memdesc:af42d7d153fe68af4cff735ac13e32c9a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Moves stream cursor to an absolute byte position. <br /></td></tr>
+<tr class="memitem:acd918c00b22ade5944ca20688245d166" id="r_acd918c00b22ade5944ca20688245d166"><td class="memItemLeft" align="right" valign="top"><a id="acd918c00b22ade5944ca20688245d166" name="acd918c00b22ade5944ca20688245d166"></a>
+void&#160;</td><td class="memItemRight" valign="bottom"><b>resize</b> (uint32_t size)</td></tr>
+<tr class="memdesc:acd918c00b22ade5944ca20688245d166"><td class="mdescLeft">&#160;</td><td class="mdescRight">Resizes underlying buffered byte count. <br /></td></tr>
+<tr class="memitem:af96fea87640f0ed72ec23e5d0c4da447" id="r_af96fea87640f0ed72ec23e5d0c4da447"><td class="memItemLeft" align="right" valign="top"><a id="af96fea87640f0ed72ec23e5d0c4da447" name="af96fea87640f0ed72ec23e5d0c4da447"></a>
+GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><b>failed</b> () const</td></tr>
+<tr class="memdesc:af96fea87640f0ed72ec23e5d0c4da447"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns true when a read/alignment bounds error occurred since last reset. <br /></td></tr>
+<tr class="memitem:a15fccb827a5d5920ed64621c157c2553" id="r_a15fccb827a5d5920ed64621c157c2553"><td class="memItemLeft" align="right" valign="top"><a id="a15fccb827a5d5920ed64621c157c2553" name="a15fccb827a5d5920ed64621c157c2553"></a>
+void&#160;</td><td class="memItemRight" valign="bottom"><b>fail</b> ()</td></tr>
+<tr class="memdesc:a15fccb827a5d5920ed64621c157c2553"><td class="mdescLeft">&#160;</td><td class="mdescRight">Marks stream as failed. <br /></td></tr>
+<tr class="memitem:a0a3879e5bcd8832f21880759f631847e" id="r_a0a3879e5bcd8832f21880759f631847e"><td class="memItemLeft" align="right" valign="top"><a id="a0a3879e5bcd8832f21880759f631847e" name="a0a3879e5bcd8832f21880759f631847e"></a>
+void&#160;</td><td class="memItemRight" valign="bottom"><b>clear_error</b> ()</td></tr>
+<tr class="memdesc:a0a3879e5bcd8832f21880759f631847e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Clears the sticky failure state. <br /></td></tr>
 <tr class="memitem:a7d711c63ffa10942b8325674dfbf1c1a" id="r_a7d711c63ffa10942b8325674dfbf1c1a"><td class="memTemplParams" colspan="2"><a id="a7d711c63ffa10942b8325674dfbf1c1a" name="a7d711c63ffa10942b8325674dfbf1c1a"></a>
 template&lt;typename T&gt; </td></tr>
 <tr class="memitem:a7d711c63ffa10942b8325674dfbf1c1a template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><b>save</b> (const T &amp;<a class="el" href="#af589af2f54ac08740669b2f1ab3f7a1d">data</a>)</td></tr>

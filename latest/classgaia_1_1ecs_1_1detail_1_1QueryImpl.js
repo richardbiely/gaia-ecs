@@ -1,5 +1,7 @@
 var classgaia_1_1ecs_1_1detail_1_1QueryImpl =
 [
+    [ "SortSliceRangeDesc", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1SortSliceRangeDesc.html", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1SortSliceRangeDesc" ],
+    [ "SortSliceRange", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1SortSliceRange.html", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1SortSliceRange" ],
     [ "ParallelBatchExecState", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelBatchExecState.html", null ],
     [ "QueryPlan", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryPlan.html", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryPlan" ],
     [ "QueryCacheRange", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryCacheRange.html", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryCacheRange" ],
@@ -149,8 +151,10 @@ var classgaia_1_1ecs_1_1detail_1_1QueryImpl =
     [ "sort_by", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a0140ca3d0cb3affd03de95aa5e7e29be", null ],
     [ "sort_by", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a119b95980e05c6601911a4ecb0362295", null ],
     [ "sort_by", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a255e5c49096a63a8417e242f4ea4dae0", null ],
+    [ "sort_slice_effective_range", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a09eb8bab610582fd3e2c00dab7a338c0", null ],
     [ "structural", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a89b23d89bd106cb2f662a2d12f831cfd", null ],
     [ "survives_cascade_hierarchy_enabled_barrier", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a3718541c1d6a2075e369aa0901095200", null ],
+    [ "sync_uncached_caches", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a7bbf3f8f451b224605bc8d306fcd8adf", null ],
     [ "uses_in_is_matching", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a948d772aab160eb669ac56ab7f576c16", null ],
     [ "uses_inherited_id_matching", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a6f4c29b4dcee93b8c74df0611b77756e", null ],
     [ "uses_non_direct_is_matching", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a76347c20a982a706185351de78f0cca0", null ],
