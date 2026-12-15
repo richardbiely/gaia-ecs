@@ -5151,3 +5151,15 @@ TEST_CASE("StackAllocator handles exact fits, excessive counts and wide alignmen
 	stack.reset();
 	CHECK(destroyed == 4);
 }
+
+TEST_CASE("Owned strings accept subviews across resize") {
+	util::str s("abcdef");
+	s.assign(s.data() + 1, 4);
+	CHECK(s.view() == util::str_view("bcde"));
+	s.append(s.view());
+	CHECK(s.view() == util::str_view("bcdebcde"));
+	s.append(s.data() + 2, 6);
+	CHECK(s.view() == util::str_view("bcdebcdedebcde"));
+	s.assign(s.view());
+	CHECK(s.size() == 14);
+}

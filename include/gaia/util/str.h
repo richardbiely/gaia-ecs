@@ -372,13 +372,17 @@ namespace gaia {
 				m_data.reserve(len);
 			}
 
-			//! Replaces contents with \a size characters from \a data.
+			//! Replaces contents with \a size characters from \a data, which may be a substring of this string.
 			//! \param data Source pointer.
 			//! \param size Number of characters to copy.
 			void assign(const char* data, uint32_t size) {
-				m_data.resize(size);
-				if (size > 0)
-					memcpy(m_data.data(), data, size);
+				//! Copy before shrinking so the source stays live even with container poisoning enabled.
+				if (size > m_data.size())
+					m_data.resize(size);
+				if (size != 0)
+					memmove(m_data.data(), data, size);
+				if (size < m_data.size())
+					m_data.resize(size);
 			}
 
 			//! Replaces contents with \a view contents.
@@ -397,6 +401,7 @@ namespace gaia {
 			}
 
 			//! Appends \a size characters from \a data.
+			//! The source may be a view of this string, even if growth invalidates the view.
 			//! Appends that would push the length past 32 bits are rejected.
 			//! \param data Source pointer.
 			//! \param size Number of characters to append.
@@ -407,8 +412,21 @@ namespace gaia {
 				if (size == 0 || size > (uint32_t)-1 - oldSize)
 					return;
 
-				m_data.resize(oldSize + size, cnt::ResizePolicy::Scale);
-				memcpy(m_data.data() + oldSize, data, size);
+				const auto newSize = oldSize + size;
+				if (newSize <= m_data.capacity()) {
+					m_data.resize(newSize);
+					memcpy(m_data.data() + oldSize, data, size);
+					return;
+				}
+
+				//! Keep the old allocation alive until both ranges have been copied.
+				cnt::darray<char> next;
+				next.reserve(cnt::detail::resize_capacity(cnt::ResizePolicy::Scale, m_data.capacity(), newSize));
+				next.resize(newSize);
+				if (oldSize != 0)
+					memcpy(next.data(), m_data.data(), oldSize);
+				memcpy(next.data() + oldSize, data, size);
+				m_data = GAIA_MOV(next);
 			}
 
 			//! Appends \a view contents.
