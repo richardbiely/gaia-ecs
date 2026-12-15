@@ -689,6 +689,15 @@ namespace gaia {
 				return std::span{&ref, s.size() - idx};
 			}
 
+			//! Keeps a reconstructed value alive through an iterator member access expression.
+			struct arrow_proxy {
+				ValueType value;
+
+				const ValueType* operator->() const noexcept {
+					return core::addressof(value);
+				}
+			};
+
 			//! Proxy used to read or assign one complete SoA value.
 			class accessor {
 				std::span<uint8_t> m_data;

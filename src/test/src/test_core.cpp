@@ -5369,3 +5369,22 @@ TEST_CASE("Extended dynamic arrays can grow past their inline capacity") {
 	CHECK(buffer.failed());
 	CHECK(loaded == a);
 }
+
+TEST_CASE("SoA iterators read values and front writes through the view") {
+	auto check = [](auto& a) {
+		a.front() = PagedSoAItem{7, 11};
+		CHECK(a.begin()->id == 7);
+		CHECK(a.begin()[0].data == 11);
+		const auto& c = a;
+		CHECK(c.begin()->id == 7);
+		CHECK(c.end()[-2].data == 11);
+	};
+	cnt::darray_soa<PagedSoAItem> a(2);
+	cnt::darray_ext_soa<PagedSoAItem, 4> b(2);
+	cnt::sarray_soa<PagedSoAItem, 2> c;
+	cnt::sarray_ext_soa<PagedSoAItem, 4> d(2);
+	check(a);
+	check(b);
+	check(c);
+	check(d);
+}

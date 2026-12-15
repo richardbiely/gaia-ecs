@@ -49,11 +49,11 @@ namespace gaia {
 			T operator*() const {
 				return mem::data_view_policy<T::gaia_Data_Layout, T>::get({m_ptr, m_cnt}, m_idx);
 			}
-			T operator->() const {
-				return mem::data_view_policy<T::gaia_Data_Layout, T>::get({m_ptr, m_cnt}, m_idx);
+			auto operator->() const {
+				return typename mem::data_view_policy<T::gaia_Data_Layout, T>::arrow_proxy{**this};
 			}
-			iterator operator[](difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx + offset));
+			T operator[](difference_type offset) const {
+				return *(*this + offset);
 			}
 
 			iterator& operator+=(difference_type diff) {
@@ -142,11 +142,11 @@ namespace gaia {
 			T operator*() const {
 				return mem::data_view_policy<T::gaia_Data_Layout, T>::get({m_ptr, m_cnt}, m_idx);
 			}
-			T operator->() const {
-				return mem::data_view_policy<T::gaia_Data_Layout, T>::get({m_ptr, m_cnt}, m_idx);
+			auto operator->() const {
+				return typename mem::data_view_policy<T::gaia_Data_Layout, T>::arrow_proxy{**this};
 			}
-			iterator operator[](difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx + offset));
+			T operator[](difference_type offset) const {
+				return *(*this + offset);
 			}
 
 			iterator& operator+=(difference_type diff) {
@@ -686,14 +686,14 @@ namespace gaia {
 			//! \return Reference to the first element.
 			GAIA_NODISCARD decltype(auto) front() noexcept {
 				GAIA_ASSERT(!empty());
-				return *begin();
+				return operator[](0);
 			}
 
 			//! Accesses the first element.
 			//! \return Reference to the first element.
 			GAIA_NODISCARD decltype(auto) front() const noexcept {
 				GAIA_ASSERT(!empty());
-				return *begin();
+				return operator[](0);
 			}
 
 			//! Accesses the last element.
