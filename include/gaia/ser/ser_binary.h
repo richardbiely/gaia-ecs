@@ -14,8 +14,11 @@ namespace gaia {
 		class bin_stream {
 			ser_buffer_binary m_buffer;
 
-			//! Makes sure write cursor is aligned and buffer has enough capacity
+			//! Makes sure write cursor is aligned, zero-fills any padding, and ensures enough capacity
 			void align_write(uint32_t size, serialization_type_id id) {
+				if (m_buffer.failed())
+					return;
+
 				const auto pos = m_buffer.tell();
 				const auto alignBytes = serialization_type_size(id, size);
 				const auto posAligned64 = mem::align((uint64_t)pos, (uint64_t)alignBytes);
@@ -31,8 +34,8 @@ namespace gaia {
 					return;
 				}
 				m_buffer.reserve((uint32_t)needed);
-				if (!m_buffer.failed())
-					m_buffer.skip(offset);
+				if (!m_buffer.failed() && offset > 0)
+					m_buffer.write_zero(offset);
 			}
 
 			//! Validates read alignment and remaining bytes before advancing cursor

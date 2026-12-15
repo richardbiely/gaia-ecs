@@ -6560,3 +6560,172 @@ TEST_CASE("Serialization - World::load state restoration, custom component names
 		twld.update();
 	}
 }
+
+namespace {
+	GAIA_NOINLINE void poison_stack_frame(uint8_t fillByte) {
+		volatile uint8_t scratch[4096];
+		for (uint32_t i = 0; i < sizeof(scratch); ++i)
+			scratch[i] = fillByte;
+	}
+} // namespace
+
+TEST_CASE("Serialization - bin_stream and ser_buffer_binary zero-initialize padding and gap bytes") {
+	SUBCASE("bin_stream zeros alignment padding bytes in inline and heap buffers") {
+		alignas(ser::bin_stream) uint8_t rawA[sizeof(ser::bin_stream)];
+		alignas(ser::bin_stream) uint8_t rawB[sizeof(ser::bin_stream)];
+		memset(rawA, 0xAA, sizeof(rawA));
+		memset(rawB, 0x55, sizeof(rawB));
+
+		auto* pStreamA = new (rawA) ser::bin_stream();
+		auto* pStreamB = new (rawB) ser::bin_stream();
+
+		auto writePattern = [](ser::bin_stream& s) {
+			const uint8_t b0 = 0x11;
+			const uint32_t u32 = 0x22334455U;
+			const uint8_t b1 = 0x66;
+			const uint64_t u64 = 0x0102030405060708ULL;
+			const char chars[5] = {'h', 'e', 'l', 'l', 'o'};
+			s.save_raw(&b0, sizeof(b0), ser::serialization_type_id::u8);
+			s.save_raw(&u32, sizeof(u32), ser::serialization_type_id::u32);
+			s.save_raw(&b1, sizeof(b1), ser::serialization_type_id::u8);
+			s.save_raw(&u64, sizeof(u64), ser::serialization_type_id::u64);
+			s.save_raw(chars, sizeof(chars), ser::serialization_type_id::c8);
+
+			// Cross the 128-byte inline storage boundary with an unaligned 64-bit write.
+			uint8_t padBlock[110]{};
+			GAIA_FOR(110) padBlock[i] = (uint8_t)(i + 1U);
+			s.save_raw(padBlock, sizeof(padBlock), ser::serialization_type_id::c8);
+			s.save_raw(&u64, sizeof(u64), ser::serialization_type_id::u64);
+		};
+
+		writePattern(*pStreamA);
+		writePattern(*pStreamB);
+
+		CHECK(pStreamA->bytes() == pStreamB->bytes());
+		CHECK(pStreamA->bytes() > 128U);
+		if (pStreamA->bytes() == pStreamB->bytes() && pStreamA->bytes() > 128U) {
+			CHECK(memcmp(pStreamA->data(), pStreamB->data(), pStreamA->bytes()) == 0);
+
+			const auto* bytes = (const uint8_t*)pStreamA->data();
+			// Bytes [1..3] align u32 at offset 4.
+			CHECK(bytes[1] == 0);
+			CHECK(bytes[2] == 0);
+			CHECK(bytes[3] == 0);
+			// Bytes [9..15] align u64 at offset 16.
+			for (uint32_t i = 9; i < 16; ++i)
+				CHECK(bytes[i] == 0);
+			// Trailing alignment padding before the heap-crossing u64 must also be zero.
+			const uint32_t u64Start = pStreamA->bytes() - (uint32_t)sizeof(uint64_t);
+			const uint32_t prePadStart = 16U + (uint32_t)sizeof(uint64_t) + 5U + 110U;
+			CHECK(u64Start > prePadStart);
+			for (uint32_t i = prePadStart; i < u64Start; ++i)
+				CHECK(bytes[i] == 0);
+		}
+
+		pStreamB->~bin_stream();
+		pStreamA->~bin_stream();
+	}
+
+	SUBCASE("zero-sized aligned save_raw, backward seek, and forward seek zero skipped bytes") {
+		ser::bin_stream s;
+		const uint8_t marker = 0x7FU;
+		s.save_raw(&marker, sizeof(marker), ser::serialization_type_id::u8);
+		s.save_raw(nullptr, 0, ser::serialization_type_id::u32);
+		CHECK(s.tell() == 4U);
+		CHECK(s.bytes() == 4U);
+		const auto* bytes = (const uint8_t*)s.data();
+		CHECK(bytes[0] == 0x7FU);
+		CHECK(bytes[1] == 0U);
+		CHECK(bytes[2] == 0U);
+		CHECK(bytes[3] == 0U);
+
+		s.seek(0);
+		uint8_t outMarker = 0;
+		s.load_raw(&outMarker, sizeof(outMarker), ser::serialization_type_id::u8);
+		s.load_raw(nullptr, 0, ser::serialization_type_id::u32);
+		CHECK_FALSE(s.failed());
+		CHECK(outMarker == 0x7FU);
+		CHECK(s.tell() == 4U);
+
+		// Backward seek into dirty bytes must zero newly created alignment padding.
+		ser::bin_stream bs;
+		const uint8_t dirty[16] = {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x11, 0x22,
+															 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0x00};
+		bs.save_raw(dirty, sizeof(dirty), ser::serialization_type_id::c8);
+		bs.seek(1);
+		const uint32_t val = 0x12345678U;
+		bs.save_raw(&val, sizeof(val), ser::serialization_type_id::u32);
+		const auto* bsBytes = (const uint8_t*)bs.data();
+		CHECK(bsBytes[0] == 0xAAU);
+		CHECK(bsBytes[1] == 0U);
+		CHECK(bsBytes[2] == 0U);
+		CHECK(bsBytes[3] == 0U);
+
+		// Forward seek and resize on ser_buffer_binary must zero gap/grown bytes.
+		alignas(ser::ser_buffer_binary) uint8_t rawBuf[sizeof(ser::ser_buffer_binary)];
+		memset(rawBuf, 0xCC, sizeof(rawBuf));
+		auto* pBuf = new (rawBuf) ser::ser_buffer_binary();
+		pBuf->seek(6);
+		pBuf->save((uint16_t)0xABCDU);
+		CHECK(pBuf->bytes() == 8U);
+		const auto* bufBytes = pBuf->data();
+		GAIA_FOR(6) CHECK(bufBytes[i] == 0U);
+		pBuf->resize(16);
+		CHECK(pBuf->bytes() == 16U);
+		for (uint32_t i = 8; i < 16; ++i)
+			CHECK(bufBytes[i] == 0U);
+		pBuf->~ser_buffer_binary();
+	}
+
+	SUBCASE("World::save and World::save_json snapshots are deterministic across dirty memory") {
+		ecs::World w;
+		(void)w.add<Position>();
+		const auto e0 = w.add();
+		const auto e1 = w.add();
+		w.name(e0, "alpha");
+		w.alias(e0, "a");
+		w.add<Position>(e0, {1.0f, 2.0f, 3.0f});
+		w.name(e1, "beta_name");
+		w.add<Position>(e1, {4.0f, 5.0f, 6.0f});
+		w.del(e1);
+
+		alignas(ser::bin_stream) uint8_t rawA[sizeof(ser::bin_stream)];
+		alignas(ser::bin_stream) uint8_t rawB[sizeof(ser::bin_stream)];
+		memset(rawA, 0xAA, sizeof(rawA));
+		memset(rawB, 0x55, sizeof(rawB));
+		auto* pStreamA = new (rawA) ser::bin_stream();
+		auto* pStreamB = new (rawB) ser::bin_stream();
+
+		const auto flags = ser::JsonSaveFlags::Default;
+		w.set_serializer(*pStreamA);
+		w.save();
+		poison_stack_frame(0xAA);
+		bool okA = false;
+		const auto jsonA = w.save_json(okA, flags);
+
+		w.set_serializer(*pStreamB);
+		w.save();
+		poison_stack_frame(0x55);
+		bool okB = false;
+		const auto jsonB = w.save_json(okB, flags);
+
+		CHECK(okA);
+		CHECK(okB);
+		CHECK(pStreamA->bytes() == pStreamB->bytes());
+		if (pStreamA->bytes() == pStreamB->bytes())
+			CHECK(memcmp(pStreamA->data(), pStreamB->data(), pStreamA->bytes()) == 0);
+		CHECK(jsonA == jsonB);
+
+		ecs::World loaded;
+		(void)loaded.add<Position>();
+		ser::JsonDiagnostics diag;
+		CHECK(loaded.load_json(jsonA, diag));
+		const auto loadedAlpha = loaded.get("alpha");
+		CHECK(loaded.valid(loadedAlpha));
+		CHECK(loaded.get<Position>(loadedAlpha).x == doctest::Approx(1.0f));
+		CHECK(loaded.get("beta_name") == ecs::EntityBad);
+
+		pStreamB->~bin_stream();
+		pStreamA->~bin_stream();
+	}
+}

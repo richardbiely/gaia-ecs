@@ -30,6 +30,11 @@ namespace gaia {
 				//! Sticky read/bounds failure flag
 				bool m_failed = false;
 
+				//! Zero-fills any unwritten gap before \a offset when the cursor jumped ahead of buffered bytes.
+				GAIA_NOINLINE void zero_gap(uint32_t oldSize, uint32_t offset) {
+					memset((void*)&m_data[oldSize], 0, offset - oldSize);
+				}
+
 			public:
 				void reset() {
 					m_dataPos = 0;
@@ -91,9 +96,33 @@ namespace gaia {
 				}
 
 				//! Resizes the internal buffer to \a size bytes.
+				//! Any newly added bytes are zero-initialized.
 				//! \param size Position in the buffer to move to.
 				void resize(uint32_t size) {
+					const auto oldSize = (uint32_t)m_data.size();
 					m_data.resize(size);
+					if (size > oldSize)
+						memset((void*)&m_data[oldSize], 0, size - oldSize);
+				}
+
+				//! Writes \a size zero bytes at the current position and advances the cursor.
+				//! \param size Number of zero bytes to write.
+				void write_zero(uint32_t size) {
+					if (m_failed || size == 0)
+						return;
+
+					reserve(size);
+					if (m_failed)
+						return;
+
+					const auto oldSize = (uint32_t)m_data.size();
+					const auto cnt = m_dataPos + size;
+					const auto zeroFrom = m_dataPos > oldSize ? oldSize : m_dataPos;
+					if (cnt > oldSize)
+						m_data.resize(cnt);
+					memset((void*)&m_data[zeroFrom], 0, cnt - zeroFrom);
+
+					m_dataPos += size;
 				}
 
 				//! Changes the current position in the buffer.
@@ -127,9 +156,13 @@ namespace gaia {
 					if (m_failed)
 						return;
 
+					const auto oldSize = (uint32_t)m_data.size();
 					const auto cnt = m_dataPos + (uint32_t)sizeof(T);
-					if (cnt > m_data.size())
+					if (cnt > oldSize) {
 						m_data.resize(cnt);
+						if GAIA_UNLIKELY (m_dataPos > oldSize)
+							zero_gap(oldSize, m_dataPos);
+					}
 					mem::unaligned_ref<T> mem((void*)&m_data[m_dataPos]);
 					mem = GAIA_FWD(value);
 
@@ -149,9 +182,13 @@ namespace gaia {
 						return;
 
 					// Copy "size" bytes of raw data starting at pSrc
+					const auto oldSize = (uint32_t)m_data.size();
 					const auto cnt = m_dataPos + size;
-					if (cnt > m_data.size())
+					if (cnt > oldSize) {
 						m_data.resize(cnt);
+						if GAIA_UNLIKELY (m_dataPos > oldSize)
+							zero_gap(oldSize, m_dataPos);
+					}
 					memcpy((void*)&m_data[m_dataPos], pSrc, size);
 
 					m_dataPos += size;
