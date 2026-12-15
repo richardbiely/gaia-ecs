@@ -661,8 +661,10 @@ namespace gaia {
 		return ::gaia::mem::mem_alloc(#name, (uint32_t)size);                                                              \
 	}                                                                                                                    \
 	static void operator delete(void* p) noexcept {                                                                      \
-		::gaia::mem::SmallBlockAllocator::get().free(p);                                                                   \
+		if (p != nullptr)                                                                                                  \
+			::gaia::mem::SmallBlockAllocator::get().free(p);                                                                 \
 	}                                                                                                                    \
 	static void operator delete[](void* p) {                                                                             \
-		return ::gaia::mem::mem_free(#name, p);                                                                            \
+		if (p != nullptr)                                                                                                  \
+			::gaia::mem::mem_free(#name, p);                                                                                 \
 	}
