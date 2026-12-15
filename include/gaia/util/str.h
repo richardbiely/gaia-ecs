@@ -49,6 +49,18 @@ namespace gaia {
 				return m_size == 0;
 			}
 
+			//! Returns a pointer to the first character in the view.
+			//! \return Iterator to the first character.
+			GAIA_NODISCARD constexpr const char* begin() const {
+				return m_data;
+			}
+
+			//! Returns a pointer past the last character in the view.
+			//! \return Iterator past the last character.
+			GAIA_NODISCARD constexpr const char* end() const {
+				return m_data + m_size;
+			}
+
 			//! Finds the first occurrence of substring \a value starting at index \a pos.
 			//! \param value Needle string view.
 			//! \param pos Start position in this view.
@@ -442,6 +454,30 @@ namespace gaia {
 			//! \return True if size() == 0.
 			GAIA_NODISCARD bool empty() const {
 				return m_data.empty();
+			}
+
+			//! Returns a read-only iterator to the first character.
+			//! \return Iterator to the first character.
+			GAIA_NODISCARD const char* begin() const {
+				return m_data.begin();
+			}
+
+			//! Returns a mutable iterator to the first character.
+			//! \return Mutable iterator to the first character.
+			GAIA_NODISCARD char* begin() {
+				return m_data.begin();
+			}
+
+			//! Returns a read-only iterator past the last character.
+			//! \return Iterator past the last character.
+			GAIA_NODISCARD const char* end() const {
+				return m_data.end();
+			}
+
+			//! Returns a mutable iterator past the last character.
+			//! \return Mutable iterator past the last character.
+			GAIA_NODISCARD char* end() {
+				return m_data.end();
 			}
 
 			//! Returns a non-owning view over the current contents.

@@ -213,8 +213,8 @@ TEST_CASE("Prefab - direct and inherited reads use the owner's column") {
 	TestWorld twld;
 
 	// Register Position last so it does not sit in the first column of the archetypes below.
-	wld.add<Acceleration>();
-	wld.add<Rotation>();
+	(void)wld.add<Acceleration>();
+	(void)wld.add<Rotation>();
 	const auto position = wld.add<Position>().entity;
 	wld.add(position, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
 

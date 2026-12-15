@@ -3033,7 +3033,7 @@ TEST_CASE("ECS - Unscoped sibling OnSet waits for gated writes to join") {
 
 TEST_CASE("ECS - Prepared jobs own deterministic command buffers") {
 	ecs::World world;
-	world.add<ExternalExecProbeComp>();
+	(void)world.add<ExternalExecProbeComp>();
 	const auto a = world.add();
 	world.add<Position>(a, {0, 0, 0});
 	const auto b = world.add();
@@ -3078,7 +3078,7 @@ TEST_CASE("ECS - Prepared jobs own deterministic command buffers") {
 
 TEST_CASE("ECS - Prepared commands wait for structural protection") {
 	ecs::World world;
-	world.add<ExternalExecProbeComp>();
+	(void)world.add<ExternalExecProbeComp>();
 	const auto entity = world.add();
 	world.add<Position>(entity, {0, 0, 0});
 	auto query = world.query().all<Position>();

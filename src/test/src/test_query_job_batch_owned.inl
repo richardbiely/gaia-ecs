@@ -116,7 +116,7 @@ TEST_CASE("Query owned batch - late matching and reuse") {
 
 TEST_CASE("Query owned batch - effects dependency late matching") {
 	ecs::World w;
-	w.add<OwnedBatchTag>();
+	(void)w.add<OwnedBatchTag>();
 	auto e = w.add();
 	w.add<OwnedBatchValue>(e, {1});
 	auto first = w.query().all<const OwnedBatchValue>();
@@ -175,7 +175,7 @@ TEST_CASE("Query owned batch - payload conflicts and barriers") {
 
 TEST_CASE("Query owned batch - payload edge does not imply structural visibility") {
 	ecs::World w;
-	w.add<OwnedBatchTag>();
+	(void)w.add<OwnedBatchTag>();
 	auto e = w.add();
 	w.add<OwnedBatchValue>(e, {0});
 	auto q = w.query().all<const OwnedBatchValue>();
@@ -258,7 +258,7 @@ TEST_CASE("Query owned batch - main thread completion boundaries") {
 	ecs::World w;
 	OwnedBatchSchedProbe probe;
 	w.set_sched(probe.descriptor());
-	w.add<OwnedBatchTag>();
+	(void)w.add<OwnedBatchTag>();
 	auto e = w.add();
 	w.add<OwnedBatchValue>(e, {0});
 	auto q = w.query().all<const OwnedBatchValue>();
@@ -495,7 +495,7 @@ TEST_CASE("Query owned batch - failure diagnostics and partial completion retry"
 		CHECK(batch.failure().status == ecs::QueryJobStatus::MissingOverride);
 		pending.del();
 	}
-	w.override<OwnedBatchValue>(child);
+	CHECK(w.override<OwnedBatchValue>(child));
 	CHECK(batch.run() == ecs::QueryJobBatch::Result::Completed);
 	CHECK(batch.failure().handle.owner == nullptr);
 	CHECK(batch.failure().handle.index == (uint32_t)-1);

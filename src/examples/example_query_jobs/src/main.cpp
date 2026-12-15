@@ -20,8 +20,8 @@ struct Ready {};
 //! \return True when execution, membership, payloads and cycle rejection are correct.
 bool workload(const char* name, const ecs::Sched* scheduler, int& checksum) {
 	ecs::World world;
-	world.add<Value>();
-	world.add<Ready>(); // Register command-buffer component types before any worker runs.
+	(void)world.add<Value>();
+	(void)world.add<Ready>(); // Register command-buffer component types before any worker runs.
 	gaia::cnt::sarray<ecs::Entity, 32> entities;
 	for (uint32_t i = 0; i < entities.size(); ++i) {
 		entities[i] = world.add();

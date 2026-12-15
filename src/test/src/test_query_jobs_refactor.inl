@@ -225,8 +225,8 @@ TEST_CASE("Query job refactor - inherited writes require existing overrides") {
 		CHECK_FALSE(rejectedSparse.valid());
 		CHECK_FALSE(world.has_direct(child, table));
 		CHECK_FALSE(world.has_direct(child, sparse));
-		world.override<JobRefactorValue>(child);
-		world.override<JobRefactorSparse>(child);
+		CHECK(world.override<JobRefactorValue>(child));
+		CHECK(world.override<JobRefactorSparse>(child));
 		auto query = world.query().all<JobRefactorValue&>().all<JobRefactorSparse&>();
 		auto job = query.job(
 				[](JobRefactorValue& a, JobRefactorSparse& b) {

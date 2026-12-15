@@ -4553,10 +4553,9 @@ namespace gaia {
 
 		//! Swaps two individual bits in an integer-like mask.
 		//! \tparam T Mask type supporting shifts and bitwise operators.
-		//! \param mask Mask to modify.
+		//! \param mask Mask to modify in place.
 		//! \param left Position of the first bit.
 		//! \param right Position of the second bit.
-		//! \return No value. Mask is modified in place.
 		template <typename T>
 		inline void swap_bits(T& mask, uint32_t left, uint32_t right) noexcept {
 			if constexpr (std::is_integral_v<T>) {
@@ -25768,6 +25767,18 @@ namespace gaia {
 				return m_size == 0;
 			}
 
+			//! Returns a pointer to the first character in the view.
+			//! \return Iterator to the first character.
+			GAIA_NODISCARD constexpr const char* begin() const {
+				return m_data;
+			}
+
+			//! Returns a pointer past the last character in the view.
+			//! \return Iterator past the last character.
+			GAIA_NODISCARD constexpr const char* end() const {
+				return m_data + m_size;
+			}
+
 			//! Finds the first occurrence of substring \a value starting at index \a pos.
 			//! \param value Needle string view.
 			//! \param pos Start position in this view.
@@ -26161,6 +26172,30 @@ namespace gaia {
 			//! \return True if size() == 0.
 			GAIA_NODISCARD bool empty() const {
 				return m_data.empty();
+			}
+
+			//! Returns a read-only iterator to the first character.
+			//! \return Iterator to the first character.
+			GAIA_NODISCARD const char* begin() const {
+				return m_data.begin();
+			}
+
+			//! Returns a mutable iterator to the first character.
+			//! \return Mutable iterator to the first character.
+			GAIA_NODISCARD char* begin() {
+				return m_data.begin();
+			}
+
+			//! Returns a read-only iterator past the last character.
+			//! \return Iterator past the last character.
+			GAIA_NODISCARD const char* end() const {
+				return m_data.end();
+			}
+
+			//! Returns a mutable iterator past the last character.
+			//! \return Mutable iterator past the last character.
+			GAIA_NODISCARD char* end() {
+				return m_data.end();
 			}
 
 			//! Returns a non-owning view over the current contents.
@@ -70781,7 +70816,8 @@ namespace gaia {
 
 				if constexpr (uses_ct_sparse_storage<FT>()) {
 					auto& store = sparse_component_store_mut<FT>(term);
-					if (auto* pVal = store.try_mut(entity); GAIA_LIKELY(pVal != nullptr)) {
+					auto* pVal = store.try_mut(entity);
+					if GAIA_LIKELY (pVal != nullptr) {
 						*pVal = value;
 					} else {
 						if (!override_sparse_component_inter(entity, term))
@@ -82133,10 +82169,8 @@ namespace gaia {
 					invalidate_weak_entities(it->second);
 					pairsToErase.push_back(pairEntity);
 				}
-				for (const Entity pairEntity: pairsToErase) {
-					EntityContainer removed{};
-					m_recs.pair_record_remove(pairEntity, removed);
-				}
+				for (const Entity pairEntity: pairsToErase)
+					m_recs.pair_record_remove(pairEntity);
 				m_pairLookup.clear();
 
 				// Truncate stale user records while leaving core records 0..currLastCoreComponentId intact.

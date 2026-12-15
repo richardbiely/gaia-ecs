@@ -2643,7 +2643,7 @@ Keep the queries and World alive and at stable addresses while the batch exists.
 
 The application code is the same with a custom scheduler. Install its adapter with `w.set_sched(...)` and keep using the batch. Direct `job()` and `QueryJobScope` are only needed when your application must manage individual scheduler jobs itself.
 
-See the runnable [query jobs example](src/examples/example_query_jobs) for parallel iteration, dependent queries and an external scheduler. See [query batch details](#query-batch-details) for result handling and optional scheduling controls, or [manual query jobs](#manual-query-jobs) for low-level integration.
+See the runnable [query jobs example](https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example_query_jobs) for parallel iteration, dependent queries and an external scheduler. See [query batch details](#query-batch-details) for result handling and optional scheduling controls, or [manual query jobs](#manual-query-jobs) for low-level integration.
 
 ## Relationships
 ### Relationship basics
@@ -5388,7 +5388,7 @@ Project name | Description
 [Standalone](https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example1)|A dummy example showing how to use the framework in a standalone project.
 [DLL](https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/app)|A dummy example showing how to use the framework as a dynamic library that is used by an executable.
 [Basic](https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example2)|Simple example using some basic features of the framework.
-[Query jobs](src/examples/example_query_jobs)|Parallel iteration and dependent query batches. Runs the same batch with Gaia's scheduler and a small external scheduler adapter, with no manual job management in application code.
+[Query jobs](https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example_query_jobs)|Parallel iteration and dependent query batches. Runs the same batch with Gaia's scheduler and a small external scheduler adapter, with no manual job management in application code.
 [Roguelike](https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example_roguelike)|Playable five-floor dungeon demonstrating application architecture, systems, phases, prefabs, relationships, change detection, command buffers, and deterministic collision. See the [example README](https://github.com/richardbiely/gaia-ecs/blob/main/src/examples/example_roguelike/README.md).
 [WASM](https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example_wasm)|WebAssembly example that runs in the browser and now includes a lightweight Explorer-style UI for inspecting entities/components in real time.
 

@@ -29,8 +29,8 @@ int main() {
 	for (int t = 0; t < kThreads; ++t) {
 		threads.emplace_back([&, t] {
 			gaia::ecs::World world;
-			world.add<Position>();
-			world.add<PositionSparse>();
+			(void)world.add<Position>();
+			(void)world.add<PositionSparse>();
 
 			float sum = 0.f;
 			for (int i = 0; i < kEntities; ++i) {

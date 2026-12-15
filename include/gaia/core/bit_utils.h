@@ -66,10 +66,9 @@ namespace gaia {
 
 		//! Swaps two individual bits in an integer-like mask.
 		//! \tparam T Mask type supporting shifts and bitwise operators.
-		//! \param mask Mask to modify.
+		//! \param mask Mask to modify in place.
 		//! \param left Position of the first bit.
 		//! \param right Position of the second bit.
-		//! \return No value. Mask is modified in place.
 		template <typename T>
 		inline void swap_bits(T& mask, uint32_t left, uint32_t right) noexcept {
 			if constexpr (std::is_integral_v<T>) {

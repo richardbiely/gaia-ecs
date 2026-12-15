@@ -126,7 +126,10 @@ TEST_CASE("calculate_hash64 reads every byte as unsigned") {
 }
 
 TEST_CASE("Span rejects temporary initializer-list storage") {
+#if !GAIA_USE_STD_SPAN
 	static_assert(!std::is_constructible_v<std::span<const uint32_t>, std::initializer_list<uint32_t>>);
+#endif
+	static_assert(!std::is_constructible_v<std::span<uint32_t>, std::initializer_list<uint32_t>>);
 
 	const uint32_t values[] = {1, 2, 3};
 	const std::span<const uint32_t> view{values};
@@ -624,6 +627,20 @@ TEST_CASE("util::str") {
 		CHECK(s == "abcdef");
 		s.reserve(64);
 		CHECK(s == "abcdef");
+	}
+
+	SUBCASE("span and iterator range compatibility") {
+		const str_view sv("Gaia-ECS");
+		const std::span<const char> svSpan(sv);
+		CHECK(svSpan.size() == 8);
+		CHECK(*sv.begin() == 'G');
+		CHECK(*(sv.end() - 1) == 'S');
+
+		str s("Gaia-ECS");
+		const std::span<const char> sSpan(s);
+		CHECK(sSpan.size() == 8);
+		CHECK(*s.begin() == 'G');
+		CHECK(*(s.end() - 1) == 'S');
 	}
 
 	SUBCASE("append grows the buffer geometrically") {

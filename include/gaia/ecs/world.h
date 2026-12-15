@@ -699,7 +699,8 @@ namespace gaia {
 
 				if constexpr (uses_ct_sparse_storage<FT>()) {
 					auto& store = sparse_component_store_mut<FT>(term);
-					if (auto* pVal = store.try_mut(entity); GAIA_LIKELY(pVal != nullptr)) {
+					auto* pVal = store.try_mut(entity);
+					if GAIA_LIKELY (pVal != nullptr) {
 						*pVal = value;
 					} else {
 						if (!override_sparse_component_inter(entity, term))
@@ -12053,10 +12054,8 @@ namespace gaia {
 					invalidate_weak_entities(it->second);
 					pairsToErase.push_back(pairEntity);
 				}
-				for (const Entity pairEntity: pairsToErase) {
-					EntityContainer removed{};
-					m_recs.pair_record_remove(pairEntity, removed);
-				}
+				for (const Entity pairEntity: pairsToErase)
+					m_recs.pair_record_remove(pairEntity);
 				m_pairLookup.clear();
 
 				// Truncate stale user records while leaving core records 0..currLastCoreComponentId intact.

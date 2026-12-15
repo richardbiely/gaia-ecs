@@ -910,7 +910,7 @@ TEST_CASE("Entity-seed each commits iterator command buffers") {
 
 	const auto& compItem = wld.add<PositionSparse>();
 	wld.add(compItem.entity, ecs::DontFragment);
-	wld.add<Scale>();
+	(void)wld.add<Scale>();
 
 	const auto eKeep = wld.add();
 	const auto eDrop = wld.add();
@@ -1215,9 +1215,9 @@ TEST_CASE("Copy keeps empty DontFragment tag membership outside the archetype") 
 TEST_CASE("Direct OR query empty respects matches, exclusions, and enabled state") {
 	for (const bool cached: {false, true}) {
 		TestWorld twld;
-		wld.add<DontFragmentEmptyTag>();
-		wld.add<DontFragmentEmptyTagB>();
-		wld.add<DontFragmentPayload>();
+		(void)wld.add<DontFragmentEmptyTag>();
+		(void)wld.add<DontFragmentEmptyTagB>();
+		(void)wld.add<DontFragmentPayload>();
 		auto query = (cached ? wld.query() : wld.uquery()).or_<DontFragmentEmptyTag>().or_<DontFragmentEmptyTagB>();
 		auto filtered = (cached ? wld.query() : wld.uquery())
 												.or_<DontFragmentEmptyTag>()
@@ -1265,9 +1265,9 @@ TEST_CASE("Direct OR query empty respects matches, exclusions, and enabled state
 TEST_CASE("Direct query scratch - nested OR queries keep their own seen stamps") {
 	for (const bool cached: {false, true}) {
 		TestWorld twld;
-		wld.add<DontFragmentEmptyTag>();
-		wld.add<DontFragmentEmptyTagB>();
-		wld.add<DontFragmentPayload>();
+		(void)wld.add<DontFragmentEmptyTag>();
+		(void)wld.add<DontFragmentEmptyTagB>();
+		(void)wld.add<DontFragmentPayload>();
 		cnt::sarray<ecs::Entity, 4> entities;
 		GAIA_FOR(4) {
 			entities[i] = wld.add();
@@ -1332,9 +1332,9 @@ TEST_CASE("Direct query scratch - nested worlds preserve writable entity snapsho
 		TestWorld twld;
 		ecs::World innerWorld;
 		for (auto* world: {&wld, &innerWorld}) {
-			world->add<DontFragmentEmptyTag>();
-			world->add<DontFragmentEmptyTagB>();
-			world->add<DontFragmentPayload>();
+			(void)world->add<DontFragmentEmptyTag>();
+			(void)world->add<DontFragmentEmptyTagB>();
+			(void)world->add<DontFragmentPayload>();
 		}
 		cnt::sarray<ecs::Entity, 4> entities;
 		GAIA_FOR(4) {
