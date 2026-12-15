@@ -5201,15 +5201,10 @@ namespace gaia {
 
 namespace gaia {
 	namespace meta {
-
-		//----------------------------------------------------------------------
-		// Type meta data
-		//----------------------------------------------------------------------
-
-		//! Provides compile-time compiler-derived names and hashes for C++ types.
-		struct type_info final {
-		private:
-			constexpr static size_t find_first_of(const char* data, size_t len, char toFind, size_t startPos = 0) {
+		//! \cond INTERNAL
+		namespace detail {
+			GAIA_NODISCARD constexpr size_t
+			find_first_of(const char* data, size_t len, char toFind, size_t startPos = 0) noexcept {
 				for (size_t i = startPos; i < len; ++i) {
 					if (data[i] == toFind)
 						return i;
@@ -5217,7 +5212,10 @@ namespace gaia {
 				return size_t(-1);
 			}
 
-			constexpr static size_t find_last_of(const char* data, size_t len, char c, size_t startPos = size_t(-1)) {
+			GAIA_NODISCARD constexpr size_t
+			find_last_of(const char* data, size_t len, char c, size_t startPos = size_t(-1)) noexcept {
+				if (len == 0)
+					return size_t(-1);
 				const auto minValue = startPos <= len - 1 ? startPos : len - 1;
 				for (int64_t i = (int64_t)minValue; i >= 0; --i) {
 					if (data[i] == c)
@@ -5226,6 +5224,84 @@ namespace gaia {
 				return size_t(-1);
 			}
 
+			GAIA_NODISCARD constexpr bool
+			starts_with_at(const char* data, size_t len, size_t offset, const char* prefix, size_t prefixLen) noexcept {
+				if (offset > len || prefixLen > len - offset)
+					return false;
+				for (size_t i = 0; i < prefixLen; ++i) {
+					if (data[offset + i] != prefix[i])
+						return false;
+				}
+				return true;
+			}
+
+			GAIA_NODISCARD constexpr size_t
+			find_substr(const char* data, size_t len, const char* needle, size_t needleLen, size_t startPos = 0) noexcept {
+				if (needleLen == 0 || startPos > len || needleLen > len - startPos)
+					return size_t(-1);
+				const size_t limit = len - needleLen;
+				for (size_t i = startPos; i <= limit; ++i) {
+					if (starts_with_at(data, len, i, needle, needleLen))
+						return i;
+				}
+				return size_t(-1);
+			}
+
+			GAIA_NODISCARD constexpr std::span<const char> parse_type_name_msvc(std::span<const char> sig) noexcept {
+				const auto* data = sig.data();
+				const auto len = sig.size();
+
+				size_t openPos = find_substr(data, len, "type_info::name<", 16);
+				if (openPos != size_t(-1)) {
+					openPos += 15;
+				} else {
+					openPos = find_substr(data, len, "name<", 5);
+					if (openPos != size_t(-1))
+						openPos += 4;
+					else
+						openPos = find_first_of(data, len, '<');
+				}
+
+				const auto end = find_last_of(data, len, '>');
+				if (openPos == size_t(-1) || end == size_t(-1) || openPos + 1 > end)
+					return {};
+
+				size_t start = openPos + 1;
+				if (starts_with_at(data, end, start, "struct ", 7))
+					start += 7;
+				else if (starts_with_at(data, end, start, "class ", 6))
+					start += 6;
+				else if (starts_with_at(data, end, start, "enum ", 5))
+					start += 5;
+				else if (starts_with_at(data, end, start, "union ", 6))
+					start += 6;
+
+				return sig.subspan(start, end - start);
+			}
+
+			GAIA_NODISCARD constexpr std::span<const char> parse_type_name_pretty(std::span<const char> sig) noexcept {
+				const auto* data = sig.data();
+				const auto len = sig.size();
+
+				const auto prefixPos = find_first_of(data, len, '=');
+				if (prefixPos == size_t(-1))
+					return {};
+				const auto start = find_first_of(data, len, ' ', prefixPos + 1);
+				const auto end = find_last_of(data, len, ']');
+				if (start == size_t(-1) || end == size_t(-1) || start + 1 > end)
+					return {};
+
+				return sig.subspan(start + 1, end - start - 1);
+			}
+		} // namespace detail
+		//! \endcond
+
+		//----------------------------------------------------------------------
+		// Type meta data
+		//----------------------------------------------------------------------
+
+		//! Provides compile-time compiler-derived names and hashes for C++ types.
+		struct type_info final {
 		public:
 			//! Returns the complete compiler function signature containing T.
 			//! \tparam T Type to describe.
@@ -5241,7 +5317,7 @@ namespace gaia {
 			template <typename T>
 			GAIA_NODISCARD static constexpr auto name() noexcept {
 				// MSVC:
-				//		const char* __cdecl ecs::type_info::name<struct ecs::EnfEntity>(void)
+				//		auto __cdecl gaia::meta::type_info::name<struct ecs::EnfEntity>(void) noexcept
 				//   -> ecs::EnfEntity
 				// Clang/Clang-cl/GCC:
 				//		const ecs::type_info::name() [T = ecs::EnfEntity]
@@ -5259,11 +5335,12 @@ namespace gaia {
 				while (GAIA_PRETTY_FUNCTION[strLen] != '\0')
 					++strLen;
 
-				std::span<const char> name{GAIA_PRETTY_FUNCTION, strLen};
-				const auto prefixPos = find_first_of(name.data(), name.size(), GAIA_PRETTY_FUNCTION_PREFIX);
-				const auto start = find_first_of(name.data(), name.size(), ' ', prefixPos + 1);
-				const auto end = find_last_of(name.data(), name.size(), GAIA_PRETTY_FUNCTION_SUFFIX);
-				return name.subspan(start + 1, end - start - 1);
+				const std::span<const char> sig{GAIA_PRETTY_FUNCTION, strLen};
+#if GAIA_COMPILER_MSVC && !GAIA_COMPILER_CLANG
+				return detail::parse_type_name_msvc(sig);
+#else
+				return detail::parse_type_name_pretty(sig);
+#endif
 			}
 
 			//! Calculates the stable Gaia-ECS hash of the compiler spelling of T.
@@ -5280,7 +5357,7 @@ namespace gaia {
 				return core::calculate_hash64(n.data(), n.size());
 
 #if GAIA_COMPILER_MSVC && _MSC_VER <= 1916
-				GAIA_MSVC_WARNING_PUSH()
+				GAIA_MSVC_WARNING_POP()
 #endif
 			}
 		};

@@ -4677,3 +4677,169 @@ TEST_CASE("Core - Binary heap (make_heap, push_heap, pop_heap)") {
 		prev = cur;
 	}
 }
+
+namespace {
+	template <typename A, typename B>
+	struct TypeInfoPair {};
+
+	enum class TypeInfoEnum : uint8_t {
+		Zero
+	};
+
+	union TypeInfoUnion {
+		uint32_t u;
+		float f;
+	};
+
+	GAIA_NODISCARD constexpr util::str_view to_str_view(std::span<const char> s) noexcept {
+		return util::str_view(s.data(), (uint32_t)s.size());
+	}
+
+	GAIA_NODISCARD constexpr uint64_t hash_span(std::span<const char> s) noexcept {
+		return core::calculate_hash64(s.data(), s.size());
+	}
+} // namespace
+
+TEST_CASE("meta::type_info extracts distinct names and hashes") {
+	SUBCASE("live compiler signatures") {
+		constexpr auto nameInt = to_str_view(meta::type_info::name<int>());
+		constexpr auto nameUInt = to_str_view(meta::type_info::name<unsigned int>());
+		constexpr auto nameChar = to_str_view(meta::type_info::name<char>());
+		constexpr auto nameSChar = to_str_view(meta::type_info::name<signed char>());
+		constexpr auto nameUChar = to_str_view(meta::type_info::name<unsigned char>());
+		constexpr auto nameDouble = to_str_view(meta::type_info::name<double>());
+		constexpr auto nameLDouble = to_str_view(meta::type_info::name<long double>());
+		constexpr auto nameIntPtr = to_str_view(meta::type_info::name<int*>());
+		constexpr auto nameFloatPtr = to_str_view(meta::type_info::name<float*>());
+		constexpr auto nameConstInt = to_str_view(meta::type_info::name<const int>());
+		constexpr auto nameFloatArr = to_str_view(meta::type_info::name<float[3]>());
+		constexpr auto nameIntArr = to_str_view(meta::type_info::name<int[3]>());
+		constexpr auto nameChar16 = to_str_view(meta::type_info::name<char16_t>());
+		constexpr auto nameChar32 = to_str_view(meta::type_info::name<char32_t>());
+		constexpr auto namePos = to_str_view(meta::type_info::name<Position>());
+		constexpr auto nameEnum = to_str_view(meta::type_info::name<TypeInfoEnum>());
+		constexpr auto nameUnion = to_str_view(meta::type_info::name<TypeInfoUnion>());
+		constexpr auto nameTempl = to_str_view(meta::type_info::name<TypeInfoPair<int, unsigned int>>());
+
+		static_assert(!nameInt.empty() && !nameUInt.empty());
+		static_assert(nameInt != nameUInt);
+		static_assert(nameChar != nameUChar);
+		static_assert(nameChar != nameSChar);
+		static_assert(nameDouble != nameLDouble);
+		static_assert(nameIntPtr != nameFloatPtr);
+		static_assert(nameInt != nameConstInt);
+		static_assert(nameFloatArr != nameIntArr);
+		static_assert(nameChar16 != nameChar32);
+		static_assert(!namePos.empty() && !nameEnum.empty() && !nameUnion.empty() && !nameTempl.empty());
+
+		static_assert(meta::type_info::hash<int>() != meta::type_info::hash<unsigned int>());
+		static_assert(meta::type_info::hash<char>() != meta::type_info::hash<unsigned char>());
+		static_assert(meta::type_info::hash<double>() != meta::type_info::hash<long double>());
+		static_assert(meta::type_info::hash<int*>() != meta::type_info::hash<float*>());
+		static_assert(meta::type_info::hash<int>() != meta::type_info::hash<const int>());
+		static_assert(meta::type_info::hash<float[3]>() != meta::type_info::hash<int[3]>());
+
+		CHECK(nameInt != nameUInt);
+		CHECK(nameChar != nameUChar);
+		CHECK(nameDouble != nameLDouble);
+		CHECK(namePos == util::str_view("Position"));
+		CHECK(meta::type_info::hash<int>() != meta::type_info::hash<unsigned int>());
+#if defined(__cpp_char8_t)
+		static_assert(meta::type_info::hash<char8_t>() != meta::type_info::hash<char>());
+		CHECK(to_str_view(meta::type_info::name<char8_t>()) != nameChar);
+#endif
+	}
+
+	SUBCASE("MSVC __FUNCSIG__ parser") {
+		auto parseMsvc = [](const char* sig) constexpr {
+			size_t len = 0;
+			while (sig[len] != '\0')
+				++len;
+			return meta::detail::parse_type_name_msvc(std::span<const char>{sig, len});
+		};
+
+		constexpr auto mInt = parseMsvc("auto __cdecl gaia::meta::type_info::name<int>(void) noexcept");
+		constexpr auto mUInt = parseMsvc("auto __cdecl gaia::meta::type_info::name<unsigned int>(void) noexcept");
+		constexpr auto mSChar = parseMsvc("auto __cdecl gaia::meta::type_info::name<signed char>(void) noexcept");
+		constexpr auto mUChar = parseMsvc("auto __cdecl gaia::meta::type_info::name<unsigned char>(void) noexcept");
+		constexpr auto mDouble = parseMsvc("auto __cdecl gaia::meta::type_info::name<double>(void) noexcept");
+		constexpr auto mLDouble = parseMsvc("auto __cdecl gaia::meta::type_info::name<long double>(void) noexcept");
+		constexpr auto mI64 = parseMsvc("auto __cdecl gaia::meta::type_info::name<__int64>(void) noexcept");
+		constexpr auto mU64 = parseMsvc("auto __cdecl gaia::meta::type_info::name<unsigned __int64>(void) noexcept");
+		constexpr auto mIntPtr = parseMsvc("auto __cdecl gaia::meta::type_info::name<int *>(void) noexcept");
+		constexpr auto mFloatPtr = parseMsvc("auto __cdecl gaia::meta::type_info::name<float *>(void) noexcept");
+		constexpr auto mConstInt = parseMsvc("auto __cdecl gaia::meta::type_info::name<const int>(void) noexcept");
+		constexpr auto mArr = parseMsvc("auto __cdecl gaia::meta::type_info::name<float [3]>(void) noexcept");
+		constexpr auto mStruct =
+				parseMsvc("auto __cdecl gaia::meta::type_info::name<struct gaia::ecs::EnfEntity>(void) noexcept");
+		constexpr auto mLegacyStruct = parseMsvc("const char* __cdecl ecs::type_info::name<struct ecs::EnfEntity>(void)");
+		constexpr auto mClass = parseMsvc("auto __cdecl gaia::meta::type_info::name<class MyClass>(void) noexcept");
+		constexpr auto mEnum = parseMsvc("auto __cdecl gaia::meta::type_info::name<enum MyEnum>(void) noexcept");
+		constexpr auto mUnion = parseMsvc("auto __cdecl gaia::meta::type_info::name<union MyUnion>(void) noexcept");
+		constexpr auto mTempl =
+				parseMsvc("auto __cdecl gaia::meta::type_info::name<struct Pair<struct A,class B>>(void) noexcept");
+		constexpr auto mSpanRet =
+				parseMsvc("class std::span<char const ,-1> __cdecl gaia::meta::type_info::name<struct Foo>(void) noexcept");
+		constexpr auto mConstStruct =
+				parseMsvc("auto __cdecl gaia::meta::type_info::name<const struct Foo>(void) noexcept");
+		constexpr auto mStructPtr =
+				parseMsvc("auto __cdecl gaia::meta::type_info::name<struct Foo *>(void) noexcept");
+		constexpr auto mEmpty = parseMsvc("");
+		constexpr auto mMalformed = parseMsvc("no angle brackets");
+		constexpr auto mReversed = parseMsvc("><");
+
+		static_assert(to_str_view(mInt) == util::str_view("int"));
+		static_assert(to_str_view(mUInt) == util::str_view("unsigned int"));
+		static_assert(to_str_view(mSChar) == util::str_view("signed char"));
+		static_assert(to_str_view(mUChar) == util::str_view("unsigned char"));
+		static_assert(to_str_view(mDouble) == util::str_view("double"));
+		static_assert(to_str_view(mLDouble) == util::str_view("long double"));
+		static_assert(to_str_view(mI64) == util::str_view("__int64"));
+		static_assert(to_str_view(mU64) == util::str_view("unsigned __int64"));
+		static_assert(to_str_view(mIntPtr) == util::str_view("int *"));
+		static_assert(to_str_view(mFloatPtr) == util::str_view("float *"));
+		static_assert(to_str_view(mConstInt) == util::str_view("const int"));
+		static_assert(to_str_view(mArr) == util::str_view("float [3]"));
+		static_assert(to_str_view(mStruct) == util::str_view("gaia::ecs::EnfEntity"));
+		static_assert(to_str_view(mLegacyStruct) == util::str_view("ecs::EnfEntity"));
+		static_assert(to_str_view(mClass) == util::str_view("MyClass"));
+		static_assert(to_str_view(mEnum) == util::str_view("MyEnum"));
+		static_assert(to_str_view(mUnion) == util::str_view("MyUnion"));
+		static_assert(to_str_view(mTempl) == util::str_view("Pair<struct A,class B>"));
+		static_assert(to_str_view(mSpanRet) == util::str_view("Foo"));
+		static_assert(to_str_view(mConstStruct) == util::str_view("const struct Foo"));
+		static_assert(to_str_view(mStructPtr) == util::str_view("Foo *"));
+		static_assert(mEmpty.empty() && mMalformed.empty() && mReversed.empty());
+
+		static_assert(hash_span(mInt) != hash_span(mUInt));
+		static_assert(hash_span(mSChar) != hash_span(mUChar));
+		static_assert(hash_span(mDouble) != hash_span(mLDouble));
+		static_assert(hash_span(mIntPtr) != hash_span(mFloatPtr));
+		static_assert(hash_span(mInt) != hash_span(mConstInt));
+		static_assert(hash_span(mSpanRet) != hash_span(mConstStruct));
+
+		CHECK(to_str_view(mInt) == util::str_view("int"));
+		CHECK(to_str_view(mUInt) == util::str_view("unsigned int"));
+		CHECK(hash_span(mInt) != hash_span(mUInt));
+	}
+
+	SUBCASE("GCC/Clang __PRETTY_FUNCTION__ parser") {
+		auto parsePretty = [](const char* sig) constexpr {
+			size_t len = 0;
+			while (sig[len] != '\0')
+				++len;
+			return meta::detail::parse_type_name_pretty(std::span<const char>{sig, len});
+		};
+
+		constexpr auto pClang = parsePretty("static auto gaia::meta::type_info::name() [T = unsigned int]");
+		constexpr auto pGcc = parsePretty("static constexpr auto gaia::meta::type_info::name() [with T = float [3]]");
+		constexpr auto pMalformed = parsePretty("invalid signature");
+
+		static_assert(to_str_view(pClang) == util::str_view("unsigned int"));
+		static_assert(to_str_view(pGcc) == util::str_view("float [3]"));
+		static_assert(pMalformed.empty());
+
+		CHECK(to_str_view(pClang) == util::str_view("unsigned int"));
+		CHECK(to_str_view(pGcc) == util::str_view("float [3]"));
+	}
+}
