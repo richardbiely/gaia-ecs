@@ -73043,31 +73043,31 @@ namespace gaia {
 							}
 
 							if (targetsCntMax == 1) {
-								// Make sure to remove the (rel, tgt0) so only the new (rel, tgt1) remains.
-								targets.clear();
-								m_world.targets_if(m_entity, rel, [&targets](Entity target) {
-									targets.push_back(target);
-									return false;
-								});
+								// Resolve the currently pending pair from m_pArchetype so intra-builder replacements see
+								// pairs added earlier in the same builder, not just committed storage.
+								Entity oldPair = EntityBad;
+								for (auto id: m_pArchetype->ids_view()) {
+									if (id.pair() && id.id() == rel.id()) {
+										oldPair = id;
+										break;
+									}
+								}
 
-								GAIA_ASSERT(targets.size() <= 1);
-								if (!targets.empty() && tgt != targets[0]) {
+								if (oldPair != EntityBad && oldPair.gen() != tgt.id()) {
 									// Exclusive relationship replaces the previous one.
-									// We need to check if the old one can be removed.
-									// This is what del_inter does on the inside.
-									// It first checks if entity can be deleted and calls handle_del afterwards.
-									if (!can_del(entity)) {
+									// Verify that the displaced pair (not the incoming pair) can be removed.
+									if (!can_del(oldPair)) {
 #if GAIA_ASSERT_ENABLED
 										GAIA_ASSERT2(
 												false,
 												"Trying to replace an exclusive relationship but the entity which is getting removed has "
 												"dependencies.");
-										print_archetype_entities(m_world, *m_pArchetype, entity, true);
+										print_archetype_entities(m_world, *m_pArchetype, oldPair, true);
 #endif
 										return false;
 									}
 
-									handle_del(ecs::Pair(rel, targets[0]));
+									handle_del(oldPair);
 								}
 							}
 						}

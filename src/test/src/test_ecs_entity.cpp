@@ -453,6 +453,63 @@ TEST_CASE("Is traversal deduplicates diamond DAGs") {
 #endif
 }
 
+TEST_CASE("EntityBuilder exclusive relation replacement") {
+	SUBCASE("adding multiple targets in one builder commits only the final target") {
+		TestWorld twld;
+		const auto rel = wld.add();
+		wld.add(rel, ecs::Exclusive);
+		const auto t1 = wld.add();
+		const auto t2 = wld.add();
+		const auto t3 = wld.add();
+
+		const auto e = wld.add();
+		wld.build(e).add(ecs::Pair(rel, t1)).add(ecs::Pair(rel, t2)).add(ecs::Pair(rel, t3)).commit();
+
+		CHECK_FALSE(wld.has(e, ecs::Pair(rel, t1)));
+		CHECK_FALSE(wld.has(e, ecs::Pair(rel, t2)));
+		CHECK(wld.has(e, ecs::Pair(rel, t3)));
+		CHECK(wld.target(e, rel) == t3);
+	}
+
+	SUBCASE("replacing committed exclusive target multiple times in one builder commits only the final target") {
+		TestWorld twld;
+		const auto rel = wld.add();
+		wld.add(rel, ecs::Exclusive);
+		const auto t1 = wld.add();
+		const auto t2 = wld.add();
+		const auto t3 = wld.add();
+
+		const auto e = wld.add();
+		wld.add(e, ecs::Pair(rel, t1));
+		wld.build(e).add(ecs::Pair(rel, t2)).add(ecs::Pair(rel, t3)).commit();
+
+		CHECK_FALSE(wld.has(e, ecs::Pair(rel, t1)));
+		CHECK_FALSE(wld.has(e, ecs::Pair(rel, t2)));
+		CHECK(wld.has(e, ecs::Pair(rel, t3)));
+		CHECK(wld.target(e, rel) == t3);
+	}
+
+#if !GAIA_ASSERT_ENABLED
+	SUBCASE("replacing exclusive target is rejected when displaced pair is protected by Requires") {
+		TestWorld twld;
+		const auto rel = wld.add();
+		wld.add(rel, ecs::Exclusive);
+		const auto t1 = wld.add();
+		const auto t2 = wld.add();
+		const auto holder = wld.add();
+
+		wld.add(holder, ecs::Pair(ecs::Requires, rel));
+		const auto e = wld.add();
+		wld.add(e, ecs::Pair(rel, t1));
+		wld.add(e, holder);
+
+		wld.add(e, ecs::Pair(rel, t2));
+		CHECK(wld.has(e, ecs::Pair(rel, t1)));
+		CHECK_FALSE(wld.has(e, ecs::Pair(rel, t2)));
+	}
+#endif
+}
+
 TEST_CASE("Entity copy") {
 	TestWorld twld;
 
