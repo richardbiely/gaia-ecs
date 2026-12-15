@@ -1396,6 +1396,15 @@ namespace gaia {
 					m_touchedTermCnt = 0;
 				}
 
+				void set_single_entity_override(Entity entity) {
+					m_entitySnapshot[0] = entity;
+					m_entitySnapshotValid = true;
+				}
+
+				GAIA_NODISCARD bool has_entity_snapshot() const {
+					return m_entitySnapshotValid;
+				}
+
 				GAIA_NODISCARD const Entity* entity_snapshot() {
 					if (!m_entitySnapshotValid) {
 						const auto cnt = size();
@@ -1420,7 +1429,7 @@ namespace gaia {
 					return std::span<const Entity>{m_touchedTerms, m_touchedTermCnt};
 				}
 
-				GAIA_NODISCARD auto entity_rows() {
+				GAIA_NODISCARD auto entity_rows() const {
 					if (m_entitySnapshotValid)
 						return std::span<const Entity>{m_entitySnapshot, size()};
 

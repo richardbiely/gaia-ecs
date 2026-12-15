@@ -81,9 +81,11 @@ namespace gaia {
 				self.assert_term_access(ChunkIterTypedOps::template term_desc<T>(self).termId);
 #endif
 				using U = typename actual_type_t<T>::Type;
-				if constexpr (std::is_same_v<U, Entity>)
+				if constexpr (std::is_same_v<U, Entity>) {
+					if GAIA_UNLIKELY (self.has_entity_snapshot())
+						return mem::auto_view_policy_get<U>{self.entity_rows()};
 					return self.m_pChunk->template view<T>(self.from(), self.to());
-				else if constexpr (uses_ct_sparse_storage_v<T>) {
+				} else if constexpr (uses_ct_sparse_storage_v<T>) {
 					const auto desc = ChunkIterTypedOps::template term_desc<T>(self);
 					const auto srcEntity = self.resolve_fixed_term_src(desc.termId);
 					auto* pWorld = const_cast<World*>(self.world());
@@ -173,9 +175,11 @@ namespace gaia {
 				self.assert_term_access(ChunkIterTypedOps::template term_desc<T>(self).termId);
 #endif
 				using U = typename actual_type_t<T>::Type;
-				if constexpr (std::is_same_v<U, Entity>)
+				if constexpr (std::is_same_v<U, Entity>) {
+					if GAIA_UNLIKELY (self.has_entity_snapshot())
+						return mem::auto_view_policy_get<U>{self.entity_rows()};
 					return self.m_pChunk->template view<T>(self.from(), self.to());
-				else if constexpr (mem::is_soa_layout_v<U>) {
+				} else if constexpr (mem::is_soa_layout_v<U>) {
 					const auto view = self.m_pChunk->template view<T>(self.from(), self.to());
 					return SoATermViewGetPointer<U>{(const uint8_t*)view.data(), (uint32_t)view.size(), self.from(), self.size()};
 				} else {

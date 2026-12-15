@@ -138,6 +138,8 @@ namespace gaia {
 				const auto preRow = ec.row;
 				iter.set_archetype(ec.pArchetype);
 				iter.set_chunk(pPreChunk, preRow, (uint16_t)(preRow + 1));
+				if GAIA_UNLIKELY (allowDeleteRequested && (preRow >= pPreChunk->size() || pPreChunk->entity_view()[preRow] != e))
+					iter.set_single_entity_override(e);
 				iter.set_comp_indices(cachedIndices);
 				iter.set_term_ids(termIds.data());
 				iter.set_write_im(false);

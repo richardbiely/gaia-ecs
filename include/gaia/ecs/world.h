@@ -15463,15 +15463,6 @@ namespace gaia {
 			//! \param archetype Archetype holding the rows.
 			//! \param rows Rows to prepare.
 			void prepare_del_archetype_rows(const Archetype& archetype, const cnt::darray<Entity>& rows) {
-				if (archetype.pairs_is() != 0) {
-					for (const auto entity: rows)
-						unlink_live_is_relations(entity);
-				}
-				if (archetype.has_stored(Inheritable)) {
-					for (const auto entity: rows)
-						unlink_inheritable(entity);
-				}
-
 				// Unregister before notifying, as the per-entity path does. An entity already being deleted on
 				// its own unregisters there.
 				for (const auto entity: rows) {
@@ -15479,23 +15470,37 @@ namespace gaia {
 						del_entity_registrations(entity);
 				}
 
-				if (!may_notify_del_entity_components(archetype) || tearing_down())
-					return;
-
-				cnt::darray_ext<Entity, 32> entitiesToNotify;
-				for (const auto entity: rows) {
-					if (!entity_deletion_active(entity)) {
-						entity_deletion_enter(entity);
-						entitiesToNotify.push_back(entity);
+				if (may_notify_del_entity_components(archetype) && !tearing_down()) {
+					cnt::darray_ext<Entity, 32> entitiesToNotify;
+					for (const auto entity: rows) {
+						if (!entity_deletion_active(entity)) {
+							entity_deletion_enter(entity);
+							entitiesToNotify.push_back(entity);
+						}
 					}
+
+					// Mark every entity active before callbacks run. A callback can then request
+					// deletion of any entity in this archetype without recursively notifying it.
+					for (const auto entity: entitiesToNotify)
+						notify_del_entity_components(fetch(entity), entity);
+					for (uint32_t i = entitiesToNotify.size(); i > 0; --i)
+						entity_deletion_leave(entitiesToNotify[i - 1]);
 				}
 
-				// Mark every entity active before callbacks run. A callback can then request
-				// deletion of any entity in this archetype without recursively notifying it.
-				for (const auto entity: entitiesToNotify)
-					notify_del_entity_components(fetch(entity), entity);
-				for (uint32_t i = entitiesToNotify.size(); i > 0; --i)
-					entity_deletion_leave(entitiesToNotify[i - 1]);
+				if (archetype.pairs_is() != 0) {
+					for (const auto entity: rows) {
+						const auto* pEc = try_fetch_record(entity);
+						if (pEc != nullptr && pEc->pArchetype == &archetype)
+							unlink_live_is_relations(entity);
+					}
+				}
+				if (archetype.has_stored(Inheritable)) {
+					for (const auto entity: rows) {
+						const auto* pEc = try_fetch_record(entity);
+						if (pEc != nullptr && pEc->pArchetype == &archetype)
+							unlink_inheritable(entity);
+					}
+				}
 			}
 
 			//! Requests deletion of the queued rows of delete-requested archetypes. Their chunks are destroyed
@@ -15780,8 +15785,6 @@ namespace gaia {
 				// a SafeEntity still references it.
 				release_world_ref(ec);
 #endif
-				unlink_live_is_relations(entity);
-				unlink_inheritable(entity);
 #if GAIA_OBSERVERS_ENABLED
 				del_nonfragmenting_relation_source_observed(entity);
 				del_nonfragmenting_relation_source(entity);
@@ -15791,10 +15794,9 @@ namespace gaia {
 				del_nonfragmenting_relation_source(entity);
 #endif
 				notify_del_entity_components(ec, entity);
+				unlink_live_is_relations(entity);
+				unlink_inheritable(entity);
 				del_entity(ec, entity, false);
-#if GAIA_OBSERVERS_ENABLED
-				m_observers.finish_diff(*this, GAIA_MOV(delDiffCtx));
-#endif
 				del_sparse_components(entity);
 
 				ec.req_del();
@@ -15802,6 +15804,9 @@ namespace gaia {
 				// handle_del_entity, so WeakEntities reset at the request.
 				invalidate_weak_entities(ec);
 				m_reqEntitiesToDel.insert(EntityLookupKey(entity));
+#if GAIA_OBSERVERS_ENABLED
+				m_observers.finish_diff(*this, GAIA_MOV(delDiffCtx));
+#endif
 			}
 
 			//! Requests deletion and owns the active deletion transaction for the request.

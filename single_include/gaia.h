@@ -46804,6 +46804,15 @@ namespace gaia {
 					m_touchedTermCnt = 0;
 				}
 
+				void set_single_entity_override(Entity entity) {
+					m_entitySnapshot[0] = entity;
+					m_entitySnapshotValid = true;
+				}
+
+				GAIA_NODISCARD bool has_entity_snapshot() const {
+					return m_entitySnapshotValid;
+				}
+
 				GAIA_NODISCARD const Entity* entity_snapshot() {
 					if (!m_entitySnapshotValid) {
 						const auto cnt = size();
@@ -46828,7 +46837,7 @@ namespace gaia {
 					return std::span<const Entity>{m_touchedTerms, m_touchedTermCnt};
 				}
 
-				GAIA_NODISCARD auto entity_rows() {
+				GAIA_NODISCARD auto entity_rows() const {
 					if (m_entitySnapshotValid)
 						return std::span<const Entity>{m_entitySnapshot, size()};
 
@@ -48016,9 +48025,11 @@ namespace gaia {
 				self.assert_term_access(ChunkIterTypedOps::template term_desc<T>(self).termId);
 #endif
 				using U = typename actual_type_t<T>::Type;
-				if constexpr (std::is_same_v<U, Entity>)
+				if constexpr (std::is_same_v<U, Entity>) {
+					if GAIA_UNLIKELY (self.has_entity_snapshot())
+						return mem::auto_view_policy_get<U>{self.entity_rows()};
 					return self.m_pChunk->template view<T>(self.from(), self.to());
-				else if constexpr (uses_ct_sparse_storage_v<T>) {
+				} else if constexpr (uses_ct_sparse_storage_v<T>) {
 					const auto desc = ChunkIterTypedOps::template term_desc<T>(self);
 					const auto srcEntity = self.resolve_fixed_term_src(desc.termId);
 					auto* pWorld = const_cast<World*>(self.world());
@@ -48112,9 +48123,11 @@ namespace gaia {
 				self.assert_term_access(ChunkIterTypedOps::template term_desc<T>(self).termId);
 #endif
 				using U = typename actual_type_t<T>::Type;
-				if constexpr (std::is_same_v<U, Entity>)
+				if constexpr (std::is_same_v<U, Entity>) {
+					if GAIA_UNLIKELY (self.has_entity_snapshot())
+						return mem::auto_view_policy_get<U>{self.entity_rows()};
 					return self.m_pChunk->template view<T>(self.from(), self.to());
-				else if constexpr (mem::is_soa_layout_v<U>) {
+				} else if constexpr (mem::is_soa_layout_v<U>) {
 					const auto view = self.m_pChunk->template view<T>(self.from(), self.to());
 					return SoATermViewGetPointer<U>{(const uint8_t*)view.data(), (uint32_t)view.size(), self.from(), self.size()};
 				} else {
@@ -86312,15 +86325,6 @@ namespace gaia {
 			//! \param archetype Archetype holding the rows.
 			//! \param rows Rows to prepare.
 			void prepare_del_archetype_rows(const Archetype& archetype, const cnt::darray<Entity>& rows) {
-				if (archetype.pairs_is() != 0) {
-					for (const auto entity: rows)
-						unlink_live_is_relations(entity);
-				}
-				if (archetype.has_stored(Inheritable)) {
-					for (const auto entity: rows)
-						unlink_inheritable(entity);
-				}
-
 				// Unregister before notifying, as the per-entity path does. An entity already being deleted on
 				// its own unregisters there.
 				for (const auto entity: rows) {
@@ -86328,23 +86332,37 @@ namespace gaia {
 						del_entity_registrations(entity);
 				}
 
-				if (!may_notify_del_entity_components(archetype) || tearing_down())
-					return;
-
-				cnt::darray_ext<Entity, 32> entitiesToNotify;
-				for (const auto entity: rows) {
-					if (!entity_deletion_active(entity)) {
-						entity_deletion_enter(entity);
-						entitiesToNotify.push_back(entity);
+				if (may_notify_del_entity_components(archetype) && !tearing_down()) {
+					cnt::darray_ext<Entity, 32> entitiesToNotify;
+					for (const auto entity: rows) {
+						if (!entity_deletion_active(entity)) {
+							entity_deletion_enter(entity);
+							entitiesToNotify.push_back(entity);
+						}
 					}
+
+					// Mark every entity active before callbacks run. A callback can then request
+					// deletion of any entity in this archetype without recursively notifying it.
+					for (const auto entity: entitiesToNotify)
+						notify_del_entity_components(fetch(entity), entity);
+					for (uint32_t i = entitiesToNotify.size(); i > 0; --i)
+						entity_deletion_leave(entitiesToNotify[i - 1]);
 				}
 
-				// Mark every entity active before callbacks run. A callback can then request
-				// deletion of any entity in this archetype without recursively notifying it.
-				for (const auto entity: entitiesToNotify)
-					notify_del_entity_components(fetch(entity), entity);
-				for (uint32_t i = entitiesToNotify.size(); i > 0; --i)
-					entity_deletion_leave(entitiesToNotify[i - 1]);
+				if (archetype.pairs_is() != 0) {
+					for (const auto entity: rows) {
+						const auto* pEc = try_fetch_record(entity);
+						if (pEc != nullptr && pEc->pArchetype == &archetype)
+							unlink_live_is_relations(entity);
+					}
+				}
+				if (archetype.has_stored(Inheritable)) {
+					for (const auto entity: rows) {
+						const auto* pEc = try_fetch_record(entity);
+						if (pEc != nullptr && pEc->pArchetype == &archetype)
+							unlink_inheritable(entity);
+					}
+				}
 			}
 
 			//! Requests deletion of the queued rows of delete-requested archetypes. Their chunks are destroyed
@@ -86629,8 +86647,6 @@ namespace gaia {
 				// a SafeEntity still references it.
 				release_world_ref(ec);
 #endif
-				unlink_live_is_relations(entity);
-				unlink_inheritable(entity);
 #if GAIA_OBSERVERS_ENABLED
 				del_nonfragmenting_relation_source_observed(entity);
 				del_nonfragmenting_relation_source(entity);
@@ -86640,10 +86656,9 @@ namespace gaia {
 				del_nonfragmenting_relation_source(entity);
 #endif
 				notify_del_entity_components(ec, entity);
+				unlink_live_is_relations(entity);
+				unlink_inheritable(entity);
 				del_entity(ec, entity, false);
-#if GAIA_OBSERVERS_ENABLED
-				m_observers.finish_diff(*this, GAIA_MOV(delDiffCtx));
-#endif
 				del_sparse_components(entity);
 
 				ec.req_del();
@@ -86651,6 +86666,9 @@ namespace gaia {
 				// handle_del_entity, so WeakEntities reset at the request.
 				invalidate_weak_entities(ec);
 				m_reqEntitiesToDel.insert(EntityLookupKey(entity));
+#if GAIA_OBSERVERS_ENABLED
+				m_observers.finish_diff(*this, GAIA_MOV(delDiffCtx));
+#endif
 			}
 
 			//! Requests deletion and owns the active deletion transaction for the request.
@@ -91032,6 +91050,9 @@ namespace gaia {
 				const auto preRow = ec.row;
 				iter.set_archetype(ec.pArchetype);
 				iter.set_chunk(pPreChunk, preRow, (uint16_t)(preRow + 1));
+				if GAIA_UNLIKELY (
+						allowDeleteRequested && (preRow >= pPreChunk->size() || pPreChunk->entity_view()[preRow] != e))
+					iter.set_single_entity_override(e);
 				iter.set_comp_indices(cachedIndices);
 				iter.set_term_ids(termIds.data());
 				iter.set_write_im(false);

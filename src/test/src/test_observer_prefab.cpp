@@ -1203,4 +1203,108 @@ TEST_CASE("Observer - deleting prefab entity leaves instances and emits no stand
 	(void)observer;
 }
 
+namespace {
+	struct DelOrderInheritArmor {
+		int value = 0;
+	};
+
+	struct DelOrderDfSparse {
+		int value = 0;
+	};
+} // namespace
+
+TEST_CASE("Observer - deleting entity fires monitor and filtered OnDel for Is, inherited, and DontFragment sparse") {
+	SUBCASE("Deleting child inheriting component fires monitor and filtered OnDel observers") {
+		TestWorld twld;
+
+		const auto armorId = wld.add<DelOrderInheritArmor>().entity;
+		wld.add(armorId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto base = wld.prefab();
+		wld.add<DelOrderInheritArmor>(base, {42});
+
+		const auto child = wld.add();
+		wld.add<Position>(child, {1.0f, 2.0f, 3.0f});
+		wld.as(child, base);
+
+		const auto sibling = wld.add();
+		wld.add<Position>(sibling, {4.0f, 5.0f, 6.0f});
+		wld.as(sibling, base);
+
+		uint32_t leftArmor = 0;
+		ecs::Entity leftArmorEnt = ecs::EntityBad;
+		wld.observer().monitor().all<DelOrderInheritArmor>().on_each([&](ecs::Iter& it) {
+			if (it.event() == ecs::ObserverEvent::OnDel) {
+				++leftArmor;
+				leftArmorEnt = it.view<ecs::Entity>()[0];
+			}
+		});
+
+		uint32_t leftIs = 0;
+		ecs::Entity leftIsEnt = ecs::EntityBad;
+		wld.observer().monitor().is(base).on_each([&](ecs::Iter& it) {
+			if (it.event() == ecs::ObserverEvent::OnDel) {
+				++leftIs;
+				leftIsEnt = it.view<ecs::Entity>()[0];
+			}
+		});
+
+		uint32_t filteredIsDel = 0;
+		wld.observer().event(ecs::ObserverEvent::OnDel).is(base).all<Position>().on_each([&](ecs::Iter& it) {
+			CHECK(it.view<ecs::Entity>()[0] == child);
+			++filteredIsDel;
+		});
+
+		uint32_t filteredArmorDel = 0;
+		wld.observer()
+				.event(ecs::ObserverEvent::OnDel)
+				.all<DelOrderInheritArmor>()
+				.all<Position>()
+				.on_each([&](ecs::Iter& it) {
+					CHECK(it.view<ecs::Entity>()[0] == child);
+					++filteredArmorDel;
+				});
+
+		wld.del(child);
+		CHECK(leftArmor == 1);
+		CHECK(leftArmorEnt == child);
+		CHECK(leftIs == 1);
+		CHECK(leftIsEnt == child);
+		CHECK(filteredIsDel == 1);
+		CHECK(filteredArmorDel == 1);
+	}
+
+	SUBCASE("Deleting entity with DontFragment sparse component fires monitor OnDel after sparse cleanup") {
+		TestWorld twld;
+
+		const auto dfId = wld.add<DelOrderDfSparse>().entity;
+		wld.add(dfId, ecs::DontFragment);
+
+		const auto e0 = wld.add();
+		wld.add<Position>(e0, {1.0f, 0.0f, 0.0f});
+		wld.add<DelOrderDfSparse>(e0, {11});
+
+		const auto e1 = wld.add();
+		wld.add<Position>(e1, {2.0f, 0.0f, 0.0f});
+		wld.add<DelOrderDfSparse>(e1, {22});
+
+		uint32_t leftDf = 0;
+		ecs::Entity leftDfEnt = ecs::EntityBad;
+		wld.observer().monitor().all<DelOrderDfSparse>().on_each([&](ecs::Iter& it) {
+			if (it.event() == ecs::ObserverEvent::OnDel) {
+				++leftDf;
+				leftDfEnt = it.view<ecs::Entity>()[0];
+			}
+		});
+
+		wld.del(e0);
+		CHECK(leftDf == 1);
+		CHECK(leftDfEnt == e0);
+
+		wld.del(e1);
+		CHECK(leftDf == 2);
+		CHECK(leftDfEnt == e1);
+	}
+}
+
 #endif
