@@ -4489,8 +4489,8 @@ TEST_CASE("paged_ilist - restore preserves free list metadata") {
 
 	list.add_free(ListHandle(9, 5), ListHandle::IdMask);
 	list.add_free(ListHandle(4, 2), 9);
-	list.m_nextFreeIdx = 4;
-	list.m_freeItems = 2;
+	CHECK(list.get_next_free_item() == 4);
+	CHECK(list.get_free_items() == 2);
 
 	auto live = ListItem::create(11, 3, nullptr);
 	live.value = 77;
@@ -5442,4 +5442,29 @@ TEST_CASE("Kept payloads remain constructed but cannot be visited or looked up")
 	CHECK(next.id() == h.id());
 	CHECK(list.has(next));
 	CHECK(list[next.id()].value == 0);
+}
+
+TEST_CASE("Paged list restores sparse free chains independently of record order") {
+	struct ZeroHandle: ListHandle {
+		using ListHandle::ListHandle;
+		ZeroHandle(): ListHandle(0, 0) {}
+		ZeroHandle(ListHandle h): ListHandle(h) {}
+	};
+	cnt::paged_ilist<ListItem, ZeroHandle> list;
+	list.add_free(2, 1, 4);
+	list.add_free(8, 2, ListHandle::IdMask);
+	list.add_live(ListItem(0, 7));
+	list.add_free(4, 3, 8);
+	list.add_free(4, 5, 8);
+	list.validate();
+	CHECK(list.get_next_free_item() == 2);
+	CHECK(list.get_free_items() == 3);
+	CHECK(list.item_count() == 1);
+	list.add_live(ListItem(4, 9));
+	CHECK(list.next_free(2) == 8);
+	list.validate();
+	CHECK(list.alloc() == ListHandle(2, 1));
+	CHECK(list.alloc() == ListHandle(8, 2));
+	CHECK(list.get_free_items() == 0);
+	CHECK(list.item_count() == 4);
 }

@@ -689,9 +689,11 @@ namespace gaia {
 				uint32_t liveCount = 0;
 				storage_type* pStorage = nullptr;
 
+				//! Missing records link to their own default handle ID. A real free record
+				//! can never link to itself, even when the default handle identifies slot zero.
 				page_type() {
 					GAIA_FOR(PageCapacity)
-					nextFree[i] = TItemHandle::IdMask;
+					nextFree[i] = handles[i].id();
 				}
 
 				~page_type() {
@@ -824,6 +826,8 @@ namespace gaia {
 			//! Page payloads are still allocated lazily. Only the pointer table is fixed.
 			page_type* m_staticPages[StaticPageCount]{};
 			size_type m_size = 0;
+			//! Slots skipped by a sparse restore that have no record yet.
+			size_type m_missing = 0;
 
 		public:
 			//! Head of the implicit free-list, or TItemHandle::IdMask when no slots are free.
@@ -944,6 +948,36 @@ namespace gaia {
 				return *pPage->ptr(slot_index(index));
 			}
 
+			//! Prepare an arbitrary slot for restoration. Return true only for an actual free record.
+			bool prepare_restore(page_type& page, size_type index) {
+				const auto slot = slot_index(index);
+				if (index >= m_size) {
+					m_missing += index - m_size;
+					m_size = index + 1;
+				} else if (page.aliveMask.test(slot)) {
+					page.destroy(slot);
+				} else if (page.nextFree[slot] != page.handles[slot].id()) {
+					page.destroy_kept(slot);
+					return true;
+				} else {
+					GAIA_ASSERT(m_missing != 0);
+					--m_missing;
+				}
+				return false;
+			}
+
+			//! Remove a restored slot from a complete chain before replacing it with a live payload.
+			void unlink_free(size_type index) {
+				auto* link = &m_nextFreeIdx;
+				while (*link != index) {
+					GAIA_ASSERT(*link < m_size);
+					auto* page = try_page(*link);
+					link = &page->nextFree[slot_index(*link)];
+				}
+				*link = next_free(index);
+				--m_freeItems;
+			}
+
 		public:
 			//! Mutable forward iterator over live payloads.
 			using iterator = paged_ilist_iterator<paged_ilist, false>;
@@ -960,7 +994,8 @@ namespace gaia {
 			//! Move-constructs a paged list and leaves the source empty.
 			//! \param other Paged list whose pages are transferred.
 			paged_ilist(paged_ilist&& other) noexcept:
-					m_size(other.m_size), m_nextFreeIdx(other.m_nextFreeIdx), m_freeItems(other.m_freeItems) {
+					m_size(other.m_size), m_missing(other.m_missing), m_nextFreeIdx(other.m_nextFreeIdx),
+					m_freeItems(other.m_freeItems) {
 				if constexpr (FixedPageTable) {
 					GAIA_FOR(MaxPages) {
 						m_staticPages[i] = other.m_staticPages[i];
@@ -971,6 +1006,7 @@ namespace gaia {
 				}
 
 				other.m_size = 0;
+				other.m_missing = 0;
 				other.m_nextFreeIdx = (size_type)-1;
 				other.m_freeItems = 0;
 			}
@@ -991,10 +1027,12 @@ namespace gaia {
 				}
 
 				m_size = other.m_size;
+				m_missing = other.m_missing;
 				m_nextFreeIdx = other.m_nextFreeIdx;
 				m_freeItems = other.m_freeItems;
 
 				other.m_size = 0;
+				other.m_missing = 0;
 				other.m_nextFreeIdx = (size_type)-1;
 				other.m_freeItems = 0;
 				return *this;
@@ -1054,7 +1092,8 @@ namespace gaia {
 				GAIA_ASSERT(index < m_size);
 				const auto* pPage = try_page(index);
 				GAIA_ASSERT(pPage != nullptr);
-				return pPage->nextFree[slot_index(index)];
+				const auto next = pPage->nextFree[slot_index(index)];
+				return next == pPage->handles[slot_index(index)].id() ? TItemHandle::IdMask : next;
 			}
 
 			//! Returns a live payload by slot index.
@@ -1077,6 +1116,7 @@ namespace gaia {
 			void clear() {
 				clear_pages();
 				m_size = 0;
+				m_missing = 0;
 				m_nextFreeIdx = (size_type)-1;
 				m_freeItems = 0;
 			}
@@ -1094,9 +1134,9 @@ namespace gaia {
 			}
 
 			//! Returns the number of live payloads.
-			//! \return Total slot count minus recyclable slot count.
+			//! \return Number of live slots, excluding gaps during restore.
 			GAIA_NODISCARD size_type item_count() const noexcept {
-				return m_size - m_freeItems;
+				return m_size - m_freeItems - m_missing;
 			}
 
 			//! Returns the total number of addressable slots in use.
@@ -1257,17 +1297,8 @@ namespace gaia {
 				const auto index = (size_type)ilist_item_traits<TListItem>::idx(item);
 				auto& page = ensure_page(index);
 				const auto slot = slot_index(index);
-				page.destroy_kept(slot);
-				const bool existed = index < m_size;
-				const bool wasAlive = existed && page.aliveMask.test(slot);
-				const bool wasFree = existed && !wasAlive;
-
-				if (index >= m_size)
-					m_size = index + 1;
-				else if (wasAlive)
-					page.destroy(slot);
-				else if (wasFree && m_freeItems > 0)
-					--m_freeItems;
+				if (prepare_restore(page, index))
+					unlink_free(index);
 
 				page.construct(slot, GAIA_MOV(item));
 				page.handles[slot] = TListItem::handle(*page.ptr(slot));
@@ -1275,31 +1306,29 @@ namespace gaia {
 			}
 
 			//! Restores a free slot with a preassigned id/generation and free-list link.
+			//! Supply all links of a single chain before allocating, validating or replacing a free slot with a live one.
 			//! \param handle Handle metadata to restore for the free slot.
 			//! \param nextFreeIdx Next slot in the implicit free-list, or TItemHandle::IdMask.
 			void add_free(TItemHandle handle, uint32_t nextFreeIdx) {
 				const auto index = (size_type)handle.id();
 				auto& page = ensure_page(index);
 				const auto slot = slot_index(index);
-				page.destroy_kept(slot);
-				const bool existed = index < m_size;
-				const bool wasAlive = existed && page.aliveMask.test(slot);
-				const bool wasFree = existed && !wasAlive;
-
-				if (index >= m_size)
-					m_size = index + 1;
-				else if (wasAlive)
-					page.destroy(slot);
-
+				//! Every non-head index occurs once as a slot and once as a successor.
+				//! XOR cancels those pairs regardless of the order the records arrive in.
+				if (prepare_restore(page, index)) {
+					m_nextFreeIdx ^= page.nextFree[slot] ^ nextFreeIdx;
+				} else {
+					if (m_freeItems == 0)
+						m_nextFreeIdx = TItemHandle::IdMask;
+					m_nextFreeIdx ^= index ^ nextFreeIdx;
+					++m_freeItems;
+				}
 				page.handles[slot] = handle;
 				page.nextFree[slot] = nextFreeIdx;
-				if (!wasFree)
-					++m_freeItems;
-				if (m_nextFreeIdx == (size_type)-1)
-					m_nextFreeIdx = index;
 			}
 
 			//! Restores a free slot with a preassigned id/generation and free-list link.
+			//! Supply all links of a single chain before allocating, validating or replacing a free slot with a live one.
 			//! \param index Slot index to restore.
 			//! \param generation Generation to store in the restored handle.
 			//! \param nextFreeIdx Next slot in the implicit free-list, or TItemHandle::IdMask.
@@ -1334,7 +1363,7 @@ namespace gaia {
 						pPage->maybe_release_storage();
 					}
 					pPage->handles[slot] = TItemHandle{};
-					pPage->nextFree[slot] = TItemHandle::IdMask;
+					pPage->nextFree[slot] = pPage->handles[slot].id();
 				}
 
 				const auto keepPages = page_count_for_slots(newSize);
@@ -1352,6 +1381,7 @@ namespace gaia {
 				}
 
 				m_size = newSize;
+				m_missing = 0;
 				m_nextFreeIdx = (size_type)-1;
 				m_freeItems = 0;
 			}
