@@ -5068,3 +5068,15 @@ TEST_CASE("Delegates preserve returned references") {
 	call() = 42;
 	CHECK(value.n == 42);
 }
+
+TEST_CASE("Sinks ignore null functions and moves from the same signal") {
+	util::signal<void()> signal;
+	util::sink sink(signal);
+	sink.bind(nullptr, &signal);
+	CHECK(signal.empty());
+	sink.bind([](const void*) {});
+	auto alias = sink;
+	sink.move_from(alias);
+	CHECK(signal.size() == 1);
+	signal.emit();
+}

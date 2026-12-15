@@ -372,6 +372,9 @@ namespace gaia {
 			//! The sink we merge from is cleared.
 			//! \param other Sink to move signals from
 			void move_from(sink& other) {
+				if (m_s == other.m_s)
+					return;
+
 				m_s->m_listeners.reserve(m_s->m_listeners.size() + other.m_s->m_listeners.size());
 				for (auto&& listener: other.m_s->m_listeners)
 					m_s->m_listeners.push_back(GAIA_MOV(listener));
@@ -407,7 +410,7 @@ namespace gaia {
 			//! \param func Function to bind to the signal.
 			//! \param data User defined arbitrary ctx.
 			void bind(func_type* func, const void* data = nullptr) {
-				if (func == nullptr && data == nullptr)
+				if (func == nullptr)
 					return;
 
 				delegate<Ret(Args...)> call{};
