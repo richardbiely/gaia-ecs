@@ -8162,3 +8162,102 @@ TEST_CASE("Query - cost-reordered variable OR terms evaluate remaining terms in 
 		run_case(false);
 	}
 }
+
+namespace {
+	struct ReorderedWriteDfTag {
+		GAIA_STORAGE(DontFragment);
+	};
+} // namespace
+
+TEST_CASE("Query - reordered typed callback parameters finalize writes on the written component") {
+	auto sortPosX = []([[maybe_unused]] const ecs::World& world, const void* a, const void* b) {
+		const auto& lhs = *static_cast<const Position*>(a);
+		const auto& rhs = *static_cast<const Position*>(b);
+		return lhs.x < rhs.x ? -1 : (lhs.x > rhs.x ? 1 : 0);
+	};
+
+	auto run_case = [&](bool useCached) {
+		TestWorld twld;
+		auto make_query = [&](ecs::World& world) {
+			return useCached ? world.query() : world.uquery();
+		};
+
+		constexpr uint32_t N = 4;
+		GAIA_FOR(N) {
+			const auto e = wld.add();
+			wld.add<Position>(e, {(float)(N - i), 0.0f, 0.0f});
+			wld.add<Acceleration>(e, {1.0f, 0.0f, 0.0f});
+			wld.add<ReorderedWriteDfTag>(e);
+		}
+
+		// Prime changed queries so initial creation is consumed.
+		auto qChangedPos = wld.query().all<Position>().changed<Position>();
+		auto qChangedAcc = wld.query().all<Acceleration>().changed<Acceleration>();
+		qChangedPos.each([](ecs::Entity) {});
+		qChangedAcc.each([](ecs::Entity) {});
+		CHECK(qChangedPos.count() == 0);
+		CHECK(qChangedAcc.count() == 0);
+
+		uint32_t posSets = 0;
+		uint32_t accSets = 0;
+		wld.observer().event(ecs::ObserverEvent::OnSet).all<Position>().on_each([&](ecs::Iter& it) {
+			posSets += it.size();
+		});
+		wld.observer().event(ecs::ObserverEvent::OnSet).all<Acceleration>().on_each([&](ecs::Iter& it) {
+			accSets += it.size();
+		});
+
+		auto verify_write = [&](uint32_t expectedAccSets) {
+			CHECK(posSets == 0);
+			CHECK(accSets == expectedAccSets);
+			CHECK(qChangedPos.count() == 0);
+			CHECK(qChangedAcc.count() == N);
+			qChangedAcc.each([](ecs::Entity) {});
+			CHECK(qChangedAcc.count() == 0);
+		};
+
+		// Parallel execution with reversed callback parameter order: (Acceleration&, const Position&)
+		make_query(wld).all<Position>().all<Acceleration&>().each(
+				[](Acceleration& a, const Position& p) {
+					a.x += p.x;
+				},
+				ecs::QueryExecType::Parallel);
+		verify_write(N);
+
+		// Parallel execution with leading Entity parameter: (Entity, Acceleration&, const Position&)
+		make_query(wld).all<Position>().all<Acceleration&>().each(
+				[](ecs::Entity, Acceleration& a, const Position& p) {
+					a.x += p.x;
+				},
+				ecs::QueryExecType::Parallel);
+		verify_write(2 * N);
+
+		// Mapped execution (.any<Scale>()) with reversed parameter order
+		make_query(wld).all<Position>().all<Acceleration&>().any<Scale>().each(
+				[](Acceleration& a, const Position& p) {
+					a.x += p.x;
+				});
+		verify_write(3 * N);
+
+		// Sorted execution with reversed parameter order
+		make_query(wld).all<Position>().all<Acceleration&>().sort_by<Position>(sortPosX).each(
+				[](Acceleration& a, const Position& p) {
+					a.x += p.x;
+				});
+		verify_write(4 * N);
+
+		// EntitySeed execution (.all<ReorderedWriteDfTag>()) with reversed parameter order
+		make_query(wld).all<ReorderedWriteDfTag>().all<Position>().all<Acceleration&>().each(
+				[](Acceleration& a, const Position& p) {
+					a.x += p.x;
+				});
+		verify_write(5 * N);
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}

@@ -52,6 +52,7 @@ namespace gaia {
 			Entity srcEntities[MAX_ITEMS_IN_QUERY]{};
 			bool writeFlags[MAX_ITEMS_IN_QUERY]{};
 			bool sparseFlags[MAX_ITEMS_IN_QUERY]{};
+			uint8_t fieldIndices[MAX_ITEMS_IN_QUERY]{};
 			void* sparseStores[MAX_ITEMS_IN_QUERY]{};
 			uint32_t firstWriteArg = MAX_ITEMS_IN_QUERY;
 			bool hasWriteArgs = false;

@@ -1502,23 +1502,34 @@ namespace gaia {
 				}
 
 				GAIA_NODISCARD uint32_t find_term_idx(Entity termId) const {
-					if (m_pTermIdMapping == nullptr || termId == EntityBad)
+					if (termId == EntityBad)
 						return BadIndex;
 
-					if (m_pQueryAccess != nullptr) {
-						const auto terms = m_pQueryAccess->terms_view();
-						for (const auto& term: terms) {
-							if (term.op != QueryOpKind::Not && m_pTermIdMapping[term.fieldIndex] == termId)
-								return term.fieldIndex;
+					if (m_pTermIdMapping != nullptr) {
+						if (m_pQueryAccess != nullptr) {
+							const auto terms = m_pQueryAccess->terms_view();
+							for (const auto& term: terms) {
+								if (term.op != QueryOpKind::Not && m_pTermIdMapping[term.fieldIndex] == termId)
+									return term.fieldIndex;
+							}
+							return BadIndex;
+						}
+
+						GAIA_FOR(ChunkHeader::MAX_COMPONENTS) {
+							if (m_pTermIdMapping[i] == EntityBad)
+								break;
+							if (m_pTermIdMapping[i] == termId)
+								return i;
 						}
 						return BadIndex;
 					}
 
-					GAIA_FOR(ChunkHeader::MAX_COMPONENTS) {
-						if (m_pTermIdMapping[i] == EntityBad)
-							break;
-						if (m_pTermIdMapping[i] == termId)
-							return i;
+					if (m_pQueryAccess != nullptr) {
+						const auto terms = m_pQueryAccess->terms_view();
+						for (const auto& term: terms) {
+							if (term.op != QueryOpKind::Not && query_term_maps_to_current_archetype(term) && term.id == termId)
+								return term.fieldIndex;
+						}
 					}
 					return BadIndex;
 				}

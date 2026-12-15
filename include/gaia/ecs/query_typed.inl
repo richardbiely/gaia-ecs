@@ -19,10 +19,20 @@ namespace gaia {
 					state.argIds[i] = pMetas[i].termId;
 					state.writeFlags[i] = pMetas[i].isWrite;
 					state.sparseFlags[i] = pMetas[i].usesSparseStorage;
+					state.fieldIndices[i] = 0xFF;
 					if (!pMetas[i].isEntity) {
 						state.srcEntities[i] = ChunkIterImpl::resolve_fixed_term_src(queryInfo.ctx().data, pMetas[i].termId);
 						if (state.srcEntities[i] != EntityBad)
 							state.hasFixedSrcTerms = true;
+						else {
+							for (const auto& term: queryInfo.ctx().data.terms_view()) {
+								if (term.op != QueryOpKind::Not && query_term_maps_to_current_archetype(term) &&
+										term.id == pMetas[i].termId) {
+									state.fieldIndices[i] = term.fieldIndex;
+									break;
+								}
+							}
+						}
 					}
 					if (pMetas[i].isWrite) {
 						state.hasWriteArgs = true;
@@ -416,11 +426,11 @@ namespace gaia {
 
 			inline void finish_typed_iter_state(QueryImpl& query, Iter& it, const TypedQueryExecState& state) {
 				if (!state.hasFixedSrcTerms) {
-					query.finish_typed_iter_writes_runtime(it, state.argIds, state.writeFlags, state.argCount, state.firstWriteArg);
+					query.finish_typed_iter_writes_runtime(it, state);
 				} else if (state.hasWriteArgs) {
 					bool nonSrcWrites[MAX_ITEMS_IN_QUERY]{};
 					finish_fixed_src_writes(*it.world(), state, nonSrcWrites);
-					query.finish_typed_iter_writes_runtime(it, state.argIds, nonSrcWrites, state.argCount, state.firstWriteArg);
+					query.finish_typed_iter_writes_runtime(it, state, nonSrcWrites);
 				}
 				it.clear_touched_writes();
 			}
@@ -657,19 +667,20 @@ namespace gaia {
 			}
 
 			inline void QueryImpl::finish_typed_iter_writes_runtime(
-					Iter& it, const Entity* pArgIds, const bool* pWriteFlags, uint32_t argCnt, uint32_t firstWriteArg) {
-				if (firstWriteArg >= argCnt)
+					Iter& it, const TypedQueryExecState& state, const bool* pWriteFlagsOverride) {
+				if (state.firstWriteArg >= state.argCount)
 					return;
 
 				auto* pChunk = const_cast<Chunk*>(it.chunk());
 				if (pChunk == nullptr || it.row_begin() >= it.row_end())
 					return;
 
+				const bool* pWriteFlags = pWriteFlagsOverride != nullptr ? pWriteFlagsOverride : state.writeFlags;
 				auto& world = *it.world();
 				auto entities = it.entity_rows();
 				Entity seenTerms[ChunkHeader::MAX_COMPONENTS]{};
 				uint32_t seenCnt = 0;
-				const auto finish_term = [&](Entity term, uint32_t fieldIdx) {
+				const auto finish_term = [&](Entity term, uint8_t fieldIdx) {
 					GAIA_FOR(seenCnt) {
 						if (seenTerms[i] == term)
 							return;
@@ -696,17 +707,19 @@ namespace gaia {
 					}
 				};
 
-				for (uint32_t i = firstWriteArg; i < argCnt; ++i) {
+				for (uint32_t i = state.firstWriteArg; i < state.argCount; ++i) {
 					if (!pWriteFlags[i])
 						continue;
 
-					Entity term = pArgIds[i];
-					if (it.term_ids() != nullptr && i < ChunkHeader::MAX_COMPONENTS && it.term_ids()[i] != EntityBad)
-						term = it.term_ids()[i];
+					Entity term = state.argIds[i];
+					const auto fieldIdx = state.fieldIndices[i];
+					if (it.term_ids() != nullptr && fieldIdx < ChunkHeader::MAX_COMPONENTS &&
+							it.term_ids()[fieldIdx] != EntityBad)
+						term = it.term_ids()[fieldIdx];
 					if (term == EntityBad)
 						continue;
 
-					finish_term(term, i);
+					finish_term(term, fieldIdx);
 				}
 			}
 
