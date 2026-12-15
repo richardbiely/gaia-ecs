@@ -6845,3 +6845,137 @@ TEST_CASE("Serialization - automatic serialization of non-trivial structs with C
 			verifyEqual(loaded.get<NonTrivialWithCArrays>(e), src);
 	}
 }
+
+namespace {
+	struct IncompleteForTypeId;
+	enum class Char16Enum : char16_t { A = u'A' };
+	enum class LongEnum : long { A = 1L };
+	enum class LongLongEnum : long long { A = 1LL };
+	enum class SizeTEnum : size_t { A = 1U };
+} // namespace
+
+TEST_CASE("Serialization - type_id and int_kind_id classify all standard integral and character types") {
+	using ser::int_kind_id;
+	using ser::is_flt_kind_id;
+	using ser::is_int_kind_id;
+	using ser::serialization_type_id;
+	using ser::type_id;
+
+	static_assert(is_int_kind_id<bool>::value);
+	static_assert(is_int_kind_id<char>::value);
+	static_assert(is_int_kind_id<signed char>::value);
+	static_assert(is_int_kind_id<unsigned char>::value);
+	static_assert(is_int_kind_id<char16_t>::value);
+	static_assert(is_int_kind_id<char32_t>::value);
+	static_assert(is_int_kind_id<wchar_t>::value);
+	static_assert(is_int_kind_id<short>::value);
+	static_assert(is_int_kind_id<unsigned short>::value);
+	static_assert(is_int_kind_id<int>::value);
+	static_assert(is_int_kind_id<unsigned int>::value);
+	static_assert(is_int_kind_id<long>::value);
+	static_assert(is_int_kind_id<unsigned long>::value);
+	static_assert(is_int_kind_id<long long>::value);
+	static_assert(is_int_kind_id<unsigned long long>::value);
+	static_assert(is_int_kind_id<size_t>::value);
+	static_assert(is_int_kind_id<ptrdiff_t>::value);
+	static_assert(is_int_kind_id<const uint32_t>::value);
+	static_assert(!is_int_kind_id<void>::value);
+	static_assert(!is_int_kind_id<IncompleteForTypeId>::value);
+	static_assert(!is_int_kind_id<float>::value);
+	static_assert(!is_int_kind_id<int*>::value);
+
+	static_assert(is_flt_kind_id<float>::value);
+	static_assert(is_flt_kind_id<const double>::value);
+	static_assert(!is_flt_kind_id<int>::value);
+
+	static_assert(type_id<bool>() == serialization_type_id::b);
+	static_assert(type_id<char>() == serialization_type_id::s8);
+	static_assert(type_id<signed char>() == serialization_type_id::s8);
+	static_assert(type_id<unsigned char>() == serialization_type_id::u8);
+	static_assert(type_id<char16_t>() == serialization_type_id::c16);
+	static_assert(type_id<char32_t>() == serialization_type_id::c32);
+	static_assert(type_id<const char16_t>() == serialization_type_id::c16);
+	static_assert(type_id<const char32_t>() == serialization_type_id::c32);
+	static_assert(
+			type_id<wchar_t>() ==
+			(sizeof(wchar_t) == 1 ? serialization_type_id::c8
+														: (sizeof(wchar_t) == 2 ? serialization_type_id::c16 : serialization_type_id::c32)));
+#if defined(__cpp_char8_t)
+	static_assert(is_int_kind_id<char8_t>::value);
+	static_assert(type_id<char8_t>() == serialization_type_id::c8);
+#endif
+
+	static_assert(
+			type_id<long>() == (sizeof(long) == 4 ? serialization_type_id::s32 : serialization_type_id::s64));
+	static_assert(
+			type_id<unsigned long>() == (sizeof(unsigned long) == 4 ? serialization_type_id::u32 : serialization_type_id::u64));
+	static_assert(type_id<long long>() == serialization_type_id::s64);
+	static_assert(type_id<unsigned long long>() == serialization_type_id::u64);
+	static_assert(
+			int_kind_id<size_t>() == (sizeof(size_t) == 4 ? serialization_type_id::u32 : serialization_type_id::u64));
+	static_assert(
+			type_id<size_t>() == (sizeof(size_t) == 4 ? serialization_type_id::u32 : serialization_type_id::u64));
+	static_assert(
+			type_id<ptrdiff_t>() == (sizeof(ptrdiff_t) == 4 ? serialization_type_id::s32 : serialization_type_id::s64));
+
+	static_assert(type_id<Char16Enum>() == serialization_type_id::c16);
+	static_assert(
+			type_id<LongEnum>() == (sizeof(long) == 4 ? serialization_type_id::s32 : serialization_type_id::s64));
+	static_assert(type_id<LongLongEnum>() == serialization_type_id::s64);
+	static_assert(
+			type_id<SizeTEnum>() == (sizeof(size_t) == 4 ? serialization_type_id::u32 : serialization_type_id::u64));
+	static_assert(type_id<const float>() == serialization_type_id::f32);
+	static_assert(type_id<const double>() == serialization_type_id::f64);
+
+	SUBCASE("serialization round-trip for wide characters and platform-width integers") {
+		const char16_t srcC16 = u'\u03A9';
+		const char32_t srcC32 = U'\U0001F600';
+		const wchar_t srcW = L'Z';
+		const long srcL = -123456789L;
+		const unsigned long srcUL = 987654321UL;
+		const long long srcLL = -9876543210123LL;
+		const unsigned long long srcULL = 12345678901234ULL;
+		const size_t srcSz = 424242U;
+
+		ser::bin_stream bs;
+		auto rt = ser::make_serializer(bs);
+		rt.save(srcC16);
+		rt.save(srcC32);
+		rt.save(srcW);
+		rt.save(srcL);
+		rt.save(srcUL);
+		rt.save(srcLL);
+		rt.save(srcULL);
+		rt.save(srcSz);
+		CHECK_FALSE(rt.failed());
+
+		char16_t dstC16 = 0;
+		char32_t dstC32 = 0;
+		wchar_t dstW = 0;
+		long dstL = 0;
+		unsigned long dstUL = 0;
+		long long dstLL = 0;
+		unsigned long long dstULL = 0;
+		size_t dstSz = 0;
+
+		rt.seek(0);
+		rt.load(dstC16);
+		rt.load(dstC32);
+		rt.load(dstW);
+		rt.load(dstL);
+		rt.load(dstUL);
+		rt.load(dstLL);
+		rt.load(dstULL);
+		rt.load(dstSz);
+		CHECK_FALSE(rt.failed());
+
+		CHECK(dstC16 == srcC16);
+		CHECK(dstC32 == srcC32);
+		CHECK(dstW == srcW);
+		CHECK(dstL == srcL);
+		CHECK(dstUL == srcUL);
+		CHECK(dstLL == srcLL);
+		CHECK(dstULL == srcULL);
+		CHECK(dstSz == srcSz);
+	}
+}

@@ -117,24 +117,66 @@ namespace gaia {
 			static constexpr bool value = update();
 		};
 
-		template <typename T>
-		struct is_int_kind_id:
-				std::disjunction<
-						std::is_same<T, char>, std::is_same<T, unsigned char>, //
-						std::is_same<T, int8_t>, std::is_same<T, uint8_t>, //
-						std::is_same<T, int16_t>, std::is_same<T, uint16_t>, //
-						std::is_same<T, int32_t>, std::is_same<T, uint32_t>, //
-						std::is_same<T, int64_t>, std::is_same<T, uint64_t>, //
-						std::is_same<T, size_t>, std::is_same<T, bool>> {};
+		//! \cond INTERNAL
+		namespace detail {
+			template <typename T, bool IsIntegral>
+			struct is_supported_int_kind: std::false_type {};
 
+			template <typename T>
+			struct is_supported_int_kind<T, true>:
+					std::bool_constant<
+							std::is_same_v<std::remove_cv_t<T>, bool> ||
+							(std::is_same_v<std::remove_cv_t<T>, wchar_t> &&
+							 (sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4)) ||
+							(!std::is_same_v<std::remove_cv_t<T>, wchar_t> &&
+							 (sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8))> {};
+
+			template <typename T>
+			GAIA_NODISCARD constexpr serialization_type_id compute_int_kind_id() noexcept {
+				if constexpr (std::is_same_v<T, bool>) {
+					return serialization_type_id::b;
+				} else if constexpr (std::is_same_v<T, char>) {
+					return serialization_type_id::s8;
+#if defined(__cpp_char8_t)
+				} else if constexpr (std::is_same_v<T, char8_t>) {
+					return serialization_type_id::c8;
+#endif
+				} else if constexpr (std::is_same_v<T, char16_t>) {
+					return serialization_type_id::c16;
+				} else if constexpr (std::is_same_v<T, char32_t>) {
+					return serialization_type_id::c32;
+				} else if constexpr (std::is_same_v<T, wchar_t>) {
+					if constexpr (sizeof(wchar_t) == 1)
+						return serialization_type_id::c8;
+					else if constexpr (sizeof(wchar_t) == 2)
+						return serialization_type_id::c16;
+					else
+						return serialization_type_id::c32;
+				} else if constexpr (sizeof(T) == 1) {
+					return std::is_signed_v<T> ? serialization_type_id::s8 : serialization_type_id::u8;
+				} else if constexpr (sizeof(T) == 2) {
+					return std::is_signed_v<T> ? serialization_type_id::s16 : serialization_type_id::u16;
+				} else if constexpr (sizeof(T) == 4) {
+					return std::is_signed_v<T> ? serialization_type_id::s32 : serialization_type_id::u32;
+				} else { // sizeof(T) == 8
+					return std::is_signed_v<T> ? serialization_type_id::s64 : serialization_type_id::u64;
+				}
+			}
+
+			template <typename T>
+			inline constexpr serialization_type_id int_kind_id_v = compute_int_kind_id<T>();
+		} // namespace detail
+		//! \endcond
+
+		//! Reports whether T is an integral type with a fixed-width serialization identifier.
+		//! \tparam T Type to inspect.
 		template <typename T>
-		struct is_flt_kind_id:
-				std::disjunction<
-						// std::is_same<T, float8_t>, //
-						// std::is_same<T, float16_t>, //
-						std::is_same<T, float>, //
-						std::is_same<T, double>, //
-						std::is_same<T, long double>> {};
+		struct is_int_kind_id: detail::is_supported_int_kind<T, std::is_integral_v<T>> {};
+
+		//! Reports whether T is a floating-point type with a serialization identifier.
+		//! \tparam T Type to inspect.
+		template <typename T>
+		struct is_flt_kind_id: std::bool_constant<std::is_floating_point_v<T>> {};
 
 		//! Returns the serialization identifier for an integral type.
 		//! \tparam T Supported integral type.
@@ -142,32 +184,7 @@ namespace gaia {
 		template <typename T>
 		GAIA_NODISCARD constexpr serialization_type_id int_kind_id() {
 			static_assert(is_int_kind_id<T>::value, "Unsupported integral type");
-
-			if constexpr (std::is_same_v<char, T>) {
-				return serialization_type_id::s8;
-			} else if constexpr (std::is_same_v<unsigned char, T>) {
-				return serialization_type_id::u8;
-			} else if constexpr (std::is_same_v<int8_t, T>) {
-				return serialization_type_id::s8;
-			} else if constexpr (std::is_same_v<uint8_t, T>) {
-				return serialization_type_id::u8;
-			} else if constexpr (std::is_same_v<int16_t, T>) {
-				return serialization_type_id::s16;
-			} else if constexpr (std::is_same_v<uint16_t, T>) {
-				return serialization_type_id::u16;
-			} else if constexpr (std::is_same_v<int32_t, T>) {
-				return serialization_type_id::s32;
-			} else if constexpr (std::is_same_v<uint32_t, T>) {
-				return serialization_type_id::u32;
-			} else if constexpr (std::is_same_v<int64_t, T>) {
-				return serialization_type_id::s64;
-			} else if constexpr (std::is_same_v<uint64_t, T>) {
-				return serialization_type_id::u64;
-			} else if constexpr (std::is_same_v<size_t, T>) {
-				return serialization_type_id::u64;
-			} else { // if constexpr (std::is_same_v<bool, T>) {
-				return serialization_type_id::b;
-			}
+			return detail::int_kind_id_v<std::remove_cv_t<T>>;
 		}
 
 		//! Returns the serialization identifier for a floating-point type.
@@ -177,14 +194,14 @@ namespace gaia {
 		GAIA_NODISCARD constexpr serialization_type_id flt_type_id() {
 			static_assert(is_flt_kind_id<T>::value, "Unsupported floating type");
 
-			// if constexpr (std::is_same_v<float8_t, T>) {
+			// if constexpr (std::is_same_v<float8_t, std::remove_cv_t<T>>) {
 			// 	return serialization_type_id::f8;
-			// } else if constexpr (std::is_same_v<float16_t, T>) {
+			// } else if constexpr (std::is_same_v<float16_t, std::remove_cv_t<T>>) {
 			// 	return serialization_type_id::f16;
 			// } else
-			if constexpr (std::is_same_v<float, T>) {
+			if constexpr (std::is_same_v<float, std::remove_cv_t<T>>) {
 				return serialization_type_id::f32;
-			} else { // if constexpr (std::is_same_v<double, T>) {
+			} else { // if constexpr (std::is_same_v<double, std::remove_cv_t<T>>) {
 				return serialization_type_id::f64;
 			}
 		}
