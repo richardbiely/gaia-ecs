@@ -8313,3 +8313,79 @@ TEST_CASE("Query - chained string add() calls allocate distinct variable slots w
 		run_case(false);
 	}
 }
+
+TEST_CASE("Query - mutating a query after execution invalidates direct-seed run cache and releases old cache refcount") {
+	auto run_case = [](bool useCached) {
+		TestWorld twld;
+		auto make_query = [&](ecs::World& world) {
+			return useCached ? world.query().scope(ecs::QueryCacheScope::Shared) : world.uquery();
+		};
+
+		const auto base = wld.add();
+		const auto tag = wld.add();
+		const auto eKeep = wld.add();
+		const auto eTagged = wld.add();
+		wld.as(eKeep, base);
+		wld.as(eTagged, base);
+		wld.add(eTagged, tag);
+
+		// Keep a sibling shared query alive so we can directly observe refcount release on mutation.
+		auto qSibling = wld.query().scope(ecs::QueryCacheScope::Shared).is(base);
+		auto& siblingInfo = qSibling.fetch();
+		CHECK(siblingInfo.refs() == 1);
+
+		auto q = make_query(wld).is(base);
+		cnt::darray<ecs::Entity> seen;
+		q.each([&](ecs::Entity e) {
+			seen.push_back(e);
+		});
+		CHECK(seen.size() == 3);
+		CHECK(core::has(seen, base));
+		CHECK(core::has(seen, eKeep));
+		CHECK(core::has(seen, eTagged));
+		if (useCached)
+			CHECK(siblingInfo.refs() == 2);
+
+		// Execute a second time to ensure direct-seed run cache is populated and active.
+		seen.clear();
+		q.each([&](ecs::Entity e) {
+			seen.push_back(e);
+		});
+		CHECK(seen.size() == 3);
+
+		// Mutate the query after execution: must invalidate direct-seed cache, preserve is(base),
+		// apply no(tag), and release the previous cached QueryInfo reference.
+		q.no(tag);
+		if (useCached)
+			CHECK(siblingInfo.refs() == 1);
+
+		seen.clear();
+		q.each([&](ecs::Entity e) {
+			seen.push_back(e);
+		});
+		CHECK(seen.size() == 2);
+		CHECK(core::has(seen, base));
+		CHECK(core::has(seen, eKeep));
+		CHECK_FALSE(core::has(seen, eTagged));
+		CHECK(q.count() == 2);
+
+		// Mutating cache policy/scope after execution must also preserve authored terms and release refcount.
+		if (useCached) {
+			auto qSwitch = wld.query().scope(ecs::QueryCacheScope::Shared).is(base);
+			CHECK(qSwitch.count() == 3);
+			CHECK(siblingInfo.refs() == 2);
+
+			qSwitch.kind(ecs::QueryCacheKind::None);
+			CHECK(siblingInfo.refs() == 1);
+			CHECK(qSwitch.count() == 3);
+			expect_exact_entities(qSwitch, {base, eKeep, eTagged});
+		}
+	};
+
+	SUBCASE("Cached") {
+		run_case(true);
+	}
+	SUBCASE("Uncached") {
+		run_case(false);
+	}
+}

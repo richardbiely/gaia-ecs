@@ -533,6 +533,20 @@ namespace gaia {
 						*m_pOwnedInfo = GAIA_MOV(queryInfo);
 				}
 
+				//! Returns the active compiled QueryInfo if one is currently bound to this storage.
+				//! \param usesCache Whether this query uses cache-backed storage.
+				//! \return Active QueryInfo pointer or nullptr.
+				GAIA_NODISCARD const QueryInfo* active_query_info(bool usesCache) const {
+					if (!usesCache)
+						return m_pOwnedInfo;
+					if (m_destroyed || !is_current() || m_identity.handle.id() == QueryIdBad)
+						return nullptr;
+					const auto* pInfo = try_query_info_fast();
+					if (pInfo == nullptr)
+						pInfo = m_pCache->try_get(m_identity.handle);
+					return pInfo;
+				}
+
 				//! Returns whether the query is found in the query cache.
 				//! \return True if the query is found in the query cache. False otherwise.
 				GAIA_NODISCARD bool is_cached() const {
@@ -600,7 +614,67 @@ namespace gaia {
 					return uses_query_cache_storage() && m_cacheScope == QueryCacheScope::Shared;
 				}
 
+				template <typename T>
+				void save_cmd(QuerySerBuffer& serBuffer, const T& cmd) {
+					ser::save(serBuffer, T::Id);
+					ser::save(serBuffer, T::InvalidatesHash);
+					ser::save(serBuffer, cmd);
+				}
+
+				void reseed_ser_buffer_from_ctx(const QueryCtx& ctx) {
+					if (m_storage.m_identity.serId != QueryIdBad)
+						return;
+
+					const auto& ctxData = ctx.data;
+					const bool hasAnyState = ctxData.idsCnt > 0 || ctxData.changedCnt > 0 || ctxData.sortByFunc != nullptr ||
+																	 ctxData.groupByFunc != nullptr || ctxData.groupDepCnt > 0 ||
+																	 (ctxData.flags & QueryCtx::QueryFlags::MatchPrefab) != 0;
+					if (!hasAnyState)
+						return;
+
+					auto& serBuffer = m_storage.ser_buffer();
+					const auto terms = ctxData.terms_view();
+					for (uint8_t fieldIdx = 0; fieldIdx < ctxData.idsCnt; ++fieldIdx) {
+						for (const auto& term: terms) {
+							if (term.fieldIndex != fieldIdx)
+								continue;
+
+							QueryInput item{};
+							item.op = term.op;
+							item.access = term.access;
+							item.id = term.id;
+							item.entSrc = term.src;
+							item.entTrav = term.entTrav;
+							item.travKind = term.travKind;
+							item.travDepth = term.travDepth;
+							item.matchKind = term.matchKind;
+							save_cmd(serBuffer, QueryCmd_AddItem{item});
+							break;
+						}
+					}
+
+					for (const auto comp: ctxData.changed_view())
+						save_cmd(serBuffer, QueryCmd_AddFilter{comp});
+
+					if (ctxData.sortByFunc != nullptr)
+						save_cmd(serBuffer, QueryCmd_SortBy{ctxData.sortBy, ctxData.sortByFunc});
+
+					if (ctxData.groupByFunc != nullptr) {
+						const auto flags = (uint16_t)(ctxData.flags & QueryCtx::QueryFlags::OrderGroups);
+						save_cmd(serBuffer, QueryCmd_GroupBy{ctxData.groupBy, ctxData.groupByFunc, flags});
+					}
+
+					for (const auto rel: ctxData.group_deps_view())
+						save_cmd(serBuffer, QueryCmd_GroupDep{rel});
+
+					if ((ctxData.flags & QueryCtx::QueryFlags::MatchPrefab) != 0)
+						save_cmd(serBuffer, QueryCmd_MatchPrefab{});
+				}
+
 				void invalidate_query_storage() {
+					if (const auto* pActiveInfo = m_storage.active_query_info(uses_query_cache_storage()); pActiveInfo != nullptr)
+						reseed_ser_buffer_from_ctx(pActiveInfo->ctx());
+
 					if (uses_query_cache_storage())
 						(void)m_storage.try_del_from_cache();
 					m_storage.invalidate();
@@ -2055,17 +2129,16 @@ namespace gaia {
 				void add_cmd(T& cmd) {
 					refresh_world_lifetime();
 					invalidate_each_walk_cache();
+					invalidate_direct_seed_run_cache();
 
 					// Make sure to invalidate if necessary.
 					if constexpr (T::InvalidatesHash) {
 						reset_changed_filter_state();
-						m_storage.invalidate();
+						invalidate_query_storage();
 					}
 
 					auto& serBuffer = m_storage.ser_buffer();
-					ser::save(serBuffer, T::Id);
-					ser::save(serBuffer, T::InvalidatesHash);
-					ser::save(serBuffer, cmd);
+					save_cmd(serBuffer, cmd);
 				}
 
 				void add_inter(QueryInput item) {
