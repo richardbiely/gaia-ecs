@@ -18851,16 +18851,11 @@ namespace gaia {
 
 			private:
 				PagedAllocatorImpl() {
-					// PagedAllocatorImpl is only used as a singleton so the constructor is going to be called just once.
-					// Therefore, the strings are only going to be set once.
-					auto ct_name = meta::type_info::name<T>();
-					const auto ct_name_len = (uint32_t)ct_name.size();
-					GAIA_STRCPY(s_strPageData, 256, "PageData_");
-					memcpy((void*)&s_strPageData[9], (const void*)ct_name.data(), ct_name_len);
-					s_strPageData[9 + ct_name_len] = 0;
-					GAIA_STRCPY(s_strMemPage, 256, "MemPage_");
-					memcpy((void*)&s_strMemPage[8], (const void*)ct_name.data(), ct_name_len);
-					s_strMemPage[8 + ct_name_len] = 0;
+					//! Keep the prefix and terminator even for deeply nested template names.
+					const auto name = meta::type_info::name<T>();
+					const auto len = core::get_min(name.size(), sizeof(s_strPageData) - sizeof("PageData_"));
+					GAIA_STRFMT(s_strPageData, sizeof(s_strPageData), "PageData_%.*s", (int)len, name.data());
+					GAIA_STRFMT(s_strMemPage, sizeof(s_strMemPage), "MemPage_%.*s", (int)len, name.data());
 				}
 
 				void on_delete() {

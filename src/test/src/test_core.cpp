@@ -5163,3 +5163,20 @@ TEST_CASE("Owned strings accept subviews across resize") {
 	s.assign(s.view());
 	CHECK(s.size() == 14);
 }
+
+namespace {
+	template <typename T>
+	struct AllocatorCategoryWithALongDescriptiveName {};
+} // namespace
+
+TEST_CASE("PagedAllocator bounds profiler names for long types") {
+	using A = AllocatorCategoryWithALongDescriptiveName<int>;
+	using B = AllocatorCategoryWithALongDescriptiveName<AllocatorCategoryWithALongDescriptiveName<A>>;
+	using C = AllocatorCategoryWithALongDescriptiveName<AllocatorCategoryWithALongDescriptiveName<B>>;
+	using D = AllocatorCategoryWithALongDescriptiveName<AllocatorCategoryWithALongDescriptiveName<C>>;
+	CHECK(meta::type_info::name<D>().size() > 256);
+	auto& arena = mem::PagedAllocator<D>::get();
+	auto* block = arena.alloc(0);
+	arena.free(block);
+	arena.flush();
+}
