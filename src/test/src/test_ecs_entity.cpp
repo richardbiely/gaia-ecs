@@ -318,6 +318,68 @@ TEST_CASE("Entity copy - named entity with non-trivial component does not double
 	CHECK(TrackedNamedCopyComp::ctors == TrackedNamedCopyComp::dtors);
 }
 
+TEST_CASE("Entity copy and add_n link Is relations") {
+	TestWorld twld;
+
+	const auto posComp = wld.add<Position>().entity;
+	wld.add(posComp, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+	const auto grandBase = wld.add();
+	const auto base = wld.add();
+	wld.as(base, grandBase);
+	wld.add<Position>(base, {3.0f, 4.0f, 5.0f});
+
+	const auto src = wld.add();
+	wld.as(src, base);
+
+	auto verifyClone = [&](ecs::Entity clone) {
+		CHECK(wld.has_direct(clone, ecs::Pair(ecs::Is, base)));
+		CHECK(wld.is(clone, base));
+		CHECK(wld.is(clone, grandBase));
+		CHECK(wld.has<Position>(clone));
+		const auto& p = wld.get<Position>(clone);
+		CHECK(p.x == 3.0f);
+		CHECK(p.y == 4.0f);
+		CHECK(p.z == 5.0f);
+	};
+
+	const auto cCopy = wld.copy(src);
+	verifyClone(cCopy);
+
+	const auto cCopyExt = wld.copy_ext(src);
+	verifyClone(cCopyExt);
+
+	cnt::darray<ecs::Entity> clones;
+	wld.copy_n(src, 2, [&](ecs::Entity e) {
+		verifyClone(e);
+		clones.push_back(e);
+	});
+	wld.copy_ext_n(src, 2, [&](ecs::Entity e) {
+		verifyClone(e);
+		clones.push_back(e);
+	});
+	wld.add_n(src, 2, [&](ecs::Entity e) {
+		verifyClone(e);
+		clones.push_back(e);
+	});
+
+	// base (reflexive) + src + cCopy + cCopyExt + 6 batch clones = 10; plus grandBase = 11
+	auto qBase = wld.query().is(base);
+	CHECK(qBase.count() == 10);
+	auto qGrand = wld.query().is(grandBase);
+	CHECK(qGrand.count() == 11);
+
+	// Deleting clones cleanly unlinks Is relations.
+	wld.del(cCopy);
+	wld.del(cCopyExt);
+	for (auto e: clones)
+		wld.del(e);
+	twld.update();
+
+	CHECK(qBase.count() == 2);
+	CHECK(qGrand.count() == 3);
+}
+
 TEST_CASE("Entity copy") {
 	TestWorld twld;
 

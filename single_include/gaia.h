@@ -75317,6 +75317,8 @@ namespace gaia {
 
 				copy_all_sparse_entity_data(srcEntity, dstEntity);
 				copy_nonfragmenting_relation_pairs(dstEntity, EntitySpan{nonfragmentingPairs});
+				if GAIA_UNLIKELY (pDstArchetype->pairs_is() != 0)
+					link_archetype_is_relations(EntitySpan{&dstEntity, 1}, *pDstArchetype);
 				trigger_copy_add_hooks(EntitySpan{&dstEntity, 1}, EntitySpan{addHookIds});
 
 				return dstEntity;
@@ -75404,6 +75406,8 @@ namespace gaia {
 
 				(void)copy_all_sparse_entity_data(srcEntity, dstEntity);
 				copy_nonfragmenting_relation_pairs(dstEntity, EntitySpan{nonfragmentingPairs});
+				if GAIA_UNLIKELY (pDstArchetype->pairs_is() != 0)
+					link_archetype_is_relations(EntitySpan{&dstEntity, 1}, *pDstArchetype);
 				trigger_copy_add_hooks(EntitySpan{&dstEntity, 1}, EntitySpan{addHookIds});
 				m_observers.add_diff_targets(*this, addDiffCtx, EntitySpan{&dstEntity, 1});
 
@@ -76144,7 +76148,10 @@ namespace gaia {
 
 					pDstChunk->update_versions();
 					auto entities = pDstChunk->entity_view();
-					trigger_copy_add_hooks(EntitySpan{entities.data() + originalChunkSize, toCreate}, EntitySpan{addHookIds});
+					const auto createdEntities = EntitySpan{entities.data() + originalChunkSize, toCreate};
+					if GAIA_UNLIKELY (pDstArchetype->pairs_is() != 0)
+						link_archetype_is_relations(createdEntities, *pDstArchetype);
+					trigger_copy_add_hooks(createdEntities, EntitySpan{addHookIds});
 
 #if GAIA_OBSERVERS_ENABLED
 					if (!addedIds.empty()) {
@@ -85465,6 +85472,39 @@ namespace gaia {
 				m_entityToAsRelationsTravCache = {};
 			}
 
+			//! Links every `(Is, target)` pair stored on \a archetype into the live semantic Is maps for \a entities.
+			//! \param entities Newly created entities placed into \a archetype.
+			//! \param archetype Archetype carrying the `(Is, target)` pairs.
+			void link_archetype_is_relations(EntitySpan entities, const Archetype& archetype) {
+				if GAIA_UNLIKELY (archetype.pairs_is() == 0 || entities.empty())
+					return;
+
+				bool linked = false;
+				for (uint32_t i = 0; i < archetype.pairs_is(); ++i) {
+					const auto pair = archetype.entity_from_pairs_as_idx(i);
+					const auto target = try_get(pair.gen());
+					if (target == EntityBad)
+						continue;
+
+					const auto targetKey = EntityLookupKey(target);
+					auto& relSet = m_entityToAsRelations[targetKey];
+					relSet.reserve(relSet.size() + entities.size());
+					for (auto source: entities) {
+						const auto sourceKey = EntityLookupKey(source);
+						m_entityToAsTargets[sourceKey].insert(targetKey);
+						relSet.insert(sourceKey);
+					}
+					invalidate_queries_for_entity({Is, target});
+					linked = true;
+				}
+
+				if (linked) {
+					m_entityToAsTargetsTravCache = {};
+					m_entityToAsRelationsTravCache = {};
+					invalidate_relation_caches(Is);
+				}
+			}
+
 			//! Rebuilds semantic Is lookup maps from the `(Is, target)` pairs stored in loaded archetypes.
 			//! Snapshots store the pairs, but not the maps that is(), has() and inherited data read.
 			void relink_loaded_is_relations() {
@@ -87023,6 +87063,11 @@ namespace gaia {
 
 					// Call constructors for components on the newly added entity if necessary
 					pChunk->call_ctors(originalChunkSize, toCreate);
+
+					if GAIA_UNLIKELY (archetype.pairs_is() != 0) {
+						auto entities = pChunk->entity_view();
+						link_archetype_is_relations(EntitySpan{entities.data() + originalChunkSize, toCreate}, archetype);
+					}
 
 					// Call functors
 					{
