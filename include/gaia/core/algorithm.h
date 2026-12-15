@@ -215,7 +215,7 @@ namespace gaia {
 					if (func(*it))
 						return it;
 				}
-			} else if constexpr (std::is_same_v<typename InputIt::iterator_category, core::random_access_iterator_tag>) {
+			} else if constexpr (is_random_iter_v<InputIt>) {
 				auto size = distance(first, last);
 				auto it = first;
 				for (decltype(size) i = 0; i < size; ++i, ++it) {
@@ -261,7 +261,7 @@ namespace gaia {
 					if (!func(*it))
 						return it;
 				}
-			} else if constexpr (std::is_same_v<typename InputIt::iterator_category, core::random_access_iterator_tag>) {
+			} else if constexpr (is_random_iter_v<InputIt>) {
 				auto size = distance(first, last);
 				auto it = first;
 				for (decltype(size) i = 0; i < size; ++i, ++it) {
@@ -285,7 +285,7 @@ namespace gaia {
 		//! \return Iterator returned by the container lookup or `arr.end()` when all elements match.
 		template <typename UnaryPredicate, typename C>
 		constexpr auto find_if_not(const C& arr, UnaryPredicate predicate) {
-			if constexpr (has_func_find_if_not<C, UnaryPredicate>::value)
+			if constexpr (has_func_find_if_not<const C&, UnaryPredicate&>::value)
 				return arr.find_if_not(predicate);
 			else
 				return core::find_if_not(arr.begin(), arr.end(), predicate);
