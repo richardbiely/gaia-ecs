@@ -754,6 +754,105 @@ TEST_CASE("Sparse and DontFragment component add policies and change tracking") 
 #endif
 }
 
+TEST_CASE("Overriding inherited sparse and DontFragment components fires hooks, observers, and change tracking") {
+	SUBCASE("fragmenting sparse override fires OnAdd hook and OnAdd observer") {
+		TestWorld twld;
+		const auto& fragItem = wld.add<PolicySparseFragVal>();
+		wld.add(fragItem.entity, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		static uint32_t s_fragHookCalls = 0;
+		s_fragHookCalls = 0;
+#if GAIA_ENABLE_ADD_DEL_HOOKS
+		ecs::ComponentCache::hooks(fragItem).func_add = [](const ecs::World& w, const ecs::ComponentCacheItem&,
+																												ecs::Entity e) {
+			if (w.get<PolicySparseFragVal>(e).value == 123)
+				++s_fragHookCalls;
+		};
+#endif
+
+		const auto prefab = wld.add();
+		wld.add<PolicySparseFragVal>(prefab, {123});
+		const auto inst = wld.add();
+		wld.as(inst, prefab);
+
+		uint32_t observerCalls = 0;
+#if GAIA_OBSERVERS_ENABLED
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<PolicySparseFragVal>()
+				.on_each([&](ecs::Iter& it) {
+					auto ents = it.view<ecs::Entity>();
+					GAIA_EACH(it) {
+						if (ents[i] == inst && wld.get<PolicySparseFragVal>(inst).value == 123)
+							++observerCalls;
+					}
+				})
+				.entity();
+#endif
+
+		CHECK(wld.override<PolicySparseFragVal>(inst));
+		CHECK(wld.has_direct(inst, fragItem.entity));
+		CHECK(wld.get<PolicySparseFragVal>(inst).value == 123);
+#if GAIA_ENABLE_ADD_DEL_HOOKS
+		CHECK(s_fragHookCalls == 2); // prefab add + inst override
+#endif
+#if GAIA_OBSERVERS_ENABLED
+		CHECK(observerCalls == 1);
+#endif
+	}
+
+	SUBCASE("DontFragment sparse override fires OnAdd hook, observer, and change tracking") {
+		TestWorld twld;
+		const auto& dfItem = wld.add<PolicySparseDfVal>();
+		wld.add(dfItem.entity, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		static uint32_t s_dfHookCalls = 0;
+		s_dfHookCalls = 0;
+#if GAIA_ENABLE_ADD_DEL_HOOKS
+		ecs::ComponentCache::hooks(dfItem).func_add = [](const ecs::World& w, const ecs::ComponentCacheItem&,
+																											ecs::Entity e) {
+			if (w.get<PolicySparseDfVal>(e).value == 456)
+				++s_dfHookCalls;
+		};
+#endif
+
+		const auto prefab = wld.add();
+		wld.add<PolicySparseDfVal>(prefab, {456});
+		const auto inst = wld.add();
+		wld.as(inst, prefab);
+
+		auto qChanged = wld.query().all<PolicySparseDfVal>().changed<PolicySparseDfVal>();
+		// Prime query version so only changes after this point match.
+		(void)qChanged.count();
+
+		uint32_t observerCalls = 0;
+#if GAIA_OBSERVERS_ENABLED
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<PolicySparseDfVal>()
+				.on_each([&](ecs::Iter& it) {
+					auto ents = it.view<ecs::Entity>();
+					GAIA_EACH(it) {
+						if (ents[i] == inst && wld.get<PolicySparseDfVal>(inst).value == 456)
+							++observerCalls;
+					}
+				})
+				.entity();
+#endif
+
+		CHECK(wld.override<PolicySparseDfVal>(inst));
+		CHECK(wld.has_direct(inst, dfItem.entity));
+		CHECK(wld.get<PolicySparseDfVal>(inst).value == 456);
+#if GAIA_ENABLE_ADD_DEL_HOOKS
+		CHECK(s_dfHookCalls == 2); // prefab add + inst override
+#endif
+#if GAIA_OBSERVERS_ENABLED
+		CHECK(observerCalls == 1);
+#endif
+		CHECK(qChanged.count() >= 1);
+	}
+}
+
 TEST_CASE("Entity copy") {
 	TestWorld twld;
 

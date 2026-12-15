@@ -76936,12 +76936,15 @@ namespace gaia {
 				if (inheritedOwner == EntityBad)
 					return false;
 
-				if (!copy_sparse_payload_inter(entity, inheritedOwner, object))
+				const auto mode = sparse_storage_mode(object);
+				const auto itSparseStore = m_sparseComponentsByComp.find(EntityLookupKey(object));
+				if (itSparseStore == m_sparseComponentsByComp.end() ||
+						!itSparseStore->second.func_has(itSparseStore->second.pStore, inheritedOwner))
 					return false;
 
-				if (sparse_storage_mode(object) == SparseStorageMode::Fragmenting)
-					make_sparse_copy_direct_inter(entity, object);
-				return true;
+				return add_sparse_component_inter(entity, object, mode, [&]() {
+					(void)copy_sparse_payload_inter(entity, inheritedOwner, object);
+				});
 			}
 
 			//! Copies an owned sparse payload from \a srcEntity to \a dstEntity and reports the add.
