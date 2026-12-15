@@ -19185,7 +19185,7 @@ namespace gaia {
 
 		inline void World::systems_done() {
 			cnt::darray<Entity> tmpEntities;
-			m_systemsQuery.each_entity_enabled(&tmpEntities, detail::collect_system_entity_erased);
+			m_systemsQuery.each_entity(&tmpEntities, detail::collect_system_entity_erased, Constraints::AcceptAll);
 
 			// Wait for every outstanding system job before mutating any system runtime state.
 			// This keeps dependency chains intact while jobs are still live.
@@ -19193,8 +19193,8 @@ namespace gaia {
 				if (!valid(entity) || !has(entity, System))
 					continue;
 
-				auto ss = acc_mut(entity);
-				auto& sys = ss.smut<ecs::System_>();
+				auto ss = acc(entity);
+				const auto& sys = ss.get<ecs::System_>();
 				if (sys.jobHandle != (mt::JobHandle)mt::JobNull_t{}) {
 					auto& tp = mt::ThreadPool::get();
 					tp.wait_if_submitted(sys.jobHandle);

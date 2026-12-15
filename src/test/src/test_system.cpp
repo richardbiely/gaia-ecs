@@ -3179,3 +3179,51 @@ TEST_CASE("System - transitive DependsOn ordering holds across disabled systems"
 		}
 	}
 }
+
+TEST_CASE("Query - each_entity respects row constraints") {
+	struct FilterTag {};
+	TestWorld twld;
+	(void)wld.add<FilterTag>(ecs::DontFragment);
+
+	const auto eEnabled = wld.add();
+	const auto eDisabled = wld.add();
+	wld.add<Position>(eEnabled, {1.0f, 0.0f, 0.0f});
+	wld.add<Position>(eDisabled, {2.0f, 0.0f, 0.0f});
+	wld.add<FilterTag>(eEnabled);
+	wld.add<FilterTag>(eDisabled);
+	wld.enable(eDisabled, false);
+
+	auto collect = [](void* pCtx, ecs::Entity entity) {
+		static_cast<cnt::darr<ecs::Entity>*>(pCtx)->push_back(entity);
+	};
+
+	{
+		cnt::darr<ecs::Entity> visited;
+		auto q = wld.query().all<Position>();
+		q.each_entity(&visited, collect, ecs::Constraints::EnabledOnly);
+		CHECK(visited.size() == 1);
+		if (visited.size() == 1)
+			CHECK(visited[0] == eEnabled);
+
+		visited.clear();
+		q.each_entity(&visited, collect, ecs::Constraints::AcceptAll);
+		CHECK(visited.size() == 2);
+		CHECK(core::has(visited, eEnabled));
+		CHECK(core::has(visited, eDisabled));
+	}
+
+	{
+		cnt::darr<ecs::Entity> visited;
+		auto q = wld.query().all<Position>().all<FilterTag>();
+		q.each_entity(&visited, collect, ecs::Constraints::EnabledOnly);
+		CHECK(visited.size() == 1);
+		if (visited.size() == 1)
+			CHECK(visited[0] == eEnabled);
+
+		visited.clear();
+		q.each_entity(&visited, collect, ecs::Constraints::AcceptAll);
+		CHECK(visited.size() == 2);
+		CHECK(core::has(visited, eEnabled));
+		CHECK(core::has(visited, eDisabled));
+	}
+}

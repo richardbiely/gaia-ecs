@@ -2691,6 +2691,45 @@ TEST_CASE("Multithreading - System_ move copy relocation and unsubmitted job_han
 		wld.del(sysUnsubDel.entity());
 		// sysUnsubTeardown and sysReset stay alive until twld teardown (systems_done + chunk dtor).
 	}
+
+	// Part 4: teardown waits for an in-flight job_handle() on a disabled system before m_systems.teardown().
+	{
+		tp.set_max_workers(2, 2);
+		std::atomic_bool started{false};
+		std::atomic_bool release{false};
+		std::atomic_uint32_t completed{0};
+		std::thread releaser;
+
+		{
+			TestWorld twld;
+			const auto target = wld.add();
+			wld.add<Payload>(target, {7U});
+
+			auto sys = wld.system().all<Payload>().on_each([&](Payload) {
+				started.store(true, std::memory_order_release);
+				while (!release.load(std::memory_order_acquire))
+					std::this_thread::yield();
+				completed.fetch_add(1, std::memory_order_release);
+			});
+
+			const auto handle = sys.job_handle();
+			wld.enable(sys.entity(), false);
+			tp.submit(handle);
+
+			while (!started.load(std::memory_order_acquire))
+				std::this_thread::yield();
+
+			// Release the worker shortly after ~World() enters teardown()/systems_done().
+			releaser = std::thread([&]() {
+				std::this_thread::sleep_for(std::chrono::milliseconds(5));
+				release.store(true, std::memory_order_release);
+			});
+		}
+
+		if (releaser.joinable())
+			releaser.join();
+		CHECK(completed.load(std::memory_order_acquire) == 1U);
+	}
 }
 
 #endif

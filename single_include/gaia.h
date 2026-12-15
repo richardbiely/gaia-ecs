@@ -64843,10 +64843,11 @@ namespace gaia {
 					return hasFilters ? count_inter<true>(queryInfo, constraints) : count_inter<false>(queryInfo, constraints);
 				}
 
-				//! Iterates matching enabled entities through a non-template erased callback.
+				//! Iterates matching entities through a non-template erased callback.
 				//! \param pCtx User callback context.
 				//! \param func Callback invoked for each matching entity.
-				void each_entity_enabled(void* pCtx, void (*func)(void*, Entity)) {
+				//! \param constraints Entity-row subset included in iteration.
+				void each_entity(void* pCtx, void (*func)(void*, Entity), Constraints constraints = Constraints::EnabledOnly) {
 #if GAIA_ASSERT_ENABLED
 					const QueryExecScope execScope(m_execTracker);
 #endif
@@ -64858,13 +64859,13 @@ namespace gaia {
 					if (!queryInfo.has_filters() && m_groupIdSet == 0 && can_use_direct_entity_seed_eval(queryInfo)) {
 						auto& world = *queryInfo.world();
 						if (has_only_direct_or_terms(queryInfo)) {
-							each_direct_or_union(world, queryInfo, Constraints::EnabledOnly, [&](Entity entity) {
+							each_direct_or_union(world, queryInfo, constraints, [&](Entity entity) {
 								func(pCtx, entity);
 								return true;
 							});
 						} else {
 							const auto plan = direct_entity_seed_plan(world, queryInfo);
-							(void)each_direct_all_seed(world, queryInfo, plan, Constraints::EnabledOnly, [&](Entity entity) {
+							(void)each_direct_all_seed(world, queryInfo, plan, constraints, [&](Entity entity) {
 								func(pCtx, entity);
 								return true;
 							});
@@ -64877,7 +64878,7 @@ namespace gaia {
 					const bool hasFilters = queryInfo.has_filters();
 					const bool hasEntityFilters = queryInfo.has_entity_filter_terms();
 					const auto cacheView = queryInfo.cache_archetype_view();
-					const bool needsBarrierCache = needs_depth_order_hierarchy_barrier_cache(queryInfo, Constraints::EnabledOnly);
+					const bool needsBarrierCache = needs_depth_order_hierarchy_barrier_cache(queryInfo, constraints);
 					if (needsBarrierCache)
 						queryInfo.ensure_depth_order_hierarchy_barrier_cache();
 
@@ -64890,19 +64891,19 @@ namespace gaia {
 					const auto idxTo = cacheRange.idxTo;
 
 					Iter it;
-					it.init_query_state(queryInfo.world(), Constraints::EnabledOnly, false);
+					it.init_query_state(queryInfo.world(), constraints, false);
 					for (uint32_t qi = idxFrom; qi < idxTo; ++qi) {
 						const auto* pArchetype = cacheView[qi];
 						const bool barrierPasses = !needsBarrierCache || queryInfo.barrier_passes(qi);
-						if GAIA_UNLIKELY (!can_process_archetype_inter(
-																	queryInfo, *pArchetype, Constraints::EnabledOnly, barrierPasses))
+						if GAIA_UNLIKELY (!can_process_archetype_inter(queryInfo, *pArchetype, constraints, barrierPasses))
 							continue;
 
 						const auto& chunks = pArchetype->chunks();
 						if (!hasEntityFilters) {
 							for (auto* pChunk: chunks) {
-								const auto from = Iter::start_index(pChunk);
-								const auto to = Iter::end_index(pChunk);
+								uint16_t from = 0;
+								uint16_t to = 0;
+								chunk_effective_range(pChunk, constraints, needsBarrierCache, barrierPasses, from, to);
 								if (from == to)
 									continue;
 								if (hasFilters && !match_filters(*pChunk, queryInfo, m_changedWorldVersion))
@@ -64935,6 +64936,13 @@ namespace gaia {
 					}
 
 					m_changedWorldVersion = *m_worldVersion;
+				}
+
+				//! Iterates matching enabled entities through a non-template erased callback.
+				//! \param pCtx User callback context.
+				//! \param func Callback invoked for each matching entity.
+				void each_entity_enabled(void* pCtx, void (*func)(void*, Entity)) {
+					each_entity(pCtx, func, Constraints::EnabledOnly);
 				}
 
 				//! \cond INTERNAL
@@ -95812,7 +95820,7 @@ namespace gaia {
 
 		inline void World::systems_done() {
 			cnt::darray<Entity> tmpEntities;
-			m_systemsQuery.each_entity_enabled(&tmpEntities, detail::collect_system_entity_erased);
+			m_systemsQuery.each_entity(&tmpEntities, detail::collect_system_entity_erased, Constraints::AcceptAll);
 
 			// Wait for every outstanding system job before mutating any system runtime state.
 			// This keeps dependency chains intact while jobs are still live.
@@ -95820,8 +95828,8 @@ namespace gaia {
 				if (!valid(entity) || !has(entity, System))
 					continue;
 
-				auto ss = acc_mut(entity);
-				auto& sys = ss.smut<ecs::System_>();
+				auto ss = acc(entity);
+				const auto& sys = ss.get<ecs::System_>();
 				if (sys.jobHandle != (mt::JobHandle)mt::JobNull_t{}) {
 					auto& tp = mt::ThreadPool::get();
 					tp.wait_if_submitted(sys.jobHandle);
