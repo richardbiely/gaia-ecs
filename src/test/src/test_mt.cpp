@@ -5278,3 +5278,22 @@ TEST_CASE("Multithreading - Waiting on an old generation ignores an unsubmitted 
 	tp.wait(old);
 	tp.del(replacement);
 }
+
+TEST_CASE("Multithreading - Reset skips automatic jobs while rearming manual jobs") {
+	auto& tp = mt::ThreadPool::get();
+	tp.set_max_workers(2, 2);
+	std::atomic_uint32_t calls{0};
+	mt::Job manual;
+	manual.flags = mt::JobCreationFlags::ManualDelete;
+	manual.func = [&] { ++calls; };
+	const auto retained = tp.add(GAIA_MOV(manual));
+	GAIA_FOR(128) {
+		mt::Job automatic;
+		automatic.func = [&] { ++calls; };
+		mt::JobHandle handles[] = {tp.add(GAIA_MOV(automatic)), retained};
+		tp.submit(std::span(handles));
+		tp.reset(std::span(handles));
+	}
+	tp.del(retained);
+	CHECK(calls.load() == 256);
+}

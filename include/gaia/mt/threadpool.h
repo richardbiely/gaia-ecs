@@ -781,11 +781,10 @@ namespace gaia {
 						continue;
 
 					auto& jobData = m_jobManager.data(handle);
-					if (jobData.generation() != handle.gen())
-						continue;
-					const auto state = jobData.state.load(std::memory_order_acquire) & JobState::STATE_BITS_MASK;
-					// Auto-deleted jobs are released and cannot be reused through reset_state().
-					if (state == JobState::Released)
+					//! Automatic jobs belong to the worker even between Done and Released.
+					const auto identity = jobData.identity.load(std::memory_order_acquire);
+					if ((identity & JobHandle::GenMask) != handle.gen() ||
+							((identity >> JobHandle::GenBits) & JobCreationFlags::ManualDelete) == 0U)
 						continue;
 
 					m_jobManager.reset_state(jobData);
