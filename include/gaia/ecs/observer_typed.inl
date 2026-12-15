@@ -104,7 +104,14 @@ namespace gaia {
 				auto& world = *it.world();
 				const auto entity = it.view<Entity>()[0];
 				auto& queryInfo = obs.query.fetch();
-				if (execState.hasInheritedTerms) {
+				if (execState.hasDynamicSrcTerms) {
+					auto resolvedState = execState;
+					resolve_dynamic_src_entities(world, queryInfo.ctx().data, entity, resolvedState);
+					invokeInherited(world, entity, resolvedState, &func);
+					finish_typed_query_args_by_id(world, entity, resolvedState);
+					return;
+				}
+				if (execState.hasFixedSrcTerms || execState.hasInheritedTerms) {
 					invokeInherited(world, entity, execState, &func);
 					finish_typed_query_args_by_id(world, entity, execState);
 					return;

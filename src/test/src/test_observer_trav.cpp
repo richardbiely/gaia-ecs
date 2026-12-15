@@ -1602,4 +1602,151 @@ TEST_CASE("Observer - many identical traversed observers each fire once for batc
 	}
 }
 
+namespace {
+	struct TypedSrcObsCfg {
+		int scale = 0;
+	};
+
+	struct TypedSrcObsInheritArmor {
+		int value = 0;
+	};
+} // namespace
+
+TEST_CASE("Observer - typed on_each resolves fixed, inherited, traversed, and variable src() terms") {
+	SUBCASE("Fixed src() combined with self term (read and write) and src-only callback") {
+		TestWorld twld;
+
+		const auto cfg = wld.add();
+		wld.add<TypedSrcObsCfg>(cfg, {7});
+		const auto srcCfgOpt = ecs::QueryTermOptions{}.src(cfg);
+
+		uint32_t readHits = 0;
+		float sumX = 0.0f;
+		int sumScale = 0;
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.all<TypedSrcObsCfg>(srcCfgOpt)
+				.on_each([&](const Position& p, const TypedSrcObsCfg& c) {
+					++readHits;
+					sumX += p.x;
+					sumScale += c.scale;
+				});
+
+		uint32_t srcOnlyHits = 0;
+		int srcOnlyScale = 0;
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.all<TypedSrcObsCfg>(srcCfgOpt)
+				.on_each([&](ecs::Entity, const TypedSrcObsCfg& c) {
+					++srcOnlyHits;
+					srcOnlyScale += c.scale;
+				});
+
+		uint32_t cfgOnSetHits = 0;
+		ecs::Entity cfgOnSetEntity = ecs::EntityBad;
+		wld.observer().event(ecs::ObserverEvent::OnSet).all<TypedSrcObsCfg>().on_each([&](ecs::Iter& it) {
+			++cfgOnSetHits;
+			cfgOnSetEntity = it.view<ecs::Entity>()[0];
+		});
+
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.all<TypedSrcObsCfg&>(srcCfgOpt)
+				.on_each([](const Position&, TypedSrcObsCfg& c) {
+					c.scale += 3;
+				});
+
+		const auto e = wld.add();
+		wld.add<Position>(e, {4.0f, 5.0f, 6.0f});
+
+		CHECK(readHits == 1);
+		CHECK(sumX == 4.0f);
+		CHECK(sumScale == 7);
+		CHECK(srcOnlyHits == 1);
+		CHECK(srcOnlyScale == 7);
+		CHECK(wld.get<TypedSrcObsCfg>(cfg).scale == 10);
+		CHECK(cfgOnSetHits == 1);
+		CHECK(cfgOnSetEntity == cfg);
+	}
+
+	SUBCASE("Fixed src() combined with inherited self term") {
+		TestWorld twld;
+
+		const auto armorId = wld.add<TypedSrcObsInheritArmor>().entity;
+		wld.add(armorId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto cfg = wld.add();
+		wld.add<TypedSrcObsCfg>(cfg, {11});
+		const auto srcCfgOpt = ecs::QueryTermOptions{}.src(cfg);
+
+		const auto base = wld.prefab();
+		wld.add<TypedSrcObsInheritArmor>(base, {42});
+
+		uint32_t hits = 0;
+		int armorSeen = 0;
+		int cfgSeen = 0;
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<TypedSrcObsInheritArmor>()
+				.all<TypedSrcObsCfg>(srcCfgOpt)
+				.on_each([&](const TypedSrcObsInheritArmor& a, const TypedSrcObsCfg& c) {
+					++hits;
+					armorSeen = a.value;
+					cfgSeen = c.scale;
+				});
+
+		const auto child = wld.add();
+		wld.as(child, base);
+		CHECK(hits == 1);
+		CHECK(armorSeen == 42);
+		CHECK(cfgSeen == 11);
+	}
+
+	SUBCASE("Traversed fixed src() and variable src() resolve owning ancestor in typed on_each") {
+		TestWorld twld;
+
+		const auto root = wld.add();
+		wld.add<TypedSrcObsCfg>(root, {29});
+		const auto mid = wld.add();
+		wld.child(mid, root);
+
+		uint32_t travFixedHits = 0;
+		int travFixedVal = 0;
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.all<TypedSrcObsCfg>(ecs::QueryTermOptions{}.src(mid).trav())
+				.on_each([&](const Position& p, const TypedSrcObsCfg& c) {
+					CHECK(p.x == 3.0f);
+					++travFixedHits;
+					travFixedVal = c.scale;
+				});
+
+		uint32_t varTravHits = 0;
+		int varTravVal = 0;
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.all(ecs::Pair(ecs::ChildOf, ecs::Var0))
+				.all<TypedSrcObsCfg>(ecs::QueryTermOptions{}.src(ecs::Var0).trav())
+				.on_each([&](const Position& p, const TypedSrcObsCfg& c) {
+					CHECK(p.x == 3.0f);
+					++varTravHits;
+					varTravVal = c.scale;
+				});
+
+		const auto leaf = wld.add();
+		wld.child(leaf, mid);
+		wld.add<Position>(leaf, {3.0f, 0.0f, 0.0f});
+
+		CHECK(travFixedHits == 1);
+		CHECK(travFixedVal == 29);
+		CHECK(varTravHits == 1);
+		CHECK(varTravVal == 29);
+	}
+}
+
 #endif

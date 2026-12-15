@@ -25,13 +25,20 @@ namespace gaia {
 						if (state.srcEntities[i] != EntityBad)
 							state.hasFixedSrcTerms = true;
 						else {
+							bool hasDynamicSrc = false;
 							for (const auto& term: queryInfo.ctx().data.terms_view()) {
-								if (term.op != QueryOpKind::Not && query_term_maps_to_current_archetype(term) &&
-										term.id == pMetas[i].termId) {
+								if (term.op == QueryOpKind::Not || term.id != pMetas[i].termId)
+									continue;
+								if (query_term_maps_to_current_archetype(term)) {
 									state.fieldIndices[i] = term.fieldIndex;
+									hasDynamicSrc = false;
 									break;
 								}
+								if (term.src != EntityBad)
+									hasDynamicSrc = true;
 							}
+							if (hasDynamicSrc)
+								state.hasDynamicSrcTerms = true;
 						}
 					}
 					if (pMetas[i].isWrite) {
@@ -40,17 +47,18 @@ namespace gaia {
 							state.firstWriteArg = (uint32_t)i;
 					}
 					state.needsInheritedArgIds =
-							state.needsInheritedArgIds || (!pMetas[i].isEntity && state.srcEntities[i] == EntityBad);
+							state.needsInheritedArgIds ||
+							(!pMetas[i].isEntity && state.srcEntities[i] == EntityBad && state.fieldIndices[i] != 0xFF);
 					hasSparseArgs = hasSparseArgs || pMetas[i].usesSparseStorage;
 					directChunkDescs[i] = {pMetas[i].termId, pMetas[i].isEntity, pMetas[i].isPair, pMetas[i].usesSparseStorage};
 				}
 
 				state.hasSparseArgs = hasSparseArgs;
 				state.canUseDirectChunkEval =
-						!state.hasFixedSrcTerms &&
+						!state.hasFixedSrcTerms && !state.hasDynamicSrcTerms &&
 						QueryImpl::can_use_direct_chunk_term_eval_descs(world, queryInfo, directChunkDescs, argCount);
 				state.canUseSparseChunkEval =
-						!state.hasFixedSrcTerms && hasSparseArgs &&
+						!state.hasFixedSrcTerms && !state.hasDynamicSrcTerms && hasSparseArgs &&
 						QueryImpl::can_use_sparse_chunk_term_eval_descs(world, queryInfo, directChunkDescs, argCount);
 				if (state.needsInheritedArgIds)
 					state.hasInheritedTerms = queryInfo.has_potential_inherited_id_terms();

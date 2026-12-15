@@ -43347,6 +43347,14 @@ namespace gaia {
 			uint16_t to = 0;
 		};
 
+		//! Lookup key identifying an entity and component/pair term for dynamic source resolution.
+		struct DynamicSrcResolveKey {
+			//! Matched self entity whose relation bindings anchor variable sources.
+			Entity entity = EntityBad;
+			//! Component or pair id being resolved from a dynamic or traversed source.
+			Entity termId = EntityBad;
+		};
+
 		void world_finish_write(World& world, Entity term, Entity entity);
 		void world_finish_sparse_write(World& world, Entity term, Entity entity);
 		void world_finish_sparse_chunk_write(World& world, Chunk& chunk, Entity term, SparseChunkWriteRange range);
@@ -45417,6 +45425,9 @@ namespace gaia {
 			GAIA_ASSERT(false);
 			return BadIndex;
 		}
+
+		GAIA_NODISCARD Entity
+		world_resolve_dynamic_term_src(const World& world, const QueryCtx::Data& data, const DynamicSrcResolveKey& key);
 	} // namespace ecs
 } // namespace gaia
 
@@ -54232,6 +54243,7 @@ namespace gaia {
 
 					const auto& ctxData = m_plan.ctx.data;
 					uint32_t compIdx = BadIndex;
+					uint32_t fallbackSrcIdx = BadIndex;
 					GAIA_FOR(ctxData.idsCnt) {
 						const auto& term = ctxData.terms[i];
 						if (term.id != id)
@@ -54242,7 +54254,11 @@ namespace gaia {
 						}
 						if (compIdx == BadIndex && term.entTrav == EntityBad && !is_variable(term.src))
 							compIdx = i;
+						else if (fallbackSrcIdx == BadIndex)
+							fallbackSrcIdx = i;
 					}
+					if (compIdx == BadIndex)
+						compIdx = fallbackSrcIdx;
 					if (compIdx == BadIndex)
 						return false;
 
@@ -66267,6 +66283,7 @@ namespace gaia {
 			bool canUseSparseChunkEval = false;
 			bool hasInheritedTerms = false;
 			bool hasFixedSrcTerms = false;
+			bool hasDynamicSrcTerms = false;
 			bool hasSparseArgs = false;
 		};
 
@@ -66365,6 +66382,19 @@ namespace gaia {
 			return &invoke_typed_query_args_by_id_erased<Func, T...>;
 		}
 
+		inline void resolve_dynamic_src_entities(
+				const World& world, const QueryCtx::Data& data, Entity entity, TypedQueryExecState& state) {
+			GAIA_FOR(state.argCount) {
+				if (state.argIds[i] == EntityBad || state.srcEntities[i] != EntityBad || state.fieldIndices[i] != 0xFF)
+					continue;
+				const auto resolved = world_resolve_dynamic_term_src(world, data, {entity, state.argIds[i]});
+				if (resolved != EntityBad) {
+					state.srcEntities[i] = resolved;
+					state.hasFixedSrcTerms = true;
+				}
+			}
+		}
+
 		inline void finish_typed_query_args_by_id(World& world, Entity entity, const TypedQueryExecState& state) {
 			if (state.firstWriteArg >= state.argCount)
 				return;
@@ -66420,13 +66450,20 @@ namespace gaia {
 						if (state.srcEntities[i] != EntityBad)
 							state.hasFixedSrcTerms = true;
 						else {
+							bool hasDynamicSrc = false;
 							for (const auto& term: queryInfo.ctx().data.terms_view()) {
-								if (term.op != QueryOpKind::Not && query_term_maps_to_current_archetype(term) &&
-										term.id == pMetas[i].termId) {
+								if (term.op == QueryOpKind::Not || term.id != pMetas[i].termId)
+									continue;
+								if (query_term_maps_to_current_archetype(term)) {
 									state.fieldIndices[i] = term.fieldIndex;
+									hasDynamicSrc = false;
 									break;
 								}
+								if (term.src != EntityBad)
+									hasDynamicSrc = true;
 							}
+							if (hasDynamicSrc)
+								state.hasDynamicSrcTerms = true;
 						}
 					}
 					if (pMetas[i].isWrite) {
@@ -66435,16 +66472,18 @@ namespace gaia {
 							state.firstWriteArg = (uint32_t)i;
 					}
 					state.needsInheritedArgIds =
-							state.needsInheritedArgIds || (!pMetas[i].isEntity && state.srcEntities[i] == EntityBad);
+							state.needsInheritedArgIds ||
+							(!pMetas[i].isEntity && state.srcEntities[i] == EntityBad && state.fieldIndices[i] != 0xFF);
 					hasSparseArgs = hasSparseArgs || pMetas[i].usesSparseStorage;
 					directChunkDescs[i] = {pMetas[i].termId, pMetas[i].isEntity, pMetas[i].isPair, pMetas[i].usesSparseStorage};
 				}
 
 				state.hasSparseArgs = hasSparseArgs;
-				state.canUseDirectChunkEval = !state.hasFixedSrcTerms && QueryImpl::can_use_direct_chunk_term_eval_descs(
-																																		 world, queryInfo, directChunkDescs, argCount);
+				state.canUseDirectChunkEval =
+						!state.hasFixedSrcTerms && !state.hasDynamicSrcTerms &&
+						QueryImpl::can_use_direct_chunk_term_eval_descs(world, queryInfo, directChunkDescs, argCount);
 				state.canUseSparseChunkEval =
-						!state.hasFixedSrcTerms && hasSparseArgs &&
+						!state.hasFixedSrcTerms && !state.hasDynamicSrcTerms && hasSparseArgs &&
 						QueryImpl::can_use_sparse_chunk_term_eval_descs(world, queryInfo, directChunkDescs, argCount);
 				if (state.needsInheritedArgIds)
 					state.hasInheritedTerms = queryInfo.has_potential_inherited_id_terms();
@@ -71062,6 +71101,8 @@ namespace gaia {
 			friend void world_finish_sparse_chunk_write(World& world, Chunk& chunk, Entity term, SparseChunkWriteRange range);
 			friend bool
 			world_chunk_inherited_term_changed(const World& world, const Chunk& chunk, Entity term, uint32_t queryVersion);
+			friend Entity
+			world_resolve_dynamic_term_src(const World& world, const QueryCtx::Data& data, const DynamicSrcResolveKey& key);
 
 			ser::bin_stream m_stream;
 			ser::serializer m_serializer{};
@@ -92003,7 +92044,14 @@ namespace gaia {
 				auto& world = *it.world();
 				const auto entity = it.view<Entity>()[0];
 				auto& queryInfo = obs.query.fetch();
-				if (execState.hasInheritedTerms) {
+				if (execState.hasDynamicSrcTerms) {
+					auto resolvedState = execState;
+					resolve_dynamic_src_entities(world, queryInfo.ctx().data, entity, resolvedState);
+					invokeInherited(world, entity, resolvedState, &func);
+					finish_typed_query_args_by_id(world, entity, resolvedState);
+					return;
+				}
+				if (execState.hasFixedSrcTerms || execState.hasInheritedTerms) {
 					invokeInherited(world, entity, execState, &func);
 					finish_typed_query_args_by_id(world, entity, execState);
 					return;
@@ -98122,6 +98170,109 @@ namespace gaia {
 				return ownerEc.pChunk->changed(queryVersion, ownerCompIdx);
 
 			return ownerEc.pChunk->entity_order_changed(queryVersion);
+		}
+
+		//! Resolves the concrete owning entity for a traversed or variable source query term.
+		//! \param world World owning entities and relation edges.
+		//! \param data Compiled query metadata describing terms and source bindings.
+		//! \param key Matched self entity and queried term id.
+		//! \return Resolved source entity owning \a key.termId, or EntityBad when absent.
+		inline Entity
+		world_resolve_dynamic_term_src(const World& world, const QueryCtx::Data& data, const DynamicSrcResolveKey& key) {
+			const QueryTerm* pSrcTerm = nullptr;
+			for (const auto& term: data.terms_view()) {
+				if (term.op == QueryOpKind::Not || term.id != key.termId)
+					continue;
+				if (term.src == EntityBad)
+					return key.entity;
+				if (pSrcTerm == nullptr)
+					pSrcTerm = &term;
+			}
+			if (pSrcTerm == nullptr)
+				return EntityBad;
+
+			const auto resolve_from_root = [&](Entity root) -> Entity {
+				if (root == EntityBad || !world.valid(root))
+					return EntityBad;
+				if (pSrcTerm->entTrav == EntityBad)
+					return world.has_inter(root, key.termId, true) ? root : EntityBad;
+
+				if (query_trav_has(pSrcTerm->travKind, QueryTravKind::Self) && world.has_inter(root, key.termId, true))
+					return root;
+
+				const uint8_t maxDepth =
+						pSrcTerm->travDepth == QueryInput::TravDepthUnlimited ? MAX_TRAV_DEPTH : pSrcTerm->travDepth;
+				const auto walk_dir = [&](bool walkUp) -> Entity {
+					cnt::darray_ext<Entity, 16> frontier;
+					cnt::darray_ext<Entity, 16> nextFrontier;
+					cnt::darray_ext<Entity, 32> visited;
+					frontier.push_back(root);
+					visited.push_back(root);
+
+					for (uint8_t depth = 0; depth < maxDepth && !frontier.empty(); ++depth) {
+						nextFrontier.clear();
+						for (const auto curr: frontier) {
+							auto visit_neighbor = [&](Entity neighbor) {
+								if (neighbor == EntityBad || !world.valid(neighbor) || core::has(visited, neighbor))
+									return;
+								visited.push_back(neighbor);
+								nextFrontier.push_back(neighbor);
+							};
+							if (walkUp)
+								world.targets(curr, pSrcTerm->entTrav, visit_neighbor);
+							else
+								world.sources(pSrcTerm->entTrav, curr, visit_neighbor);
+						}
+
+						for (const auto cand: nextFrontier) {
+							if (world.has_inter(cand, key.termId, true))
+								return cand;
+						}
+
+						frontier.clear();
+						for (const auto cand: nextFrontier)
+							frontier.push_back(cand);
+					}
+					return EntityBad;
+				};
+
+				if (query_trav_has(pSrcTerm->travKind, QueryTravKind::Up)) {
+					if (const auto found = walk_dir(true); found != EntityBad)
+						return found;
+				}
+				if (query_trav_has(pSrcTerm->travKind, QueryTravKind::Down)) {
+					if (const auto found = walk_dir(false); found != EntityBad)
+						return found;
+				}
+				return EntityBad;
+			};
+
+			if (!is_variable(pSrcTerm->src))
+				return resolve_from_root(pSrcTerm->src);
+
+			Entity resolved = EntityBad;
+			for (const auto& bindTerm: data.terms_view()) {
+				if (bindTerm.op == QueryOpKind::Not || bindTerm.src != EntityBad || !bindTerm.id.pair())
+					continue;
+				if (is_wildcard(bindTerm.id.id()) || is_variable((EntityId)bindTerm.id.id()))
+					continue;
+				if (bindTerm.id.gen() != pSrcTerm->src.id())
+					continue;
+
+				const auto bindRel = world.try_get(bindTerm.id.id());
+				if (bindRel == EntityBad)
+					continue;
+
+				world.targets(key.entity, bindRel, [&](Entity boundTarget) {
+					if (resolved != EntityBad)
+						return;
+					resolved = resolve_from_root(boundTarget);
+				});
+				if (resolved != EntityBad)
+					return resolved;
+			}
+
+			return EntityBad;
 		}
 
 		inline Entity world_query_first_inherited_owner(const World& world, const Archetype& archetype, Entity term) {

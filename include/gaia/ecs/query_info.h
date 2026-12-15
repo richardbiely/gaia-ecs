@@ -935,6 +935,7 @@ namespace gaia {
 
 					const auto& ctxData = m_plan.ctx.data;
 					uint32_t compIdx = BadIndex;
+					uint32_t fallbackSrcIdx = BadIndex;
 					GAIA_FOR(ctxData.idsCnt) {
 						const auto& term = ctxData.terms[i];
 						if (term.id != id)
@@ -945,7 +946,11 @@ namespace gaia {
 						}
 						if (compIdx == BadIndex && term.entTrav == EntityBad && !is_variable(term.src))
 							compIdx = i;
+						else if (fallbackSrcIdx == BadIndex)
+							fallbackSrcIdx = i;
 					}
+					if (compIdx == BadIndex)
+						compIdx = fallbackSrcIdx;
 					if (compIdx == BadIndex)
 						return false;
 

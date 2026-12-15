@@ -152,6 +152,8 @@ namespace gaia {
 			friend void world_finish_sparse_chunk_write(World& world, Chunk& chunk, Entity term, SparseChunkWriteRange range);
 			friend bool
 			world_chunk_inherited_term_changed(const World& world, const Chunk& chunk, Entity term, uint32_t queryVersion);
+			friend Entity world_resolve_dynamic_term_src(
+					const World& world, const QueryCtx::Data& data, const DynamicSrcResolveKey& key);
 
 			ser::bin_stream m_stream;
 			ser::serializer m_serializer{};
@@ -20417,6 +20419,108 @@ namespace gaia {
 				return ownerEc.pChunk->changed(queryVersion, ownerCompIdx);
 
 			return ownerEc.pChunk->entity_order_changed(queryVersion);
+		}
+
+		//! Resolves the concrete owning entity for a traversed or variable source query term.
+		//! \param world World owning entities and relation edges.
+		//! \param data Compiled query metadata describing terms and source bindings.
+		//! \param key Matched self entity and queried term id.
+		//! \return Resolved source entity owning \a key.termId, or EntityBad when absent.
+		inline Entity world_resolve_dynamic_term_src(
+				const World& world, const QueryCtx::Data& data, const DynamicSrcResolveKey& key) {
+			const QueryTerm* pSrcTerm = nullptr;
+			for (const auto& term: data.terms_view()) {
+				if (term.op == QueryOpKind::Not || term.id != key.termId)
+					continue;
+				if (term.src == EntityBad)
+					return key.entity;
+				if (pSrcTerm == nullptr)
+					pSrcTerm = &term;
+			}
+			if (pSrcTerm == nullptr)
+				return EntityBad;
+
+			const auto resolve_from_root = [&](Entity root) -> Entity {
+				if (root == EntityBad || !world.valid(root))
+					return EntityBad;
+				if (pSrcTerm->entTrav == EntityBad)
+					return world.has_inter(root, key.termId, true) ? root : EntityBad;
+
+				if (query_trav_has(pSrcTerm->travKind, QueryTravKind::Self) && world.has_inter(root, key.termId, true))
+					return root;
+
+				const uint8_t maxDepth = pSrcTerm->travDepth == QueryInput::TravDepthUnlimited ? MAX_TRAV_DEPTH : pSrcTerm->travDepth;
+				const auto walk_dir = [&](bool walkUp) -> Entity {
+					cnt::darray_ext<Entity, 16> frontier;
+					cnt::darray_ext<Entity, 16> nextFrontier;
+					cnt::darray_ext<Entity, 32> visited;
+					frontier.push_back(root);
+					visited.push_back(root);
+
+					for (uint8_t depth = 0; depth < maxDepth && !frontier.empty(); ++depth) {
+						nextFrontier.clear();
+						for (const auto curr: frontier) {
+							auto visit_neighbor = [&](Entity neighbor) {
+								if (neighbor == EntityBad || !world.valid(neighbor) || core::has(visited, neighbor))
+									return;
+								visited.push_back(neighbor);
+								nextFrontier.push_back(neighbor);
+							};
+							if (walkUp)
+								world.targets(curr, pSrcTerm->entTrav, visit_neighbor);
+							else
+								world.sources(pSrcTerm->entTrav, curr, visit_neighbor);
+						}
+
+						for (const auto cand: nextFrontier) {
+							if (world.has_inter(cand, key.termId, true))
+								return cand;
+						}
+
+						frontier.clear();
+						for (const auto cand: nextFrontier)
+							frontier.push_back(cand);
+					}
+					return EntityBad;
+				};
+
+				if (query_trav_has(pSrcTerm->travKind, QueryTravKind::Up)) {
+					if (const auto found = walk_dir(true); found != EntityBad)
+						return found;
+				}
+				if (query_trav_has(pSrcTerm->travKind, QueryTravKind::Down)) {
+					if (const auto found = walk_dir(false); found != EntityBad)
+						return found;
+				}
+				return EntityBad;
+			};
+
+			if (!is_variable(pSrcTerm->src))
+				return resolve_from_root(pSrcTerm->src);
+
+			Entity resolved = EntityBad;
+			for (const auto& bindTerm: data.terms_view()) {
+				if (bindTerm.op == QueryOpKind::Not || bindTerm.src != EntityBad || !bindTerm.id.pair())
+					continue;
+				if (is_wildcard(bindTerm.id.id()) || is_variable((EntityId)bindTerm.id.id()))
+					continue;
+				if (bindTerm.id.gen() != pSrcTerm->src.id())
+					continue;
+
+				const auto bindRel = world.try_get(bindTerm.id.id());
+				if (bindRel == EntityBad)
+					continue;
+
+				world.targets(key.entity, bindRel, [&](Entity boundTarget) {
+					if (resolved != EntityBad)
+						return;
+					resolved = resolve_from_root(boundTarget);
+				});
+				if (resolved != EntityBad)
+					return resolved;
+			}
+
+			return EntityBad;
 		}
 
 		inline Entity world_query_first_inherited_owner(const World& world, const Archetype& archetype, Entity term) {

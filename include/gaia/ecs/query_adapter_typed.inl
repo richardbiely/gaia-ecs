@@ -61,6 +61,7 @@ namespace gaia {
 			bool canUseSparseChunkEval = false;
 			bool hasInheritedTerms = false;
 			bool hasFixedSrcTerms = false;
+			bool hasDynamicSrcTerms = false;
 			bool hasSparseArgs = false;
 		};
 
@@ -157,6 +158,19 @@ namespace gaia {
 		template <typename Func, typename... T>
 		GAIA_NODISCARD inline auto typed_invoke_inherited_ptr(core::func_type_list<T...>) {
 			return &invoke_typed_query_args_by_id_erased<Func, T...>;
+		}
+
+		inline void resolve_dynamic_src_entities(
+				const World& world, const QueryCtx::Data& data, Entity entity, TypedQueryExecState& state) {
+			GAIA_FOR(state.argCount) {
+				if (state.argIds[i] == EntityBad || state.srcEntities[i] != EntityBad || state.fieldIndices[i] != 0xFF)
+					continue;
+				const auto resolved = world_resolve_dynamic_term_src(world, data, {entity, state.argIds[i]});
+				if (resolved != EntityBad) {
+					state.srcEntities[i] = resolved;
+					state.hasFixedSrcTerms = true;
+				}
+			}
 		}
 
 		inline void finish_typed_query_args_by_id(World& world, Entity entity, const TypedQueryExecState& state) {

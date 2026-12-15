@@ -55,6 +55,14 @@ namespace gaia {
 			uint16_t to = 0;
 		};
 
+		//! Lookup key identifying an entity and component/pair term for dynamic source resolution.
+		struct DynamicSrcResolveKey {
+			//! Matched self entity whose relation bindings anchor variable sources.
+			Entity entity = EntityBad;
+			//! Component or pair id being resolved from a dynamic or traversed source.
+			Entity termId = EntityBad;
+		};
+
 		void world_finish_write(World& world, Entity term, Entity entity);
 		void world_finish_sparse_write(World& world, Entity term, Entity entity);
 		void world_finish_sparse_chunk_write(World& world, Chunk& chunk, Entity term, SparseChunkWriteRange range);
@@ -2126,5 +2134,8 @@ namespace gaia {
 			GAIA_ASSERT(false);
 			return BadIndex;
 		}
+
+		GAIA_NODISCARD Entity world_resolve_dynamic_term_src(
+				const World& world, const QueryCtx::Data& data, const DynamicSrcResolveKey& key);
 	} // namespace ecs
 } // namespace gaia
