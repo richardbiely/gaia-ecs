@@ -1,6 +1,8 @@
 #pragma once
 #include "gaia/config/config.h"
 
+#include <cstdlib>
+
 #include "gaia/core/utility.h"
 #include "gaia/mem/mem_utils.h"
 
@@ -18,17 +20,33 @@ namespace gaia {
 
 		//! \cond INTERNAL
 		namespace detail {
-			//! Capacity a dynamic array's resize() allocates for \a count values once they outgrow
-			//! \a cap.
-			//! \tparam SizeType Size type of the array.
-			//! \param policy How capacity grows: exactly to \a count, or by half again.
-			//! \param cap Current capacity, smaller than \a count.
-			//! \param count Number of values the array holds after the resize.
-			//! \return \a count for ResizePolicy::Exact; the larger of \a count and one and a half
-			//! times \a cap for ResizePolicy::Scale.
-			template <typename SizeType>
-			GAIA_NODISCARD constexpr SizeType resize_capacity(ResizePolicy policy, SizeType cap, SizeType count) noexcept {
-				return policy == ResizePolicy::Scale ? core::get_max(count, (SizeType)((cap * 3 + 1) / 2)) : count;
+			//! Dynamic arrays require both a representable byte size and a signed iterator distance.
+			template <typename Policy>
+			inline constexpr uint32_t array_limit = core::get_min(Policy::max_count(), (uint32_t)INT32_MAX);
+
+			//! These APIs cannot report a failed growth. Never allocate a wrapped byte count.
+			constexpr void check_capacity(uint32_t count, uint32_t limit) noexcept {
+				if GAIA_UNLIKELY (count > limit) {
+					GAIA_ASSERT(false && "Dynamic array capacity exceeded");
+					std::abort();
+				}
+			}
+
+			//! Scale by one half, rounding up and saturating at the layout limit.
+			GAIA_NODISCARD constexpr uint32_t
+			resize_capacity(ResizePolicy policy, uint32_t cap, uint32_t count, uint32_t limit) noexcept {
+				check_capacity(count, limit);
+				if (policy == ResizePolicy::Exact)
+					return count;
+				const auto scaled = cap + (cap + 1) / 2;
+				return core::get_min(limit, core::get_max(count, scaled));
+			}
+
+			//! Capacity for a single append to a full array. Start with up to four slots.
+			GAIA_NODISCARD constexpr uint32_t append_capacity(uint32_t cap, uint32_t limit) noexcept {
+				if (cap == 0)
+					return core::get_min(4U, limit);
+				return resize_capacity(ResizePolicy::Scale, cap, cap + 1, limit);
 			}
 
 			//! Stably compacts an array using assignment, then destroys the discarded AoS tail.

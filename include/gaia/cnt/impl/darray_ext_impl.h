@@ -62,8 +62,9 @@ namespace gaia {
 
 			//! Size of one element in bytes.
 			static constexpr size_t value_size = sizeof(T);
-			//! Fixed capacity of the container.
+			//! Inline capacity. Larger arrays use heap storage.
 			static constexpr size_type extent = N;
+			static_assert(N <= detail::array_limit<view_policy>);
 			//! Number of bytes reserved by the inline storage.
 			static constexpr uint32_t allocated_bytes = view_policy::get_min_byte_size(0, N);
 
@@ -81,7 +82,7 @@ namespace gaia {
 
 			void try_grow() {
 				if (m_cnt == m_cap)
-					reserve(m_cap != 0 ? (m_cap * 3 + 1) / 2 : 4);
+					reserve(detail::append_capacity(m_cap, max_size()));
 			}
 
 		public:
@@ -257,6 +258,7 @@ namespace gaia {
 			void reserve(size_type cap) {
 				if (cap <= m_cap)
 					return;
+				detail::check_capacity(cap, max_size());
 
 				auto* pDataOld = m_pDataHeap;
 				m_pDataHeap = view_policy::template alloc<Allocator>(cap);
@@ -301,7 +303,7 @@ namespace gaia {
 					return;
 				}
 
-				const auto cap = detail::resize_capacity(policy, m_cap, count);
+				const auto cap = detail::resize_capacity(policy, m_cap, count, max_size());
 				auto* pDataOld = m_pDataHeap;
 				m_pDataHeap = view_policy::template alloc<Allocator>(cap);
 				GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, cap, count);
@@ -365,7 +367,7 @@ namespace gaia {
 			template <typename... Args>
 			decltype(auto) emplace_back(Args&&... args) {
 				if GAIA_UNLIKELY (m_cnt == m_cap) {
-					const auto cap = m_cap != 0 ? (m_cap * 3 + 1) / 2 : 4;
+					const auto cap = detail::append_capacity(m_cap, max_size());
 					auto* pDataNew = view_policy::template alloc<Allocator>(cap);
 					GAIA_MEM_SANI_ADD_BLOCK(value_size, pDataNew, cap, m_cnt + 1);
 					//! Consume arguments before relocation invalidates references into this array.
@@ -562,10 +564,11 @@ namespace gaia {
 				return m_cap;
 			}
 
-			//! Returns the maximum number of elements supported by this container.
+			//! Maximum element count allowed by the byte layout and signed iterator distance.
+			//! N (extent) is the inline capacity. This limit includes heap storage.
 			//! \return Maximum supported element count.
-			GAIA_NODISCARD size_type max_size() const noexcept {
-				return N;
+			GAIA_NODISCARD constexpr size_type max_size() const noexcept {
+				return detail::array_limit<view_policy>;
 			}
 
 			//! Accesses the first element.

@@ -255,8 +255,9 @@ namespace gaia {
 			//! Iterator category exposed by the container.
 			using iterator_category = core::random_access_iterator_tag;
 
-			//! Fixed capacity of the container.
+			//! Inline capacity. Larger arrays use heap storage.
 			static constexpr size_type extent = N;
+			static_assert(N <= detail::array_limit<view_policy>);
 			//! Number of bytes reserved by the inline storage.
 			static constexpr uint32_t allocated_bytes = view_policy::get_min_byte_size(0, N);
 
@@ -282,7 +283,7 @@ namespace gaia {
 
 				// We increase the capacity in multiples of 1.5 which is about the golden ratio (1.618).
 				// This means we prefer more frequent allocations over memory fragmentation.
-				m_cap = (cap * 3 + 1) / 2;
+				m_cap = detail::append_capacity(cap, max_size());
 
 				if GAIA_UNLIKELY (m_pDataHeap == nullptr) {
 					// If no heap memory is allocated yet we need to allocate it and move the old stack elements to it
@@ -469,6 +470,7 @@ namespace gaia {
 			void reserve(size_type cap) {
 				if (cap <= m_cap)
 					return;
+				detail::check_capacity(cap, max_size());
 
 				auto* pDataOld = m_pDataHeap;
 				m_pDataHeap = view_policy::template alloc<Allocator>(cap);
@@ -508,7 +510,7 @@ namespace gaia {
 					return;
 				}
 
-				const auto cap = detail::resize_capacity(policy, m_cap, count);
+				const auto cap = detail::resize_capacity(policy, m_cap, count, max_size());
 				auto* pDataOld = m_pDataHeap;
 				m_pDataHeap = view_policy::template alloc<Allocator>(cap);
 				view_policy::mem_add_block(m_pDataHeap, cap, count);
@@ -727,10 +729,11 @@ namespace gaia {
 				return m_cap;
 			}
 
-			//! Returns the maximum number of elements supported by this container.
+			//! Maximum element count allowed by the byte layout and signed iterator distance.
+			//! N (extent) is the inline capacity. This limit includes heap storage.
 			//! \return Maximum supported element count.
-			GAIA_NODISCARD size_type max_size() const noexcept {
-				return N;
+			GAIA_NODISCARD constexpr size_type max_size() const noexcept {
+				return detail::array_limit<view_policy>;
 			}
 
 			//! Accesses the first element.

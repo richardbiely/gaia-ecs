@@ -265,13 +265,13 @@ namespace gaia {
 
 				// If no data is allocated go with at least 4 elements
 				if GAIA_UNLIKELY (m_pData == nullptr) {
-					m_pData = view_policy::template alloc<Allocator>(m_cap = 4);
+					m_pData = view_policy::template alloc<Allocator>(m_cap = detail::append_capacity(0, max_size()));
 					return;
 				}
 
 				// We increase the capacity in multiples of 1.5 which is about the golden ratio (1.618).
 				// This effectively means we prefer more frequent allocations over memory fragmentation.
-				m_cap = (cap * 3 + 1) / 2;
+				m_cap = detail::append_capacity(cap, max_size());
 
 				auto* pDataOld = m_pData;
 				m_pData = view_policy::template alloc<Allocator>(m_cap);
@@ -419,6 +419,7 @@ namespace gaia {
 			void reserve(size_type cap) {
 				if (cap <= m_cap)
 					return;
+				detail::check_capacity(cap, max_size());
 
 				auto* pDataOld = m_pData;
 				m_pData = view_policy::template alloc<Allocator>(cap);
@@ -442,6 +443,7 @@ namespace gaia {
 				// Fresh allocation
 				if (m_pData == nullptr) {
 					if (count > 0) {
+						detail::check_capacity(count, max_size());
 						m_pData = view_policy::template alloc<Allocator>(count);
 						view_policy::mem_add_block(m_pData, count, count);
 						m_cap = count;
@@ -466,7 +468,7 @@ namespace gaia {
 					return;
 				}
 
-				const auto cap = detail::resize_capacity(policy, m_cap, count);
+				const auto cap = detail::resize_capacity(policy, m_cap, count, max_size());
 				auto* pDataOld = m_pData;
 				m_pData = view_policy::template alloc<Allocator>(cap);
 				view_policy::mem_add_block(m_pData, cap, count);
@@ -674,10 +676,10 @@ namespace gaia {
 				return m_cap;
 			}
 
-			//! Returns the maximum number of elements supported by this container.
+			//! Maximum element count allowed by the byte layout and signed iterator distance.
 			//! \return Maximum supported element count.
-			GAIA_NODISCARD size_type max_size() const noexcept {
-				return static_cast<size_type>(-1);
+			GAIA_NODISCARD constexpr size_type max_size() const noexcept {
+				return detail::array_limit<view_policy>;
 			}
 
 			//! Accesses the first element.

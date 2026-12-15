@@ -5318,3 +5318,54 @@ TEST_CASE("Built-in array conversions select distinct container families") {
 	CHECK(cnt::to_sarray_soa(rows).size() == 2);
 	CHECK(cnt::to_darray_ext_soa(rows).size() == 2);
 }
+
+namespace {
+	struct PaddedArrayRow {
+		GAIA_LAYOUT(SoA);
+		uint32_t key;
+		uint8_t tag;
+	};
+} // namespace
+
+TEST_CASE("Extended dynamic arrays can grow past their inline capacity") {
+	cnt::darray_ext<int, 2> a;
+	cnt::darray_ext_soa<PagedSoAItem, 2> b;
+	a.resize(8);
+	b.resize(8);
+	CHECK(a.max_size() >= a.size());
+	CHECK(b.max_size() >= b.size());
+	CHECK(a.max_size() == cnt::darray<int>{}.max_size());
+	CHECK(b.max_size() == cnt::darray_soa<PagedSoAItem>{}.max_size());
+	constexpr uint64_t maxBytes = PTRDIFF_MAX < UINT32_MAX ? PTRDIFF_MAX : UINT32_MAX;
+	CHECK(a.max_size() == maxBytes / sizeof(int));
+	CHECK(cnt::darray<char>{}.max_size() == (uint32_t)INT32_MAX);
+
+	const auto limit = cnt::darray_ext_soa<PaddedArrayRow, 4>{}.max_size();
+	auto bytes = [](uint64_t n) {
+		constexpr uint64_t mask = 15;
+		return ((n * 4 + mask) & ~mask) + ((n + mask) & ~mask);
+	};
+	CHECK(bytes(limit) <= maxBytes);
+	CHECK(bytes((uint64_t)limit + 1) > maxBytes);
+	CHECK(limit == cnt::darray_soa<PaddedArrayRow>{}.max_size());
+	CHECK(cnt::detail::append_capacity(limit - 1, limit) == limit);
+	CHECK(cnt::detail::append_capacity(INT32_MAX - 1, INT32_MAX) == (uint32_t)INT32_MAX);
+	CHECK(cnt::detail::resize_capacity(cnt::ResizePolicy::Scale, limit - 5, limit - 2, limit) == limit);
+	ser::ser_buffer_binary buffer;
+	buffer.reserve((uint32_t)INT32_MAX + 1);
+	CHECK(buffer.failed());
+	buffer.reset();
+	GAIA_FOR(a.size()) a[i] = (int)i;
+	ser::save(buffer, a);
+	buffer.seek(0);
+	cnt::darray_ext<int, 2> loaded;
+	ser::load(buffer, loaded);
+	CHECK_FALSE(buffer.failed());
+	CHECK(loaded == a);
+	buffer.reset();
+	ser::save(buffer, a.max_size() + 1U);
+	buffer.seek(0);
+	ser::load(buffer, loaded);
+	CHECK(buffer.failed());
+	CHECK(loaded == a);
+}

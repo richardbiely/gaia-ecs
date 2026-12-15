@@ -402,14 +402,14 @@ namespace gaia {
 
 			//! Appends \a size characters from \a data.
 			//! The source may be a view of this string, even if growth invalidates the view.
-			//! Appends that would push the length past 32 bits are rejected.
+			//! Appends exceeding the backing array limit are rejected.
 			//! \param data Source pointer.
 			//! \param size Number of characters to append.
 			void append(const char* data, uint32_t size) {
 				const auto oldSize = this->size();
-				// The length is 32-bit. A wrapping sum would shrink the buffer right before the copy.
-				GAIA_ASSERT(size <= (uint32_t)-1 - oldSize);
-				if (size == 0 || size > (uint32_t)-1 - oldSize)
+				//! Check the remaining capacity before adding the lengths.
+				GAIA_ASSERT(size <= m_data.max_size() - oldSize);
+				if (size == 0 || size > m_data.max_size() - oldSize)
 					return;
 
 				const auto newSize = oldSize + size;
@@ -421,7 +421,7 @@ namespace gaia {
 
 				//! Keep the old allocation alive until both ranges have been copied.
 				cnt::darray<char> next;
-				next.reserve(cnt::detail::resize_capacity(cnt::ResizePolicy::Scale, m_data.capacity(), newSize));
+				next.reserve(cnt::detail::resize_capacity(cnt::ResizePolicy::Scale, m_data.capacity(), newSize, m_data.max_size()));
 				next.resize(newSize);
 				if (oldSize != 0)
 					memcpy(next.data(), m_data.data(), oldSize);

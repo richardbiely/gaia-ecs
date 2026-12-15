@@ -79,7 +79,7 @@ namespace gaia {
 				//! \param size Minimum number of bytes that must fit after the current position.
 				void reserve(uint32_t size) {
 					const auto nextSize64 = (uint64_t)m_dataPos + size;
-					constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
+					const uint32_t MaxBytes = m_data.max_size();
 					if (nextSize64 > MaxBytes) {
 						m_failed = true;
 						return;
@@ -92,13 +92,17 @@ namespace gaia {
 
 					const auto minCap64 = (uint64_t)((nextSize / CapacityIncreaseSize) * CapacityIncreaseSize) + CapacityIncreaseSize;
 					const auto clampedMinCap = minCap64 > MaxBytes ? (uint32_t)MaxBytes : (uint32_t)minCap64;
-					m_data.reserve(cnt::detail::resize_capacity(cnt::ResizePolicy::Scale, cap, clampedMinCap));
+					m_data.reserve(cnt::detail::resize_capacity(cnt::ResizePolicy::Scale, cap, clampedMinCap, MaxBytes));
 				}
 
 				//! Resizes the internal buffer to \a size bytes.
 				//! Any newly added bytes are zero-initialized.
 				//! \param size Position in the buffer to move to.
 				void resize(uint32_t size) {
+					if (size > m_data.max_size()) {
+						m_failed = true;
+						return;
+					}
 					const auto oldSize = (uint32_t)m_data.size();
 					m_data.resize(size);
 					if (size > oldSize)

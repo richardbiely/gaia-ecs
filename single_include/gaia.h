@@ -6118,6 +6118,12 @@ namespace gaia {
 			//! Required byte alignment.
 			constexpr static size_t Alignment = data_layout_properties<DataLayout::AoS, ValueType>::Alignment;
 
+			//! Largest aligned allocation representable by the byte count and pointer differences.
+			GAIA_NODISCARD static constexpr uint32_t max_count() noexcept {
+				constexpr uint64_t bytes = PTRDIFF_MAX < UINT32_MAX ? PTRDIFF_MAX : UINT32_MAX;
+				return (uint32_t)(bytes / sizeof(ValueType));
+			}
+
 			//! Calculates the bytes required for a value range.
 			//! \param addr Starting address used for alignment calculations.
 			//! \param cnt Number of values.
@@ -6493,6 +6499,13 @@ namespace gaia {
 			template <size_t Item>
 			using const_value_type = typename std::add_const<value_type<Item>>::type;
 
+			//! Largest count whose separately aligned field arrays fit in one allocation.
+			//! Start at the unpadded upper bound. Each field adds less than Alignment bytes
+			//! of padding, so fewer than Alignment decrements are needed.
+			GAIA_NODISCARD static constexpr uint32_t max_count() noexcept {
+				return max_count_impl(std::make_index_sequence<TTupleItems>{});
+			}
+
 			//! Calculates the bytes required for an SoA value range.
 			//! \param addr Starting address used for alignment calculations.
 			//! \param cnt Number of values.
@@ -6665,6 +6678,18 @@ namespace gaia {
 			}
 
 		private:
+			template <size_t... Ids>
+			GAIA_NODISCARD static constexpr uint32_t max_count_impl(std::index_sequence<Ids...>) noexcept {
+				constexpr uint64_t bytes = PTRDIFF_MAX < UINT32_MAX ? PTRDIFF_MAX : UINT32_MAX;
+				constexpr uint64_t stride = (uint64_t{0} + ... + sizeof(value_type<Ids>));
+				static_assert(stride != 0);
+				constexpr uint64_t mask = Alignment - 1;
+				uint64_t count = bytes / stride;
+				while ((((sizeof(value_type<Ids>) * count + mask) & ~mask) + ...) > bytes)
+					--count;
+				return (uint32_t)count;
+			}
+
 			template <size_t... Ids>
 			GAIA_NODISCARD constexpr static size_t get_aligned_byte_offset_seq(
 					uintptr_t address, [[maybe_unused]] size_t cnt, std::index_sequence<Ids...> /*no_name*/) {
@@ -8215,6 +8240,8 @@ namespace gaia {
 #include <type_traits>
 #include <utility>
 
+#include <cstdlib>
+
 namespace gaia {
 	namespace cnt {
 		//! How a dynamic array's resize() grows its capacity once the new size outgrows it.
@@ -8229,17 +8256,33 @@ namespace gaia {
 
 		//! \cond INTERNAL
 		namespace detail {
-			//! Capacity a dynamic array's resize() allocates for \a count values once they outgrow
-			//! \a cap.
-			//! \tparam SizeType Size type of the array.
-			//! \param policy How capacity grows: exactly to \a count, or by half again.
-			//! \param cap Current capacity, smaller than \a count.
-			//! \param count Number of values the array holds after the resize.
-			//! \return \a count for ResizePolicy::Exact; the larger of \a count and one and a half
-			//! times \a cap for ResizePolicy::Scale.
-			template <typename SizeType>
-			GAIA_NODISCARD constexpr SizeType resize_capacity(ResizePolicy policy, SizeType cap, SizeType count) noexcept {
-				return policy == ResizePolicy::Scale ? core::get_max(count, (SizeType)((cap * 3 + 1) / 2)) : count;
+			//! Dynamic arrays require both a representable byte size and a signed iterator distance.
+			template <typename Policy>
+			inline constexpr uint32_t array_limit = core::get_min(Policy::max_count(), (uint32_t)INT32_MAX);
+
+			//! These APIs cannot report a failed growth. Never allocate a wrapped byte count.
+			constexpr void check_capacity(uint32_t count, uint32_t limit) noexcept {
+				if GAIA_UNLIKELY (count > limit) {
+					GAIA_ASSERT(false && "Dynamic array capacity exceeded");
+					std::abort();
+				}
+			}
+
+			//! Scale by one half, rounding up and saturating at the layout limit.
+			GAIA_NODISCARD constexpr uint32_t
+			resize_capacity(ResizePolicy policy, uint32_t cap, uint32_t count, uint32_t limit) noexcept {
+				check_capacity(count, limit);
+				if (policy == ResizePolicy::Exact)
+					return count;
+				const auto scaled = cap + (cap + 1) / 2;
+				return core::get_min(limit, core::get_max(count, scaled));
+			}
+
+			//! Capacity for a single append to a full array. Start with up to four slots.
+			GAIA_NODISCARD constexpr uint32_t append_capacity(uint32_t cap, uint32_t limit) noexcept {
+				if (cap == 0)
+					return core::get_min(4U, limit);
+				return resize_capacity(ResizePolicy::Scale, cap, cap + 1, limit);
 			}
 
 			//! Stably compacts an array using assignment, then destroys the discarded AoS tail.
@@ -8334,8 +8377,9 @@ namespace gaia {
 
 			//! Size of one element in bytes.
 			static constexpr size_t value_size = sizeof(T);
-			//! Fixed capacity of the container.
+			//! Inline capacity. Larger arrays use heap storage.
 			static constexpr size_type extent = N;
+			static_assert(N <= detail::array_limit<view_policy>);
 			//! Number of bytes reserved by the inline storage.
 			static constexpr uint32_t allocated_bytes = view_policy::get_min_byte_size(0, N);
 
@@ -8353,7 +8397,7 @@ namespace gaia {
 
 			void try_grow() {
 				if (m_cnt == m_cap)
-					reserve(m_cap != 0 ? (m_cap * 3 + 1) / 2 : 4);
+					reserve(detail::append_capacity(m_cap, max_size()));
 			}
 
 		public:
@@ -8529,6 +8573,7 @@ namespace gaia {
 			void reserve(size_type cap) {
 				if (cap <= m_cap)
 					return;
+				detail::check_capacity(cap, max_size());
 
 				auto* pDataOld = m_pDataHeap;
 				m_pDataHeap = view_policy::template alloc<Allocator>(cap);
@@ -8573,7 +8618,7 @@ namespace gaia {
 					return;
 				}
 
-				const auto cap = detail::resize_capacity(policy, m_cap, count);
+				const auto cap = detail::resize_capacity(policy, m_cap, count, max_size());
 				auto* pDataOld = m_pDataHeap;
 				m_pDataHeap = view_policy::template alloc<Allocator>(cap);
 				GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, cap, count);
@@ -8637,7 +8682,7 @@ namespace gaia {
 			template <typename... Args>
 			decltype(auto) emplace_back(Args&&... args) {
 				if GAIA_UNLIKELY (m_cnt == m_cap) {
-					const auto cap = m_cap != 0 ? (m_cap * 3 + 1) / 2 : 4;
+					const auto cap = detail::append_capacity(m_cap, max_size());
 					auto* pDataNew = view_policy::template alloc<Allocator>(cap);
 					GAIA_MEM_SANI_ADD_BLOCK(value_size, pDataNew, cap, m_cnt + 1);
 					//! Consume arguments before relocation invalidates references into this array.
@@ -8834,10 +8879,11 @@ namespace gaia {
 				return m_cap;
 			}
 
-			//! Returns the maximum number of elements supported by this container.
+			//! Maximum element count allowed by the byte layout and signed iterator distance.
+			//! N (extent) is the inline capacity. This limit includes heap storage.
 			//! \return Maximum supported element count.
-			GAIA_NODISCARD size_type max_size() const noexcept {
-				return N;
+			GAIA_NODISCARD constexpr size_type max_size() const noexcept {
+				return detail::array_limit<view_policy>;
 			}
 
 			//! Accesses the first element.
@@ -10739,7 +10785,7 @@ namespace gaia {
 
 			void try_grow() {
 				if (m_cnt == m_cap)
-					reserve(m_cap != 0 ? (m_cap * 3 + 1) / 2 : 4);
+					reserve(detail::append_capacity(m_cap, max_size()));
 			}
 
 		public:
@@ -10873,6 +10919,7 @@ namespace gaia {
 			void reserve(size_type cap) {
 				if (cap <= m_cap)
 					return;
+				detail::check_capacity(cap, max_size());
 
 				auto* pDataOld = m_pData;
 				m_pData = view_policy::template alloc<Allocator>(cap);
@@ -10895,6 +10942,7 @@ namespace gaia {
 				// Fresh allocation
 				if (m_pData == nullptr) {
 					if (count > 0) {
+						detail::check_capacity(count, max_size());
 						m_pData = view_policy::template alloc<Allocator>(count);
 						GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pData, count, count);
 						core::call_ctor_n(data(), count);
@@ -10924,7 +10972,7 @@ namespace gaia {
 					return;
 				}
 
-				const auto cap = detail::resize_capacity(policy, m_cap, count);
+				const auto cap = detail::resize_capacity(policy, m_cap, count, max_size());
 				auto* pDataOld = m_pData;
 				m_pData = view_policy::template alloc<Allocator>(cap);
 				GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pData, cap, count);
@@ -10982,7 +11030,7 @@ namespace gaia {
 			template <typename... Args>
 			decltype(auto) emplace_back(Args&&... args) {
 				if GAIA_UNLIKELY (m_cnt == m_cap) {
-					const auto cap = m_cap != 0 ? (m_cap * 3 + 1) / 2 : 4;
+					const auto cap = detail::append_capacity(m_cap, max_size());
 					auto* pDataNew = view_policy::template alloc<Allocator>(cap);
 					GAIA_MEM_SANI_ADD_BLOCK(value_size, pDataNew, cap, m_cnt + 1);
 					//! Consume arguments before relocation invalidates references into this array.
@@ -11167,10 +11215,10 @@ namespace gaia {
 				return m_cap;
 			}
 
-			//! Returns the maximum number of elements supported by this container.
+			//! Maximum element count allowed by the byte layout and signed iterator distance.
 			//! \return Maximum supported element count.
-			GAIA_NODISCARD size_type max_size() const noexcept {
-				return static_cast<size_type>(-1);
+			GAIA_NODISCARD constexpr size_type max_size() const noexcept {
+				return detail::array_limit<view_policy>;
 			}
 
 			//! Accesses the first element.
@@ -11552,8 +11600,9 @@ namespace gaia {
 			//! Iterator category exposed by the container.
 			using iterator_category = core::random_access_iterator_tag;
 
-			//! Fixed capacity of the container.
+			//! Inline capacity. Larger arrays use heap storage.
 			static constexpr size_type extent = N;
+			static_assert(N <= detail::array_limit<view_policy>);
 			//! Number of bytes reserved by the inline storage.
 			static constexpr uint32_t allocated_bytes = view_policy::get_min_byte_size(0, N);
 
@@ -11579,7 +11628,7 @@ namespace gaia {
 
 				// We increase the capacity in multiples of 1.5 which is about the golden ratio (1.618).
 				// This means we prefer more frequent allocations over memory fragmentation.
-				m_cap = (cap * 3 + 1) / 2;
+				m_cap = detail::append_capacity(cap, max_size());
 
 				if GAIA_UNLIKELY (m_pDataHeap == nullptr) {
 					// If no heap memory is allocated yet we need to allocate it and move the old stack elements to it
@@ -11766,6 +11815,7 @@ namespace gaia {
 			void reserve(size_type cap) {
 				if (cap <= m_cap)
 					return;
+				detail::check_capacity(cap, max_size());
 
 				auto* pDataOld = m_pDataHeap;
 				m_pDataHeap = view_policy::template alloc<Allocator>(cap);
@@ -11805,7 +11855,7 @@ namespace gaia {
 					return;
 				}
 
-				const auto cap = detail::resize_capacity(policy, m_cap, count);
+				const auto cap = detail::resize_capacity(policy, m_cap, count, max_size());
 				auto* pDataOld = m_pDataHeap;
 				m_pDataHeap = view_policy::template alloc<Allocator>(cap);
 				view_policy::mem_add_block(m_pDataHeap, cap, count);
@@ -12024,10 +12074,11 @@ namespace gaia {
 				return m_cap;
 			}
 
-			//! Returns the maximum number of elements supported by this container.
+			//! Maximum element count allowed by the byte layout and signed iterator distance.
+			//! N (extent) is the inline capacity. This limit includes heap storage.
 			//! \return Maximum supported element count.
-			GAIA_NODISCARD size_type max_size() const noexcept {
-				return N;
+			GAIA_NODISCARD constexpr size_type max_size() const noexcept {
+				return detail::array_limit<view_policy>;
 			}
 
 			//! Accesses the first element.
@@ -12450,13 +12501,13 @@ namespace gaia {
 
 				// If no data is allocated go with at least 4 elements
 				if GAIA_UNLIKELY (m_pData == nullptr) {
-					m_pData = view_policy::template alloc<Allocator>(m_cap = 4);
+					m_pData = view_policy::template alloc<Allocator>(m_cap = detail::append_capacity(0, max_size()));
 					return;
 				}
 
 				// We increase the capacity in multiples of 1.5 which is about the golden ratio (1.618).
 				// This effectively means we prefer more frequent allocations over memory fragmentation.
-				m_cap = (cap * 3 + 1) / 2;
+				m_cap = detail::append_capacity(cap, max_size());
 
 				auto* pDataOld = m_pData;
 				m_pData = view_policy::template alloc<Allocator>(m_cap);
@@ -12604,6 +12655,7 @@ namespace gaia {
 			void reserve(size_type cap) {
 				if (cap <= m_cap)
 					return;
+				detail::check_capacity(cap, max_size());
 
 				auto* pDataOld = m_pData;
 				m_pData = view_policy::template alloc<Allocator>(cap);
@@ -12627,6 +12679,7 @@ namespace gaia {
 				// Fresh allocation
 				if (m_pData == nullptr) {
 					if (count > 0) {
+						detail::check_capacity(count, max_size());
 						m_pData = view_policy::template alloc<Allocator>(count);
 						view_policy::mem_add_block(m_pData, count, count);
 						m_cap = count;
@@ -12651,7 +12704,7 @@ namespace gaia {
 					return;
 				}
 
-				const auto cap = detail::resize_capacity(policy, m_cap, count);
+				const auto cap = detail::resize_capacity(policy, m_cap, count, max_size());
 				auto* pDataOld = m_pData;
 				m_pData = view_policy::template alloc<Allocator>(cap);
 				view_policy::mem_add_block(m_pData, cap, count);
@@ -12859,10 +12912,10 @@ namespace gaia {
 				return m_cap;
 			}
 
-			//! Returns the maximum number of elements supported by this container.
+			//! Maximum element count allowed by the byte layout and signed iterator distance.
 			//! \return Maximum supported element count.
-			GAIA_NODISCARD size_type max_size() const noexcept {
-				return static_cast<size_type>(-1);
+			GAIA_NODISCARD constexpr size_type max_size() const noexcept {
+				return detail::array_limit<view_policy>;
 			}
 
 			//! Accesses the first element.
@@ -15592,7 +15645,7 @@ namespace gaia {
 				//! \param size Minimum number of bytes that must fit after the current position.
 				void reserve(uint32_t size) {
 					const auto nextSize64 = (uint64_t)m_dataPos + size;
-					constexpr uint64_t MaxBytes = (uint64_t)uint32_t(-1);
+					const uint32_t MaxBytes = m_data.max_size();
 					if (nextSize64 > MaxBytes) {
 						m_failed = true;
 						return;
@@ -15606,13 +15659,17 @@ namespace gaia {
 					const auto minCap64 =
 							(uint64_t)((nextSize / CapacityIncreaseSize) * CapacityIncreaseSize) + CapacityIncreaseSize;
 					const auto clampedMinCap = minCap64 > MaxBytes ? (uint32_t)MaxBytes : (uint32_t)minCap64;
-					m_data.reserve(cnt::detail::resize_capacity(cnt::ResizePolicy::Scale, cap, clampedMinCap));
+					m_data.reserve(cnt::detail::resize_capacity(cnt::ResizePolicy::Scale, cap, clampedMinCap, MaxBytes));
 				}
 
 				//! Resizes the internal buffer to \a size bytes.
 				//! Any newly added bytes are zero-initialized.
 				//! \param size Position in the buffer to move to.
 				void resize(uint32_t size) {
+					if (size > m_data.max_size()) {
+						m_failed = true;
+						return;
+					}
 					const auto oldSize = (uint32_t)m_data.size();
 					m_data.resize(size);
 					if (size > oldSize)
@@ -26033,14 +26090,14 @@ namespace gaia {
 
 			//! Appends \a size characters from \a data.
 			//! The source may be a view of this string, even if growth invalidates the view.
-			//! Appends that would push the length past 32 bits are rejected.
+			//! Appends exceeding the backing array limit are rejected.
 			//! \param data Source pointer.
 			//! \param size Number of characters to append.
 			void append(const char* data, uint32_t size) {
 				const auto oldSize = this->size();
-				// The length is 32-bit. A wrapping sum would shrink the buffer right before the copy.
-				GAIA_ASSERT(size <= (uint32_t)-1 - oldSize);
-				if (size == 0 || size > (uint32_t)-1 - oldSize)
+				//! Check the remaining capacity before adding the lengths.
+				GAIA_ASSERT(size <= m_data.max_size() - oldSize);
+				if (size == 0 || size > m_data.max_size() - oldSize)
 					return;
 
 				const auto newSize = oldSize + size;
@@ -26052,7 +26109,8 @@ namespace gaia {
 
 				//! Keep the old allocation alive until both ranges have been copied.
 				cnt::darray<char> next;
-				next.reserve(cnt::detail::resize_capacity(cnt::ResizePolicy::Scale, m_data.capacity(), newSize));
+				next.reserve(
+						cnt::detail::resize_capacity(cnt::ResizePolicy::Scale, m_data.capacity(), newSize, m_data.max_size()));
 				next.resize(newSize);
 				if (oldSize != 0)
 					memcpy(next.data(), m_data.data(), oldSize);

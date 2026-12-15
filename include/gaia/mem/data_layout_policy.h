@@ -182,6 +182,12 @@ namespace gaia {
 			//! Required byte alignment.
 			constexpr static size_t Alignment = data_layout_properties<DataLayout::AoS, ValueType>::Alignment;
 
+			//! Largest aligned allocation representable by the byte count and pointer differences.
+			GAIA_NODISCARD static constexpr uint32_t max_count() noexcept {
+				constexpr uint64_t bytes = PTRDIFF_MAX < UINT32_MAX ? PTRDIFF_MAX : UINT32_MAX;
+				return (uint32_t)(bytes / sizeof(ValueType));
+			}
+
 			//! Calculates the bytes required for a value range.
 			//! \param addr Starting address used for alignment calculations.
 			//! \param cnt Number of values.
@@ -557,6 +563,13 @@ namespace gaia {
 			template <size_t Item>
 			using const_value_type = typename std::add_const<value_type<Item>>::type;
 
+			//! Largest count whose separately aligned field arrays fit in one allocation.
+			//! Start at the unpadded upper bound. Each field adds less than Alignment bytes
+			//! of padding, so fewer than Alignment decrements are needed.
+			GAIA_NODISCARD static constexpr uint32_t max_count() noexcept {
+				return max_count_impl(std::make_index_sequence<TTupleItems>{});
+			}
+
 			//! Calculates the bytes required for an SoA value range.
 			//! \param addr Starting address used for alignment calculations.
 			//! \param cnt Number of values.
@@ -729,6 +742,18 @@ namespace gaia {
 			}
 
 		private:
+			template <size_t... Ids>
+			GAIA_NODISCARD static constexpr uint32_t max_count_impl(std::index_sequence<Ids...>) noexcept {
+				constexpr uint64_t bytes = PTRDIFF_MAX < UINT32_MAX ? PTRDIFF_MAX : UINT32_MAX;
+				constexpr uint64_t stride = (uint64_t{0} + ... + sizeof(value_type<Ids>));
+				static_assert(stride != 0);
+				constexpr uint64_t mask = Alignment - 1;
+				uint64_t count = bytes / stride;
+				while ((((sizeof(value_type<Ids>) * count + mask) & ~mask) + ...) > bytes)
+					--count;
+				return (uint32_t)count;
+			}
+
 			template <size_t... Ids>
 			GAIA_NODISCARD constexpr static size_t get_aligned_byte_offset_seq(
 					uintptr_t address, [[maybe_unused]] size_t cnt, std::index_sequence<Ids...> /*no_name*/) {
