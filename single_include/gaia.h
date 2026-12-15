@@ -72015,6 +72015,102 @@ namespace gaia {
 				return false;
 			}
 
+			//! Query parameters for checking whether any live source references a target under an OnDeleteTarget policy.
+			struct OnDeleteTargetRefQuery {
+				Entity target = EntityBad;
+				Entity excludeSource = EntityBad;
+				Entity excludePair = EntityBad;
+				const Archetype* pExcludeSourceSrcArch = nullptr;
+				const Archetype* pExcludeSourcePendingArch = nullptr;
+				EntitySpan excludedPendingPairs{};
+				EntityContainerFlagsType policyFlag = 0;
+				Entity policyTarget = EntityBad;
+			};
+
+			//! Checks whether an archetype is live and contains strictly more than \a minRows entities.
+			//! \param archetype Archetype to inspect.
+			//! \param minRows Minimum row threshold to exceed.
+			//! \return True when \a archetype is not delete-requested and has > \a minRows entities.
+			GAIA_NODISCARD static bool archetype_has_more_than_rows(const Archetype& archetype, uint32_t minRows) noexcept {
+				if (archetype.is_req_del())
+					return false;
+
+				uint32_t rows = 0;
+				for (const auto* pChunk: archetype.chunks()) {
+					rows += pChunk->size();
+					if (rows > minRows)
+						return true;
+				}
+				return false;
+			}
+
+			//! Checks whether any live source still references \a q.target through a relation carrying \a q.policyTarget.
+			//! \param q Target, policy, and optional pair being detached.
+			//! \return True when at least one matching reference remains. False otherwise.
+			GAIA_NODISCARD bool has_on_delete_target_reference(const OnDeleteTargetRefQuery& q) const {
+				const Entity policyPair = Pair(OnDeleteTarget, q.policyTarget);
+				auto relHasPolicy = [&](Entity rel) -> bool {
+					const auto* pEcRel = try_live_record(rel);
+					if (pEcRel == nullptr || (pEcRel->flags & q.policyFlag) == 0)
+						return false;
+					return pEcRel->pArchetype != nullptr && pEcRel->pArchetype->has_stored(policyPair);
+				};
+
+				// Check remaining pending fragmenting pairs on the source currently detaching q.excludePair.
+				if (q.pExcludeSourcePendingArch != nullptr) {
+					for (auto id: q.pExcludeSourcePendingArch->ids_view()) {
+						if (!id.pair() || id == q.excludePair || id.gen() != q.target.id())
+							continue;
+						const auto rel = try_get(id.id());
+						if (rel != EntityBad && relHasPolicy(rel))
+							return true;
+					}
+				}
+
+				// Check fragmenting pairs across all live archetypes targeting q.target.
+				const auto itArch = m_entityToArchetypeMap.find(EntityLookupKey(Pair(All, q.target)));
+				if (itArch != m_entityToArchetypeMap.end()) {
+					for (const auto& record: itArch->second) {
+						const auto* pArch = record.pArchetype;
+						if (pArch == nullptr)
+							continue;
+						const uint32_t minRows = (pArch == q.pExcludeSourceSrcArch) ? 1u : 0u;
+						if (!archetype_has_more_than_rows(*pArch, minRows))
+							continue;
+
+						for (auto id: pArch->ids_view()) {
+							if (!id.pair() || id.gen() != q.target.id())
+								continue;
+							const auto rel = try_get(id.id());
+							if (rel != EntityBad && relHasPolicy(rel))
+								return true;
+						}
+					}
+				}
+
+				// Check non-fragmenting exclusive relations targeting q.target.
+				for (const auto& [relKey, store]: m_nonFragmentingRelationsByRel) {
+					const auto rel = relKey.entity();
+					if (!relHasPolicy(rel))
+						continue;
+
+					const auto* pSources = store.sources(q.target);
+					if (pSources == nullptr || pSources->empty())
+						continue;
+
+					const Entity curPair = Pair(rel, q.target);
+					const bool isExcludedPair = q.excludePair.pair() && curPair == q.excludePair;
+					for (auto src: *pSources) {
+						if (src == q.excludeSource && (isExcludedPair || core::has(q.excludedPendingPairs, curPair)))
+							continue;
+						if (try_live_record(src) != nullptr)
+							return true;
+					}
+				}
+
+				return false;
+			}
+
 			//----------------------------------------------------------------------
 
 			//! Resets runtime serializer binding to the default internal bin_stream backend.
@@ -73097,23 +73193,28 @@ namespace gaia {
 					if (!entity.pair())
 						return;
 
+					constexpr EntityContainerFlagsType PolicyMask = EntityContainerFlags::OnDeleteTarget_Delete |
+																													EntityContainerFlags::OnDeleteTarget_Remove |
+																													EntityContainerFlags::OnDeleteTarget_Error;
+
 					if (enable) {
 						GAIA_ASSERT(m_world.valid(m_world.get(entity.id())));
 						GAIA_ASSERT(m_world.valid(m_world.get(entity.gen())));
 
 						const auto& ecRel = m_world.m_recs.entities[entity.id()];
-						const auto policyFlags = ecRel.flags & (EntityContainerFlags::OnDeleteTarget_Delete |
-																										EntityContainerFlags::OnDeleteTarget_Remove |
-																										EntityContainerFlags::OnDeleteTarget_Error);
-						if (policyFlags == 0)
+						const auto policyFlags = ecRel.flags & PolicyMask;
+						if (policyFlags == 0 || ecRel.pArchetype == nullptr)
 							return;
 
 						auto& ecTgt = m_world.m_recs.entities[entity.gen()];
-						if ((policyFlags & EntityContainerFlags::OnDeleteTarget_Delete) != 0)
+						if ((policyFlags & EntityContainerFlags::OnDeleteTarget_Delete) != 0 &&
+								ecRel.pArchetype->has_stored(Pair(OnDeleteTarget, Delete)))
 							set_flag(ecTgt.flags, EntityContainerFlags::OnDeleteTarget_Delete, true);
-						else if ((policyFlags & EntityContainerFlags::OnDeleteTarget_Remove) != 0)
+						if ((policyFlags & EntityContainerFlags::OnDeleteTarget_Remove) != 0 &&
+								ecRel.pArchetype->has_stored(Pair(OnDeleteTarget, Remove)))
 							set_flag(ecTgt.flags, EntityContainerFlags::OnDeleteTarget_Remove, true);
-						else if ((policyFlags & EntityContainerFlags::OnDeleteTarget_Error) != 0)
+						if ((policyFlags & EntityContainerFlags::OnDeleteTarget_Error) != 0 &&
+								ecRel.pArchetype->has_stored(Pair(OnDeleteTarget, Error)))
 							set_flag(ecTgt.flags, EntityContainerFlags::OnDeleteTarget_Error, true);
 						return;
 					}
@@ -73123,9 +73224,7 @@ namespace gaia {
 						return;
 
 					const auto& ecRel = m_world.fetch(rel);
-					const auto policyFlags =
-							ecRel.flags & (EntityContainerFlags::OnDeleteTarget_Delete | EntityContainerFlags::OnDeleteTarget_Remove |
-														 EntityContainerFlags::OnDeleteTarget_Error);
+					const auto policyFlags = ecRel.flags & PolicyMask;
 					if (policyFlags == 0)
 						return;
 
@@ -73133,14 +73232,43 @@ namespace gaia {
 					if (tgt == EntityBad)
 						return;
 
-					// Adding a pair to an entity with OnDeleteTarget relationship.
-					// We need to update the target entity's flags.
-					if ((policyFlags & EntityContainerFlags::OnDeleteTarget_Delete) != 0)
-						set_flag(tgt, EntityContainerFlags::OnDeleteTarget_Delete, enable);
-					else if ((policyFlags & EntityContainerFlags::OnDeleteTarget_Remove) != 0)
-						set_flag(tgt, EntityContainerFlags::OnDeleteTarget_Remove, enable);
-					else if ((policyFlags & EntityContainerFlags::OnDeleteTarget_Error) != 0)
-						set_flag(tgt, EntityContainerFlags::OnDeleteTarget_Error, enable);
+					// Fast path: if another entity in the source archetype still holds the exact same pair,
+					// the target must retain every OnDeleteTarget policy carried by rel.
+					if (m_pArchetypeSrc != nullptr && m_pArchetypeSrc->has_stored(entity) &&
+							World::archetype_has_more_than_rows(*m_pArchetypeSrc, 1))
+						return;
+
+					auto tryClearFlag = [&](EntityContainerFlags flag, Entity policyTarget) {
+						if ((policyFlags & flag) == 0)
+							return;
+
+						auto& ecTgt = m_world.fetch(tgt);
+						if ((ecTgt.flags & flag) == 0)
+							return;
+
+						// Preserve the flag if the target itself carries the policy as a relation.
+						if (ecTgt.pArchetype != nullptr && ecTgt.pArchetype->has_stored(Pair(OnDeleteTarget, policyTarget)))
+							return;
+
+						World::OnDeleteTargetRefQuery query{};
+						query.target = tgt;
+						query.excludeSource = m_entity;
+						query.excludePair = entity;
+						query.pExcludeSourceSrcArch = m_pArchetypeSrc;
+						query.pExcludeSourcePendingArch = m_pArchetype;
+#if GAIA_OBSERVERS_ENABLED
+						query.excludedPendingPairs =
+								EntitySpan{tl_del_nonfragmenting_relations.data(), tl_del_nonfragmenting_relations.size()};
+#endif
+						query.policyFlag = flag;
+						query.policyTarget = policyTarget;
+						if (!m_world.has_on_delete_target_reference(query))
+							set_flag(ecTgt.flags, flag, false);
+					};
+
+					tryClearFlag(EntityContainerFlags::OnDeleteTarget_Delete, Delete);
+					tryClearFlag(EntityContainerFlags::OnDeleteTarget_Remove, Remove);
+					tryClearFlag(EntityContainerFlags::OnDeleteTarget_Error, Error);
 				}
 
 				//! Updates OnDelete policy flags.
@@ -84460,7 +84588,9 @@ namespace gaia {
 					return;
 
 				auto& ec = *pEc;
-				if ((ec.flags & (EntityContainerFlags::OnDelete_Error | EntityContainerFlags::OnDeleteTarget_Error)) != 0) {
+				const bool blockedByOnDelete = (ec.flags & EntityContainerFlags::OnDelete_Error) != 0;
+				const bool blockedByTarget = !entity.pair() && has_target_delete_error_restriction(ec, entity);
+				if (blockedByOnDelete || blockedByTarget) {
 					GAIA_ASSERT2(false, "Trying to delete an entity that is forbidden from being deleted");
 					GAIA_LOG_E(
 							"Trying to delete an entity [%u.%u] that is forbidden from being deleted", entity.id(), entity.gen());
@@ -84618,6 +84748,28 @@ namespace gaia {
 							pairEntities.push_back(Pair(relation, entity));
 					}
 				}
+			}
+
+			//! Checks whether \a target is currently blocked from deletion by a live OnDeleteTarget::Error relation.
+			//! Clears a stale OnDeleteTarget_Error target flag when no live source still references \a target.
+			//! \param ecTgt Target entity container.
+			//! \param target Target entity.
+			//! \return True when deletion is forbidden by an active OnDeleteTarget::Error relation.
+			GAIA_NODISCARD bool has_target_delete_error_restriction(EntityContainer& ecTgt, Entity target) {
+				if ((ecTgt.flags & EntityContainerFlags::OnDeleteTarget_Error) == 0)
+					return has_nonfragmenting_relation_target_cond(target, Pair(OnDeleteTarget, Error));
+
+				OnDeleteTargetRefQuery query{};
+				query.target = target;
+				query.policyFlag = EntityContainerFlags::OnDeleteTarget_Error;
+				query.policyTarget = Error;
+				if (has_on_delete_target_reference(query))
+					return true;
+
+				// Clear stale target flag unless target itself carries (OnDeleteTarget, Error) as a relation policy.
+				if (ecTgt.pArchetype == nullptr || !ecTgt.pArchetype->has_stored(Pair(OnDeleteTarget, Error)))
+					EntityBuilder::set_flag(ecTgt.flags, EntityContainerFlags::OnDeleteTarget_Error, false);
+				return false;
 			}
 
 			//! Applies the OnDeleteTarget rule of \a entity to every entity with a pair targeting it.
@@ -85832,9 +85984,8 @@ namespace gaia {
 					const auto tgt = try_get(entity.gen());
 					const bool hasLiveTarget = tgt != EntityBad;
 					if (hasLiveTarget) {
-						const auto& ecTgt = fetch(tgt);
-						if ((ecTgt.flags & EntityContainerFlags::OnDeleteTarget_Error) != 0 ||
-								has_nonfragmenting_relation_target_cond(tgt, Pair(OnDeleteTarget, Error))) {
+						auto& ecTgt = fetch(tgt);
+						if (has_target_delete_error_restriction(ecTgt, tgt)) {
 							GAIA_ASSERT2(
 									false, "Trying to delete an entity that is forbidden from being deleted (target restriction)");
 							GAIA_LOG_E(
@@ -85876,8 +86027,7 @@ namespace gaia {
 						return;
 					}
 
-					if ((ec.flags & EntityContainerFlags::OnDeleteTarget_Error) != 0 ||
-							has_nonfragmenting_relation_target_cond(entity, Pair(OnDeleteTarget, Error))) {
+					if (has_target_delete_error_restriction(ec, entity)) {
 						GAIA_ASSERT2(false, "Trying to delete an entity that is forbidden from being deleted (a pair's target)");
 						GAIA_LOG_E(
 								"Trying to delete an entity [%u.%u] %s that is forbidden from being deleted (a pair's target)",

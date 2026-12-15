@@ -795,6 +795,100 @@ TEST_CASE("Del - cleanup rules") {
 		CHECK_FALSE(wld.has(child));
 		CHECK_FALSE(wld.has(parent));
 	}
+	SUBCASE("detaching one ChildOf pair preserves cascade delete for remaining children") {
+		TestWorld twld;
+		const auto parent = wld.add();
+		const auto child1 = wld.add();
+		const auto child2 = wld.add();
+		const auto child3 = wld.add();
+		wld.add(child1, ecs::Pair(ecs::ChildOf, parent));
+		wld.add(child2, ecs::Pair(ecs::ChildOf, parent));
+		// Put child3 in a different archetype from child1/child2.
+		wld.add<Position>(child3);
+		wld.add(child3, ecs::Pair(ecs::ChildOf, parent));
+
+		// Detach child1 (same archetype as child2) and child2 (now last in its archetype, while child3 survives).
+		wld.del(child1, ecs::Pair(ecs::ChildOf, parent));
+		wld.del(child2, ecs::Pair(ecs::ChildOf, parent));
+
+		wld.del(parent);
+		twld.update();
+
+		CHECK_FALSE(wld.valid(parent));
+		CHECK(wld.valid(child1));
+		CHECK(wld.valid(child2));
+		CHECK_FALSE(wld.valid(child3));
+	}
+	SUBCASE("detaching one of two OnDeleteTarget relations on same entity preserves policy") {
+		TestWorld twld;
+		const auto parent = wld.add();
+		const auto relA = wld.add();
+		const auto relB = wld.add();
+		wld.add(relA, ecs::Pair(ecs::OnDeleteTarget, ecs::Delete));
+		wld.add(relB, ecs::Pair(ecs::OnDeleteTarget, ecs::Delete));
+
+		const auto child = wld.add();
+		wld.add(child, ecs::Pair(relA, parent));
+		wld.add(child, ecs::Pair(relB, parent));
+
+		wld.del(child, ecs::Pair(relA, parent));
+		wld.del(parent);
+		twld.update();
+
+		CHECK_FALSE(wld.valid(parent));
+		CHECK_FALSE(wld.valid(child));
+	}
+	SUBCASE("detaching fragmenting ChildOf preserves cascade delete for non-fragmenting Parent child") {
+		TestWorld twld;
+		const auto parent = wld.add();
+		const auto childFrag = wld.add();
+		const auto childDf = wld.add();
+		wld.add(childFrag, ecs::Pair(ecs::ChildOf, parent));
+		wld.parent(childDf, parent);
+
+		wld.del(childFrag, ecs::Pair(ecs::ChildOf, parent));
+		wld.del(parent);
+		twld.update();
+
+		CHECK_FALSE(wld.valid(parent));
+		CHECK(wld.valid(childFrag));
+		CHECK_FALSE(wld.valid(childDf));
+	}
+#if !GAIA_ASSERT_ENABLED
+	SUBCASE("OnDeleteTarget::Error stays active until last referring pair is removed") {
+		TestWorld twld;
+		const auto rel = wld.add();
+		wld.add(rel, ecs::Pair(ecs::OnDeleteTarget, ecs::Error));
+		const auto parent = wld.add();
+		const auto child1 = wld.add();
+		const auto child2 = wld.add();
+		wld.add(child1, ecs::Pair(rel, parent));
+		wld.add(child2, ecs::Pair(rel, parent));
+
+		// Removing one child's pair must not disable OnDeleteTarget::Error while child2 still references parent.
+		wld.del(child1, ecs::Pair(rel, parent));
+		wld.del(parent);
+		twld.update();
+		CHECK(wld.valid(parent));
+		CHECK(wld.valid(child2));
+
+		// Removing the last reference lifts the restriction.
+		wld.del(child2, ecs::Pair(rel, parent));
+		wld.del(parent);
+		twld.update();
+		CHECK_FALSE(wld.valid(parent));
+
+		// Deleting the sole referencing entity directly also lifts the restriction on the target.
+		const auto parent2 = wld.add();
+		const auto child3 = wld.add();
+		wld.add(child3, ecs::Pair(rel, parent2));
+		wld.del(child3);
+		twld.update();
+		wld.del(parent2);
+		twld.update();
+		CHECK_FALSE(wld.valid(parent2));
+	}
+#endif
 }
 
 TEST_CASE("Entity name - entity only") {
