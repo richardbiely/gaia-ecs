@@ -1131,6 +1131,26 @@ namespace gaia {
 				return m_plan.ctx.data.sortByFunc != nullptr;
 			}
 
+			//! Returns true when this sorted query needs to sort chunks before iteration.
+			//! \return True when sorting is pending or has not run yet.
+			GAIA_NODISCARD bool sort_dirty() const {
+				return (m_plan.ctx.data.flags & QueryCtx::QueryFlags::SortEntities) != 0 ||
+							 m_state.nonTrivial.sortVersion == 0;
+			}
+
+			//! Returns true when at least one archetype in \a archetypes is present in this query's matched set.
+			//! \param archetypes Archetypes to test for overlap.
+			//! \return True when any archetype overlaps this query's matched set.
+			GAIA_NODISCARD bool shares_any_archetype(std::span<const Archetype* const> archetypes) const {
+				if (m_state.archetypeCache.empty() || archetypes.empty())
+					return false;
+				for (const auto* pArchetype: archetypes) {
+					if (m_state.archetypeSet.contains(pArchetype))
+						return true;
+				}
+				return false;
+			}
+
 			//! Returns the result membership revision used by reverse-index cache users.
 			//! \return Revision incremented whenever result archetype membership changes.
 			GAIA_NODISCARD uint32_t result_cache_rev() const {
@@ -1845,6 +1865,11 @@ namespace gaia {
 				// Now that entites are sorted, we can start creating slices
 				calculate_sort_data();
 				m_state.nonTrivial.sortVersion = ::gaia::ecs::world_version(*world());
+				if (!m_state.archetypeCache.empty()) {
+					world_invalidate_conflicting_sorted_queries(
+							*world(), QueryInfo::handle(*this),
+							std::span<const Archetype* const>{m_state.archetypeCache.data(), m_state.archetypeCache.size()});
+				}
 			}
 
 			//! Sorts cached archetypes by group id when grouped iteration requested ordering.

@@ -5076,4 +5076,149 @@ TEST_CASE("Multithreading - WorkerExecCtx::record_version does not coalesce dist
 	CHECK(versions[3] == 22U);
 }
 
+TEST_CASE("Multithreading - Conflicting sort_by parallel systems and ExecGraph preserve each sort order") {
+	TestWorld twld;
+
+	for (const float x: {3.0f, 1.0f, 4.0f, 2.0f}) {
+		const auto e = wld.add();
+		wld.add<Position>(e, {x, 0.0f, 0.0f});
+	}
+
+	const auto sortAsc = []([[maybe_unused]] const ecs::World& world, const void* lhs, const void* rhs) {
+		const auto& a = *static_cast<const Position*>(lhs);
+		const auto& b = *static_cast<const Position*>(rhs);
+		return (a.x < b.x) ? -1 : ((a.x > b.x) ? 1 : 0);
+	};
+	const auto sortDesc = []([[maybe_unused]] const ecs::World& world, const void* lhs, const void* rhs) {
+		const auto& a = *static_cast<const Position*>(lhs);
+		const auto& b = *static_cast<const Position*>(rhs);
+		return (a.x > b.x) ? -1 : ((a.x < b.x) ? 1 : 0);
+	};
+
+	mt::SpinLock lock;
+	cnt::darr<float> ascObserved;
+	cnt::darr<float> descObserved;
+	const auto sysAsc = wld.system()
+													.all<Position>()
+													.mode(ecs::QueryExecType::Parallel)
+													.on_each([&](ecs::Iter& it) {
+														core::lock_scope guard(lock);
+														auto pos = it.view<Position>(0);
+														GAIA_EACH(it) ascObserved.push_back(pos[i].x);
+													})
+													.entity();
+	wld.acc_mut(sysAsc).smut<ecs::System_>().query.sort_by<Position>(sortAsc);
+	const auto sysDesc = wld.system()
+													 .all<Position>()
+													 .mode(ecs::QueryExecType::Parallel)
+													 .on_each([&](ecs::Iter& it) {
+														 core::lock_scope guard(lock);
+														 auto pos = it.view<Position>(0);
+														 GAIA_EACH(it) descObserved.push_back(pos[i].x);
+													 })
+													 .entity();
+	wld.acc_mut(sysDesc).smut<ecs::System_>().query.sort_by<Position>(sortDesc);
+
+	// Run multiple ticks to verify both cold and already-compiled schedule paths.
+	for (uint32_t tick = 0; tick < 3U; ++tick) {
+		ascObserved.clear();
+		descObserved.clear();
+		wld.systems_run();
+
+		CHECK(ascObserved.size() == 4U);
+		if (ascObserved.size() == 4U) {
+			CHECK(ascObserved[0] == doctest::Approx(1.0f));
+			CHECK(ascObserved[1] == doctest::Approx(2.0f));
+			CHECK(ascObserved[2] == doctest::Approx(3.0f));
+			CHECK(ascObserved[3] == doctest::Approx(4.0f));
+		}
+
+		CHECK(descObserved.size() == 4U);
+		if (descObserved.size() == 4U) {
+			CHECK(descObserved[0] == doctest::Approx(4.0f));
+			CHECK(descObserved[1] == doctest::Approx(3.0f));
+			CHECK(descObserved[2] == doctest::Approx(2.0f));
+			CHECK(descObserved[3] == doctest::Approx(1.0f));
+		}
+	}
+
+	// Verify ExecGraph separates conflicting sorted queries across visibility phases.
+	auto qAsc = wld.query().all<Position>().sort_by<Position>(sortAsc);
+	auto qDesc = wld.query().all<Position>().sort_by<Position>(sortDesc);
+	cnt::darr<float> graphAsc;
+	cnt::darr<float> graphDesc;
+
+	ecs::ExecGraph graph(wld);
+	const auto hAsc = graph.add_query(
+			qAsc,
+			[&](ecs::Iter& it) {
+				core::lock_scope guard(lock);
+				auto pos = it.view<Position>(0);
+				GAIA_EACH(it) graphAsc.push_back(pos[i].x);
+			},
+			ecs::QueryExecType::Parallel);
+	const auto hDesc = graph.add_query(
+			qDesc,
+			[&](ecs::Iter& it) {
+				core::lock_scope guard(lock);
+				auto pos = it.view<Position>(0);
+				GAIA_EACH(it) graphDesc.push_back(pos[i].x);
+			},
+			ecs::QueryExecType::Parallel);
+	CHECK(hAsc.valid());
+	CHECK(hDesc.valid());
+	CHECK(graph.compile() == ecs::ExecGraph::Result::Completed);
+	CHECK(graph.phase_cnt() >= 2U);
+
+	for (uint32_t tick = 0; tick < 2U; ++tick) {
+		graphAsc.clear();
+		graphDesc.clear();
+		CHECK(graph.run() == ecs::ExecGraph::Result::Completed);
+		CHECK(graphAsc.size() == 4U);
+		CHECK(graphDesc.size() == 4U);
+		if (graphAsc.size() == 4U) {
+			CHECK(graphAsc[0] == doctest::Approx(1.0f));
+			CHECK(graphAsc[1] == doctest::Approx(2.0f));
+			CHECK(graphAsc[2] == doctest::Approx(3.0f));
+			CHECK(graphAsc[3] == doctest::Approx(4.0f));
+		}
+		if (graphDesc.size() == 4U) {
+			CHECK(graphDesc[0] == doctest::Approx(4.0f));
+			CHECK(graphDesc[1] == doctest::Approx(3.0f));
+			CHECK(graphDesc[2] == doctest::Approx(2.0f));
+			CHECK(graphDesc[3] == doctest::Approx(1.0f));
+		}
+	}
+
+	// Verify QueryJobBatch inserts a visibility completion boundary between conflicting sorted queries.
+	cnt::darr<float> batchAsc;
+	cnt::darr<float> batchDesc;
+	ecs::QueryJobBatch batch(wld);
+	batch.add(qAsc, [&](ecs::Iter& it) {
+		core::lock_scope guard(lock);
+		auto pos = it.view<Position>(0);
+		GAIA_EACH(it) batchAsc.push_back(pos[i].x);
+	});
+	batch.add(qDesc, [&](ecs::Iter& it) {
+		core::lock_scope guard(lock);
+		auto pos = it.view<Position>(0);
+		GAIA_EACH(it) batchDesc.push_back(pos[i].x);
+	});
+	CHECK(batch.run() == ecs::QueryJobBatch::Result::Completed);
+	CHECK(batchAsc.size() == 4U);
+	CHECK(batchDesc.size() == 4U);
+	if (batchAsc.size() == 4U) {
+		CHECK(batchAsc[0] == doctest::Approx(1.0f));
+		CHECK(batchAsc[1] == doctest::Approx(2.0f));
+		CHECK(batchAsc[2] == doctest::Approx(3.0f));
+		CHECK(batchAsc[3] == doctest::Approx(4.0f));
+	}
+	if (batchDesc.size() == 4U) {
+		CHECK(batchDesc[0] == doctest::Approx(4.0f));
+		CHECK(batchDesc[1] == doctest::Approx(3.0f));
+		CHECK(batchDesc[2] == doctest::Approx(2.0f));
+		CHECK(batchDesc[3] == doctest::Approx(1.0f));
+	}
+}
+
 #endif

@@ -747,6 +747,8 @@ namespace gaia {
 				bool m_mainThread = false;
 				//! True when this query emits structural commands that must commit before conflicting successors prepare.
 				bool m_structural = false;
+				//! True when this query configures an entity sort comparator.
+				bool m_hasSortBy = false;
 				//! User-declared accesses that are not part of the query term shape.
 				QueryAccessSet m_access;
 
@@ -1436,6 +1438,12 @@ namespace gaia {
 					return m_structural;
 				}
 
+				//! Returns whether this query configures an entity sort comparator.
+				//! \return True when sort_by() is active on this query.
+				GAIA_NODISCARD bool has_sort_by() const {
+					return m_hasSortBy;
+				}
+
 				//! Returns whether this query has any changed() filters configured.
 				//! \return True when at least one changed() filter is present.
 				GAIA_NODISCARD bool has_changed_filters() {
@@ -1541,9 +1549,16 @@ namespace gaia {
 					const bool matchPairs = ((leftData.deps.flags | rightData.deps.flags) & patternFlags) != 0 ||
 																	m_access.hasPairPatterns || other.m_access.hasPairPatterns;
 					const bool matchBases = world_has_component_bases(*pWorld);
-					if GAIA_UNLIKELY (matchBases)
-						return matchPairs ? conflicts_one_way<true, true>(ctx) : conflicts_one_way<false, true>(ctx);
-					return matchPairs ? conflicts_one_way<true, false>(ctx) : conflicts_one_way<false, false>(ctx);
+					const bool conflicts = [&]() {
+						if GAIA_UNLIKELY (matchBases)
+							return matchPairs ? conflicts_one_way<true, true>(ctx) : conflicts_one_way<false, true>(ctx);
+						return matchPairs ? conflicts_one_way<true, false>(ctx) : conflicts_one_way<false, false>(ctx);
+					}();
+					if (conflicts)
+						return true;
+					if GAIA_UNLIKELY (m_hasSortBy || other.m_hasSortBy)
+						return sort_by_conflicts(ctx);
+					return false;
 				}
 
 				//! Returns whether any write declared by this query overlaps any changed() filter on \a other.
@@ -1646,6 +1661,80 @@ namespace gaia {
 					return false;
 				}
 
+				//! Returns whether \a data requires a self-source instance of \a targetId.
+				//! \param data Compiled query data.
+				//! \param targetId Term identifier to search for.
+				//! \return True when a direct `All` term matches \a targetId.
+				GAIA_NODISCARD static bool has_self_all_term(const QueryCtx::Data& data, Entity targetId) {
+					const auto terms = data.terms_view();
+					GAIA_FOR((uint32_t)terms.size()) {
+						const auto& term = terms[i];
+						if (term.op == QueryOpKind::All && term.src == EntityBad && term.entTrav == EntityBad &&
+								term.id == targetId)
+							return true;
+					}
+					return false;
+				}
+
+				//! Returns whether a fragmenting `All` term in \a reqSide is categorically excluded by a semantic `Not` term in
+				//! \a forbidSide.
+				//! \param world World owning storage metadata.
+				//! \param reqSide Query carrying positive fragmenting requirements.
+				//! \param forbidSide Query carrying exclusions.
+				//! \return True when no archetype can satisfy both term sets simultaneously.
+				GAIA_NODISCARD static bool has_disjoint_all_not_pair(
+						const World& world, const QueryCtx::Data& reqSide, const QueryCtx::Data& forbidSide) {
+					const auto reqTerms = reqSide.terms_view();
+					const auto forbidTerms = forbidSide.terms_view();
+					for (const auto& req: reqTerms) {
+						if (req.op != QueryOpKind::All || req.src != EntityBad || req.entTrav != EntityBad ||
+								req.id == EntityBad || req.id == All || is_wildcard(req.id) || is_variable(req.id) ||
+								term_has_variables(req) || is_non_fragmenting_direct_term(world, req))
+							continue;
+
+						for (const auto& forbid: forbidTerms) {
+							if (forbid.op != QueryOpKind::Not || forbid.src != EntityBad || forbid.entTrav != EntityBad ||
+									forbid.id == EntityBad || forbid.matchKind != QueryMatchKind::Semantic ||
+									term_has_variables(forbid))
+								continue;
+
+							if (forbid.id == req.id)
+								return true;
+							if (req.id.pair() && forbid.id.pair() &&
+									(forbid.id.id() == All.id() || forbid.id.id() == req.id.id()) &&
+									(forbid.id.gen() == All.id() || forbid.id.gen() == req.id.gen()))
+								return true;
+						}
+					}
+					return false;
+				}
+
+				//! Returns whether \a left and \a right are provably incapable of matching any common archetype.
+				//! \param world World owning storage metadata.
+				//! \param left First compiled query.
+				//! \param right Second compiled query.
+				//! \return True when no archetype can match both queries.
+				GAIA_NODISCARD static bool
+				queries_archetype_disjoint(const World& world, const QueryCtx::Data& left, const QueryCtx::Data& right) {
+					if (((right.flags & QueryCtx::QueryFlags::MatchPrefab) == 0 && has_self_all_term(left, Prefab)) ||
+							((left.flags & QueryCtx::QueryFlags::MatchPrefab) == 0 && has_self_all_term(right, Prefab)))
+						return true;
+
+					return has_disjoint_all_not_pair(world, left, right) ||
+								 has_disjoint_all_not_pair(world, right, left);
+				}
+
+				//! Returns whether either query's in-place chunk sorting conflicts with the other on possibly shared archetypes.
+				//! \param ctx Conflict check context.
+				//! \return True when sorting mutates chunk row order on potentially shared archetypes.
+				GAIA_NODISCARD static bool sort_by_conflicts(const QueryConflictCtx& ctx) {
+					const auto& leftData = *ctx.pLeftData;
+					const auto& rightData = *ctx.pRightData;
+					if (leftData.sortByFunc == nullptr && rightData.sortByFunc == nullptr)
+						return false;
+					return !queries_archetype_disjoint(*ctx.pWorld, leftData, rightData);
+				}
+
 				//! Returns whether this query's deferred effects must be committed before \a other prepares.
 				//! \param other Later query in execution order.
 				//! \return True when \a other requires a visibility boundary after this query completes.
@@ -1656,6 +1745,12 @@ namespace gaia {
 						return true;
 					if (m_structural && conflicts_with(other))
 						return true;
+					if GAIA_UNLIKELY (m_hasSortBy || other.m_hasSortBy) {
+						const auto& leftData = fetch().ctx().data;
+						const auto& rightData = other.fetch().ctx().data;
+						const QueryConflictCtx ctx{m_storage.world(), &leftData, &m_access, &rightData, &other.m_access};
+						return sort_by_conflicts(ctx);
+					}
 					return false;
 				}
 
@@ -2112,6 +2207,7 @@ namespace gaia {
 				void sort_by_inter(Entity entity, TSortByFunc func) {
 					QueryCmd_SortBy cmd{entity, func};
 					add_cmd(cmd);
+					m_hasSortBy = func != nullptr;
 				}
 
 				template <typename T>

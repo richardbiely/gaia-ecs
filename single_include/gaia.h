@@ -43766,6 +43766,13 @@ namespace gaia {
 		//! Invalid query-handle lookup-key sentinel.
 		inline static const QueryHandleLookupKey QueryHandleBadLookupKey = QueryHandleLookupKey(QueryHandleBad);
 
+		//! Invalidates cached sorted queries other than \a skipHandle whose matched archetypes intersect \a archetypes.
+		//! \param world World owning the query cache.
+		//! \param skipHandle Handle of the sorted query that updated chunk row order, or invalid for uncached callers.
+		//! \param archetypes Sorted archetypes whose chunk row order changed.
+		void world_invalidate_conflicting_sorted_queries(
+				World& world, QueryHandle skipHandle, std::span<const Archetype* const> archetypes);
+
 		//! User-provided query input
 		struct QueryInput {
 			//! Traversal-depth value selecting the internally bounded unlimited mode.
@@ -54137,6 +54144,25 @@ namespace gaia {
 				return m_plan.ctx.data.sortByFunc != nullptr;
 			}
 
+			//! Returns true when this sorted query needs to sort chunks before iteration.
+			//! \return True when sorting is pending or has not run yet.
+			GAIA_NODISCARD bool sort_dirty() const {
+				return (m_plan.ctx.data.flags & QueryCtx::QueryFlags::SortEntities) != 0 || m_state.nonTrivial.sortVersion == 0;
+			}
+
+			//! Returns true when at least one archetype in \a archetypes is present in this query's matched set.
+			//! \param archetypes Archetypes to test for overlap.
+			//! \return True when any archetype overlaps this query's matched set.
+			GAIA_NODISCARD bool shares_any_archetype(std::span<const Archetype* const> archetypes) const {
+				if (m_state.archetypeCache.empty() || archetypes.empty())
+					return false;
+				for (const auto* pArchetype: archetypes) {
+					if (m_state.archetypeSet.contains(pArchetype))
+						return true;
+				}
+				return false;
+			}
+
 			//! Returns the result membership revision used by reverse-index cache users.
 			//! \return Revision incremented whenever result archetype membership changes.
 			GAIA_NODISCARD uint32_t result_cache_rev() const {
@@ -54851,6 +54877,11 @@ namespace gaia {
 				// Now that entites are sorted, we can start creating slices
 				calculate_sort_data();
 				m_state.nonTrivial.sortVersion = ::gaia::ecs::world_version(*world());
+				if (!m_state.archetypeCache.empty()) {
+					world_invalidate_conflicting_sorted_queries(
+							*world(), QueryInfo::handle(*this),
+							std::span<const Archetype* const>{m_state.archetypeCache.data(), m_state.archetypeCache.size()});
+				}
 			}
 
 			//! Sorts cached archetypes by group id when grouped iteration requested ordering.
@@ -56388,6 +56419,29 @@ namespace gaia {
 						continue;
 
 					pInfo->invalidate_sort();
+				}
+			}
+
+			//! Invalidates cached sorted queries other than \a skipHandle whose matched archetypes intersect \a archetypes.
+			//! \param skipHandle Handle of the sorted query that updated chunk row order, or invalid for uncached callers.
+			//! \param archetypes Sorted archetypes whose chunk row order changed.
+			void invalidate_conflicting_sorted_queries(QueryHandle skipHandle, std::span<const Archetype* const> archetypes) {
+				if (archetypes.empty() || m_sortedQueries.empty())
+					return;
+				if (m_sortedQueries.size() == 1 && m_sortedQueries[0] == skipHandle)
+					return;
+
+				for (const auto handle: m_sortedQueries) {
+					if (handle == skipHandle)
+						continue;
+					auto* pInfo = try_get(handle);
+					if (pInfo == nullptr || pInfo->refs() == 0 || pInfo->sort_dirty())
+						continue;
+					if (!pInfo->shares_any_archetype(archetypes))
+						continue;
+
+					pInfo->invalidate_sort();
+					m_syncDirty = true;
 				}
 			}
 
@@ -58450,6 +58504,8 @@ namespace gaia {
 				bool m_mainThread = false;
 				//! True when this query emits structural commands that must commit before conflicting successors prepare.
 				bool m_structural = false;
+				//! True when this query configures an entity sort comparator.
+				bool m_hasSortBy = false;
 				//! User-declared accesses that are not part of the query term shape.
 				QueryAccessSet m_access;
 
@@ -59137,6 +59193,12 @@ namespace gaia {
 					return m_structural;
 				}
 
+				//! Returns whether this query configures an entity sort comparator.
+				//! \return True when sort_by() is active on this query.
+				GAIA_NODISCARD bool has_sort_by() const {
+					return m_hasSortBy;
+				}
+
 				//! Returns whether this query has any changed() filters configured.
 				//! \return True when at least one changed() filter is present.
 				GAIA_NODISCARD bool has_changed_filters() {
@@ -59242,9 +59304,16 @@ namespace gaia {
 					const bool matchPairs = ((leftData.deps.flags | rightData.deps.flags) & patternFlags) != 0 ||
 																	m_access.hasPairPatterns || other.m_access.hasPairPatterns;
 					const bool matchBases = world_has_component_bases(*pWorld);
-					if GAIA_UNLIKELY (matchBases)
-						return matchPairs ? conflicts_one_way<true, true>(ctx) : conflicts_one_way<false, true>(ctx);
-					return matchPairs ? conflicts_one_way<true, false>(ctx) : conflicts_one_way<false, false>(ctx);
+					const bool conflicts = [&]() {
+						if GAIA_UNLIKELY (matchBases)
+							return matchPairs ? conflicts_one_way<true, true>(ctx) : conflicts_one_way<false, true>(ctx);
+						return matchPairs ? conflicts_one_way<true, false>(ctx) : conflicts_one_way<false, false>(ctx);
+					}();
+					if (conflicts)
+						return true;
+					if GAIA_UNLIKELY (m_hasSortBy || other.m_hasSortBy)
+						return sort_by_conflicts(ctx);
+					return false;
 				}
 
 				//! Returns whether any write declared by this query overlaps any changed() filter on \a other.
@@ -59347,6 +59416,78 @@ namespace gaia {
 					return false;
 				}
 
+				//! Returns whether \a data requires a self-source instance of \a targetId.
+				//! \param data Compiled query data.
+				//! \param targetId Term identifier to search for.
+				//! \return True when a direct `All` term matches \a targetId.
+				GAIA_NODISCARD static bool has_self_all_term(const QueryCtx::Data& data, Entity targetId) {
+					const auto terms = data.terms_view();
+					GAIA_FOR((uint32_t)terms.size()) {
+						const auto& term = terms[i];
+						if (term.op == QueryOpKind::All && term.src == EntityBad && term.entTrav == EntityBad &&
+								term.id == targetId)
+							return true;
+					}
+					return false;
+				}
+
+				//! Returns whether a fragmenting `All` term in \a reqSide is categorically excluded by a semantic `Not` term in
+				//! \a forbidSide.
+				//! \param world World owning storage metadata.
+				//! \param reqSide Query carrying positive fragmenting requirements.
+				//! \param forbidSide Query carrying exclusions.
+				//! \return True when no archetype can satisfy both term sets simultaneously.
+				GAIA_NODISCARD static bool
+				has_disjoint_all_not_pair(const World& world, const QueryCtx::Data& reqSide, const QueryCtx::Data& forbidSide) {
+					const auto reqTerms = reqSide.terms_view();
+					const auto forbidTerms = forbidSide.terms_view();
+					for (const auto& req: reqTerms) {
+						if (req.op != QueryOpKind::All || req.src != EntityBad || req.entTrav != EntityBad || req.id == EntityBad ||
+								req.id == All || is_wildcard(req.id) || is_variable(req.id) || term_has_variables(req) ||
+								is_non_fragmenting_direct_term(world, req))
+							continue;
+
+						for (const auto& forbid: forbidTerms) {
+							if (forbid.op != QueryOpKind::Not || forbid.src != EntityBad || forbid.entTrav != EntityBad ||
+									forbid.id == EntityBad || forbid.matchKind != QueryMatchKind::Semantic || term_has_variables(forbid))
+								continue;
+
+							if (forbid.id == req.id)
+								return true;
+							if (req.id.pair() && forbid.id.pair() && (forbid.id.id() == All.id() || forbid.id.id() == req.id.id()) &&
+									(forbid.id.gen() == All.id() || forbid.id.gen() == req.id.gen()))
+								return true;
+						}
+					}
+					return false;
+				}
+
+				//! Returns whether \a left and \a right are provably incapable of matching any common archetype.
+				//! \param world World owning storage metadata.
+				//! \param left First compiled query.
+				//! \param right Second compiled query.
+				//! \return True when no archetype can match both queries.
+				GAIA_NODISCARD static bool
+				queries_archetype_disjoint(const World& world, const QueryCtx::Data& left, const QueryCtx::Data& right) {
+					if (((right.flags & QueryCtx::QueryFlags::MatchPrefab) == 0 && has_self_all_term(left, Prefab)) ||
+							((left.flags & QueryCtx::QueryFlags::MatchPrefab) == 0 && has_self_all_term(right, Prefab)))
+						return true;
+
+					return has_disjoint_all_not_pair(world, left, right) || has_disjoint_all_not_pair(world, right, left);
+				}
+
+				//! Returns whether either query's in-place chunk sorting conflicts with the other on possibly shared
+				//! archetypes.
+				//! \param ctx Conflict check context.
+				//! \return True when sorting mutates chunk row order on potentially shared archetypes.
+				GAIA_NODISCARD static bool sort_by_conflicts(const QueryConflictCtx& ctx) {
+					const auto& leftData = *ctx.pLeftData;
+					const auto& rightData = *ctx.pRightData;
+					if (leftData.sortByFunc == nullptr && rightData.sortByFunc == nullptr)
+						return false;
+					return !queries_archetype_disjoint(*ctx.pWorld, leftData, rightData);
+				}
+
 				//! Returns whether this query's deferred effects must be committed before \a other prepares.
 				//! \param other Later query in execution order.
 				//! \return True when \a other requires a visibility boundary after this query completes.
@@ -59357,6 +59498,12 @@ namespace gaia {
 						return true;
 					if (m_structural && conflicts_with(other))
 						return true;
+					if GAIA_UNLIKELY (m_hasSortBy || other.m_hasSortBy) {
+						const auto& leftData = fetch().ctx().data;
+						const auto& rightData = other.fetch().ctx().data;
+						const QueryConflictCtx ctx{m_storage.world(), &leftData, &m_access, &rightData, &other.m_access};
+						return sort_by_conflicts(ctx);
+					}
 					return false;
 				}
 
@@ -59813,6 +59960,7 @@ namespace gaia {
 				void sort_by_inter(Entity entity, TSortByFunc func) {
 					QueryCmd_SortBy cmd{entity, func};
 					add_cmd(cmd);
+					m_hasSortBy = func != nullptr;
 				}
 
 				template <typename T>
@@ -87648,6 +87796,13 @@ namespace gaia {
 				m_queryCache.invalidate_sorted_queries();
 			}
 
+			//! Invalidates cached sorted queries other than \a skipHandle whose matched archetypes intersect \a archetypes.
+			//! \param skipHandle Handle of the sorted query that updated chunk row order, or invalid for uncached callers.
+			//! \param archetypes Sorted archetypes whose chunk row order changed.
+			void invalidate_conflicting_sorted_queries(QueryHandle skipHandle, std::span<const Archetype* const> archetypes) {
+				m_queryCache.invalidate_conflicting_sorted_queries(skipHandle, archetypes);
+			}
+
 			//! Invalidates semantic `Is` queries affected by removing or changing \a is_pair.
 			//! \param is_pair `Is` pair
 			void invalidate_queries_for_entity(Pair is_pair) {
@@ -95696,6 +95851,8 @@ namespace gaia {
 					// Compile uncompiled parallel batch queries before sync_queries() so cached callbacks
 					// (including Iter& systems that defer fetch()) are registered before freezing.
 					const auto& batchHead = items[next];
+					bool batchHasSortBy = false;
+					uint32_t probeEnd = next;
 					for (uint32_t probe = next; probe < items.size(); ++probe) {
 						const auto probeEntity = items[probe].entity;
 						if (!world.valid(probeEntity) || !world.has(probeEntity, System) ||
@@ -95708,13 +95865,47 @@ namespace gaia {
 						auto& probeSys = probeSs.smut<ecs::System_>();
 						if (!system_exec_uses_scheduler(probeSys.execType) || probeSys.query.main_thread_required())
 							break;
+
+						const bool probeHasSortBy = probeSys.query.has_sort_by();
+						if (batchHasSortBy || probeHasSortBy) {
+							bool conflicts = false;
+							for (uint32_t prev = next; prev < probe; ++prev) {
+								const auto prevEntity = items[prev].entity;
+								if (!world.valid(prevEntity) || !world.has(prevEntity, System) ||
+										!world.enabled_hierarchy(prevEntity, ChildOf))
+									continue;
+								auto prevSs = world.acc_mut(prevEntity);
+								auto& prevSys = prevSs.smut<ecs::System_>();
+								if (prevSys.query.conflicts_for_visibility(probeSys.query)) {
+									conflicts = true;
+									break;
+								}
+							}
+							if (conflicts)
+								break;
+							batchHasSortBy |= probeHasSortBy;
+						}
+
 						(void)probeSys.query.compile();
+						probeEnd = probe + 1;
 					}
 
 					// Prepare only independent jobs together. No worker runs while another query is being prepared.
 					// Refresh dirty cached queries on the coordinator before freezing so parallel system callbacks
 					// that iterate compiled retained queries stay read-only across workers.
 					world.sync_queries();
+					if GAIA_UNLIKELY (batchHasSortBy) {
+						for (uint32_t probe = next; probe < probeEnd; ++probe) {
+							const auto probeEntity = items[probe].entity;
+							if (!world.valid(probeEntity) || !world.has(probeEntity, System) ||
+									!world.enabled_hierarchy(probeEntity, ChildOf))
+								continue;
+							auto probeSs = world.acc_mut(probeEntity);
+							auto& probeSys = probeSs.smut<ecs::System_>();
+							if (probeSys.query.has_sort_by())
+								probeSys.query.match_all(probeSys.query.fetch());
+						}
+					}
 					QueryJobScope batch(world);
 					ctx.hasCurrent = false;
 					while (next < items.size() && prepare_system_entity(ctx, items[next]))
@@ -96025,6 +96216,15 @@ namespace gaia {
 		//! \param world World owning the queries.
 		inline void world_invalidate_sorted_queries(World& world) {
 			world.invalidate_sorted_queries();
+		}
+
+		//! Invalidates cached sorted queries other than \a skipHandle whose matched archetypes intersect \a archetypes.
+		//! \param world World owning the query cache.
+		//! \param skipHandle Handle of the sorted query that updated chunk row order, or invalid for uncached callers.
+		//! \param archetypes Sorted archetypes whose chunk row order changed.
+		inline void world_invalidate_conflicting_sorted_queries(
+				World& world, QueryHandle skipHandle, std::span<const Archetype* const> archetypes) {
+			world.invalidate_conflicting_sorted_queries(skipHandle, archetypes);
 		}
 
 		//! Checks whether \a entity satisfies \a term using normal semantic matching.
@@ -98451,7 +98651,9 @@ namespace gaia {
 						auto a = m_order[i], b = m_order[j];
 						if (m_nodes[a].group != m_nodes[b].group)
 							break;
-						if (m_nodes[a].query->conflicts_with(*m_nodes[b].query))
+						if (m_nodes[a].query->conflicts_for_visibility(*m_nodes[b].query))
+							m_runEdges.push_back({a, b, true});
+						else if (m_nodes[a].query->conflicts_with(*m_nodes[b].query))
 							m_runEdges.push_back({a, b, false});
 					}
 				}

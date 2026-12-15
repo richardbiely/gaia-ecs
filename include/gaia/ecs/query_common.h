@@ -474,6 +474,13 @@ namespace gaia {
 		//! Invalid query-handle lookup-key sentinel.
 		inline static const QueryHandleLookupKey QueryHandleBadLookupKey = QueryHandleLookupKey(QueryHandleBad);
 
+		//! Invalidates cached sorted queries other than \a skipHandle whose matched archetypes intersect \a archetypes.
+		//! \param world World owning the query cache.
+		//! \param skipHandle Handle of the sorted query that updated chunk row order, or invalid for uncached callers.
+		//! \param archetypes Sorted archetypes whose chunk row order changed.
+		void world_invalidate_conflicting_sorted_queries(
+				World& world, QueryHandle skipHandle, std::span<const Archetype* const> archetypes);
+
 		//! User-provided query input
 		struct QueryInput {
 			//! Traversal-depth value selecting the internally bounded unlimited mode.

@@ -17520,6 +17520,14 @@ namespace gaia {
 				m_queryCache.invalidate_sorted_queries();
 			}
 
+			//! Invalidates cached sorted queries other than \a skipHandle whose matched archetypes intersect \a archetypes.
+			//! \param skipHandle Handle of the sorted query that updated chunk row order, or invalid for uncached callers.
+			//! \param archetypes Sorted archetypes whose chunk row order changed.
+			void invalidate_conflicting_sorted_queries(
+					QueryHandle skipHandle, std::span<const Archetype* const> archetypes) {
+				m_queryCache.invalidate_conflicting_sorted_queries(skipHandle, archetypes);
+			}
+
 			//! Invalidates semantic `Is` queries affected by removing or changing \a is_pair.
 			//! \param is_pair `Is` pair
 			void invalidate_queries_for_entity(Pair is_pair) {
@@ -19061,6 +19069,8 @@ namespace gaia {
 					// Compile uncompiled parallel batch queries before sync_queries() so cached callbacks
 					// (including Iter& systems that defer fetch()) are registered before freezing.
 					const auto& batchHead = items[next];
+					bool batchHasSortBy = false;
+					uint32_t probeEnd = next;
 					for (uint32_t probe = next; probe < items.size(); ++probe) {
 						const auto probeEntity = items[probe].entity;
 						if (!world.valid(probeEntity) || !world.has(probeEntity, System) ||
@@ -19073,13 +19083,47 @@ namespace gaia {
 						auto& probeSys = probeSs.smut<ecs::System_>();
 						if (!system_exec_uses_scheduler(probeSys.execType) || probeSys.query.main_thread_required())
 							break;
+
+						const bool probeHasSortBy = probeSys.query.has_sort_by();
+						if (batchHasSortBy || probeHasSortBy) {
+							bool conflicts = false;
+							for (uint32_t prev = next; prev < probe; ++prev) {
+								const auto prevEntity = items[prev].entity;
+								if (!world.valid(prevEntity) || !world.has(prevEntity, System) ||
+										!world.enabled_hierarchy(prevEntity, ChildOf))
+									continue;
+								auto prevSs = world.acc_mut(prevEntity);
+								auto& prevSys = prevSs.smut<ecs::System_>();
+								if (prevSys.query.conflicts_for_visibility(probeSys.query)) {
+									conflicts = true;
+									break;
+								}
+							}
+							if (conflicts)
+								break;
+							batchHasSortBy |= probeHasSortBy;
+						}
+
 						(void)probeSys.query.compile();
+						probeEnd = probe + 1;
 					}
 
 					// Prepare only independent jobs together. No worker runs while another query is being prepared.
 					// Refresh dirty cached queries on the coordinator before freezing so parallel system callbacks
 					// that iterate compiled retained queries stay read-only across workers.
 					world.sync_queries();
+					if GAIA_UNLIKELY (batchHasSortBy) {
+						for (uint32_t probe = next; probe < probeEnd; ++probe) {
+							const auto probeEntity = items[probe].entity;
+							if (!world.valid(probeEntity) || !world.has(probeEntity, System) ||
+									!world.enabled_hierarchy(probeEntity, ChildOf))
+								continue;
+							auto probeSs = world.acc_mut(probeEntity);
+							auto& probeSys = probeSs.smut<ecs::System_>();
+							if (probeSys.query.has_sort_by())
+								probeSys.query.match_all(probeSys.query.fetch());
+						}
+					}
 					QueryJobScope batch(world);
 					ctx.hasCurrent = false;
 					while (next < items.size() && prepare_system_entity(ctx, items[next]))
@@ -19390,6 +19434,15 @@ namespace gaia {
 		//! \param world World owning the queries.
 		inline void world_invalidate_sorted_queries(World& world) {
 			world.invalidate_sorted_queries();
+		}
+
+		//! Invalidates cached sorted queries other than \a skipHandle whose matched archetypes intersect \a archetypes.
+		//! \param world World owning the query cache.
+		//! \param skipHandle Handle of the sorted query that updated chunk row order, or invalid for uncached callers.
+		//! \param archetypes Sorted archetypes whose chunk row order changed.
+		inline void world_invalidate_conflicting_sorted_queries(
+				World& world, QueryHandle skipHandle, std::span<const Archetype* const> archetypes) {
+			world.invalidate_conflicting_sorted_queries(skipHandle, archetypes);
 		}
 
 		//! Checks whether \a entity satisfies \a term using normal semantic matching.

@@ -3227,3 +3227,107 @@ TEST_CASE("Query - each_entity respects row constraints") {
 		CHECK(core::has(visited, eDisabled));
 	}
 }
+
+TEST_CASE("Query - conflicts_with accounts for sort_by chunk mutations and exclusions") {
+	struct TagA {};
+	struct TagB {};
+	struct DfTagA {};
+	struct DfTagB {};
+
+	TestWorld twld;
+	(void)wld.add<TagA>();
+	(void)wld.add<TagB>();
+	const auto dfTagA = wld.add<DfTagA>().entity;
+	const auto dfTagB = wld.add<DfTagB>().entity;
+	wld.add(dfTagA, ecs::DontFragment);
+	wld.add(dfTagB, ecs::DontFragment);
+
+	const auto sortAsc = []([[maybe_unused]] const ecs::World& world, const void* lhs, const void* rhs) {
+		const auto& a = *static_cast<const Position*>(lhs);
+		const auto& b = *static_cast<const Position*>(rhs);
+		return (a.x < b.x) ? -1 : ((a.x > b.x) ? 1 : 0);
+	};
+	const auto sortDesc = []([[maybe_unused]] const ecs::World& world, const void* lhs, const void* rhs) {
+		const auto& a = *static_cast<const Position*>(lhs);
+		const auto& b = *static_cast<const Position*>(rhs);
+		return (a.x > b.x) ? -1 : ((a.x < b.x) ? 1 : 0);
+	};
+
+	auto qSortAsc = wld.query().all<Position>().sort_by<Position>(sortAsc);
+	auto qSortDesc = wld.query().all<Position>().sort_by<Position>(sortDesc);
+	auto qReadVel = wld.query().all<const Acceleration>();
+
+	CHECK(qSortAsc.conflicts_with(qSortDesc));
+	CHECK(qSortDesc.conflicts_with(qSortAsc));
+	CHECK(qSortAsc.conflicts_for_visibility(qSortDesc));
+	CHECK(qSortDesc.conflicts_for_visibility(qSortAsc));
+	CHECK_FALSE(qSortAsc.can_run_parallel(qSortDesc));
+
+	CHECK(qSortAsc.conflicts_with(qReadVel));
+	CHECK(qReadVel.conflicts_with(qSortAsc));
+	CHECK(qSortAsc.conflicts_for_visibility(qReadVel));
+	CHECK(qReadVel.conflicts_for_visibility(qSortAsc));
+
+	// Provably archetype-disjoint queries (fragmenting All vs semantic Not) do not conflict.
+	auto qSortTagA = wld.query().all<Position>().all<TagA>().no<TagB>().sort_by<Position>(sortAsc);
+	auto qSortTagB = wld.query().all<Position>().all<TagB>().sort_by<Position>(sortDesc);
+	CHECK_FALSE(qSortTagA.conflicts_with(qSortTagB));
+	CHECK_FALSE(qSortTagB.conflicts_with(qSortTagA));
+	CHECK_FALSE(qSortTagA.conflicts_for_visibility(qSortTagB));
+	CHECK_FALSE(qSortTagB.conflicts_for_visibility(qSortTagA));
+	CHECK(qSortTagA.can_run_parallel(qSortTagB));
+
+	// Prefab vs non-MatchPrefab queries are archetype-disjoint.
+	auto qSortPrefab = wld.query().all<Position>().all(ecs::Prefab).match_prefab().sort_by<Position>(sortAsc);
+	CHECK_FALSE(qSortPrefab.conflicts_with(qSortDesc));
+	CHECK_FALSE(qSortDesc.conflicts_with(qSortPrefab));
+	CHECK_FALSE(qSortPrefab.conflicts_for_visibility(qSortDesc));
+
+	// DontFragment exclusions do not isolate archetypes: both share {Position} chunks.
+	auto qSortDfA = wld.query().all<Position>().all(dfTagA).no(dfTagB).sort_by<Position>(sortAsc);
+	auto qSortDfB = wld.query().all<Position>().all(dfTagB).sort_by<Position>(sortDesc);
+	CHECK(qSortDfA.conflicts_with(qSortDfB));
+	CHECK(qSortDfB.conflicts_with(qSortDfA));
+	CHECK(qSortDfA.conflicts_for_visibility(qSortDfB));
+
+	// Alternating execution of conflicting sorted queries invalidates stale sort state on shared archetypes.
+	for (const float x: {3.0f, 1.0f, 4.0f, 2.0f}) {
+		const auto e = wld.add();
+		wld.add<Position>(e, {x, 0.0f, 0.0f});
+	}
+
+	auto collectXs = [](ecs::Query& q, cnt::darr<float>& out) {
+		out.clear();
+		q.each([&](const Position& p) {
+			out.push_back(p.x);
+		});
+	};
+
+	cnt::darr<float> xs;
+	collectXs(qSortAsc, xs);
+	CHECK(xs.size() == 4U);
+	if (xs.size() == 4U) {
+		CHECK(xs[0] == doctest::Approx(1.0f));
+		CHECK(xs[1] == doctest::Approx(2.0f));
+		CHECK(xs[2] == doctest::Approx(3.0f));
+		CHECK(xs[3] == doctest::Approx(4.0f));
+	}
+
+	collectXs(qSortDesc, xs);
+	CHECK(xs.size() == 4U);
+	if (xs.size() == 4U) {
+		CHECK(xs[0] == doctest::Approx(4.0f));
+		CHECK(xs[1] == doctest::Approx(3.0f));
+		CHECK(xs[2] == doctest::Approx(2.0f));
+		CHECK(xs[3] == doctest::Approx(1.0f));
+	}
+
+	collectXs(qSortAsc, xs);
+	CHECK(xs.size() == 4U);
+	if (xs.size() == 4U) {
+		CHECK(xs[0] == doctest::Approx(1.0f));
+		CHECK(xs[1] == doctest::Approx(2.0f));
+		CHECK(xs[2] == doctest::Approx(3.0f));
+		CHECK(xs[3] == doctest::Approx(4.0f));
+	}
+}

@@ -285,7 +285,9 @@ namespace gaia {
 						auto a = m_order[i], b = m_order[j];
 						if (m_nodes[a].group != m_nodes[b].group)
 							break;
-						if (m_nodes[a].query->conflicts_with(*m_nodes[b].query))
+						if (m_nodes[a].query->conflicts_for_visibility(*m_nodes[b].query))
+							m_runEdges.push_back({a, b, true});
+						else if (m_nodes[a].query->conflicts_with(*m_nodes[b].query))
 							m_runEdges.push_back({a, b, false});
 					}
 				}

@@ -511,6 +511,30 @@ namespace gaia {
 				}
 			}
 
+			//! Invalidates cached sorted queries other than \a skipHandle whose matched archetypes intersect \a archetypes.
+			//! \param skipHandle Handle of the sorted query that updated chunk row order, or invalid for uncached callers.
+			//! \param archetypes Sorted archetypes whose chunk row order changed.
+			void invalidate_conflicting_sorted_queries(
+					QueryHandle skipHandle, std::span<const Archetype* const> archetypes) {
+				if (archetypes.empty() || m_sortedQueries.empty())
+					return;
+				if (m_sortedQueries.size() == 1 && m_sortedQueries[0] == skipHandle)
+					return;
+
+				for (const auto handle: m_sortedQueries) {
+					if (handle == skipHandle)
+						continue;
+					auto* pInfo = try_get(handle);
+					if (pInfo == nullptr || pInfo->refs() == 0 || pInfo->sort_dirty())
+						continue;
+					if (!pInfo->shares_any_archetype(archetypes))
+						continue;
+
+					pInfo->invalidate_sort();
+					m_syncDirty = true;
+				}
+			}
+
 			//! Invalidates every live cached query so its matches and sort order rebuild on next use.
 			void invalidate_all() {
 				if (m_queryArr.empty())
