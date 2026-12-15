@@ -5555,7 +5555,12 @@ namespace gaia {
 				GAIA_ASSERT(size > 0);
 				GAIA_ASSERT(alig > 0);
 
-				// Make sure size is a multiple of the alignment
+				//! POSIX allocators require at least pointer alignment. Round using the effective alignment.
+				GAIA_ASSERT((alig & (alig - 1)) == 0);
+				if (alig < sizeof(void*))
+					alig = sizeof(void*);
+				if GAIA_UNLIKELY (size > SIZE_MAX - (alig - 1))
+					return nullptr;
 				size = (size + alig - 1) & ~(alig - 1);
 				void* ptr = GAIA_MEM_ALLC_A(size, alig);
 				GAIA_ASSERT(ptr != nullptr);
@@ -5572,7 +5577,12 @@ namespace gaia {
 				GAIA_ASSERT(size > 0);
 				GAIA_ASSERT(alig > 0);
 
-				// Make sure size is a multiple of the alignment
+				//! POSIX allocators require at least pointer alignment. Round using the effective alignment.
+				GAIA_ASSERT((alig & (alig - 1)) == 0);
+				if (alig < sizeof(void*))
+					alig = sizeof(void*);
+				if GAIA_UNLIKELY (size > SIZE_MAX - (alig - 1))
+					return nullptr;
 				size = (size + alig - 1) & ~(alig - 1);
 				void* ptr = GAIA_MEM_ALLC_A(size, alig);
 				GAIA_ASSERT(ptr != nullptr);

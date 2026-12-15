@@ -5080,3 +5080,16 @@ TEST_CASE("Sinks ignore null functions and moves from the same signal") {
 	CHECK(signal.size() == 1);
 	signal.emit();
 }
+
+TEST_CASE("Small alignment requests work with named and unnamed allocations") {
+	for (size_t alignment = 1; alignment <= 16; alignment *= 2) {
+		auto* p = mem::DefaultAllocator::alloc_alig(17, alignment);
+		CHECK(p != nullptr);
+		CHECK((uintptr_t)p % alignment == 0);
+		mem::DefaultAllocator::free_alig(p);
+		p = mem::DefaultAllocator::alloc_alig("small", 17, alignment);
+		CHECK(p != nullptr);
+		CHECK((uintptr_t)p % alignment == 0);
+		mem::DefaultAllocator::free_alig("small", p);
+	}
+}
