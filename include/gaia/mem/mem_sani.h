@@ -7,13 +7,13 @@
 		#else
 			#define GAIA_HAS_SANI_FEATURE 0
 		#endif
-		#if (GAIA_HAS_SANI_FEATURE && GAIA_USE_SANITIZER) || defined(__SANITIZE_ADDRESS__)
+		#if GAIA_HAS_SANI_FEATURE || defined(__SANITIZE_ADDRESS__)
 			#define GAIA_USE_MEM_SANI 1
 		#else
 			#define GAIA_USE_MEM_SANI 0
 		#endif
 	#else
-		#if GAIA_USE_SANITIZER || defined(__SANITIZE_ADDRESS__)
+		#if defined(__SANITIZE_ADDRESS__)
 			#define GAIA_USE_MEM_SANI 1
 		#else
 			#define GAIA_USE_MEM_SANI 0
