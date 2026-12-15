@@ -101,17 +101,8 @@ namespace gaia {
 				const auto count = (size_type)core::distance(first, last);
 				resize(count);
 
-				if constexpr (std::is_pointer_v<InputIt>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = first[i];
-				} else if constexpr (std::is_same_v<typename InputIt::iterator_category, core::random_access_iterator_tag>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = *(first[i]);
-				} else {
-					size_type i = 0;
-					for (auto it = first; it != last; ++it)
-						operator[](i++) = *it;
-				}
+				for (size_type i = 0; i < count; ++i, ++first)
+					operator[](i) = *first;
 			}
 
 			//! Constructs a container from an initializer list.

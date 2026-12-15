@@ -7899,17 +7899,8 @@ namespace gaia {
 			constexpr sarr(InputIt first, InputIt last) noexcept: sarr() {
 				const auto count = (size_type)core::distance(first, last);
 
-				if constexpr (std::is_pointer_v<InputIt>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = first[i];
-				} else if constexpr (std::is_same_v<typename InputIt::iterator_category, core::random_access_iterator_tag>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = *(first[i]);
-				} else {
-					size_type i = 0;
-					for (auto it = first; it != last; ++it)
-						operator[](i++) = *it;
-				}
+				for (size_type i = 0; i < count; ++i, ++first)
+					operator[](i) = *first;
 			}
 
 			//! Constructs a container from an initializer list.
@@ -8401,17 +8392,8 @@ namespace gaia {
 				const auto count = (size_type)core::distance(first, last);
 				resize(count);
 
-				if constexpr (std::is_pointer_v<InputIt>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = first[i];
-				} else if constexpr (std::is_same_v<typename InputIt::iterator_category, core::random_access_iterator_tag>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = *(first[i]);
-				} else {
-					size_type i = 0;
-					for (auto it = first; it != last; ++it)
-						operator[](i++) = *it;
-				}
+				for (size_type i = 0; i < count; ++i, ++first)
+					operator[](i) = *first;
 			}
 
 			//! Constructs a container from an initializer list.
@@ -10805,17 +10787,8 @@ namespace gaia {
 				const auto count = (size_type)core::distance(first, last);
 				resize(count);
 
-				if constexpr (std::is_pointer_v<InputIt>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = first[i];
-				} else if constexpr (std::is_same_v<typename InputIt::iterator_category, core::random_access_iterator_tag>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = *(first[i]);
-				} else {
-					size_type i = 0;
-					for (auto it = first; it != last; ++it)
-						operator[](i++) = *it;
-				}
+				for (size_type i = 0; i < count; ++i, ++first)
+					operator[](i) = *first;
 			}
 
 			//! Constructs a container from an initializer list.
@@ -11670,17 +11643,8 @@ namespace gaia {
 				const auto count = (size_type)core::distance(first, last);
 				resize(count);
 
-				if constexpr (std::is_pointer_v<InputIt>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = first[i];
-				} else if constexpr (std::is_same_v<typename InputIt::iterator_category, core::random_access_iterator_tag>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = *(first[i]);
-				} else {
-					size_type i = 0;
-					for (auto it = first; it != last; ++it)
-						operator[](i++) = *it;
-				}
+				for (size_type i = 0; i < count; ++i, ++first)
+					operator[](i) = *first;
 			}
 
 			//! Constructs a container from an initializer list.
@@ -12555,17 +12519,8 @@ namespace gaia {
 				const auto count = (size_type)core::distance(first, last);
 				resize(count);
 
-				if constexpr (std::is_pointer_v<InputIt>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = first[i];
-				} else if constexpr (std::is_same_v<typename InputIt::iterator_category, core::random_access_iterator_tag>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = *(first[i]);
-				} else {
-					size_type i = 0;
-					for (auto it = first; it != last; ++it)
-						operator[](i++) = *it;
-				}
+				for (size_type i = 0; i < count; ++i, ++first)
+					operator[](i) = *first;
 			}
 
 			//! Constructs a container from an initializer list.
@@ -20423,17 +20378,8 @@ namespace gaia {
 				const auto count = (size_type)core::distance(first, last);
 				resize(count);
 
-				if constexpr (std::is_pointer_v<InputIt>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = first[i];
-				} else if constexpr (std::is_same_v<typename InputIt::iterator_category, core::random_access_iterator_tag>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = *(first[i]);
-				} else {
-					size_type i = 0;
-					for (auto it = first; it != last; ++it)
-						operator[](i++) = *it;
-				}
+				for (size_type i = 0; i < count; ++i, ++first)
+					operator[](i) = *first;
 			}
 
 			//! Constructs a container from an initializer list.
@@ -21221,17 +21167,8 @@ namespace gaia {
 				const auto count = (size_type)core::distance(first, last);
 				resize(count);
 
-				if constexpr (std::is_pointer_v<InputIt>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = first[i];
-				} else if constexpr (std::is_same_v<typename InputIt::iterator_category, core::random_access_iterator_tag>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = *(first[i]);
-				} else {
-					size_type i = 0;
-					for (auto it = first; it != last; ++it)
-						operator[](i++) = *it;
-				}
+				for (size_type i = 0; i < count; ++i, ++first)
+					operator[](i) = *first;
 			}
 
 			//! Constructs a container from an initializer list.
@@ -21975,17 +21912,8 @@ namespace gaia {
 			sarr_soa(InputIt first, InputIt last) noexcept {
 				const auto count = (size_type)core::distance(first, last);
 
-				if constexpr (std::is_pointer_v<InputIt>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = first[i];
-				} else if constexpr (std::is_same_v<typename InputIt::iterator_category, core::random_access_iterator_tag>) {
-					for (size_type i = 0; i < count; ++i)
-						operator[](i) = *(first[i]);
-				} else {
-					size_type i = 0;
-					for (auto it = first; it != last; ++it)
-						operator[](i++) = *it;
-				}
+				for (size_type i = 0; i < count; ++i, ++first)
+					operator[](i) = *first;
 			}
 
 			//! Constructs a container from an initializer list.
@@ -24438,17 +24366,8 @@ namespace gaia {
 				m_size = count;
 				m_tail = 0;
 
-				if constexpr (std::is_pointer_v<InputIt>) {
-					for (size_type i = 0; i < count; ++i)
-						m_data[i] = first[i];
-				} else if constexpr (std::is_same_v<typename InputIt::iterator_category, core::random_access_iterator_tag>) {
-					for (size_type i = 0; i < count; ++i)
-						m_data[i] = *(first[i]);
-				} else {
-					size_type i = 0;
-					for (auto it = first; it != last; ++it)
-						m_data[i++] = *it;
-				}
+				for (size_type i = 0; i < count; ++i, ++first)
+					m_data[i] = *first;
 			}
 
 			//! Constructs a ring buffer from an initializer list.

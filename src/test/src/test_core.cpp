@@ -5283,3 +5283,26 @@ TEST_CASE("Empty erase ranges preserve elements, including at end") {
 	check(e);
 	check(f);
 }
+
+TEST_CASE("Range constructors accept Gaia reverse iterators") {
+	const cnt::sarray<int, 2> a{3, 5};
+	const auto first = a.rbegin();
+	const auto last = a.rend();
+	CHECK(cnt::darray<int>(first, last).front() == 5);
+	CHECK((cnt::darray_ext<int, 1>(first, last).front() == 5));
+	CHECK((cnt::sarray<int, 2>(first, last).front() == 5));
+	CHECK((cnt::sarray_ext<int, 2>(first, last).front() == 5));
+	CHECK((cnt::sringbuffer<int, 2>(first, last).front() == 5));
+
+	cnt::sarray<PagedSoAItem, 2> rows{PagedSoAItem{1, 2}, PagedSoAItem{3, 4}};
+	const auto from = rows.rbegin();
+	const auto to = rows.rend();
+	const cnt::darray_soa<PagedSoAItem> d(from, to);
+	const cnt::darray_ext_soa<PagedSoAItem, 1> de(from, to);
+	const cnt::sarray_soa<PagedSoAItem, 2> s(from, to);
+	const cnt::sarray_ext_soa<PagedSoAItem, 2> se(from, to);
+	CHECK(d[0].id == 3);
+	CHECK(de[0].id == 3);
+	CHECK(s[0].id == 3);
+	CHECK(se[0].id == 3);
+}
