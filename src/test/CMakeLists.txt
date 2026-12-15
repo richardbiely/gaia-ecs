@@ -196,6 +196,19 @@ foreach(scenario IN ITEMS
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/expect_misuse_assert.cmake")
 endforeach()
 
+add_executable(gaia_test_query_concurrent_assert src/test_query_concurrent_assert.cpp)
+target_link_libraries(gaia_test_query_concurrent_assert PRIVATE Threads::Threads)
+target_include_directories(gaia_test_query_concurrent_assert PRIVATE ${PROJECT_SOURCE_DIR}/include)
+add_test(NAME gaia_test_query_concurrent_assert_valid COMMAND gaia_test_query_concurrent_assert valid)
+foreach(scenario IN ITEMS
+	concurrent-each-iter concurrent-each-typed concurrent-each-count concurrent-each-arr concurrent-systems-shared-query)
+	add_test(
+		NAME gaia_test_query_concurrent_assert_${scenario}
+		COMMAND ${CMAKE_COMMAND}
+			"-DEXECUTABLE=$<TARGET_FILE:gaia_test_query_concurrent_assert>" "-DSCENARIO=${scenario}"
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/expect_misuse_assert.cmake")
+endforeach()
+
 # Entity name and alias misuse checks. The asserting target enables asserts in every configuration;
 # the release target builds without asserts and checks the release behaviour.
 add_executable(gaia_test_entity_name_assert src/test_entity_name_assert.cpp)

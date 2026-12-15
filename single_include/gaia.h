@@ -48699,6 +48699,9 @@ namespace gaia {
 #include <cstdarg>
 #include <cstdint>
 #include <type_traits>
+#if GAIA_ASSERT_ENABLED
+	#include <atomic>
+#endif
 
 #include <cstdint>
 #include <cstring>
@@ -58544,6 +58547,112 @@ namespace gaia {
 
 				OnDemandDataHolder<DirectSeedRunData> m_directSeedRunData;
 
+#if GAIA_ASSERT_ENABLED
+				//! Returns a unique non-zero token for the calling thread so concurrent cross-thread use
+				//! of one QueryImpl instance can be detected while same-thread re-entrancy remains allowed.
+				GAIA_NODISCARD static uint64_t exec_thread_token() {
+					static std::atomic<uint64_t> s_next{1};
+					thread_local const uint64_t t_token = s_next.fetch_add(1, std::memory_order_relaxed);
+					return t_token;
+				}
+
+				//! Debug-only tracker catching concurrent cross-thread execution on a single QueryImpl instance.
+				//! Copyable and movable so QueryImpl keeps its defaulted special member functions.
+				struct QueryExecTracker {
+					mutable std::atomic<uint64_t> owner{0};
+					mutable uint32_t depth = 0;
+
+					QueryExecTracker() = default;
+					~QueryExecTracker() {
+						GAIA_ASSERT2(
+								owner.load(std::memory_order_acquire) == 0, "Query instance destroyed while actively executing");
+					}
+
+					QueryExecTracker(const QueryExecTracker& other) {
+						const uint64_t active = other.owner.load(std::memory_order_acquire);
+						GAIA_ASSERT2(
+								active == 0 || active == exec_thread_token(),
+								"Query instance cannot be copied concurrently while executing on another thread");
+					}
+
+					QueryExecTracker& operator=(const QueryExecTracker& other) {
+						if (this == &other)
+							return *this;
+						const uint64_t self = exec_thread_token();
+						const uint64_t dstActive = owner.load(std::memory_order_acquire);
+						GAIA_ASSERT2(
+								dstActive == 0 || dstActive == self,
+								"Query instance cannot be overwritten while executing on another thread");
+						const uint64_t srcActive = other.owner.load(std::memory_order_acquire);
+						GAIA_ASSERT2(
+								srcActive == 0 || srcActive == self,
+								"Query instance cannot be copied concurrently while executing on another thread");
+						return *this;
+					}
+
+					QueryExecTracker(QueryExecTracker&& other) noexcept {
+						GAIA_ASSERT2(
+								other.owner.load(std::memory_order_acquire) == 0,
+								"Query instance cannot be moved while actively executing");
+					}
+
+					QueryExecTracker& operator=(QueryExecTracker&& other) noexcept {
+						if (this == &other)
+							return *this;
+						const uint64_t self = exec_thread_token();
+						const uint64_t dstActive = owner.load(std::memory_order_acquire);
+						GAIA_ASSERT2(
+								dstActive == 0 || dstActive == self,
+								"Query instance cannot be overwritten by move while executing on another thread");
+						GAIA_ASSERT2(
+								other.owner.load(std::memory_order_acquire) == 0,
+								"Query instance cannot be moved while actively executing");
+						return *this;
+					}
+
+					GAIA_NODISCARD bool enter() const {
+						const uint64_t self = exec_thread_token();
+						uint64_t expected = 0;
+						if (owner.compare_exchange_strong(expected, self, std::memory_order_acquire, std::memory_order_relaxed)) {
+							depth = 1;
+							return true;
+						}
+						GAIA_ASSERT2(
+								expected == self, "Query instance cannot be executed concurrently from multiple threads; "
+																	"use a dedicated Query per thread/system or Query::job()/QueryExecType::Parallel");
+						if (expected != self)
+							return false;
+						++depth;
+						return true;
+					}
+
+					void leave() const {
+						GAIA_ASSERT(depth > 0);
+						if (--depth == 0)
+							owner.store(0, std::memory_order_release);
+					}
+				};
+
+				//! RAII guard ensuring only one thread executes a QueryImpl instance at a time.
+				struct QueryExecScope {
+					const QueryExecTracker& tracker;
+					bool entered = false;
+
+					explicit QueryExecScope(const QueryExecTracker& t): tracker(t), entered(t.enter()) {}
+					~QueryExecScope() {
+						if (entered)
+							tracker.leave();
+					}
+
+					QueryExecScope(const QueryExecScope&) = delete;
+					QueryExecScope& operator=(const QueryExecScope&) = delete;
+					QueryExecScope(QueryExecScope&&) = delete;
+					QueryExecScope& operator=(QueryExecScope&&) = delete;
+				};
+
+				QueryExecTracker m_execTracker;
+#endif
+
 				//! Discards state from a previous world lifetime before executing or authoring a query.
 				void refresh_world_lifetime() {
 					if GAIA_LIKELY (m_storage.is_current())
@@ -61920,6 +62029,9 @@ namespace gaia {
 				//! \param constraints Entity-row subset exposed to the callback.
 				template <QueryExecType ExecType, typename Func>
 				void each_runtime_inter(Func func, Constraints constraints = Constraints::EnabledOnly) {
+#if GAIA_ASSERT_ENABLED
+					const QueryExecScope execScope(m_execTracker);
+#endif
 					if constexpr (ExecType == QueryExecType::Default) {
 						auto& queryInfo = fetch();
 						match_all(queryInfo);
@@ -63631,6 +63743,9 @@ namespace gaia {
 
 				//! Release any data allocated by the query
 				void reset() {
+#if GAIA_ASSERT_ENABLED
+					const QueryExecScope execScope(m_execTracker);
+#endif
 					m_storage.reset();
 					m_eachWalkData.reset();
 					m_directSeedRunData.reset();
@@ -63641,6 +63756,9 @@ namespace gaia {
 
 				//! Destroys the current cached query state and local scratch data.
 				void destroy() {
+#if GAIA_ASSERT_ENABLED
+					const QueryExecScope execScope(m_execTracker);
+#endif
 					(void)m_storage.try_del_from_cache();
 					m_eachWalkData.reset();
 					m_directSeedRunData.reset();
@@ -63660,6 +63778,9 @@ namespace gaia {
 				//! it without mutating the query cache.
 				//! \return Self reference for fluent chaining.
 				QueryImpl& compile() {
+#if GAIA_ASSERT_ENABLED
+					const QueryExecScope execScope(m_execTracker);
+#endif
 					(void)fetch();
 					return *this;
 				}
@@ -64558,6 +64679,9 @@ namespace gaia {
 				//! \param desc Execution options.
 				template <typename Func>
 				void each(Func func, QueryExecDesc desc) {
+#if GAIA_ASSERT_ENABLED
+					const QueryExecScope execScope(m_execTracker);
+#endif
 					struct ExecOptsGuard {
 						QueryImpl& self;
 						uint32_t prevGroup;
@@ -64613,6 +64737,9 @@ namespace gaia {
 				//! \see Iter::ctx() const
 				template <typename Func>
 				void each_arch(Func func, Constraints constraints = Constraints::EnabledOnly) {
+#if GAIA_ASSERT_ENABLED
+					const QueryExecScope execScope(m_execTracker);
+#endif
 					auto& queryInfo = fetch();
 					match_all(queryInfo);
 					run_query_on_archetypes<QueryExecType::Default>(
@@ -64640,6 +64767,9 @@ namespace gaia {
 				//! \return True if no entities match the query. False otherwise.
 				//! \param constraints Entity-row subset included in the probe.
 				bool empty(Constraints constraints = Constraints::EnabledOnly) {
+#if GAIA_ASSERT_ENABLED
+					const QueryExecScope execScope(m_execTracker);
+#endif
 					auto& queryInfo = fetch();
 					if (!queryInfo.has_filters() && m_groupIdSet == 0 && can_use_direct_entity_seed_eval(queryInfo)) {
 						return empty_inter<false>(queryInfo, constraints);
@@ -64664,6 +64794,9 @@ namespace gaia {
 				//! \return The number of matching entities
 				//! \param constraints Entity-row subset included in the count.
 				uint32_t count(Constraints constraints = Constraints::EnabledOnly) {
+#if GAIA_ASSERT_ENABLED
+					const QueryExecScope execScope(m_execTracker);
+#endif
 					auto& queryInfo = fetch();
 					if (!queryInfo.has_filters() && m_groupIdSet == 0 && can_use_direct_entity_seed_eval(queryInfo)) {
 						return count_inter<false>(queryInfo, constraints);
@@ -64679,6 +64812,9 @@ namespace gaia {
 				//! \param pCtx User callback context.
 				//! \param func Callback invoked for each matching entity.
 				void each_entity_enabled(void* pCtx, void (*func)(void*, Entity)) {
+#if GAIA_ASSERT_ENABLED
+					const QueryExecScope execScope(m_execTracker);
+#endif
 					auto& queryInfo = fetch();
 					match_all(queryInfo);
 					if (!frozen(*m_storage.world()))
@@ -64768,6 +64904,9 @@ namespace gaia {
 
 				//! \cond INTERNAL
 				void collect_entities_enabled(cnt::darray<Entity>& out) {
+#if GAIA_ASSERT_ENABLED
+					const QueryExecScope execScope(m_execTracker);
+#endif
 					auto& queryInfo = fetch();
 					match_all(queryInfo);
 					if (!frozen(*m_storage.world()))
@@ -65227,6 +65366,9 @@ namespace gaia {
 				void each_walk(
 						Func func, Entity relation, TravOrder order = TravOrder::Down,
 						Constraints constraints = Constraints::EnabledOnly) {
+#if GAIA_ASSERT_ENABLED
+					const QueryExecScope execScope(m_execTracker);
+#endif
 					auto& queryInfo = fetch();
 					match_all(queryInfo);
 					const auto ordered = ordered_entities_walk(queryInfo, relation, order, constraints);
@@ -67050,6 +67192,9 @@ namespace gaia {
 
 			inline void QueryImpl::each_typed_erased(
 					QueryExecType execType, void* pFunc, const TypedQueryExecState& state, const TypedQueryErasedOps& ops) {
+#if GAIA_ASSERT_ENABLED
+				const QueryExecScope execScope(m_execTracker);
+#endif
 				auto& queryInfo = fetch();
 				match_all(queryInfo);
 				const auto plan = prepare_query_plan(queryInfo, state);
@@ -67082,6 +67227,9 @@ namespace gaia {
 
 			template <typename Func, std::enable_if_t<!detail::is_query_iter_callback_v<Func>, int>>
 			inline void QueryImpl::each(Func func, QueryExecType execType) {
+#if GAIA_ASSERT_ENABLED
+				const QueryExecScope execScope(m_execTracker);
+#endif
 				auto& queryInfo = fetch();
 				match_all(queryInfo);
 
@@ -67130,6 +67278,9 @@ namespace gaia {
 					QueryExecType execType, void* pFunc, const TypedQueryExecState& state,
 					void (*runDirectFastChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&),
 					void (*runMappedChunk)(QueryImpl&, const QueryInfo&, Iter&, void*, const TypedQueryExecState&)) {
+#if GAIA_ASSERT_ENABLED
+				const QueryExecScope execScope(m_execTracker);
+#endif
 				auto& queryInfo = fetch();
 				match_all(queryInfo);
 				const auto plan = prepare_query_plan(queryInfo, state);
@@ -67354,6 +67505,9 @@ namespace gaia {
 
 			template <typename Func>
 			inline SchedJob QueryImpl::job(Func func, QueryExecType execType, QueryJobStatus* status) {
+#if GAIA_ASSERT_ENABLED
+				const QueryExecScope execScope(m_execTracker);
+#endif
 				if (status != nullptr)
 					*status = QueryJobStatus::InvalidMode;
 				if (execType != QueryExecType::Default && execType != QueryExecType::Parallel &&
@@ -67664,6 +67818,9 @@ namespace gaia {
 
 			template <typename Func, std::enable_if_t<!detail::is_query_walk_core_callback_v<Func>, int>>
 			inline void QueryImpl::each_walk(Func func, Entity relation, TravOrder order, Constraints constraints) {
+#if GAIA_ASSERT_ENABLED
+				const QueryExecScope execScope(m_execTracker);
+#endif
 				auto& queryInfo = fetch();
 				match_all(queryInfo);
 				const auto ordered = ordered_entities_walk(queryInfo, relation, order, constraints);
@@ -67781,6 +67938,7 @@ namespace gaia {
 			template <typename Container>
 			inline void QueryImpl::arr(Container& outArray, Constraints constraints) {
 #if GAIA_ASSERT_ENABLED
+				const QueryExecScope execScope(m_execTracker);
 				{
 					auto& queryInfo = fetch();
 					GAIA_ASSERT(

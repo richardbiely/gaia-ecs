@@ -1443,6 +1443,9 @@ namespace gaia {
 
 			inline void QueryImpl::each_typed_erased(
 					QueryExecType execType, void* pFunc, const TypedQueryExecState& state, const TypedQueryErasedOps& ops) {
+#if GAIA_ASSERT_ENABLED
+				const QueryExecScope execScope(m_execTracker);
+#endif
 				auto& queryInfo = fetch();
 				match_all(queryInfo);
 				const auto plan = prepare_query_plan(queryInfo, state);
@@ -1475,6 +1478,9 @@ namespace gaia {
 
 			template <typename Func, std::enable_if_t<!detail::is_query_iter_callback_v<Func>, int>>
 			inline void QueryImpl::each(Func func, QueryExecType execType) {
+#if GAIA_ASSERT_ENABLED
+				const QueryExecScope execScope(m_execTracker);
+#endif
 				auto& queryInfo = fetch();
 				match_all(queryInfo);
 
@@ -1523,6 +1529,9 @@ namespace gaia {
 					QueryExecType execType, void* pFunc, const TypedQueryExecState& state,
 					void (*runDirectFastChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&),
 					void (*runMappedChunk)(QueryImpl&, const QueryInfo&, Iter&, void*, const TypedQueryExecState&)) {
+#if GAIA_ASSERT_ENABLED
+				const QueryExecScope execScope(m_execTracker);
+#endif
 				auto& queryInfo = fetch();
 				match_all(queryInfo);
 				const auto plan = prepare_query_plan(queryInfo, state);
@@ -1747,6 +1756,9 @@ namespace gaia {
 
 			template <typename Func>
 			inline SchedJob QueryImpl::job(Func func, QueryExecType execType, QueryJobStatus* status) {
+#if GAIA_ASSERT_ENABLED
+				const QueryExecScope execScope(m_execTracker);
+#endif
 				if (status != nullptr)
 					*status = QueryJobStatus::InvalidMode;
 				if (execType != QueryExecType::Default && execType != QueryExecType::Parallel &&
@@ -2057,6 +2069,9 @@ namespace gaia {
 
 			template <typename Func, std::enable_if_t<!detail::is_query_walk_core_callback_v<Func>, int>>
 			inline void QueryImpl::each_walk(Func func, Entity relation, TravOrder order, Constraints constraints) {
+#if GAIA_ASSERT_ENABLED
+				const QueryExecScope execScope(m_execTracker);
+#endif
 				auto& queryInfo = fetch();
 				match_all(queryInfo);
 				const auto ordered = ordered_entities_walk(queryInfo, relation, order, constraints);
@@ -2174,6 +2189,7 @@ namespace gaia {
 			template <typename Container>
 			inline void QueryImpl::arr(Container& outArray, Constraints constraints) {
 #if GAIA_ASSERT_ENABLED
+				const QueryExecScope execScope(m_execTracker);
 				{
 					auto& queryInfo = fetch();
 					GAIA_ASSERT(
