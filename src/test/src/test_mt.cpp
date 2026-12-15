@@ -5232,3 +5232,19 @@ TEST_CASE("Multithreading - Parse hybrid processor CPU lists") {
 	CHECK(mt::detail::cpu_list_count("3-") == 0);
 	CHECK(mt::detail::cpu_list_count("4294967296") == 0);
 }
+
+#if GAIA_ECS_TEST_HOOKS
+TEST_CASE("Multithreading - MPMC readiness survives both sequence boundaries") {
+	for (auto start: {UINT32_MAX, (uint32_t)INT32_MAX}) {
+		mt::MpmcQueue<uint32_t, 4> queue(start);
+		GAIA_FOR(8) {
+			CHECK(queue.empty());
+			CHECK(queue.try_push(i));
+			CHECK_FALSE(queue.empty());
+			uint32_t out = 0;
+			CHECK(queue.try_pop(out));
+			CHECK(out == i);
+		}
+	}
+}
+#endif

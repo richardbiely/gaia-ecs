@@ -28975,8 +28975,14 @@ namespace gaia {
 
 		public:
 			MpmcQueue() {
-				init();
+				init(0);
 			}
+#if GAIA_ECS_TEST_HOOKS
+			//! Start an empty queue near a sequence boundary without processing billions of entries.
+			explicit MpmcQueue(uint32_t start) {
+				init(start);
+			}
+#endif
 			~MpmcQueue() {
 				free();
 			}
@@ -28995,16 +29001,16 @@ namespace gaia {
 				return GAIA_ACC((const Node*)(const void*)&m_data[0]);
 			}
 
-			void init() {
+			void init(uint32_t start) {
 				Node* pNodes = data();
 
 				GAIA_FOR(extent) {
-					Node* pNode = &pNodes[i];
-					core::call_ctor(&pNode->sequence, i);
+					const auto pos = start + i;
+					core::call_ctor(&pNodes[pos & MASK].sequence, pos);
 				}
 
-				m_pushPos.store(0, std::memory_order_relaxed);
-				m_popPos.store(0, std::memory_order_relaxed);
+				m_pushPos.store(start, std::memory_order_relaxed);
+				m_popPos.store(start, std::memory_order_relaxed);
 			}
 
 			void free() {
@@ -29033,7 +29039,8 @@ namespace gaia {
 				const uint32_t pos = m_popPos.load(std::memory_order_relaxed);
 				const auto* pNode = &data()[pos & MASK];
 				const uint32_t seq = pNode->sequence.load(std::memory_order_acquire);
-				return pos >= seq;
+				//! Subtract in unsigned arithmetic before interpreting the relative sequence.
+				return int32_t(seq - (pos + 1)) < 0;
 			}
 
 			//! Tries to push an item onto the queue.
@@ -29050,7 +29057,7 @@ namespace gaia {
 				while (true) {
 					pNode = &pNodes[pos & MASK];
 					uint32_t seq = pNode->sequence.load(std::memory_order_acquire);
-					int32_t diff = int32_t(seq) - int32_t(pos);
+					int32_t diff = int32_t(seq - pos);
 					if (diff == 0) {
 						if (m_pushPos.compare_exchange_weak(pos, pos + 1, std::memory_order_relaxed))
 							break;
@@ -29080,7 +29087,7 @@ namespace gaia {
 				while (true) {
 					pNode = &pNodes[pos & MASK];
 					uint32_t seq = pNode->sequence.load(std::memory_order_acquire);
-					int32_t diff = int32_t(seq) - int32_t(pos + 1);
+					int32_t diff = int32_t(seq - (pos + 1));
 					if (diff == 0) {
 						if (m_popPos.compare_exchange_weak(pos, pos + 1, std::memory_order_relaxed))
 							break;
