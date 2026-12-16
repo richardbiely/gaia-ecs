@@ -7977,3 +7977,230 @@ TEST_CASE("Serialization - save_json archetype column cache and load_json compon
 	}
 }
 #endif
+
+struct BulkCustomHookPod {
+	uint32_t value = 0;
+
+	template <typename Serializer>
+	void save(Serializer& s) const {
+		const uint32_t encoded = value ^ 0x5A5A5A5AU;
+		s.save(encoded);
+	}
+
+	template <typename Serializer>
+	void load(Serializer& s) {
+		uint32_t encoded = 0;
+		s.load(encoded);
+		value = encoded ^ 0x5A5A5A5AU;
+	}
+};
+static_assert(std::is_trivially_copyable_v<BulkCustomHookPod>);
+
+TEST_CASE("Serialization - bulk contiguous containers and C-arrays match element-wise layout") {
+	struct Vec3NonPow2 {
+		float x;
+		float y;
+		float z;
+	};
+	static_assert(sizeof(Vec3NonPow2) == 12U);
+	static_assert(std::is_trivially_copyable_v<Vec3NonPow2>);
+
+	cnt::darray<uint32_t> emptyInts;
+	cnt::darray<uint32_t> ints;
+	ints.push_back(11U);
+	ints.push_back(22U);
+	ints.push_back(33U);
+	ints.push_back(44U);
+
+	cnt::darray_ext<uint64_t, 2> extInts;
+	extInts.push_back(100ULL);
+	extInts.push_back(200ULL);
+	extInts.push_back(300ULL);
+
+	cnt::sarray<int16_t, 5> fixedArr{1, -2, 3, -4, 5};
+	cnt::sarray_ext<double, 8> extFixed;
+	extFixed.push_back(1.25);
+	extFixed.push_back(-2.5);
+	extFixed.push_back(3.75);
+
+	cnt::darray<Vec3NonPow2> vecs;
+	vecs.push_back({1.0f, 2.0f, 3.0f});
+	vecs.push_back({4.0f, 5.0f, 6.0f});
+	vecs.push_back({7.0f, 8.0f, 9.0f});
+
+	float cArr1D[5] = {0.5f, 1.5f, 2.5f, 3.5f, 4.5f};
+	Vec3NonPow2 cArrVec[3] = {{1.f, 2.f, 3.f}, {4.f, 5.f, 6.f}, {7.f, 8.f, 9.f}};
+	uint32_t cArr2D[2][3] = {{1U, 2U, 3U}, {4U, 5U, 6U}};
+	cnt::darray<char> charArr;
+	for (char ch: std::string_view("bulk_hello"))
+		charArr.push_back(ch);
+
+	// 1. Byte-for-byte parity on aligned bin_stream starting from unaligned 1-byte offset.
+	{
+		ser::bin_stream bulkStream;
+		auto sb = ser::make_serializer(bulkStream);
+		sb.save((uint8_t)0xAA);
+		sb.save(emptyInts);
+		sb.save((uint8_t)0xBB);
+		sb.save(ints);
+		sb.save(extInts);
+		sb.save(fixedArr);
+		sb.save(extFixed);
+		sb.save((uint8_t)0xCC);
+		sb.save(vecs);
+		sb.save((uint8_t)0xDD);
+		sb.save(cArr1D);
+		sb.save((uint8_t)0xEE);
+		sb.save(cArrVec);
+		sb.save(cArr2D);
+		sb.save(charArr);
+
+		ser::bin_stream refStream;
+		auto sr = ser::make_serializer(refStream);
+		sr.save((uint8_t)0xAA);
+		sr.save(emptyInts.size());
+		sr.save((uint8_t)0xBB);
+		sr.save(ints.size());
+		for (const auto& v: ints)
+			sr.save(v);
+		sr.save(extInts.size());
+		for (const auto& v: extInts)
+			sr.save(v);
+		sr.save(fixedArr.size());
+		for (const auto& v: fixedArr)
+			sr.save(v);
+		sr.save(extFixed.size());
+		for (const auto& v: extFixed)
+			sr.save(v);
+		sr.save((uint8_t)0xCC);
+		sr.save(vecs.size());
+		for (const auto& v: vecs)
+			sr.save(v);
+		sr.save((uint8_t)0xDD);
+		for (const auto& v: cArr1D)
+			sr.save(v);
+		sr.save((uint8_t)0xEE);
+		for (const auto& v: cArrVec)
+			sr.save(v);
+		for (const auto& row: cArr2D)
+			for (const auto& v: row)
+				sr.save(v);
+		sr.save(charArr.size());
+		for (const auto& ch: charArr)
+			sr.save(ch);
+
+		CHECK(bulkStream.bytes() == refStream.bytes());
+		if (bulkStream.bytes() == refStream.bytes())
+			CHECK(memcmp(bulkStream.data(), refStream.data(), bulkStream.bytes()) == 0);
+
+		// Round-trip load via bin_stream.
+		sb.seek(0);
+		uint8_t m0 = 0, m1 = 0, m2 = 0, m3 = 0, m4 = 0;
+		cnt::darray<uint32_t> outEmpty, outInts;
+		cnt::darray_ext<uint64_t, 2> outExtInts;
+		cnt::sarray<int16_t, 5> outFixed{};
+		cnt::sarray_ext<double, 8> outExtFixed;
+		cnt::darray<Vec3NonPow2> outVecs;
+		float outArr1D[5]{};
+		Vec3NonPow2 outArrVec[3]{};
+		uint32_t outArr2D[2][3]{};
+		cnt::darray<char> outChars;
+
+		sb.load(m0);
+		sb.load(outEmpty);
+		sb.load(m1);
+		sb.load(outInts);
+		sb.load(outExtInts);
+		sb.load(outFixed);
+		sb.load(outExtFixed);
+		sb.load(m2);
+		sb.load(outVecs);
+		sb.load(m3);
+		sb.load(outArr1D);
+		sb.load(m4);
+		sb.load(outArrVec);
+		sb.load(outArr2D);
+		sb.load(outChars);
+
+		CHECK_FALSE(sb.failed());
+		CHECK(sb.tell() == bulkStream.bytes());
+		CHECK(m0 == 0xAA);
+		CHECK(m1 == 0xBB);
+		CHECK(m2 == 0xCC);
+		CHECK(m3 == 0xDD);
+		CHECK(m4 == 0xEE);
+		CHECK(outEmpty.empty());
+		CHECK(outInts == ints);
+		CHECK(outExtInts == extInts);
+		CHECK(outFixed == fixedArr);
+		CHECK(outExtFixed == extFixed);
+		CHECK(outVecs.size() == vecs.size());
+		CHECK(memcmp(outVecs.data(), vecs.data(), vecs.size() * sizeof(Vec3NonPow2)) == 0);
+		CHECK(memcmp(outArr1D, cArr1D, sizeof(cArr1D)) == 0);
+		CHECK(memcmp(outArrVec, cArrVec, sizeof(cArrVec)) == 0);
+		CHECK(memcmp(outArr2D, cArr2D, sizeof(cArr2D)) == 0);
+		CHECK(outChars == charArr);
+	}
+
+	// 2. ser_buffer_binary parity and ser::bytes exact byte count match.
+	{
+		ser::ser_buffer_binary buf;
+		ser::save(buf, ints);
+		ser::save(buf, vecs);
+		ser::save(buf, cArrVec);
+		CHECK(buf.bytes() == ser::bytes(ints) + ser::bytes(vecs) + ser::bytes(cArrVec));
+
+		buf.seek(0);
+		cnt::darray<uint32_t> outInts;
+		cnt::darray<Vec3NonPow2> outVecs;
+		Vec3NonPow2 outArrVec[3]{};
+		ser::load(buf, outInts);
+		ser::load(buf, outVecs);
+		ser::load(buf, outArrVec);
+		CHECK_FALSE(buf.failed());
+		CHECK(outInts == ints);
+		CHECK(memcmp(outVecs.data(), vecs.data(), vecs.size() * sizeof(Vec3NonPow2)) == 0);
+		CHECK(memcmp(outArrVec, cArrVec, sizeof(cArrVec)) == 0);
+	}
+
+	// 3. Custom element save()/load() hooks are still invoked (never bypassed by bulk path).
+	{
+		cnt::darray<BulkCustomHookPod> hooks;
+		hooks.push_back({1U});
+		hooks.push_back({2U});
+		BulkCustomHookPod hookArr[2] = {{3U}, {4U}};
+
+		ser::ser_buffer_binary buf;
+		ser::save(buf, hooks);
+		ser::save(buf, hookArr);
+
+		// Raw bytes must contain XOR-encoded values, not plain 1, 2, 3, 4.
+		uint32_t encodedFirst = 0;
+		memcpy(&encodedFirst, buf.data() + sizeof(uint32_t), sizeof(uint32_t));
+		CHECK(encodedFirst == (1U ^ 0x5A5A5A5AU));
+
+		buf.seek(0);
+		cnt::darray<BulkCustomHookPod> outHooks;
+		BulkCustomHookPod outHookArr[2]{};
+		ser::load(buf, outHooks);
+		ser::load(buf, outHookArr);
+		CHECK_FALSE(buf.failed());
+		CHECK(outHooks.size() == 2U);
+		CHECK(outHooks[0].value == 1U);
+		CHECK(outHooks[1].value == 2U);
+		CHECK(outHookArr[0].value == 3U);
+		CHECK(outHookArr[1].value == 4U);
+	}
+
+	// 4. Truncated streams fail cleanly on bulk load.
+	{
+		ser::bin_stream s;
+		auto serHandle = ser::make_serializer(s);
+		serHandle.save(vecs);
+		s.resize(s.bytes() - 4U);
+		serHandle.seek(0);
+		cnt::darray<Vec3NonPow2> outVecs;
+		serHandle.load(outVecs);
+		CHECK(serHandle.failed());
+	}
+}

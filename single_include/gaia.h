@@ -15643,6 +15643,74 @@ namespace gaia {
 			using dispatch_t =
 					std::conditional_t<std::is_array_v<core::rem_cvref_t<T>>, core::rem_cvref_t<T>, core::raw_t<T>>;
 
+			template <typename T, typename = void>
+			struct has_save_raw_ptr: std::false_type {};
+			template <typename T>
+			struct has_save_raw_ptr<
+					T, std::void_t<decltype(std::declval<T&>().save_raw(
+								 (const void*)nullptr, uint32_t{}, ser::serialization_type_id{}))>>: std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_load_raw_ptr: std::false_type {};
+			template <typename T>
+			struct has_load_raw_ptr<
+					T,
+					std::void_t<decltype(std::declval<T&>().load_raw((void*)nullptr, uint32_t{}, ser::serialization_type_id{}))>>:
+					std::true_type {};
+
+			template <typename T, typename = void>
+			struct has_serializer_failed: std::false_type {};
+			template <typename T>
+			struct has_serializer_failed<T, std::void_t<decltype(static_cast<bool>(std::declval<const T&>().failed()))>>:
+					std::true_type {};
+
+			template <typename Serializer>
+			GAIA_NODISCARD inline bool serializer_failed(const Serializer& s) {
+				if constexpr (has_serializer_failed<Serializer>::value)
+					return s.failed();
+				else
+					return false;
+			}
+
+			//! Writes \a totalBytes raw bytes to \a s in chunks aligned to 8 bytes so element alignment is preserved.
+			//! \tparam Serializer Target serializer type providing save_raw.
+			//! \param s Destination serializer.
+			//! \param pData Pointer to the source byte buffer.
+			//! \param totalBytes Total number of bytes to write.
+			//! \param id Serialization type identifier passed to save_raw.
+			template <typename Serializer>
+			inline void save_raw_bytes(Serializer& s, const void* pData, size_t totalBytes, serialization_type_id id) {
+				// Multiple of 8 so every fixed-width primitive alignment (1, 2, 4, 8) stays aligned across chunks.
+				constexpr size_t MaxChunk = 0xFFFFFFF8U;
+				const auto* pBytes = static_cast<const uint8_t*>(pData);
+				while (totalBytes > 0) {
+					const uint32_t chunk = totalBytes > MaxChunk ? (uint32_t)MaxChunk : (uint32_t)totalBytes;
+					s.save_raw(pBytes, chunk, id);
+					pBytes += chunk;
+					totalBytes -= chunk;
+				}
+			}
+
+			//! Reads \a totalBytes raw bytes from \a s in chunks aligned to 8 bytes so element alignment is preserved.
+			//! \tparam Serializer Source serializer type providing load_raw.
+			//! \param s Source serializer.
+			//! \param pData Pointer to the destination byte buffer.
+			//! \param totalBytes Total number of bytes to read.
+			//! \param id Serialization type identifier passed to load_raw.
+			template <typename Serializer>
+			inline void load_raw_bytes(Serializer& s, void* pData, size_t totalBytes, serialization_type_id id) {
+				constexpr size_t MaxChunk = 0xFFFFFFF8U;
+				auto* pBytes = static_cast<uint8_t*>(pData);
+				while (totalBytes > 0) {
+					const uint32_t chunk = totalBytes > MaxChunk ? (uint32_t)MaxChunk : (uint32_t)totalBytes;
+					s.load_raw(pBytes, chunk, id);
+					if (serializer_failed(s))
+						return;
+					pBytes += chunk;
+					totalBytes -= chunk;
+				}
+			}
+
 			template <typename Serializer, typename T, typename SaveTrivial>
 			void save_dispatch(Serializer& s, const T& arg, SaveTrivial&& saveTrivial) {
 				using U = dispatch_t<T>;
@@ -15655,8 +15723,25 @@ namespace gaia {
 				}
 				// Fixed-size C-arrays
 				else if constexpr (std::is_array_v<U>) {
-					for (const auto& e: arg)
-						save_dispatch(s, e, saveTrivial);
+					using Elem = std::remove_cv_t<std::remove_extent_t<U>>;
+					if constexpr (
+							has_save_raw_ptr<Serializer>::value && !std::is_array_v<Elem> && !std::is_empty_v<Elem> &&
+							is_trivially_serializable<Elem>::value && !has_func_save<Elem, Serializer&>::value &&
+							!has_tag_save<Serializer, Elem>::value) {
+						constexpr size_t Count = std::extent_v<U>;
+						constexpr auto ElemId = ser::type_id<Elem>();
+						const auto* pData = static_cast<const Elem*>(arg);
+						if constexpr (ElemId == serialization_type_id::trivial_wrapper) {
+							saveTrivial(s, pData[0]);
+							if constexpr (Count > 1)
+								save_raw_bytes(s, pData + 1, (Count - 1) * sizeof(Elem), serialization_type_id::u8);
+						} else {
+							save_raw_bytes(s, pData, Count * sizeof(Elem), ElemId);
+						}
+					} else {
+						for (const auto& e: arg)
+							save_dispatch(s, e, saveTrivial);
+					}
 				}
 				// Trivially serializable types
 				else if constexpr (is_trivially_serializable<U>::value) {
@@ -15667,8 +15752,34 @@ namespace gaia {
 					const auto size = arg.size();
 					saveTrivial(s, size);
 
-					for (const auto& e: std::as_const(arg))
-						save_dispatch(s, e, saveTrivial);
+					using BeginT = decltype(std::as_const(arg).begin());
+					using EndT = decltype(std::as_const(arg).end());
+					if constexpr (
+							has_save_raw_ptr<Serializer>::value && std::is_pointer_v<BeginT> && std::is_same_v<BeginT, EndT>) {
+						using Elem = std::remove_cv_t<std::remove_pointer_t<BeginT>>;
+						if constexpr (
+								!std::is_array_v<Elem> && !std::is_empty_v<Elem> && is_trivially_serializable<Elem>::value &&
+								!has_func_save<Elem, Serializer&>::value && !has_tag_save<Serializer, Elem>::value) {
+							const auto* pBegin = std::as_const(arg).begin();
+							const size_t count = (size_t)(std::as_const(arg).end() - pBegin);
+							if (count > 0) {
+								constexpr auto ElemId = ser::type_id<Elem>();
+								if constexpr (ElemId == serialization_type_id::trivial_wrapper) {
+									saveTrivial(s, pBegin[0]);
+									if (count > 1)
+										save_raw_bytes(s, pBegin + 1, (count - 1) * sizeof(Elem), serialization_type_id::u8);
+								} else {
+									save_raw_bytes(s, pBegin, count * sizeof(Elem), ElemId);
+								}
+							}
+						} else {
+							for (const auto& e: std::as_const(arg))
+								save_dispatch(s, e, saveTrivial);
+						}
+					} else {
+						for (const auto& e: std::as_const(arg))
+							save_dispatch(s, e, saveTrivial);
+					}
 				}
 				// Classes
 				else if constexpr (std::is_class_v<U>) {
@@ -15684,12 +15795,6 @@ namespace gaia {
 			struct has_func_max_size: std::false_type {};
 			template <typename T>
 			struct has_func_max_size<T, std::void_t<decltype(std::declval<const T&>().max_size())>>: std::true_type {};
-
-			template <typename T, typename = void>
-			struct has_serializer_failed: std::false_type {};
-			template <typename T>
-			struct has_serializer_failed<T, std::void_t<decltype(static_cast<bool>(std::declval<const T&>().failed()))>>:
-					std::true_type {};
 
 			template <typename T, typename = void>
 			struct has_serializer_fail: std::false_type {};
@@ -15711,14 +15816,6 @@ namespace gaia {
 			template <typename T>
 			struct has_serializer_has_bytes<
 					T, std::void_t<decltype(static_cast<bool>(std::declval<const T&>().has_bytes()))>>: std::true_type {};
-
-			template <typename Serializer>
-			GAIA_NODISCARD inline bool serializer_failed(const Serializer& s) {
-				if constexpr (has_serializer_failed<Serializer>::value)
-					return s.failed();
-				else
-					return false;
-			}
 
 			template <typename Serializer>
 			inline void serializer_fail(Serializer& s) {
@@ -15811,10 +15908,29 @@ namespace gaia {
 				}
 				// Fixed-size C-arrays
 				else if constexpr (std::is_array_v<U>) {
-					for (auto& e: arg) {
-						load_dispatch(s, e, loadTrivial);
-						if (serializer_failed(s))
-							return;
+					using Elem = std::remove_cv_t<std::remove_extent_t<U>>;
+					if constexpr (
+							has_load_raw_ptr<Serializer>::value && !std::is_array_v<Elem> && !std::is_empty_v<Elem> &&
+							is_trivially_serializable<Elem>::value && !has_func_load<Elem, Serializer&>::value &&
+							!has_tag_load<Serializer, Elem>::value) {
+						constexpr size_t Count = std::extent_v<U>;
+						constexpr auto ElemId = ser::type_id<Elem>();
+						auto* pData = static_cast<Elem*>(arg);
+						if constexpr (ElemId == serialization_type_id::trivial_wrapper) {
+							loadTrivial(s, pData[0]);
+							if constexpr (Count > 1) {
+								if (!serializer_failed(s))
+									load_raw_bytes(s, pData + 1, (Count - 1) * sizeof(Elem), serialization_type_id::u8);
+							}
+						} else {
+							load_raw_bytes(s, pData, Count * sizeof(Elem), ElemId);
+						}
+					} else {
+						for (auto& e: arg) {
+							load_dispatch(s, e, loadTrivial);
+							if (serializer_failed(s))
+								return;
+						}
 					}
 				}
 				// Trivially serializable types
@@ -15858,7 +15974,35 @@ namespace gaia {
 						// for (auto&& e: arg)
 						// 	load_dispatch(s, e, loadTrivial);
 
-						if constexpr (std::is_lvalue_reference_v<decltype(*std::declval<U&>().begin())>) {
+						using BeginT = decltype(arg.begin());
+						using EndT = decltype(arg.end());
+						if constexpr (
+								has_load_raw_ptr<Serializer>::value && std::is_pointer_v<BeginT> && std::is_same_v<BeginT, EndT> &&
+								!std::is_const_v<std::remove_pointer_t<BeginT>>) {
+							using Elem = std::remove_cv_t<std::remove_pointer_t<BeginT>>;
+							if constexpr (
+									!std::is_array_v<Elem> && !std::is_empty_v<Elem> && is_trivially_serializable<Elem>::value &&
+									!has_func_load<Elem, Serializer&>::value && !has_tag_load<Serializer, Elem>::value) {
+								auto* pBegin = arg.begin();
+								const size_t count = (size_t)(arg.end() - pBegin);
+								if (count > 0) {
+									constexpr auto ElemId = ser::type_id<Elem>();
+									if constexpr (ElemId == serialization_type_id::trivial_wrapper) {
+										loadTrivial(s, pBegin[0]);
+										if (count > 1 && !serializer_failed(s))
+											load_raw_bytes(s, pBegin + 1, (count - 1) * sizeof(Elem), serialization_type_id::u8);
+									} else {
+										load_raw_bytes(s, pBegin, count * sizeof(Elem), ElemId);
+									}
+								}
+							} else {
+								for (auto& e: arg) {
+									load_dispatch(s, e, loadTrivial);
+									if (serializer_failed(s))
+										return;
+								}
+							}
+						} else if constexpr (std::is_lvalue_reference_v<decltype(*std::declval<U&>().begin())>) {
 							for (auto& e: arg) {
 								load_dispatch(s, e, loadTrivial);
 								if (serializer_failed(s))
@@ -15880,8 +16024,35 @@ namespace gaia {
 							return;
 						}
 
-						// With no resize present, write directly into memory
-						if constexpr (std::is_lvalue_reference_v<decltype(*std::declval<U&>().begin())>) {
+						using BeginT = decltype(arg.begin());
+						using EndT = decltype(arg.end());
+						if constexpr (
+								has_load_raw_ptr<Serializer>::value && std::is_pointer_v<BeginT> && std::is_same_v<BeginT, EndT> &&
+								!std::is_const_v<std::remove_pointer_t<BeginT>>) {
+							using Elem = std::remove_cv_t<std::remove_pointer_t<BeginT>>;
+							if constexpr (
+									!std::is_array_v<Elem> && !std::is_empty_v<Elem> && is_trivially_serializable<Elem>::value &&
+									!has_func_load<Elem, Serializer&>::value && !has_tag_load<Serializer, Elem>::value) {
+								const size_t count = (size_t)requestedSize;
+								if (count > 0) {
+									auto* pBegin = arg.begin();
+									constexpr auto ElemId = ser::type_id<Elem>();
+									if constexpr (ElemId == serialization_type_id::trivial_wrapper) {
+										loadTrivial(s, pBegin[0]);
+										if (count > 1 && !serializer_failed(s))
+											load_raw_bytes(s, pBegin + 1, (count - 1) * sizeof(Elem), serialization_type_id::u8);
+									} else {
+										load_raw_bytes(s, pBegin, count * sizeof(Elem), ElemId);
+									}
+								}
+							} else {
+								GAIA_FOR(size) {
+									load_dispatch(s, arg[i], loadTrivial);
+									if (serializer_failed(s))
+										return;
+								}
+							}
+						} else if constexpr (std::is_lvalue_reference_v<decltype(*std::declval<U&>().begin())>) {
 							GAIA_FOR(size) {
 								load_dispatch(s, arg[i], loadTrivial);
 								if (serializer_failed(s))
@@ -26872,21 +27043,6 @@ namespace gaia {
 		};
 
 		namespace detail {
-			template <typename T, typename = void>
-			struct has_save_raw_ptr: std::false_type {};
-			template <typename T>
-			struct has_save_raw_ptr<
-					T, std::void_t<decltype(std::declval<T&>().save_raw(
-								 (const void*)nullptr, uint32_t{}, ser::serialization_type_id{}))>>: std::true_type {};
-
-			template <typename T, typename = void>
-			struct has_load_raw_ptr: std::false_type {};
-			template <typename T>
-			struct has_load_raw_ptr<
-					T,
-					std::void_t<decltype(std::declval<T&>().load_raw((void*)nullptr, uint32_t{}, ser::serialization_type_id{}))>>:
-					std::true_type {};
-
 			template <typename T, typename = void>
 			struct has_data_ptr: std::false_type {};
 			template <typename T>

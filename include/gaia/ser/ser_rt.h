@@ -61,21 +61,6 @@ namespace gaia {
 
 		namespace detail {
 			template <typename T, typename = void>
-			struct has_save_raw_ptr: std::false_type {};
-			template <typename T>
-			struct has_save_raw_ptr<
-					T, std::void_t<decltype(std::declval<T&>().save_raw(
-								 (const void*)nullptr, uint32_t{}, ser::serialization_type_id{}))>>: std::true_type {};
-
-			template <typename T, typename = void>
-			struct has_load_raw_ptr: std::false_type {};
-			template <typename T>
-			struct has_load_raw_ptr<
-					T,
-					std::void_t<decltype(std::declval<T&>().load_raw((void*)nullptr, uint32_t{}, ser::serialization_type_id{}))>>:
-					std::true_type {};
-
-			template <typename T, typename = void>
 			struct has_data_ptr: std::false_type {};
 			template <typename T>
 			struct has_data_ptr<T, std::void_t<decltype(std::declval<const T&>().data())>>: std::true_type {};
