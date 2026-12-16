@@ -1135,8 +1135,9 @@ namespace gaia {
 						};
 						return endpointOverlaps((EntityId)left.id(), (EntityId)right.id()) &&
 									 endpointOverlaps((EntityId)left.gen(), (EntityId)right.gen());
+					} else {
+						return false;
 					}
-					return false;
 				}
 
 				//! Returns access requested by required, OR, or optional terms for an id or pair pattern.
@@ -3298,20 +3299,20 @@ namespace gaia {
 						};
 
 						return sched_add(world_sched(*pWorld), task, pCtx, &cleanup_query_job<Func, TMode>);
+					} else {
+						SchedParDesc desc{};
+						desc.pCtx = pCtx;
+						desc.itemCount = (uint32_t)pCtx->batches.size();
+						desc.groupSize = 0;
+						desc.execType = ExecType;
+						desc.invoke = [](void* pInvokeCtx, uint32_t idxStart, uint32_t idxEnd) {
+							auto& ctx = *reinterpret_cast<QueryJobCtx<Func, TMode>*>(pInvokeCtx);
+
+							run_prepared_query_job(ctx, idxStart, idxEnd);
+						};
+
+						return sched_add_par(world_sched(*pWorld), desc, pCtx, &cleanup_query_job<Func, TMode>);
 					}
-
-					SchedParDesc desc{};
-					desc.pCtx = pCtx;
-					desc.itemCount = (uint32_t)pCtx->batches.size();
-					desc.groupSize = 0;
-					desc.execType = ExecType;
-					desc.invoke = [](void* pInvokeCtx, uint32_t idxStart, uint32_t idxEnd) {
-						auto& ctx = *reinterpret_cast<QueryJobCtx<Func, TMode>*>(pInvokeCtx);
-
-						run_prepared_query_job(ctx, idxStart, idxEnd);
-					};
-
-					return sched_add_par(world_sched(*pWorld), desc, pCtx, &cleanup_query_job<Func, TMode>);
 				}
 
 				template <bool HasFilters>
