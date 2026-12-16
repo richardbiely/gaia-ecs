@@ -7145,3 +7145,13 @@ TEST_CASE("World JSON - patch_comp_json pointer index and empty char") {
 	CHECK_FALSE(diag.has_issues());
 	CHECK(wld.get<PatchEdgeComp>(pe).ch == '\0');
 }
+
+TEST_CASE("Serialization - is_trivially_serializable strips cv-qualifiers") {
+	static_assert(!ser::is_trivially_serializable<const std::span<int>>::value);
+	static_assert(!ser::is_trivially_serializable<volatile std::span<int>>::value);
+	static_assert(!ser::is_trivially_serializable<const std::string_view>::value);
+	static_assert(!ser::is_trivially_serializable<const util::str_view>::value);
+	static_assert(ser::is_trivially_serializable<const uint32_t>::value);
+	CHECK_FALSE(ser::is_trivially_serializable<const std::span<int>>::value);
+	CHECK_FALSE(ser::is_trivially_serializable<const util::str_view>::value);
+}
