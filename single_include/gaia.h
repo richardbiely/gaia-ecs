@@ -26826,6 +26826,8 @@ namespace gaia {
 			//! \param id Serialization representation.
 			void save_raw(const void* src, uint32_t size, serialization_type_id id) {
 				GAIA_ASSERT(m_ctx.save_raw != nullptr);
+				if (failed())
+					return;
 				m_ctx.save_raw(m_ctx.user, src, size, id);
 				if (m_ctx.failed != nullptr && m_ctx.failed(m_ctx.user))
 					m_failed = true;
