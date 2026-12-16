@@ -2132,7 +2132,7 @@ namespace gaia {
 
 			auto parse_entity_entry = [&]() -> bool {
 				if (!jp.expect('{')) {
-					error(ser::JsonDiagReason::InvalidJson, "$", "Root JSON value must be an object.");
+					error(ser::JsonDiagReason::InvalidJson, "entities", "Entity entry must be a JSON object.");
 					return false;
 				}
 
