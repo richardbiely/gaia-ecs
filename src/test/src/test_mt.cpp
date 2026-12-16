@@ -5945,3 +5945,119 @@ TEST_CASE("Multithreading - FutexBucket and SemaphoreFast cache-line isolation a
 	CHECK(counter.load() == JobCount);
 	tp.set_max_workers(prevWorkers, prevWorkers);
 }
+
+TEST_CASE("Multithreading - JobQueue empty fast-path, wrap-around, and concurrent stealing") {
+	// 1. Empty fast-path and wrap-around beyond queue capacity.
+	{
+		mt::JobQueue<16> q;
+		mt::JobHandle out = (mt::JobHandle)mt::JobNull_t{};
+		CHECK_FALSE(q.try_pop(out));
+		CHECK(q.empty());
+
+		// Push/pop across multiple wrap-arounds of capacity 16.
+		for (uint32_t round = 0; round < 5U; ++round) {
+			for (uint32_t i = 0; i < 12U; ++i) {
+				const auto h = mt::JobHandle(round * 12U + i + 1U, 1U, 0U);
+				CHECK(q.try_push(h));
+			}
+			for (uint32_t i = 12U; i > 0U; --i) {
+				CHECK(q.try_pop(out));
+				CHECK(out.id() == round * 12U + i);
+			}
+			CHECK_FALSE(q.try_pop(out));
+			CHECK(q.empty());
+		}
+	}
+
+	// 2. Concurrent owner pop + 3 stealers consume every pushed handle exactly once.
+	{
+		constexpr uint32_t TotalItems = 2048U;
+		mt::JobQueue<256> q;
+		std::atomic_uint32_t seen[TotalItems]{};
+		GAIA_FOR(TotalItems) seen[i].store(0U, std::memory_order_relaxed);
+
+		std::atomic_bool producerDone{false};
+		std::atomic_uint32_t consumed{0U};
+
+		std::thread stealers[3];
+		for (auto& th: stealers) {
+			th = std::thread([&]() {
+				mt::JobHandle h = (mt::JobHandle)mt::JobNull_t{};
+				while (!producerDone.load(std::memory_order_acquire) || !q.empty()) {
+					if (q.try_steal(h) && h != (mt::JobHandle)mt::JobNull_t{}) {
+						seen[h.id() - 1U].fetch_add(1U, std::memory_order_relaxed);
+						consumed.fetch_add(1U, std::memory_order_relaxed);
+					} else {
+						GAIA_YIELD_CPU;
+					}
+				}
+			});
+		}
+
+		mt::JobHandle local = (mt::JobHandle)mt::JobNull_t{};
+		for (uint32_t i = 1U; i <= TotalItems; ++i) {
+			const auto h = mt::JobHandle(i, 1U, 0U);
+			while (!q.try_push(h)) {
+				if (q.try_pop(local)) {
+					seen[local.id() - 1U].fetch_add(1U, std::memory_order_relaxed);
+					consumed.fetch_add(1U, std::memory_order_relaxed);
+				}
+			}
+			if ((i & 3U) == 0U && q.try_pop(local)) {
+				seen[local.id() - 1U].fetch_add(1U, std::memory_order_relaxed);
+				consumed.fetch_add(1U, std::memory_order_relaxed);
+			}
+		}
+		while (q.try_pop(local)) {
+			seen[local.id() - 1U].fetch_add(1U, std::memory_order_relaxed);
+			consumed.fetch_add(1U, std::memory_order_relaxed);
+		}
+		producerDone.store(true, std::memory_order_release);
+
+		for (auto& th: stealers)
+			th.join();
+
+		CHECK(consumed.load() == TotalItems);
+		GAIA_FOR(TotalItems) CHECK(seen[i].load() == 1U);
+	}
+
+	// 3. ThreadPool nested fan-out stealing across High and Low worker classes with rotating victims.
+	{
+		auto& tp = mt::ThreadPool::get();
+		const auto prevWorkers = tp.workers();
+		tp.set_max_workers(3, 2);
+
+		std::atomic_uint32_t done{0U};
+		mt::Job sync{};
+		sync.flags = mt::JobCreationFlags::ManualDelete;
+		const auto syncHandle = tp.add(GAIA_MOV(sync));
+
+		for (uint32_t p = 0; p < 6U; ++p) {
+			mt::Job parent{};
+			parent.priority = (p & 1U) == 0U ? mt::JobPriority::High : mt::JobPriority::Low;
+			parent.func = [&tp, &done, syncHandle, prio = parent.priority]() {
+				mt::JobHandle children[12];
+				GAIA_FOR(12U) {
+					mt::Job child{};
+					child.priority = prio;
+					child.func = [&done]() {
+						done.fetch_add(1U, std::memory_order_relaxed);
+					};
+					children[i] = tp.add(GAIA_MOV(child));
+					tp.dep(children[i], syncHandle);
+				}
+				tp.submit(std::span<mt::JobHandle>(children, 12U));
+			};
+			const auto ph = tp.add(GAIA_MOV(parent));
+			tp.dep(ph, syncHandle);
+			tp.submit(ph);
+		}
+
+		tp.submit(syncHandle);
+		tp.wait(syncHandle);
+		tp.del(syncHandle);
+		CHECK(done.load() == 72U);
+
+		tp.set_max_workers(prevWorkers, prevWorkers);
+	}
+}

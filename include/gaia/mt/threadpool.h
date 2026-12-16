@@ -1565,23 +1565,41 @@ namespace gaia {
 			//! \param[out] jobHandle Receives the stolen job handle when one is available.
 			//! \return True when a valid job was obtained.
 			GAIA_NODISCARD bool try_steal_job(uint32_t workerIdx, JobPriority prio, JobHandle& jobHandle) {
-				//! High includes the main thread. Low follows High, then background workers.
-				const auto first = prio == JobPriority::High ? 0U : m_workersCnt[0];
-				const auto end = first + m_workersCnt[(uint32_t)prio];
-				for (uint32_t i = first; i < end;) {
-					if (i == workerIdx) {
-						++i;
-						continue;
-					}
+				// Index 0 is the main thread, which never pushes into its local deque. Skip it when stealing High work.
+				const uint32_t classBegin = prio == JobPriority::High ? 0U : m_workersCnt[0];
+				const uint32_t first = prio == JobPriority::High ? 1U : classBegin;
+				const uint32_t end = classBegin + m_workersCnt[(uint32_t)prio];
+				const uint32_t cnt = end > first ? (end - first) : 0U;
+				if (cnt == 0U)
+					return false;
 
-					//! Retry a contested queue. A successful steal can still return an empty handle.
-					if (!m_workersCtx[i].jobQueue.try_steal(jobHandle))
-						continue;
-					if (jobHandle != (JobHandle)JobNull_t{})
-						return true;
-					++i;
+				uint32_t startOffset = 0U;
+				if (workerIdx >= first && workerIdx < end) {
+					if (cnt == 1U)
+						return false;
+					startOffset = (workerIdx - first + 1U) % cnt;
 				}
-				return false;
+
+				while (true) {
+					bool sawContention = false;
+					GAIA_FOR(cnt) {
+						const uint32_t idx = first + ((startOffset + i) % cnt);
+						if (idx == workerIdx)
+							continue;
+
+						// On a contested steal, yield and probe other victims before retrying so a hot queue
+						// does not starve peers, while still guaranteeing every queue is seen empty before returning false.
+						if (!m_workersCtx[idx].jobQueue.try_steal(jobHandle)) {
+							sawContention = true;
+							GAIA_YIELD_CPU;
+							continue;
+						}
+						if (jobHandle != (JobHandle)JobNull_t{})
+							return true;
+					}
+					if (!sawContention)
+						return false;
+				}
 			}
 
 			//! Attempts to fetch work from the global queue or peer workers of one priority class.
@@ -1611,17 +1629,17 @@ namespace gaia {
 				if (ctx.background)
 					return try_fetch_background_job(jobHandle);
 
-				// Try getting a job from the local queue
-				if (ctx.jobQueue.try_pop(jobHandle))
-					return true;
-
-				// The main thread may help with both queues while waiting or updating
+				// The main thread never pushes into its local deque, so help with both global queues and stealing directly.
 				if (ctx.workerIdx == 0) {
 					if (try_fetch_prio(ctx, JobPriority::High, jobHandle))
 						return true;
 
 					return try_fetch_prio(ctx, JobPriority::Low, jobHandle);
 				}
+
+				// Try getting a job from the local queue
+				if (ctx.jobQueue.try_pop(jobHandle))
+					return true;
 
 				return try_fetch_prio(ctx, ctx.prio, jobHandle);
 			}

@@ -104,12 +104,17 @@ namespace gaia {
 			GAIA_NODISCARD bool try_pop(JobHandle& jobHandle) {
 				GAIA_PROF_SCOPE(JobQueue::try_pop);
 
+				const uint32_t bOld = m_bottom.load(std::memory_order_relaxed);
+				uint32_t t = m_top.load(std::memory_order_relaxed);
+				if (int32_t(bOld - t) <= 0) // bOld <= t, handles wrap-around
+					return false; // Empty fast path: only this owner writes m_bottom and stealers only increment m_top.
+
 				uint32_t jobHandleValue = ((JobHandle)JobNull_t{}).value();
 
-				const uint32_t b = m_bottom.load(std::memory_order_relaxed) - 1;
+				const uint32_t b = bOld - 1;
 				m_bottom.store(b, std::memory_order_relaxed);
 				std::atomic_thread_fence(std::memory_order_seq_cst);
-				uint32_t t = m_top.load(std::memory_order_relaxed);
+				t = m_top.load(std::memory_order_relaxed);
 
 				if (int(t - b) <= 0) { // t <= b, but handles overflows, too
 					// non-empty queue
