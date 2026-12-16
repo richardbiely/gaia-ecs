@@ -21167,7 +21167,7 @@ namespace gaia {
 
 		template <typename T>
 		ComponentSetter& ComponentSetter::sset(Entity type, T&& value) {
-			smut<T>(type) = GAIA_FWD(value);
+			smut<core::raw_t<T>>(type) = GAIA_FWD(value);
 			return *this;
 		}
 
@@ -21194,7 +21194,7 @@ namespace gaia {
 			GAIA_ASSERT(m_pWorld != nullptr);
 			GAIA_ASSERT(m_entity != EntityBad);
 
-			smut<T>(type) = GAIA_FWD(value);
+			smut<core::raw_t<T>>(type) = GAIA_FWD(value);
 			auto& world = *const_cast<World*>(m_pWorld);
 
 			world.finish_write(m_entity, type);
