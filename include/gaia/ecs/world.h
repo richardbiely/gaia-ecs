@@ -9898,10 +9898,13 @@ namespace gaia {
 				if (itCache != m_entityToAsRelationsTravCache.end())
 					return itCache->second;
 
-				auto& cache = m_frozen ? frozen_rel_scratch(0) : m_entityToAsRelationsTravCache[key];
 				const auto it = m_entityToAsRelations.find(key);
-				if (it == m_entityToAsRelations.end())
-					return cache;
+				if (it == m_entityToAsRelations.end()) {
+					static const cnt::darray<Entity> Empty;
+					return Empty;
+				}
+
+				auto& cache = m_frozen ? frozen_rel_scratch(0) : m_entityToAsRelationsTravCache[key];
 
 				const auto& direct = it->second;
 				if (direct.size() == 1) {
@@ -9956,10 +9959,13 @@ namespace gaia {
 				if (itCache != m_entityToAsTargetsTravCache.end())
 					return itCache->second;
 
-				auto& cache = m_frozen ? frozen_rel_scratch(1) : m_entityToAsTargetsTravCache[key];
 				const auto it = m_entityToAsTargets.find(key);
-				if (it == m_entityToAsTargets.end())
-					return cache;
+				if (it == m_entityToAsTargets.end()) {
+					static const cnt::darray<Entity> Empty;
+					return Empty;
+				}
+
+				auto& cache = m_frozen ? frozen_rel_scratch(1) : m_entityToAsTargetsTravCache[key];
 
 				const auto& direct = it->second;
 				if (direct.size() == 1) {
