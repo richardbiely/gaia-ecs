@@ -2549,9 +2549,9 @@ namespace gaia {
 						flush_del_nonfragmenting_relations();
 #endif
 
-					// Trigger remove hooks if there are any
+					// Trigger remove hooks if there are any (OnDel expects the source archetype before move)
 					trigger_del_hooks(
-							*m_pArchetype
+							*m_pArchetypeSrc
 #if GAIA_OBSERVERS_ENABLED
 							,
 							obsRemoved
