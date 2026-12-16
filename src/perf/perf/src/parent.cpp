@@ -714,13 +714,11 @@ void BM_HierarchyBatch_QueryChunkRaw(picobench::state& state) {
 	uint64_t entitySum = 0;
 	create_hierarchy_batch_tree<UseParent>(w, scene, rootCount, entitySum);
 
+	static_assert(!(UseParent && DepthOrder), "Parent is non-fragmenting and does not support depth_order chunk traversal");
+
 	auto q = w.query().all<Position>();
-	if constexpr (DepthOrder) {
-		if constexpr (UseParent)
-			q.order_by(ecs::Parent, ecs::TravOrder::Down);
-		else
-			q.depth_order(ecs::ChildOf);
-	}
+	if constexpr (DepthOrder)
+		q.depth_order(ecs::ChildOf);
 	auto& queryInfo = q.fetch();
 	q.match_all(queryInfo);
 	const auto posComp = w.get<Position>();
