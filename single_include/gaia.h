@@ -55786,6 +55786,10 @@ namespace gaia {
 
 				const bool hadMatchBefore = !assumeNew && m_state.archetypeSet.contains(&archetype);
 				if (can_use_direct_create_archetype_match()) {
+					const auto advanceLastArchetypeId = [&]() {
+						if (m_state.lastArchetypeId != 0 && archetype.id() > m_state.lastArchetypeId)
+							m_state.lastArchetypeId = archetype.id();
+					};
 					const bool usesIs = direct_create_archetype_match_uses_is();
 					bool hasOrTerms = false;
 					bool matchedOrTerm = false;
@@ -55807,13 +55811,19 @@ namespace gaia {
 							continue;
 
 						const bool matched = term.op == QueryOpKind::Not ? !present : present;
-						if (!matched)
+						if (!matched) {
+							advanceLastArchetypeId();
 							return false;
+						}
 					}
-					if (hasOrTerms && !matchedOrTerm)
+					if (hasOrTerms && !matchedOrTerm) {
+						advanceLastArchetypeId();
 						return false;
-					if (hadMatchBefore)
+					}
+					if (hadMatchBefore) {
+						advanceLastArchetypeId();
 						return false;
+					}
 
 					if (assumeNew)
 						add_new_archetype_to_immediate_caches(&archetype, true);
@@ -55821,6 +55831,7 @@ namespace gaia {
 						add_archetype_to_seed_cache(&archetype, false);
 						add_archetype_to_cache(&archetype, true, false);
 					}
+					advanceLastArchetypeId();
 					return true;
 				}
 

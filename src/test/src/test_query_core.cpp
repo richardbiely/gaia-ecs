@@ -9164,3 +9164,45 @@ TEST_CASE("Query - unfiltered empty and count avoid eager component index rebuil
 	CHECK_FALSE(qFiltered.empty());
 	CHECK(qFiltered.count() == 1U);
 }
+
+TEST_CASE("Query - register_archetype fast path advances lastArchetypeId without redundant VM passes") {
+	TestWorld twld;
+
+	const auto excl = wld.add();
+	const auto e0 = wld.add();
+	wld.add<Position>(e0, {1.0f, 2.0f, 3.0f});
+	wld.add<Acceleration>(e0, {1.0f, 0.0f, 0.0f});
+
+	auto q = wld.query().all<Position>().all<Acceleration>().any<Scale>().no(excl);
+	CHECK_FALSE(q.empty());
+	CHECK(q.count() == 1U);
+#if GAIA_ECS_TEST_HOOKS
+	const auto initialPasses = q.fetch().test_match_pass_count();
+	CHECK(initialPasses == 1U);
+#endif
+
+	// Create matching and excluded new archetypes that hit register_archetype direct fast path.
+	GAIA_FOR(8U) {
+		const auto tag = wld.add();
+		const auto eMatch = wld.add();
+		wld.build(eMatch).add<Position>().add<Acceleration>().add(tag);
+		CHECK_FALSE(q.empty());
+		CHECK(q.count() == 2U + i);
+
+		const auto eExcl = wld.add();
+		wld.build(eExcl).add<Position>().add<Acceleration>().add(excl).add(tag);
+		CHECK_FALSE(q.empty());
+		CHECK(q.count() == 2U + i);
+	}
+
+#if GAIA_ECS_TEST_HOOKS
+	CHECK(q.fetch().test_match_pass_count() == initialPasses);
+#endif
+
+	// An unrelated archetype without create selectors does not call register_archetype, and incremental VM matching still works.
+	const auto unrelatedTag = wld.add();
+	const auto eUnrelated = wld.add();
+	wld.build(eUnrelated).add<Scale>().add(unrelatedTag);
+	CHECK(q.count() == 9U);
+	CHECK(wld.verify_query_cache());
+}
