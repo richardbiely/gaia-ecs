@@ -174,17 +174,6 @@ namespace gaia {
 				}
 			}
 
-			// Use the supplied targets only when no observer depends on a source or relation
-			// that can carry the change to other entities.
-			if (!hasEntityLifecycleTerm && !targetEntities.empty() && !terms.empty() &&
-					!SharedDispatch::has_terms(index.sourceTerm, terms) &&
-					!SharedDispatch::has_pair_relations(world, index.traversalRelation, terms)) {
-				ctx.targeted = true;
-				ctx.targets.reserve((uint32_t)targetEntities.size());
-				add_valid_targets(world, ctx.targets, targetEntities);
-				normalize_targets(ctx.targets);
-			}
-
 			// Look up observers through the narrowest available indexes. The match stamp
 			// prevents one observer from being added more than once through different terms.
 			CandidateScope candidateScope(registry);
@@ -225,9 +214,23 @@ namespace gaia {
 			if (!terms.empty() && !hasEntityLifecycleTerm)
 				SharedDispatch::collect_diff_from_list(registry, world, index.global, matchStamp, relevantObservers);
 
+			if (relevantObservers.empty())
+				return ctx;
+
+			// Use the supplied targets only when no observer depends on a source or relation
+			// that can carry the change to other entities.
+			if (!hasEntityLifecycleTerm && !targetEntities.empty() && !terms.empty() &&
+					!SharedDispatch::has_terms(index.sourceTerm, terms) &&
+					!SharedDispatch::has_pair_relations(world, index.traversalRelation, terms)) {
+				ctx.targeted = true;
+				ctx.targets.reserve((uint32_t)targetEntities.size());
+				add_valid_targets(world, ctx.targets, targetEntities);
+				normalize_targets(ctx.targets);
+			}
+
 			// A propagated observer may still turn a broad dispatch into a known target set.
 			// Observers with the same propagation plan share the result of that work.
-			if (!ctx.targeted && !targetEntities.empty() && !relevantObservers.empty()) {
+			if (!ctx.targeted && !targetEntities.empty()) {
 				cnt::darray<Entity> narrowedTargets;
 				cnt::darray<TargetNarrowCacheEntry> narrowCache;
 				bool canNarrow = true;
@@ -267,9 +270,6 @@ namespace gaia {
 					ctx.targets = GAIA_MOV(narrowedTargets);
 				}
 			}
-
-			if (relevantObservers.empty())
-				return ctx;
 
 			// Capture each distinct query once. Several observers may use the same query,
 			// while keeping separate callbacks and event settings.
