@@ -103644,9 +103644,9 @@ namespace gaia {
 									m_tmpFlags.set((ti * 3) + 1, true);
 							}
 
-							if (is_tmp(o.other) && o.other.id() < m_tmpFlags.size())
+							if (is_tmp(o.other) && o.other.id() < m_nextTemp)
 								m_tmpFlags.set((o.other.id() * 3) + 2, true);
-							if (is_tmp(o.pairTarget) && o.pairTarget.id() < m_tmpFlags.size())
+							if (is_tmp(o.pairTarget) && o.pairTarget.id() < m_nextTemp)
 								m_tmpFlags.set((o.pairTarget.id() * 3) + 2, true);
 						}
 
