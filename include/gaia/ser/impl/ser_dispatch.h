@@ -255,13 +255,20 @@ namespace gaia {
 						}
 
 						// With no resize present, write directly into memory
-						GAIA_FOR(size) {
-							using arg_type = typename std::remove_pointer<decltype(arg.data())>::type;
-							arg_type val{};
-							load_dispatch(s, val, loadTrivial);
-							if (serializer_failed(s))
-								return;
-							arg[i] = val;
+						if constexpr (std::is_lvalue_reference_v<decltype(*std::declval<U&>().begin())>) {
+							GAIA_FOR(size) {
+								load_dispatch(s, arg[i], loadTrivial);
+								if (serializer_failed(s))
+									return;
+							}
+						} else {
+							GAIA_FOR(size) {
+								elem_type val{};
+								load_dispatch(s, val, loadTrivial);
+								if (serializer_failed(s))
+									return;
+								arg[i] = GAIA_MOV(val);
+							}
 						}
 					}
 				}

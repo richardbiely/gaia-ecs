@@ -7194,3 +7194,40 @@ TEST_CASE("Serialization - min_serialized_size handles non-copyable aggregates")
 	CHECK(dst.payload.v == 77U);
 	CHECK(dst.tag == 99U);
 }
+
+namespace {
+	struct MoveOnlyElem {
+		uint32_t v = 0;
+		MoveOnlyElem() = default;
+		explicit MoveOnlyElem(uint32_t val): v(val) {}
+		MoveOnlyElem(const MoveOnlyElem&) = delete;
+		MoveOnlyElem& operator=(const MoveOnlyElem&) = delete;
+		MoveOnlyElem(MoveOnlyElem&&) noexcept = default;
+		MoveOnlyElem& operator=(MoveOnlyElem&&) noexcept = default;
+
+		template <typename Serializer>
+		void save(Serializer& s) const {
+			s.save(v);
+		}
+		template <typename Serializer>
+		void load(Serializer& s) {
+			s.load(v);
+		}
+	};
+} // namespace
+
+TEST_CASE("Serialization - load_dispatch loads non-resizable move-only elements") {
+	cnt::sarray<MoveOnlyElem, 2> src;
+	src[0] = MoveOnlyElem(11U);
+	src[1] = MoveOnlyElem(22U);
+
+	ser::bin_stream s;
+	ser::save(s, src);
+	s.seek(0);
+
+	cnt::sarray<MoveOnlyElem, 2> dst;
+	ser::load(s, dst);
+	CHECK_FALSE(s.failed());
+	CHECK(dst[0].v == 11U);
+	CHECK(dst[1].v == 22U);
+}
