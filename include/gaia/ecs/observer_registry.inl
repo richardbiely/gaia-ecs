@@ -1277,12 +1277,13 @@ namespace gaia {
 			const auto bindingRelationVersion = world.rel_version(obs.plan.diff.bindingRelation);
 			const auto traversalRelationVersion = world.rel_version(obs.plan.diff.traversalRelation);
 			// Relation versions let this cache survive unrelated world mutations.
-			const bool cacheValid = entry.bindingRelationVersion == bindingRelationVersion &&
+			const bool cacheValid = entry.initialized && entry.bindingRelationVersion == bindingRelationVersion &&
 															entry.traversalRelationVersion == traversalRelationVersion;
 
 			if (!cacheValid) {
 				entry.bindingRelationVersion = bindingRelationVersion;
 				entry.traversalRelationVersion = traversalRelationVersion;
+				entry.initialized = true;
 				entry.targets.clear();
 
 				// First find the binding targets reachable from the changed source. Then find

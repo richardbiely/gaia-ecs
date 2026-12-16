@@ -77,6 +77,7 @@ namespace gaia {
 			struct PropagatedTargetCacheEntry {
 				uint32_t bindingRelationVersion = 0;
 				uint32_t traversalRelationVersion = 0;
+				bool initialized = false;
 				cnt::darray<Entity> targets;
 			};
 
