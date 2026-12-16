@@ -103658,8 +103658,14 @@ namespace gaia {
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 					const auto* pSrcArchetype = builder.m_pArchetypeSrc;
 #endif
-					builder.add_inter_init(object);
+					const bool added = builder.add_inter_init(object);
 					builder.commit();
+					if (!added) {
+						const auto& ec = m_world.fetch(target);
+						if (ec.pChunk->find_comp_idx(object) != BadIndex)
+							replay_data(target, object, dataPos, true);
+						return;
+					}
 					replay_data(target, object, dataPos, false);
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 					if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && builder.m_pArchetypeSrc->base_index() == nullptr)

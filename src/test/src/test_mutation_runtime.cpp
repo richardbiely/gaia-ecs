@@ -5415,3 +5415,34 @@ TEST_CASE("CommandBuffer - ADD and SET in same batch triggers OnSet") {
 	CHECK(addHits == 1);
 	CHECK(setHits == 1);
 }
+
+TEST_CASE("CommandBuffer - rejected CantCombine add skips payload write") {
+	TestWorld twld;
+	const auto compPos = wld.add<Position>().entity;
+	const auto compAcc = wld.add<Acceleration>().entity;
+	wld.add(compAcc, ecs::Pair(ecs::CantCombine, compPos));
+
+	const auto e = wld.add();
+	wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+
+#if !GAIA_ASSERT_ENABLED
+	ecs::CommandBufferST cmdReject(wld);
+	cmdReject.add<Acceleration>(e, {9.0f, 8.0f, 7.0f});
+	cmdReject.commit();
+
+	CHECK(wld.has<Position>(e));
+	CHECK_FALSE(wld.has<Acceleration>(e));
+	CHECK(wld.get<Position>(e).x == 1.0f);
+#endif
+
+	// Adding an already-present component still updates its payload without a duplicate OnAdd.
+	uint32_t addHits = 0;
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Iter&) {
+		++addHits;
+	});
+	ecs::CommandBufferST cmdDup(wld);
+	cmdDup.add<Position>(e, {4.0f, 5.0f, 6.0f});
+	cmdDup.commit();
+	CHECK(addHits == 0);
+	CHECK(wld.get<Position>(e).x == 4.0f);
+}
