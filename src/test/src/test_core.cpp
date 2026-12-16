@@ -5468,3 +5468,164 @@ TEST_CASE("Paged list restores sparse free chains independently of record order"
 	CHECK(list.get_free_items() == 0);
 	CHECK(list.item_count() == 4);
 }
+
+TEST_CASE("util::str - inequality") {
+	util::str a("gaia");
+	util::str b("ecs");
+	CHECK_FALSE(a != "gaia");
+	CHECK(a != "ecs");
+	CHECK_FALSE(a != util::str_view("gaia"));
+	CHECK(a != util::str_view("ecs"));
+	CHECK_FALSE(a != a);
+	CHECK(a != b);
+}
+
+struct NonConstFindIfNotContainer {
+	int data[3]{2, 4, 5};
+	const int* begin() const {
+		return data;
+	}
+	const int* end() const {
+		return data + 3;
+	}
+	template <typename Pred>
+	int* find_if_not(Pred) {
+		return data;
+	}
+};
+
+TEST_CASE("Core - find_if and find_if_not on raw pointers") {
+	// Raw pointers have no ::iterator_category member typedef
+	const int vals[] = {1, 2, 3, 4};
+	const auto* pFound = core::find_if(vals, vals + 4, [](int v) {
+		return v == 3;
+	});
+	CHECK(pFound == vals + 2);
+	const auto* pNotFound = core::find_if_not(vals, vals + 4, [](int v) {
+		return v < 3;
+	});
+	CHECK(pNotFound == vals + 2);
+}
+
+TEST_CASE("Core - find_if_not const container fallback") {
+	// Container with only non-const find_if_not member should fall back cleanly on const ref
+	const NonConstFindIfNotContainer c{};
+	const auto* pOdd = core::find_if_not(c, [](int v) {
+		return (v % 2) == 0;
+	});
+	CHECK(pOdd == c.data + 2);
+}
+
+TEST_CASE("Core - swap_erase with move-only values") {
+	// swap_erase / swap_erase_unsafe must move rather than copy
+	struct MoveOnlyVal {
+		int v = 0;
+		MoveOnlyVal() = default;
+		explicit MoveOnlyVal(int x): v(x) {}
+		MoveOnlyVal(const MoveOnlyVal&) = delete;
+		MoveOnlyVal& operator=(const MoveOnlyVal&) = delete;
+		MoveOnlyVal(MoveOnlyVal&& other) noexcept: v(other.v) {
+			other.v = -1;
+		}
+		MoveOnlyVal& operator=(MoveOnlyVal&& other) noexcept {
+			v = other.v;
+			other.v = -1;
+			return *this;
+		}
+	};
+	cnt::darray<MoveOnlyVal> arr;
+	arr.push_back(MoveOnlyVal(10));
+	arr.push_back(MoveOnlyVal(20));
+	arr.push_back(MoveOnlyVal(30));
+	core::swap_erase(arr, 0);
+	CHECK(arr.size() == 2);
+	CHECK(arr[0].v == 30);
+	CHECK(arr[1].v == 20);
+	core::swap_erase_unsafe(arr, 0);
+	CHECK(arr.size() == 1);
+	CHECK(arr[0].v == 20);
+}
+
+TEST_CASE("Core - get_args_size on empty tuple") {
+	constexpr unsigned emptySize = core::get_args_size(std::tuple<>{});
+	CHECK(emptySize == 0U);
+}
+
+TEST_CASE("meta::reflection - default-initialized and explicit-default members") {
+	struct NonDefault {
+		int x;
+		explicit NonDefault(int v): x(v) {}
+	};
+	struct ExplicitDefault {
+		int y = 0;
+		explicit ExplicitDefault() = default;
+	};
+	struct AggWithDefaultInit {
+		int a = 1;
+		NonDefault b{2};
+	};
+	struct AggWithExplicitDefault {
+		int a = 1;
+		ExplicitDefault b;
+		int c = 3;
+	};
+
+	CHECK(meta::struct_member_count<AggWithDefaultInit>() == 2);
+	CHECK(meta::struct_member_count<AggWithExplicitDefault>() == 3);
+}
+
+TEST_CASE("SmallBlockAllocator - delete nullptr") {
+	struct SmallObj {
+		GAIA_USE_SMALLBLOCK(SmallObj)
+		int v = 0;
+	};
+	SmallObj* pNull = nullptr;
+	delete pNull;
+	SmallObj* pArrNull = nullptr;
+	delete[] pArrNull;
+	CHECK(true);
+}
+
+TEST_CASE("Containers - SoA views and resize") {
+	SUBCASE("const_pointer and view size") {
+		static_assert(std::is_same_v<cnt::sarray_soa<PositionSoA, 4>::const_pointer, const PositionSoA*>);
+
+		cnt::sarray_ext_soa<PositionSoA, 8> sesoa;
+		sesoa.push_back({1.0f, 2.0f, 3.0f});
+		sesoa.push_back({4.0f, 5.0f, 6.0f});
+		CHECK(sesoa.view<0>().size() == 2);
+		CHECK(sesoa.view_mut<0>().size() == 2);
+	}
+
+	SUBCASE("darray_soa resize shrink and grow") {
+		cnt::darray_soa<PositionSoA> dsoa;
+		dsoa.reserve(16);
+		dsoa.push_back({1.0f, 2.0f, 3.0f});
+		dsoa.push_back({4.0f, 5.0f, 6.0f});
+		CHECK(dsoa.view<0>().size() == 2);
+		CHECK(dsoa.view_mut<0>().size() == 2);
+		dsoa.resize(1, PositionSoA{9.0f, 9.0f, 9.0f});
+		CHECK(dsoa.size() == 1);
+		CHECK(PositionSoA(dsoa[0]).x == 1.0f);
+		const PositionSoA seed0 = dsoa[0];
+		dsoa.resize(20, seed0);
+		CHECK(dsoa.size() == 20);
+		const PositionSoA last0 = dsoa[19];
+		CHECK(last0.x == 1.0f);
+		CHECK(last0.y == 2.0f);
+		CHECK(last0.z == 3.0f);
+	}
+
+	SUBCASE("darray_ext_soa resize grow") {
+		cnt::darray_ext_soa<PositionSoA, 4> desoa;
+		desoa.push_back({7.0f, 8.0f, 9.0f});
+		CHECK(desoa.view<0>().size() == 1);
+		CHECK(desoa.view_mut<0>().size() == 1);
+		const PositionSoA seed1 = desoa[0];
+		desoa.resize(12, seed1);
+		CHECK(desoa.size() == 12);
+		const PositionSoA last1 = desoa[11];
+		CHECK(last1.x == 7.0f);
+		CHECK(last1.z == 9.0f);
+	}
+}

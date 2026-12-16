@@ -5396,3 +5396,21 @@ TEST_CASE("Multithreading - Stealing during repeated mixed priority startup") {
 	tp.set_background_workers(0);
 	tp.set_max_workers(tp.hw_thread_cnt(), tp.hw_thread_cnt());
 }
+
+TEST_CASE("Multithreading - SemaphoreFast initial count") {
+	mt::SemaphoreFast sem(2);
+	sem.wait();
+	sem.wait();
+	sem.release(1);
+	sem.wait();
+	CHECK(true);
+}
+
+TEST_CASE("Multithreading - Event is non-copyable and non-movable") {
+	static_assert(!std::is_copy_constructible_v<mt::Event>);
+	static_assert(!std::is_copy_assignable_v<mt::Event>);
+	static_assert(!std::is_move_constructible_v<mt::Event>);
+	static_assert(!std::is_move_assignable_v<mt::Event>);
+	CHECK(true);
+}
+
