@@ -64,6 +64,11 @@ namespace gaia {
 		}
 
 		inline void ObserverRuntimeData::exec(Iter& iter, EntitySpan targets, ObserverEvent reportedEvent) {
+			exec_with_mode(iter, targets, reportedEvent, ObserverExecMode::PreMatched);
+		}
+
+		inline void ObserverRuntimeData::exec_with_mode(
+				Iter& iter, EntitySpan targets, ObserverEvent reportedEvent, ObserverExecMode mode) {
 			if (targets.empty() || !on_each_func)
 				return;
 
@@ -71,7 +76,7 @@ namespace gaia {
 			ObserverRegistry::DispatchScope dispatchScope(pWorld->observers());
 
 			const auto obsEntity = entity;
-			const auto& queryInfo = query.fetch();
+			auto& queryInfo = query.fetch();
 			iter.set_query_access(&queryInfo.ctx().data);
 
 	#if GAIA_PROFILER_CPU
@@ -91,6 +96,18 @@ namespace gaia {
 			for (const auto& term: terms)
 				termsByField[term.fieldIndex] = &term;
 
+			const bool validateTargets = mode != ObserverExecMode::PreMatched;
+			const bool matchesPrefabEntities = validateTargets && queryInfo.matches_prefab_entities();
+			const bool canCacheArchetypeMatch =
+					validateTargets && !queryInfo.has_entity_filter_terms() &&
+					!queryInfo.ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasSourceTerms) &&
+					!queryInfo.ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasVariableTerms);
+
+			const Archetype* pCachedMatchArchetype = nullptr;
+			ArchetypeId cachedMatchArchetypeId = ArchetypeIdBad;
+			uint32_t cachedMatchStructuralVersion = 0;
+			bool cachedMatchResult = false;
+
 			const Archetype* pCachedArchetype = nullptr;
 			ArchetypeId cachedArchetypeId = ArchetypeIdBad;
 			uint8_t cachedIndices[ChunkHeader::MAX_COMPONENTS];
@@ -104,6 +121,31 @@ namespace gaia {
 					return;
 
 				const auto& ec = *pEc;
+				if (validateTargets) {
+					if (ec.pArchetype->has(Prefab) && !matchesPrefabEntities)
+						return;
+
+					bool matched = false;
+					if (canCacheArchetypeMatch) {
+						const auto structuralVersion = world_structural_version(*pWorld);
+						if (pCachedMatchArchetype == ec.pArchetype && cachedMatchArchetypeId == ec.pArchetype->id() &&
+								cachedMatchStructuralVersion == structuralVersion) {
+							matched = cachedMatchResult;
+						} else {
+							matched = query.matches_any(queryInfo, *ec.pArchetype, EntitySpan{&e, 1});
+							pCachedMatchArchetype = ec.pArchetype;
+							cachedMatchArchetypeId = ec.pArchetype->id();
+							cachedMatchStructuralVersion = structuralVersion;
+							cachedMatchResult = matched;
+						}
+					} else {
+						matched = query.matches_any(queryInfo, *ec.pArchetype, EntitySpan{&e, 1});
+					}
+
+					if (!matched)
+						return;
+				}
+
 				if (pCachedArchetype != ec.pArchetype || cachedArchetypeId != ec.pArchetype->id()) {
 					pCachedArchetype = ec.pArchetype;
 					cachedArchetypeId = ec.pArchetype->id();
@@ -166,6 +208,16 @@ namespace gaia {
 				const auto e = targets[0];
 				const bool allowDeleteRequested = reportedEvent == ObserverEvent::OnDel && !pWorld->valid(e);
 				exec_one(e, allowDeleteRequested);
+			} else if (mode == ObserverExecMode::ValidateSnapshottedTargets) {
+				GAIA_EACH(targets) {
+					if (i > 0) {
+						const auto* pObsEc = pWorld->try_live_record(obsEntity);
+						if (pObsEc == nullptr || !pWorld->enabled(*pObsEc) ||
+								pWorld->observers().data_try(obsEntity) == nullptr)
+							break;
+					}
+					exec_one(targets[i], false);
+				}
 			} else {
 				struct SnapshotTarget {
 					Entity entity;

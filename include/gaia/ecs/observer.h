@@ -197,6 +197,16 @@ namespace gaia {
 			ObserverIndexKind kind = ObserverIndexKind::Add;
 		};
 
+		//! Controls target match validation and snapshotting inside ObserverRuntimeData::exec_with_mode.
+		enum class ObserverExecMode : uint8_t {
+			//! Targets are already verified against the observer query.
+			PreMatched,
+			//! Validate each target against the observer query and snapshot multi-target spans.
+			ValidateTargets,
+			//! Validate each target against the observer query after the caller snapshots multi-target spans.
+			ValidateSnapshottedTargets
+		};
+
 		//! Runtime payload for observers kept outside ECS component storage.
 		struct ObserverRuntimeData {
 			using TObserverIterFunc = util::MoveFunc<void(Iter&)>;
@@ -253,6 +263,13 @@ namespace gaia {
 			//! \param targets Entities passed to the callback.
 			//! \param reportedEvent Event visible through Iter::event().
 			void exec(Iter& iter, EntitySpan targets, ObserverEvent reportedEvent);
+
+			//! Executes the observer callback for targets with explicit match-validation and snapshot behavior.
+			//! \param iter Iterator reused for each target entity.
+			//! \param targets Entities passed to the callback.
+			//! \param reportedEvent Event visible through Iter::event().
+			//! \param mode Target validation and snapshotting mode.
+			void exec_with_mode(Iter& iter, EntitySpan targets, ObserverEvent reportedEvent, ObserverExecMode mode);
 		};
 
 		//! Compact ECS-stored observer header.

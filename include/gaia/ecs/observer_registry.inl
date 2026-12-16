@@ -748,25 +748,10 @@ namespace gaia {
 				if (pObsEc == nullptr || !world.enabled(*pObsEc) || registry.data_try(obsEntity) == nullptr)
 					continue;
 
-				auto& obs = *pObs;
-				auto& queryInfo = obs.query.fetch();
-				GAIA_EACH(dispatchTargets) {
-					if (i > 0) {
-						const auto* pLiveObsEc = world.try_live_record(obsEntity);
-						if (pLiveObsEc == nullptr || !world.enabled(*pLiveObsEc) || registry.data_try(obsEntity) == nullptr)
-							break;
-					}
-					const auto entity = dispatchTargets[i];
-					const auto* pEc = world.try_live_record(entity);
-					if (pEc == nullptr || pEc->pArchetype == nullptr)
-						continue;
-					if (pEc->pArchetype->has(Prefab) && !queryInfo.matches_prefab_entities())
-						continue;
-					if (!obs.query.matches_any(queryInfo, *pEc->pArchetype, EntitySpan{&entity, 1}))
-						continue;
-
-					SharedDispatch::execute_targets(world, obs, EntitySpan{&entity, 1}, ObserverEvent::OnSet);
-				}
+				SharedDispatch::execute_targets_with_mode(
+						world, *pObs,
+						SharedDispatch::ObserverDispatchDesc{
+								dispatchTargets, ObserverEvent::OnSet, ObserverExecMode::ValidateSnapshottedTargets});
 			}
 		}
 
@@ -985,14 +970,19 @@ namespace gaia {
 
 		inline void ObserverRegistry::SharedDispatch::execute_targets(
 				World& world, ObserverRuntimeData& obs, EntitySpan targets, ObserverEvent event) {
-			if (targets.empty())
+			execute_targets_with_mode(world, obs, ObserverDispatchDesc{targets, event, ObserverExecMode::PreMatched});
+		}
+
+		inline void ObserverRegistry::SharedDispatch::execute_targets_with_mode(
+				World& world, ObserverRuntimeData& obs, ObserverDispatchDesc desc) {
+			if (desc.targets.empty())
 				return;
 
 			Iter it;
 			it.set_world(&world);
 			it.set_group_id(0);
 			it.set_comp_indices(0);
-			obs.exec(it, targets, event);
+			obs.exec_with_mode(it, desc.targets, desc.event, desc.mode);
 		}
 
 		inline bool ObserverRegistry::SharedDispatch::obs_uses_semantic_is_or_inherit(

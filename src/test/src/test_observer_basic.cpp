@@ -2770,4 +2770,49 @@ TEST_CASE("Observer - tracked index unregistration cleans direct, Is, Set, and d
 	CHECK(keepHits == 1U);
 }
 
+TEST_CASE("Observer - batched OnSet span revalidates targets across archetypes, deletion, and prefabs") {
+	TestWorld twld;
+
+	const auto tag = wld.add();
+	const auto e0 = wld.add();
+	const auto e1 = wld.add();
+	const auto e2 = wld.add();
+	const auto eOtherArch = wld.add();
+	const auto eNoTag = wld.add();
+	const auto ePrefab = wld.prefab();
+
+	wld.add<Position>(e0, {1.0f, 0.0f, 0.0f});
+	wld.add(e0, tag);
+	wld.add<Position>(e1, {2.0f, 0.0f, 0.0f});
+	wld.add(e1, tag);
+	wld.add<Position>(e2, {3.0f, 0.0f, 0.0f});
+	wld.add(e2, tag);
+	wld.add<Position>(eOtherArch, {3.5f, 0.0f, 0.0f});
+	wld.add<Scale>(eOtherArch, {1.0f, 1.0f, 1.0f});
+	wld.add(eOtherArch, tag);
+	wld.add<Position>(eNoTag, {4.0f, 0.0f, 0.0f});
+	wld.add<Position>(ePrefab, {5.0f, 0.0f, 0.0f});
+	wld.add(ePrefab, tag);
+
+	cnt::darray<ecs::Entity> visited;
+	wld.observer().event(ecs::ObserverEvent::OnSet).all<Position>().all(tag).on_each([&](ecs::Entity e, const Position&) {
+		visited.push_back(e);
+		if (e == e0)
+			wld.del(e1);
+	});
+
+	wld.query().all<Position&>().each([](Position& p) {
+		p.x += 1.0f;
+	});
+	wld.set<Position>(ePrefab) = {6.0f, 0.0f, 0.0f};
+
+	CHECK(visited.size() == 3U);
+	CHECK(core::has(visited, e0));
+	CHECK_FALSE(core::has(visited, e1));
+	CHECK(core::has(visited, e2));
+	CHECK(core::has(visited, eOtherArch));
+	CHECK_FALSE(core::has(visited, eNoTag));
+	CHECK_FALSE(core::has(visited, ePrefab));
+}
+
 #endif

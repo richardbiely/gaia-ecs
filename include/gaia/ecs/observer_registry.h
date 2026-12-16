@@ -360,12 +360,28 @@ namespace gaia {
 						ObserverRegistry& registry, World& world, const TObserverMap& map, Entity baseEntity, uint64_t matchStamp,
 						TObserverList& out);
 
+				//! Parameters describing a batched observer target dispatch.
+				struct ObserverDispatchDesc {
+					//! Entities supplied to the callback.
+					EntitySpan targets;
+					//! Logical event reported by the callback iterator.
+					ObserverEvent event = ObserverEvent::None;
+					//! Target validation and snapshotting mode.
+					ObserverExecMode mode = ObserverExecMode::PreMatched;
+				};
+
 				//! Runs one observer callback for a span of matching entities.
 				//! \param world World supplied to the observer iterator.
 				//! \param obs Observer callback and runtime state.
 				//! \param targets Entities supplied to the callback.
 				//! \param event Logical event reported by the callback iterator.
 				static void execute_targets(World& world, ObserverRuntimeData& obs, EntitySpan targets, ObserverEvent event);
+
+				//! Runs one observer callback for a span of entities using explicit validation and snapshot settings.
+				//! \param world World supplied to the observer iterator.
+				//! \param obs Observer callback and runtime state.
+				//! \param desc Target span, logical event, and validation mode.
+				static void execute_targets_with_mode(World& world, ObserverRuntimeData& obs, ObserverDispatchDesc desc);
 
 				//! Term identity and match semantics used when evaluating direct `Is` transitions.
 				struct TermMatchDesc {

@@ -70250,6 +70250,16 @@ namespace gaia {
 			ObserverIndexKind kind = ObserverIndexKind::Add;
 		};
 
+		//! Controls target match validation and snapshotting inside ObserverRuntimeData::exec_with_mode.
+		enum class ObserverExecMode : uint8_t {
+			//! Targets are already verified against the observer query.
+			PreMatched,
+			//! Validate each target against the observer query and snapshot multi-target spans.
+			ValidateTargets,
+			//! Validate each target against the observer query after the caller snapshots multi-target spans.
+			ValidateSnapshottedTargets
+		};
+
 		//! Runtime payload for observers kept outside ECS component storage.
 		struct ObserverRuntimeData {
 			using TObserverIterFunc = util::MoveFunc<void(Iter&)>;
@@ -70306,6 +70316,13 @@ namespace gaia {
 			//! \param targets Entities passed to the callback.
 			//! \param reportedEvent Event visible through Iter::event().
 			void exec(Iter& iter, EntitySpan targets, ObserverEvent reportedEvent);
+
+			//! Executes the observer callback for targets with explicit match-validation and snapshot behavior.
+			//! \param iter Iterator reused for each target entity.
+			//! \param targets Entities passed to the callback.
+			//! \param reportedEvent Event visible through Iter::event().
+			//! \param mode Target validation and snapshotting mode.
+			void exec_with_mode(Iter& iter, EntitySpan targets, ObserverEvent reportedEvent, ObserverExecMode mode);
 		};
 
 		//! Compact ECS-stored observer header.
@@ -70688,12 +70705,28 @@ namespace gaia {
 						ObserverRegistry& registry, World& world, const TObserverMap& map, Entity baseEntity, uint64_t matchStamp,
 						TObserverList& out);
 
+				//! Parameters describing a batched observer target dispatch.
+				struct ObserverDispatchDesc {
+					//! Entities supplied to the callback.
+					EntitySpan targets;
+					//! Logical event reported by the callback iterator.
+					ObserverEvent event = ObserverEvent::None;
+					//! Target validation and snapshotting mode.
+					ObserverExecMode mode = ObserverExecMode::PreMatched;
+				};
+
 				//! Runs one observer callback for a span of matching entities.
 				//! \param world World supplied to the observer iterator.
 				//! \param obs Observer callback and runtime state.
 				//! \param targets Entities supplied to the callback.
 				//! \param event Logical event reported by the callback iterator.
 				static void execute_targets(World& world, ObserverRuntimeData& obs, EntitySpan targets, ObserverEvent event);
+
+				//! Runs one observer callback for a span of entities using explicit validation and snapshot settings.
+				//! \param world World supplied to the observer iterator.
+				//! \param obs Observer callback and runtime state.
+				//! \param desc Target span, logical event, and validation mode.
+				static void execute_targets_with_mode(World& world, ObserverRuntimeData& obs, ObserverDispatchDesc desc);
 
 				//! Term identity and match semantics used when evaluating direct `Is` transitions.
 				struct TermMatchDesc {
@@ -92109,25 +92142,10 @@ namespace gaia {
 				if (pObsEc == nullptr || !world.enabled(*pObsEc) || registry.data_try(obsEntity) == nullptr)
 					continue;
 
-				auto& obs = *pObs;
-				auto& queryInfo = obs.query.fetch();
-				GAIA_EACH(dispatchTargets) {
-					if (i > 0) {
-						const auto* pLiveObsEc = world.try_live_record(obsEntity);
-						if (pLiveObsEc == nullptr || !world.enabled(*pLiveObsEc) || registry.data_try(obsEntity) == nullptr)
-							break;
-					}
-					const auto entity = dispatchTargets[i];
-					const auto* pEc = world.try_live_record(entity);
-					if (pEc == nullptr || pEc->pArchetype == nullptr)
-						continue;
-					if (pEc->pArchetype->has(Prefab) && !queryInfo.matches_prefab_entities())
-						continue;
-					if (!obs.query.matches_any(queryInfo, *pEc->pArchetype, EntitySpan{&entity, 1}))
-						continue;
-
-					SharedDispatch::execute_targets(world, obs, EntitySpan{&entity, 1}, ObserverEvent::OnSet);
-				}
+				SharedDispatch::execute_targets_with_mode(
+						world, *pObs,
+						SharedDispatch::ObserverDispatchDesc{
+								dispatchTargets, ObserverEvent::OnSet, ObserverExecMode::ValidateSnapshottedTargets});
 			}
 		}
 
@@ -92346,14 +92364,19 @@ namespace gaia {
 
 		inline void ObserverRegistry::SharedDispatch::execute_targets(
 				World& world, ObserverRuntimeData& obs, EntitySpan targets, ObserverEvent event) {
-			if (targets.empty())
+			execute_targets_with_mode(world, obs, ObserverDispatchDesc{targets, event, ObserverExecMode::PreMatched});
+		}
+
+		inline void ObserverRegistry::SharedDispatch::execute_targets_with_mode(
+				World& world, ObserverRuntimeData& obs, ObserverDispatchDesc desc) {
+			if (desc.targets.empty())
 				return;
 
 			Iter it;
 			it.set_world(&world);
 			it.set_group_id(0);
 			it.set_comp_indices(0);
-			obs.exec(it, targets, event);
+			obs.exec_with_mode(it, desc.targets, desc.event, desc.mode);
 		}
 
 		inline bool ObserverRegistry::SharedDispatch::obs_uses_semantic_is_or_inherit(
@@ -93189,6 +93212,11 @@ namespace gaia {
 		}
 
 		inline void ObserverRuntimeData::exec(Iter& iter, EntitySpan targets, ObserverEvent reportedEvent) {
+			exec_with_mode(iter, targets, reportedEvent, ObserverExecMode::PreMatched);
+		}
+
+		inline void ObserverRuntimeData::exec_with_mode(
+				Iter& iter, EntitySpan targets, ObserverEvent reportedEvent, ObserverExecMode mode) {
 			if (targets.empty() || !on_each_func)
 				return;
 
@@ -93196,7 +93224,7 @@ namespace gaia {
 			ObserverRegistry::DispatchScope dispatchScope(pWorld->observers());
 
 			const auto obsEntity = entity;
-			const auto& queryInfo = query.fetch();
+			auto& queryInfo = query.fetch();
 			iter.set_query_access(&queryInfo.ctx().data);
 
 	#if GAIA_PROFILER_CPU
@@ -93216,6 +93244,17 @@ namespace gaia {
 			for (const auto& term: terms)
 				termsByField[term.fieldIndex] = &term;
 
+			const bool validateTargets = mode != ObserverExecMode::PreMatched;
+			const bool matchesPrefabEntities = validateTargets && queryInfo.matches_prefab_entities();
+			const bool canCacheArchetypeMatch = validateTargets && !queryInfo.has_entity_filter_terms() &&
+																					!queryInfo.ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasSourceTerms) &&
+																					!queryInfo.ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasVariableTerms);
+
+			const Archetype* pCachedMatchArchetype = nullptr;
+			ArchetypeId cachedMatchArchetypeId = ArchetypeIdBad;
+			uint32_t cachedMatchStructuralVersion = 0;
+			bool cachedMatchResult = false;
+
 			const Archetype* pCachedArchetype = nullptr;
 			ArchetypeId cachedArchetypeId = ArchetypeIdBad;
 			uint8_t cachedIndices[ChunkHeader::MAX_COMPONENTS];
@@ -93229,6 +93268,31 @@ namespace gaia {
 					return;
 
 				const auto& ec = *pEc;
+				if (validateTargets) {
+					if (ec.pArchetype->has(Prefab) && !matchesPrefabEntities)
+						return;
+
+					bool matched = false;
+					if (canCacheArchetypeMatch) {
+						const auto structuralVersion = world_structural_version(*pWorld);
+						if (pCachedMatchArchetype == ec.pArchetype && cachedMatchArchetypeId == ec.pArchetype->id() &&
+								cachedMatchStructuralVersion == structuralVersion) {
+							matched = cachedMatchResult;
+						} else {
+							matched = query.matches_any(queryInfo, *ec.pArchetype, EntitySpan{&e, 1});
+							pCachedMatchArchetype = ec.pArchetype;
+							cachedMatchArchetypeId = ec.pArchetype->id();
+							cachedMatchStructuralVersion = structuralVersion;
+							cachedMatchResult = matched;
+						}
+					} else {
+						matched = query.matches_any(queryInfo, *ec.pArchetype, EntitySpan{&e, 1});
+					}
+
+					if (!matched)
+						return;
+				}
+
 				if (pCachedArchetype != ec.pArchetype || cachedArchetypeId != ec.pArchetype->id()) {
 					pCachedArchetype = ec.pArchetype;
 					cachedArchetypeId = ec.pArchetype->id();
@@ -93292,6 +93356,15 @@ namespace gaia {
 				const auto e = targets[0];
 				const bool allowDeleteRequested = reportedEvent == ObserverEvent::OnDel && !pWorld->valid(e);
 				exec_one(e, allowDeleteRequested);
+			} else if (mode == ObserverExecMode::ValidateSnapshottedTargets) {
+				GAIA_EACH(targets) {
+					if (i > 0) {
+						const auto* pObsEc = pWorld->try_live_record(obsEntity);
+						if (pObsEc == nullptr || !pWorld->enabled(*pObsEc) || pWorld->observers().data_try(obsEntity) == nullptr)
+							break;
+					}
+					exec_one(targets[i], false);
+				}
 			} else {
 				struct SnapshotTarget {
 					Entity entity;
