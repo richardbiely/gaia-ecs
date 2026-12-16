@@ -5286,3 +5286,109 @@ TEST_CASE("Query - sort") {
 		CHECK(g_query_sort_cmp_cnt > 0);
 	}
 }
+
+TEST_CASE("CommandBuffer - re-entrant MT commit from observer") {
+	TestWorld twld;
+	(void)wld.add<Acceleration>();
+	ecs::CommandBufferMT cmd(wld);
+	const auto e = wld.add();
+	wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+	bool reentered = false;
+
+	wld.observer().event(ecs::ObserverEvent::OnSet).all<Position>().on_each([&](ecs::Iter& it) {
+		if (reentered)
+			return;
+		reentered = true;
+		const auto target = it.view<ecs::Entity>()[0];
+		cmd.add<Acceleration>(target, {9.0f, 8.0f, 7.0f});
+		cmd.commit();
+	});
+
+	cmd.set<Position>(e, {4.0f, 5.0f, 6.0f});
+	cmd.commit();
+	CHECK(reentered);
+	CHECK(wld.get<Position>(e).x == 4.0f);
+	CHECK(wld.has<Acceleration>(e));
+	CHECK(wld.get<Acceleration>(e).x == 9.0f);
+}
+
+TEST_CASE("CommandBuffer - re-entrant ST queue preserved for next commit") {
+	TestWorld twld;
+	(void)wld.add<Acceleration>();
+	ecs::CommandBufferST cmd(wld);
+	const auto e = wld.add();
+	bool reentered = false;
+
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Iter& it) {
+		if (reentered)
+			return;
+		reentered = true;
+		const auto tmp = cmd.add();
+		cmd.add<Acceleration>(tmp, {3.0f, 4.0f, 5.0f});
+		cmd.add<Acceleration>(it.view<ecs::Entity>()[0], {6.0f, 7.0f, 8.0f});
+	});
+
+	cmd.add<Position>(e, {1.0f, 2.0f, 3.0f});
+	cmd.commit();
+	CHECK(reentered);
+	CHECK_FALSE(wld.has<Acceleration>(e));
+
+	cmd.commit();
+	CHECK(wld.has<Acceleration>(e));
+	CHECK(wld.get<Acceleration>(e).x == 6.0f);
+	CHECK(wld.query().all<Acceleration>().count() == 2);
+}
+
+TEST_CASE("CommandBuffer - ST ADD and SET observer semantics") {
+	TestWorld twld;
+	ecs::CommandBufferST cmd(wld);
+	const auto eExisting = wld.add();
+	wld.add<Position>(eExisting, {1.0f, 0.0f, 0.0f});
+	const auto eNew = wld.add();
+
+	uint32_t onAddExisting = 0;
+	uint32_t onAddNew = 0;
+	uint32_t onSetExisting = 0;
+	uint32_t onSetNew = 0;
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Iter& it) {
+		const auto ev = it.view<ecs::Entity>();
+		GAIA_EACH(it) {
+			if (ev[i] == eExisting)
+				++onAddExisting;
+			else if (ev[i] == eNew)
+				++onAddNew;
+		}
+	});
+	wld.observer().event(ecs::ObserverEvent::OnSet).all<Position>().on_each([&](ecs::Iter& it) {
+		const auto ev = it.view<ecs::Entity>();
+		GAIA_EACH(it) {
+			if (ev[i] == eExisting)
+				++onSetExisting;
+			else if (ev[i] == eNew)
+				++onSetNew;
+		}
+	});
+
+	cmd.add<Position>(eExisting);
+	cmd.set<Position>(eExisting, {10.0f, 0.0f, 0.0f});
+	cmd.add<Position>(eNew);
+	cmd.set<Position>(eNew, {20.0f, 0.0f, 0.0f});
+	cmd.commit();
+
+	CHECK(wld.get<Position>(eExisting).x == 10.0f);
+	CHECK(wld.get<Position>(eNew).x == 20.0f);
+	CHECK(onAddExisting == 0);
+	CHECK(onSetExisting == 1);
+	CHECK(onAddNew == 1);
+	CHECK(onSetNew == 1);
+}
+
+TEST_CASE("CommandBuffer - empty runtime sparse tag") {
+	TestWorld twld;
+	const auto& emptySparseTag = add_runtime_component(wld, "Runtime_EmptySparseTag", 0, ecs::DataStorageType::Sparse, 0);
+	ecs::CommandBufferST cmd(wld);
+	const auto e = wld.add();
+	cmd.add(e, emptySparseTag.entity);
+	cmd.commit();
+	CHECK(wld.has(e, emptySparseTag.entity));
+}

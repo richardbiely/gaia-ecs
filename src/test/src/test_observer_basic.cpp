@@ -2461,4 +2461,55 @@ TEST_CASE("Observer - self deletion, disable, and target deletion during multi-t
 	}
 }
 
+TEST_CASE("Observer - EntityBuilder commit_move OnDel") {
+	TestWorld twld;
+	const auto e = wld.add();
+	wld.add<Position>(e, {1, 2, 3});
+	wld.add<Acceleration>(e, {4, 5, 6});
+
+	uint32_t delHits = 0;
+	wld.observer().event(ecs::ObserverEvent::OnDel).all<Position>().all<Acceleration>().on_each([&](ecs::Iter&) {
+		++delHits;
+	});
+
+	wld.build(e).del<Position>().del<Acceleration>().commit();
+	CHECK(delHits == 1);
+}
+
+TEST_CASE("Observer - Negative Is observer fires on add and del") {
+	TestWorld twld;
+	const auto base = wld.add();
+	const auto derived = wld.add();
+	wld.as(derived, base);
+
+	uint32_t lostMatchHits = 0;
+	uint32_t gainedMatchHits = 0;
+	// Observer matching entities NOT deriving from base:
+	// Adding Pair(Is, derived) causes entity to STOP matching -> OnDel fires.
+	// Removing Pair(Is, derived) causes entity to START matching -> OnAdd fires.
+	wld.observer().event(ecs::ObserverEvent::OnDel).no(ecs::Pair(ecs::Is, base)).on_each([&](ecs::Iter&) {
+		++lostMatchHits;
+	});
+	wld.observer().event(ecs::ObserverEvent::OnAdd).no(ecs::Pair(ecs::Is, base)).on_each([&](ecs::Iter&) {
+		++gainedMatchHits;
+	});
+
+	const auto e = wld.add();
+	wld.add(e, ecs::Pair(ecs::Is, derived));
+	CHECK(lostMatchHits == 1);
+	CHECK(gainedMatchHits == 0);
+
+	wld.del(e, ecs::Pair(ecs::Is, derived));
+	CHECK(lostMatchHits == 1);
+	CHECK(gainedMatchHits == 1);
+}
+
+TEST_CASE("Observer - Missing callback is a no-op") {
+	TestWorld twld;
+	(void)wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().entity();
+	const auto e = wld.add();
+	wld.add<Position>(e, {1, 2, 3});
+	CHECK(wld.has<Position>(e));
+}
+
 #endif

@@ -1749,4 +1749,33 @@ TEST_CASE("Observer - typed on_each resolves fixed, inherited, traversed, and va
 	}
 }
 
+TEST_CASE("Observer - Propagated Up and Down traversal") {
+	TestWorld twld;
+	const auto bindRel = wld.add();
+	const auto travRel = wld.add();
+	const auto parentNode = wld.add();
+	const auto childNode = wld.add();
+	const auto boundToParent = wld.add();
+	const auto boundToChild = wld.add();
+
+	wld.add(childNode, ecs::Pair(travRel, parentNode));
+	wld.add(boundToParent, ecs::Pair(bindRel, parentNode));
+	wld.add(boundToChild, ecs::Pair(bindRel, childNode));
+
+	uint32_t upDownHits = 0;
+	ecs::QueryTermOptions opts{};
+	opts.src(ecs::Var0).trav(travRel).trav_kind(ecs::QueryTravKind::Self | ecs::QueryTravKind::Up | ecs::QueryTravKind::Down);
+	wld.observer()
+			.event(ecs::ObserverEvent::OnAdd)
+			.all(ecs::Pair(bindRel, ecs::Var0))
+			.all<Position>(opts)
+			.on_each([&](ecs::Iter& it) {
+				upDownHits += it.size();
+			});
+
+	// Adding Position on childNode reaches boundToChild (Self) and boundToParent (Down from parentNode -> childNode).
+	wld.add<Position>(childNode, {1, 2, 3});
+	CHECK(upDownHits == 2);
+}
+
 #endif
