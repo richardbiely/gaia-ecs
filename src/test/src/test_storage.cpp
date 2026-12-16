@@ -3064,3 +3064,20 @@ TEST_CASE("Runtime SoA default save and load") {
 	CHECK(dx == 3.5f);
 	CHECK(dy == -7.25f);
 }
+
+TEST_CASE("DontFragment component detached when component entity is deleted") {
+	TestWorld twld;
+	const auto& dfItem = add_runtime_component(
+			wld, "Runtime_DontFrag_DeleteTest", sizeof(uint32_t), ecs::DataStorageType::DontFragment, alignof(uint32_t));
+	const auto e1 = wld.add();
+	const auto e2 = wld.add();
+	const uint32_t v = 77U;
+	CHECK(wld.add_raw(e1, dfItem.entity, &v, sizeof(v)));
+	CHECK(wld.add_raw(e2, dfItem.entity, &v, sizeof(v)));
+	CHECK(wld.has(e1, dfItem.entity));
+	CHECK(wld.has(e2, dfItem.entity));
+
+	wld.del(dfItem.entity);
+	CHECK_FALSE(wld.has(e1, dfItem.entity));
+	CHECK_FALSE(wld.has(e2, dfItem.entity));
+}

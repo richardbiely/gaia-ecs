@@ -88452,14 +88452,27 @@ namespace gaia {
 						}
 					skip_rem_all_target:;
 					}
-				} else if (relation_uses_non_fragmenting_storage(entity)) {
-					if (const auto* pTargets = targets(entity)) {
-						cnt::darray_ext<Entity, 16> matchingTargets;
-						matchingTargets.reserve((uint32_t)pTargets->size());
-						for (auto targetKey: *pTargets)
-							matchingTargets.push_back(targetKey.entity());
-						for (auto target: matchingTargets)
-							rem_nonfragmenting_pair(entity, target);
+				} else {
+					if (relation_uses_non_fragmenting_storage(entity)) {
+						if (const auto* pTargets = targets(entity)) {
+							cnt::darray_ext<Entity, 16> matchingTargets;
+							matchingTargets.reserve((uint32_t)pTargets->size());
+							for (auto targetKey: *pTargets)
+								matchingTargets.push_back(targetKey.entity());
+							for (auto target: matchingTargets)
+								rem_nonfragmenting_pair(entity, target);
+						}
+					}
+					if (component_is_non_fragmenting(entity) && (pCond == nullptr || has(entity, *pCond))) {
+						const auto itStore = m_sparseComponentsByComp.find(EntityLookupKey(entity));
+						if (itStore != m_sparseComponentsByComp.end()) {
+							cnt::darray<Entity> ownersToClean;
+							itStore->second.func_collect_entities(itStore->second.pStore, ownersToClean);
+							for (auto owner: ownersToClean) {
+								if (valid(owner))
+									del(owner, entity);
+							}
+						}
 					}
 				}
 
