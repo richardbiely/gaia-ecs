@@ -57615,7 +57615,7 @@ namespace gaia {
 						add_create_to_query_pairs(pInfo->ctx(), handle);
 						add_rel_to_query_pairs(pInfo->ctx(), handle);
 						pInfo->invalidate(QueryInfo::InvalidationKind::All);
-					} else {
+					} else if (currMask != 0 || pInfo->cache_policy() == QueryCtx::CachePolicy::Dynamic) {
 						pInfo->invalidate(select_invalidation_kind(*pInfo, changeKind));
 					}
 				}

@@ -1781,4 +1781,16 @@ TEST_CASE("DontFragment - wildcard relation queries refresh across non-fragmenti
 	CHECK(qCachedAfter.count() == 0U);
 	CHECK(qUncachedBefore.count() == 0U);
 	CHECK(qCachedAllAll.count() == baselineAllAll);
+
+	// Fragmenting wildcard relation queries retain immediate archetype cache updates without spurious invalidation.
+	const auto fragRel = wld.add();
+	const auto fragTgt = wld.add();
+	auto qFragWild = wld.query().all(ecs::Pair(ecs::All, fragTgt));
+	auto& fragInfo = qFragWild.fetch();
+	qFragWild.match_all(fragInfo);
+	CHECK(fragInfo.cache_archetype_view().empty());
+	const auto fragEnt = wld.add();
+	wld.add(fragEnt, ecs::Pair(fragRel, fragTgt));
+	CHECK(fragInfo.cache_archetype_view().size() == 1U);
+	CHECK(qFragWild.count() == 1U);
 }
