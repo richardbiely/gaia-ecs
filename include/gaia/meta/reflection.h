@@ -111,18 +111,136 @@ namespace gaia {
 			GAIA_GCC_WARNING_DISABLE("-Wmissing-braces")
 			GAIA_GCC_WARNING_DISABLE("-Wmissing-field-initializers")
 
+			// Disambiguated braced-init probes: separating class/union conversions from scalar/pointer/enum
+			// conversions prevents standard C++ ambiguity when copy-list-initializing a member with a
+			// single-argument converting constructor (e.g. T(int) vs T(T&&)) inside `{ ... }`.
+			struct any_class {
+				template <
+						typename U,
+						typename = std::enable_if_t<std::is_class_v<core::raw_t<U>> || std::is_union_v<core::raw_t<U>>>>
+				constexpr operator U();
+			};
+
+			struct any_scalar {
+				template <
+						typename U,
+						typename = std::enable_if_t<!std::is_class_v<core::raw_t<U>> && !std::is_union_v<core::raw_t<U>>>>
+				constexpr operator U();
+			};
+
+			// Tests aggregate initialization with N empty braced-init-lists `{}` followed by one `any_type`.
+			// Detects default-constructible aggregates whose later members have default member initializers
+			// for non-`{}`-constructible types without triggering copy-list-init ambiguity.
+			template <typename T, size_t N, typename = void>
+			struct is_empty_then_any: std::false_type {};
+			template <typename T>
+			struct is_empty_then_any<T, 1, std::void_t<decltype((void)T{{}, std::declval<any_type>()})>>: std::true_type {};
+			template <typename T>
+			struct is_empty_then_any<T, 2, std::void_t<decltype((void)T{{}, {}, std::declval<any_type>()})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_then_any<T, 3, std::void_t<decltype((void)T{{}, {}, {}, std::declval<any_type>()})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_then_any<T, 4, std::void_t<decltype((void)T{{}, {}, {}, {}, std::declval<any_type>()})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_then_any<T, 5, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, std::declval<any_type>()})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_then_any<T, 6, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, std::declval<any_type>()})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_then_any<
+					T, 7, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}, std::declval<any_type>()})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_then_any<
+					T, 8, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}, {}, std::declval<any_type>()})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_then_any<
+					T, 9, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}, {}, {}, std::declval<any_type>()})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_then_any<
+					T, 10, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, std::declval<any_type>()})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_then_any<
+					T, 11, std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, std::declval<any_type>()})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_then_any<
+					T, 12,
+					std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, std::declval<any_type>()})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_then_any<
+					T, 13,
+					std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, std::declval<any_type>()})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_then_any<
+					T, 14,
+					std::void_t<decltype((void)T{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, std::declval<any_type>()})>>:
+					std::true_type {};
+			template <typename T>
+			struct is_empty_then_any<
+					T, 15,
+					std::void_t<
+							decltype((void)T{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, std::declval<any_type>()})>>:
+					std::true_type {};
+
+			template <typename... Ts>
+			struct type_list {};
+
 			template <size_t>
 			using any_for_idx = any_type;
 
-			template <typename T, typename Seq, typename = void>
-			struct is_braced_any_seq: std::false_type {};
-			template <typename T, size_t... Is>
-			struct is_braced_any_seq<
-					T, std::index_sequence<Is...>, std::void_t<decltype((void)T{{std::declval<any_for_idx<Is>>()}...})>>:
+			template <typename T, typename PrefixList, typename TailSeq, typename = void>
+			struct is_braced_prefix_with_tail: std::false_type {};
+			template <typename T, typename... Prefix, size_t... TailIs>
+			struct is_braced_prefix_with_tail<
+					T, type_list<Prefix...>, std::index_sequence<TailIs...>,
+					std::void_t<decltype((void)T{{std::declval<Prefix>()}..., std::declval<any_for_idx<TailIs>>()...})>>:
 					std::true_type {};
 
-			template <typename T, size_t N>
-			struct is_braced_any: is_braced_any_seq<T, std::make_index_sequence<N>> {};
+			template <typename T, typename NextList, size_t TailCnt, size_t MaxTail>
+			constexpr bool can_init_braced_with_any_tail() noexcept {
+				if constexpr (is_braced_prefix_with_tail<T, NextList, std::make_index_sequence<TailCnt>>::value)
+					return true;
+				else if constexpr (TailCnt < MaxTail)
+					return can_init_braced_with_any_tail<T, NextList, TailCnt + 1, MaxTail>();
+				else
+					return false;
+			}
+
+			template <typename T, int MaxSupported, typename... Prefix>
+			constexpr int detect_braced_tagged_count() noexcept {
+				constexpr int Depth = (int)sizeof...(Prefix);
+				if constexpr (Depth > MaxSupported) {
+					return Depth;
+				} else {
+					// Once T{{Prefix}...} is valid, every remaining member (if any) is default-initializable,
+					// so no trailing unbraced any_type padding is needed to probe the next slot.
+					constexpr bool PrefixComplete =
+							is_braced_prefix_with_tail<T, type_list<Prefix...>, std::index_sequence<>>::value;
+					constexpr size_t MaxTail = PrefixComplete ? 0 : (size_t)(MaxSupported - Depth);
+
+					if constexpr (can_init_braced_with_any_tail<T, type_list<Prefix..., any_class>, 0, MaxTail>()) {
+						return detect_braced_tagged_count<T, MaxSupported, Prefix..., any_class>();
+					} else if constexpr (can_init_braced_with_any_tail<T, type_list<Prefix..., any_scalar>, 0, MaxTail>()) {
+						return detect_braced_tagged_count<T, MaxSupported, Prefix..., any_scalar>();
+					} else if constexpr (is_braced_prefix_with_tail<T, type_list<Prefix...>, std::index_sequence<0>>::value) {
+						// Another member exists but failed both braced probes (e.g. a class with a
+						// 1-arg converting constructor from another class). Fall back to flat probing.
+						return 0;
+					} else {
+						return PrefixComplete ? Depth : 0;
+					}
+				}
+			}
 
 			template <typename T, typename Seq, typename = void>
 			struct is_flat_any_seq: std::false_type {};
@@ -147,7 +265,7 @@ namespace gaia {
 			template <typename T>
 			constexpr int detect_struct_member_count_fallback() noexcept {
 				constexpr int MaxSupported = 15;
-				constexpr int nBraced = detect_linear_count<T, is_braced_any, MaxSupported + 1>();
+				constexpr int nBraced = detect_braced_tagged_count<T, MaxSupported>();
 				if constexpr (nBraced > MaxSupported) {
 					return -1;
 				} else if constexpr (nBraced > 0) {
@@ -173,7 +291,7 @@ namespace gaia {
 						else if constexpr (nEmpty > 0) {
 							// Guard against default-constructible aggregates whose later members have default member
 							// initializers (non-default-constructible) or explicit default constructors, where `{}` stops early.
-							if constexpr (is_braced_any<T, (size_t)(nEmpty + 1)>::value)
+							if constexpr (is_empty_then_any<T, (size_t)nEmpty>::value)
 								return detect_struct_member_count_fallback<T>();
 							else
 								return nEmpty;

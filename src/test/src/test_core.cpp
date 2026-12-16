@@ -4899,12 +4899,60 @@ namespace {
 		ReflNonMovable a;
 		int b;
 	};
+	struct ReflNonDef2 {
+		int x;
+		int y;
+		ReflNonDef2(int a, int b): x(a), y(b) {}
+	};
+	struct ReflNonDefNonMovable {
+		int x;
+		ReflNonDefNonMovable(int v): x(v) {}
+		ReflNonDefNonMovable(const ReflNonDefNonMovable&) = delete;
+		ReflNonDefNonMovable(ReflNonDefNonMovable&&) = delete;
+	};
+	struct ReflInnerNonDef {
+		ReflNonDef a;
+		int b;
+	};
 	struct ReflNonDef1 {
 		ReflNonDef a;
 	};
 	struct ReflNonDefAndArr {
 		ReflNonDef a;
 		float v[3];
+	};
+	struct ReflArrAndNonDef {
+		float v[3];
+		ReflNonDef a;
+	};
+	struct ReflNonDefAndBigArr {
+		ReflNonDef a;
+		float v[64];
+	};
+	struct ReflBigArrAndNonDef {
+		float v[64];
+		ReflNonDef a;
+	};
+	struct ReflNonDef2AndArr {
+		ReflNonDef2 a;
+		float v[3];
+	};
+	struct ReflNonDefNonMovAndArr {
+		ReflNonDefNonMovable a;
+		float v[3];
+	};
+	struct ReflNestedNonDefAndScalar {
+		ReflInnerNonDef in;
+		int c;
+	};
+	struct ReflDefaultWithNonDef {
+		int a = 0;
+		ReflNonDef b = ReflNonDef(42);
+	};
+	struct ReflDefaultWithNonDefAndArr {
+		int a = 0;
+		ReflNonDef b = ReflNonDef(42);
+		float v[3] = {};
 	};
 	struct ReflNonDefMixed1 {
 		ReflEmpty e;
@@ -4919,6 +4967,10 @@ namespace {
 	struct Refl15PlusEmpty {
 		int a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15;
 		ReflEmpty e;
+	};
+	struct ReflNonDefOver16 {
+		ReflNonDef a1;
+		int a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16;
 	};
 } // namespace
 
@@ -4936,10 +4988,19 @@ TEST_CASE("meta::reflection - aggregate member count without brace elision") {
 	static_assert(meta::struct_member_count<ReflNonMov>() == 2);
 	static_assert(meta::struct_member_count<ReflNonDef1>() == 1);
 	static_assert(meta::struct_member_count<ReflNonDefAndArr>() == 2);
+	static_assert(meta::struct_member_count<ReflArrAndNonDef>() == 2);
+	static_assert(meta::struct_member_count<ReflNonDefAndBigArr>() == 2);
+	static_assert(meta::struct_member_count<ReflBigArrAndNonDef>() == 2);
+	static_assert(meta::struct_member_count<ReflNonDef2AndArr>() == 2);
+	static_assert(meta::struct_member_count<ReflNonDefNonMovAndArr>() == 2);
+	static_assert(meta::struct_member_count<ReflNestedNonDefAndScalar>() == 2);
+	static_assert(meta::struct_member_count<ReflDefaultWithNonDef>() == 2);
+	static_assert(meta::struct_member_count<ReflDefaultWithNonDefAndArr>() == 3);
 	static_assert(meta::struct_member_count<ReflNonDefMixed1>() == 2);
 	static_assert(meta::struct_member_count<ReflMax15>() == 15);
 	static_assert(meta::detail::struct_member_count_v<ReflOver16> == -1);
 	static_assert(meta::detail::struct_member_count_v<Refl15PlusEmpty> == -1);
+	static_assert(meta::detail::struct_member_count_v<ReflNonDefOver16> == -1);
 
 	SUBCASE("each_member and struct_to_tuple bind C-array and nested aggregate members cleanly") {
 		ReflArr1 a1{{1.5f, 2.5f, 3.5f}};
