@@ -8558,3 +8558,58 @@ TEST_CASE("Query - Compound observer skips disabled entities") {
 	wld.add<Acceleration>(e1, {1, 2, 3});
 	CHECK(hits == 1);
 }
+
+TEST_CASE("Query - group_by with sort_by plan and parallel execution") {
+	TestWorld twld;
+	const auto grpRel = wld.add();
+	const auto gA = wld.add();
+	const auto gB = wld.add();
+	const auto tagA = wld.add();
+	const auto tagB = wld.add();
+
+	const auto a1 = wld.add();
+	wld.add<Position>(a1, {30.0f, 0.0f, 0.0f});
+	wld.add(a1, tagA);
+	wld.add(a1, ecs::Pair(grpRel, gA));
+
+	const auto a2 = wld.add();
+	wld.add<Position>(a2, {10.0f, 0.0f, 0.0f});
+	wld.add(a2, tagB);
+	wld.add(a2, ecs::Pair(grpRel, gA));
+
+	const auto a3 = wld.add();
+	wld.add<Position>(a3, {20.0f, 0.0f, 0.0f});
+	wld.add(a3, tagA);
+	wld.add(a3, ecs::Pair(grpRel, gA));
+
+	const auto b1 = wld.add();
+	wld.add<Position>(b1, {5.0f, 0.0f, 0.0f});
+	wld.add(b1, ecs::Pair(grpRel, gB));
+
+	auto q = wld.query()
+							 .all<Position>()
+							 .group_by(grpRel)
+							 .sort_by<Position>([](const ecs::World&, const void* lhs, const void* rhs) {
+								 const auto& p0 = *static_cast<const Position*>(lhs);
+								 const auto& p1 = *static_cast<const Position*>(rhs);
+								 return p0.x < p1.x ? -1 : (p0.x > p1.x ? 1 : 0);
+							 });
+
+	auto qGroupA = q.group_id(gA);
+	const auto iterPlan = qGroupA.test_iter_plan();
+	CHECK(iterPlan.payloadKind == ecs::detail::QueryImpl::ExecPayloadKind::NonTrivial);
+	CHECK((iterPlan.flags & ecs::detail::QueryImpl::QueryPlanFlag_Sorted) != 0);
+	CHECK((iterPlan.flags & ecs::detail::QueryImpl::QueryPlanFlag_Grouped) != 0);
+
+	std::atomic_uint32_t seenCount{0};
+	std::atomic_uint32_t wrongGroup{0};
+	qGroupA.each(
+			[&](ecs::Iter& it) {
+				if (it.group_id() != gA.id())
+					wrongGroup.fetch_add(1, std::memory_order_relaxed);
+				seenCount.fetch_add(it.size(), std::memory_order_relaxed);
+			},
+			ecs::QueryExecType::Parallel);
+	CHECK(seenCount.load() == 3);
+	CHECK(wrongGroup.load() == 0);
+}
