@@ -71857,6 +71857,7 @@ namespace gaia {
 			void modify_table_inter(Entity entity, EntityContainer& ec) {
 				(void)entity;
 
+				::gaia::ecs::update_version(m_worldVersion);
 				ec.pChunk->template modify<T, TriggerSetEffects>();
 
 #if GAIA_OBSERVERS_ENABLED
@@ -71885,6 +71886,7 @@ namespace gaia {
 				const auto compIdx = ec.pChunk->comp_idx_any(object);
 				GAIA_ASSERT(compIdx != ComponentIndexBad);
 
+				::gaia::ecs::update_version(m_worldVersion);
 				if constexpr (TriggerSetEffects)
 					ec.pChunk->finish_write(compIdx, ec.row, (uint16_t)(ec.row + 1));
 				else
@@ -99175,6 +99177,7 @@ namespace gaia {
 				world.finish_write(m_entity, m_pChunk->template comp_entity<T>());
 			} else {
 				auto& chunk = *const_cast<Chunk*>(m_pChunk);
+				::gaia::ecs::update_version(chunk.world().world_version());
 				chunk.template modify<T, true>();
 				world_notify_on_set(chunk.world(), chunk.template comp_entity<T>(), chunk, m_row, (uint16_t)(m_row + 1));
 			}
