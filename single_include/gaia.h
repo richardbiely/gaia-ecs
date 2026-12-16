@@ -95086,6 +95086,14 @@ namespace gaia {
 				const auto* pElementType = find_runtime_json_type(ctx.pCache, elementType);
 				uint32_t elemCount = 0;
 
+				ctx.reader.ws();
+				if (ctx.reader.peek() != '[') {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::InvalidJson, path, "Runtime vector payload must be a JSON array.");
+					return false;
+				}
+
 				// Count first because the adapter must resize the sequence before it can return its elements.
 				if (adapter == nullptr || adapter->resize == nullptr || adapter->element == nullptr ||
 						!count_runtime_json_array_elements(ctx.reader, elemCount)) {
