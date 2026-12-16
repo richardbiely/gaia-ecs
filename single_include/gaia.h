@@ -73234,6 +73234,9 @@ namespace gaia {
 				GAIA_ASSERT(mode != SparseStorageMode::None);
 
 				if (!object.pair() && mode == SparseStorageMode::NonFragmenting) {
+					if (has_direct_sparse_component_inter(entity, object))
+						return false;
+
 					if GAIA_UNLIKELY (m_hasCantCombinePolicy || m_hasRequiresPolicy) {
 						GAIA_ASSERT(!locked());
 						EntityBuilder eb(*this, entity);
@@ -73286,11 +73289,19 @@ namespace gaia {
 								: ObserverRegistry::DiffDispatchCtx{};
 #endif
 				EntityBuilder eb(*this, entity);
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
+				const auto* pSrcArchetype = eb.m_pArchetypeSrc;
+#endif
 				if (!eb.add_inter_init(object, false))
 					return false;
 				initPayload();
 				eb.commit();
-				notify_add_single(entity, object);
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
+				if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && eb.m_pArchetypeSrc->base_index() == nullptr)
+					notify_add_single(entity, object);
+				else
+					notify_add_single_with_bases(*pSrcArchetype, entity, object);
+#endif
 #if GAIA_OBSERVERS_ENABLED
 				if (hasDiffAdd)
 					m_observers.finish_diff(*this, GAIA_MOV(ctx));
@@ -75101,7 +75112,7 @@ namespace gaia {
 				//! \param entity Id to attach.
 				//! \return True when the id was attached.
 				template <bool IsBootstrap>
-				bool handle_add(Entity entity) {
+				bool handle_add(Entity entity, bool addSparsePayload = true) {
 					if (entity.pair()) {
 						const auto relationPath = relation_mutation_path_add(entity);
 						if (relationPath == RelationMutationPath::NonFragmentingExclusive)
@@ -75155,6 +75166,13 @@ namespace gaia {
 
 					if (!add_id(entity))
 						return false;
+
+					if (addSparsePayload && m_world.component_uses_sparse_storage(entity)) {
+						if (const auto* pItem = m_world.comp_cache().find(entity); pItem != nullptr) {
+							auto& store = m_world.sparse_component_store_erased_mut(entity, *pItem);
+							(void)store.func_add(store.pStore, m_entity);
+						}
+					}
 
 					finish_add_id<IsBootstrap>(entity);
 					return true;
@@ -75573,8 +75591,7 @@ namespace gaia {
 						return true;
 					}
 
-					handle_add<true>(entity);
-					return true;
+					return handle_add<true>(entity, addSparsePayload);
 				}
 
 				//! Returns whether an id configures component storage or archetype fragmentation.
