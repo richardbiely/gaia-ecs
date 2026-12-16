@@ -85610,9 +85610,22 @@ namespace gaia {
 							}
 						};
 
+						auto isValidLoadedName = [](util::str_view str) -> bool {
+							if (str.size() >= ComponentCacheItem::MaxNameLength)
+								return false;
+							GAIA_FOR_(str.size(), charIdx) {
+								const char ch = str.data()[charIdx];
+								if (ch == '.' || ch == '\0')
+									return false;
+							}
+							return true;
+						};
+
 						if (nameStorageKind == 2) {
-							const auto& ci = comp_cache().get(entity);
-							const auto symbol = ci.symbol_name();
+							const auto* pCi = comp_cache().find(entity);
+							if (pCi == nullptr)
+								return failLoad();
+							const auto symbol = pCi->symbol_name();
 							pDesc->name = symbol.data();
 							if (version >= 7 && pDesc->name_len != symbol.size())
 								return failLoad();
@@ -85633,7 +85646,7 @@ namespace gaia {
 						} else {
 							uint32_t len = 0;
 							s.load(len);
-							if (s.failed())
+							if (s.failed() || len >= ComponentCacheItem::MaxNameLength)
 								return failLoad();
 
 							eraseDefaultCoreName(entity);
@@ -85643,8 +85656,11 @@ namespace gaia {
 
 							pDesc->name = nullptr;
 							pDesc->name_len = 0;
-							if (len > 0)
+							if (len > 0) {
+								if (!isValidLoadedName(entityStr))
+									return failLoad();
 								name(entity, entityStr.data(), entityStr.size());
+							}
 						}
 					}
 
@@ -85709,7 +85725,7 @@ namespace gaia {
 
 						uint32_t len = 0;
 						s.load(len);
-						if (s.failed())
+						if (s.failed() || len >= ComponentCacheItem::MaxNameLength)
 							return failLoad();
 
 						util::str_view aliasStr;
@@ -85718,8 +85734,14 @@ namespace gaia {
 
 						pDesc->alias = nullptr;
 						pDesc->alias_len = 0;
-						if (len > 0)
+						if (len > 0) {
+							GAIA_FOR_(aliasStr.size(), charIdx) {
+								const char ch = aliasStr.data()[charIdx];
+								if (ch == '.' || ch == '\0')
+									return failLoad();
+							}
 							alias(entity, aliasStr.data(), aliasStr.size());
+						}
 					}
 				}
 

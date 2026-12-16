@@ -7380,3 +7380,75 @@ TEST_CASE("Serialization - runtime JSON vector error diagnostics and unnamed spa
 	CHECK(saveOk);
 	CHECK_FALSE(jsonText.empty());
 }
+
+TEST_CASE("Serialization - World::load rejects corrupted name and alias metadata") {
+	auto findBytes = [](const char* data, uint32_t size, const char* needle, uint32_t needleLen) -> uint32_t {
+		if (needleLen == 0 || size < needleLen)
+			return BadIndex;
+		for (uint32_t i = 0; i + needleLen <= size; ++i) {
+			if (memcmp(data + i, needle, needleLen) == 0)
+				return i;
+		}
+		return BadIndex;
+	};
+
+	TestWorld srcTwld;
+	const auto e = srcTwld.m_w.add();
+	srcTwld.m_w.name(e, "ValidNameX");
+	srcTwld.m_w.alias(e, "ValidAlias");
+
+	ser::bin_stream saved;
+	srcTwld.m_w.set_serializer(ser::make_serializer(saved));
+	srcTwld.m_w.save();
+
+	// 1. Corrupted owned name containing '.' must fail cleanly without asserting.
+	{
+		ser::bin_stream badStream;
+		badStream.save_raw(saved.data(), saved.bytes(), ser::serialization_type_id::c8);
+		const uint32_t off = findBytes(badStream.data(), badStream.bytes(), "ValidNameX", 10);
+		CHECK(off != BadIndex);
+		if (off != BadIndex) {
+			const_cast<char*>(badStream.data())[off + 5] = '.';
+			badStream.seek(0);
+			TestWorld dstTwld;
+			CHECK_FALSE(dstTwld.m_w.load(badStream));
+		}
+	}
+
+	// 2. Corrupted alias containing '.' must fail cleanly without asserting.
+	{
+		ser::bin_stream badStream;
+		badStream.save_raw(saved.data(), saved.bytes(), ser::serialization_type_id::c8);
+		const uint32_t off = findBytes(badStream.data(), badStream.bytes(), "ValidAlias", 10);
+		CHECK(off != BadIndex);
+		if (off != BadIndex) {
+			const_cast<char*>(badStream.data())[off + 5] = '.';
+			badStream.seek(0);
+			TestWorld dstTwld;
+			CHECK_FALSE(dstTwld.m_w.load(badStream));
+		}
+	}
+
+	// 3. Corrupted nameStorageKind == 2 on a non-component entity must fail cleanly instead of crashing.
+	{
+		ser::bin_stream badStream;
+		badStream.save_raw(saved.data(), saved.bytes(), ser::serialization_type_id::c8);
+		const uint32_t off = findBytes(badStream.data(), badStream.bytes(), "ValidNameX", 10);
+		CHECK(off != BadIndex);
+		// Layout before owned name bytes in version 7: [uint8_t nameStorageKind=1][pad to 4][uint32_t len=10][bytes...]
+		if (off != BadIndex && off >= 8) {
+			auto* raw = const_cast<char*>(badStream.data());
+			// Locate the uint32_t len == 10 immediately preceding the string bytes, then the storage kind byte before it.
+			uint32_t lenOff = off - 4;
+			uint32_t kindOff = lenOff - 1;
+			while (kindOff > 0 && raw[kindOff] == 0)
+				--kindOff;
+			if (raw[kindOff] == 1) {
+				raw[kindOff] = 2;
+				badStream.seek(0);
+				TestWorld dstTwld;
+				CHECK_FALSE(dstTwld.m_w.load(badStream));
+			}
+		}
+	}
+}
