@@ -41343,8 +41343,11 @@ namespace gaia {
 				newArch->m_pPairIndex = PairIndexData::create(ids);
 
 				uint32_t compsSize = 0;
-				GAIA_FOR(cnt)
-				compsSize += comp_from_item(ids[i], newArch->m_shape.compItems[i]).size();
+				GAIA_FOR(cnt) {
+					const auto comp = comp_from_item(ids[i], newArch->m_shape.compItems[i]);
+					if (comp.storage_type() == DataStorageType::Table)
+						compsSize += comp.size();
+				}
 
 				auto compute_max_entities_for_chunk = [&](uint32_t maxEntities, uint32_t dataLimit) -> uint32_t {
 					uint32_t low = 1;
