@@ -2,11 +2,17 @@
 #include "gaia/config/config.h"
 
 #include <cstdint>
+#include <string_view>
 #include <type_traits>
 
+#include "gaia/core/span.h"
 #include "gaia/core/type_traits.h"
 
 namespace gaia {
+	namespace util {
+		struct str_view;
+	}
+
 	namespace ser {
 		//! Runtime identifier describing the representation and alignment of serialized data.
 		enum class serialization_type_id : uint8_t {
@@ -109,12 +115,31 @@ namespace gaia {
 		struct is_trivially_serializable {
 		private:
 			static constexpr bool update() {
-				return std::is_enum_v<T> || std::is_fundamental_v<T> || std::is_trivially_copyable_v<T>;
+				using U = std::remove_cv_t<T>;
+				if constexpr (std::is_pointer_v<U> || std::is_member_pointer_v<U> || std::is_null_pointer_v<U>)
+					return false;
+				else
+					return std::is_enum_v<U> || std::is_fundamental_v<U> || std::is_trivially_copyable_v<U>;
 			}
 
 		public:
 			//! True when the type can be serialized trivially.
 			static constexpr bool value = update();
+		};
+
+		template <typename T, size_t Extent>
+		struct is_trivially_serializable<std::span<T, Extent>> {
+			static constexpr bool value = false;
+		};
+
+		template <typename CharT, typename Traits>
+		struct is_trivially_serializable<std::basic_string_view<CharT, Traits>> {
+			static constexpr bool value = false;
+		};
+
+		template <>
+		struct is_trivially_serializable<util::str_view> {
+			static constexpr bool value = false;
 		};
 
 		//! \cond INTERNAL
