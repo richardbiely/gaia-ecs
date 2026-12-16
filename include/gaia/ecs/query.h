@@ -596,6 +596,7 @@ namespace gaia {
 					cnt::darray<Entity> entities;
 					cnt::darray<Entity> termEntities;
 					cnt::darray<Entity> bucketEntities;
+					cnt::darray<uint32_t> bucketCounts;
 					cnt::darray<uint32_t> counts;
 					uint32_t seenVersion = 1;
 					//! Owns the lazily allocated slot for the next active invocation. Null marks the end of the chain.
@@ -5411,7 +5412,7 @@ namespace gaia {
 						const DirectEntitySeedInfo& seedInfo, Constraints constraints, DirectQueryScratch& scratch) {
 					scratch.archetypes.clear();
 					scratch.bucketEntities.clear();
-					scratch.counts.clear();
+					scratch.bucketCounts.clear();
 
 					for (const auto entity: seedEntities) {
 						if (!match_direct_entity_constraints(world, queryInfo, entity, constraints))
@@ -5422,9 +5423,9 @@ namespace gaia {
 						if (idx == BadIndex) {
 							scratch.archetypes.push_back(pArchetype);
 							scratch.bucketEntities.push_back(entity);
-							scratch.counts.push_back(1);
+							scratch.bucketCounts.push_back(1);
 						} else {
-							++scratch.counts[idx];
+							++scratch.bucketCounts[idx];
 						}
 					}
 
@@ -5432,7 +5433,7 @@ namespace gaia {
 					const auto archetypeCnt = (uint32_t)scratch.archetypes.size();
 					GAIA_FOR(archetypeCnt) {
 						if (match_direct_entity_terms(world, scratch.bucketEntities[i], queryInfo, seedInfo))
-							cnt += scratch.counts[i];
+							cnt += scratch.bucketCounts[i];
 					}
 
 					return cnt;
