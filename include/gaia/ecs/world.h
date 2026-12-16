@@ -973,6 +973,10 @@ namespace gaia {
 #if GAIA_SYSTEMS_ENABLED
 			//! System runtime payload kept outside ECS component storage.
 			SystemRegistry m_systems;
+			//! Query used to iterate systems
+			Query m_systemsQuery;
+			//! Scratch storage reused by system schedule ordering.
+			detail::SystemScheduleScratch m_systemScheduleScratch;
 #endif
 
 			//! Command buffer for commands executed from a locked world. Not thread-safe
@@ -981,10 +985,6 @@ namespace gaia {
 			CommandBufferMT* m_pCmdBufferMT;
 			//! Runtime callbacks have been shut down and must not execute anymore.
 			bool m_teardownActive = false;
-			//! Query used to iterate systems
-			Query m_systemsQuery;
-			//! Scratch storage reused by system schedule ordering.
-			detail::SystemScheduleScratch m_systemScheduleScratch;
 			//! Scheduler used by ECS parallel query/system runtime paths.
 			Sched m_sched{};
 			//! Per-thread entity-visit stamp scratch so concurrent wildcard traversals never race on World.
