@@ -99,10 +99,20 @@ namespace gaia {
 			template <typename InputIt>
 			constexpr sarr_ext(InputIt first, InputIt last) noexcept {
 				const auto count = (size_type)core::distance(first, last);
-				resize(count);
+				GAIA_ASSERT(count <= max_size());
+				if (count == 0)
+					return;
 
-				for (size_type i = 0; i < count; ++i, ++first)
-					operator[](i) = *first;
+				if constexpr (std::is_constructible_v<T, decltype(*first)>) {
+					auto* pDst = data();
+					for (size_type i = 0; i < count; ++i, ++first)
+						core::call_ctor(&pDst[i], *first);
+					m_cnt = count;
+				} else {
+					resize(count);
+					for (size_type i = 0; i < count; ++i, ++first)
+						operator[](i) = *first;
+				}
 			}
 
 			//! Constructs a container from an initializer list.
@@ -111,7 +121,27 @@ namespace gaia {
 
 			//! Copy-constructs a container.
 			//! \param other Container to copy or move from.
-			constexpr sarr_ext(const sarr_ext& other): sarr_ext(other.begin(), other.end()) {}
+			constexpr sarr_ext(const sarr_ext& other) {
+				const auto count = other.size();
+				if (count == 0)
+					return;
+
+				if constexpr (std::is_trivially_copyable_v<T>) {
+					memcpy(data(), other.data(), sizeof(T) * count);
+					m_cnt = count;
+				} else if constexpr (std::is_copy_constructible_v<T>) {
+					auto* pDst = data();
+					const auto* pSrc = other.data();
+					for (size_type i = 0; i < count; ++i)
+						core::call_ctor(&pDst[i], pSrc[i]);
+					m_cnt = count;
+				} else {
+					resize(count);
+					mem::copy_elements<T, false>(
+							GAIA_ACC((uint8_t*)&m_data[0]), GAIA_ACC((const uint8_t*)&other.m_data[0]), count, 0, extent,
+							other.extent);
+				}
+			}
 
 			//! Move-constructs a container.
 			//! \param other Container to copy or move from.
@@ -138,12 +168,46 @@ namespace gaia {
 			constexpr sarr_ext& operator=(const sarr_ext& other) {
 				GAIA_ASSERT(core::addressof(other) != this);
 
-				resize(other.size());
-				mem::copy_elements<T, false>(
-						GAIA_ACC((uint8_t*)&m_data[0]), GAIA_ACC((const uint8_t*)&other.m_data[0]), other.size(), 0, extent,
-						other.extent);
-
-				return *this;
+				const auto otherCount = other.size();
+				if constexpr (std::is_trivially_copyable_v<T>) {
+					if (otherCount > 0)
+						memcpy(data(), other.data(), sizeof(T) * otherCount);
+					m_cnt = otherCount;
+					return *this;
+				} else if constexpr (std::is_copy_constructible_v<T>) {
+					if constexpr (std::is_copy_assignable_v<T>) {
+						auto* pDst = data();
+						const auto* pSrc = other.data();
+						if (otherCount <= m_cnt) {
+							for (size_type i = 0; i < otherCount; ++i)
+								pDst[i] = pSrc[i];
+							if (otherCount < m_cnt)
+								core::call_dtor_n(&pDst[otherCount], m_cnt - otherCount);
+						} else {
+							for (size_type i = 0; i < m_cnt; ++i)
+								pDst[i] = pSrc[i];
+							for (size_type i = m_cnt; i < otherCount; ++i)
+								core::call_ctor(&pDst[i], pSrc[i]);
+						}
+						m_cnt = otherCount;
+						return *this;
+					} else {
+						if (m_cnt > 0)
+							core::call_dtor_n(data(), m_cnt);
+						auto* pDst = data();
+						const auto* pSrc = other.data();
+						for (size_type i = 0; i < otherCount; ++i)
+							core::call_ctor(&pDst[i], pSrc[i]);
+						m_cnt = otherCount;
+						return *this;
+					}
+				} else {
+					resize(otherCount);
+					mem::copy_elements<T, false>(
+							GAIA_ACC((uint8_t*)&m_data[0]), GAIA_ACC((const uint8_t*)&other.m_data[0]), otherCount, 0, extent,
+							other.extent);
+					return *this;
+				}
 			}
 
 			//! Move-assigns the container.
@@ -384,18 +448,23 @@ namespace gaia {
 			//! \param value Value assigned to each new element.
 			constexpr void resize(size_type count, const_reference value) noexcept {
 				if (count <= m_cnt) {
-					resize(count);
+					if (count < m_cnt) {
+						core::call_dtor_n(&data()[count], m_cnt - count);
+						m_cnt = count;
+					}
 					return;
 				}
 
-				const auto oldCount = m_cnt;
-				resize(count);
-
+				GAIA_ASSERT(count <= max_size());
 				if constexpr (std::is_copy_constructible_v<value_type>) {
 					const value_type valueCopy = value;
-					for (size_type i = oldCount; i < m_cnt; ++i)
-						operator[](i) = valueCopy;
+					auto* pDst = data();
+					for (size_type i = m_cnt; i < count; ++i)
+						core::call_ctor(&pDst[i], valueCopy);
+					m_cnt = count;
 				} else {
+					const auto oldCount = m_cnt;
+					resize(count);
 					for (size_type i = oldCount; i < m_cnt; ++i)
 						operator[](i) = value;
 				}

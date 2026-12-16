@@ -93,10 +93,23 @@ namespace gaia {
 			template <typename InputIt>
 			darr(InputIt first, InputIt last) {
 				const auto count = (size_type)core::distance(first, last);
-				resize(count);
+				if (count == 0)
+					return;
 
-				for (size_type i = 0; i < count; ++i, ++first)
-					operator[](i) = *first;
+				if constexpr (std::is_constructible_v<T, decltype(*first)>) {
+					detail::check_capacity(count, max_size());
+					m_pData = view_policy::template alloc<Allocator>(count);
+					GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pData, count, count);
+					auto* pDst = data();
+					for (size_type i = 0; i < count; ++i, ++first)
+						core::call_ctor(&pDst[i], *first);
+					m_cap = count;
+					m_cnt = count;
+				} else {
+					resize(count);
+					for (size_type i = 0; i < count; ++i, ++first)
+						operator[](i) = *first;
+				}
 			}
 
 			//! Constructs a container from an initializer list.
@@ -105,7 +118,34 @@ namespace gaia {
 
 			//! Copy-constructs a container.
 			//! \param other Container to copy or move from.
-			darr(const darr& other): darr(other.begin(), other.end()) {}
+			darr(const darr& other) {
+				const auto count = other.size();
+				if (count == 0)
+					return;
+
+				if constexpr (std::is_trivially_copyable_v<T>) {
+					detail::check_capacity(count, max_size());
+					m_pData = view_policy::template alloc<Allocator>(count);
+					GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pData, count, count);
+					memcpy(m_pData, other.m_pData, sizeof(T) * count);
+					m_cap = count;
+					m_cnt = count;
+				} else if constexpr (std::is_copy_constructible_v<T>) {
+					detail::check_capacity(count, max_size());
+					m_pData = view_policy::template alloc<Allocator>(count);
+					GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pData, count, count);
+					auto* pDst = data();
+					const auto* pSrc = other.data();
+					for (size_type i = 0; i < count; ++i)
+						core::call_ctor(&pDst[i], pSrc[i]);
+					m_cap = count;
+					m_cnt = count;
+				} else {
+					resize(count);
+					mem::copy_elements<T, false>(
+							m_pData, (const uint8_t*)other.m_pData, count, 0, capacity(), other.capacity());
+				}
+			}
 
 			//! Move-constructs a container.
 			//! \param other Container to copy or move from.
@@ -129,11 +169,80 @@ namespace gaia {
 			darr& operator=(const darr& other) {
 				GAIA_ASSERT(core::addressof(other) != this);
 
-				resize(other.size());
-				mem::copy_elements<T, false>(
-						m_pData, (const uint8_t*)other.m_pData, other.size(), 0, capacity(), other.capacity());
-
-				return *this;
+				const auto otherCount = other.size();
+				if constexpr (std::is_trivially_copyable_v<T>) {
+					if (otherCount > m_cap) {
+						view_policy::template free<Allocator>(m_pData, m_cap, m_cnt);
+						detail::check_capacity(otherCount, max_size());
+						m_pData = view_policy::template alloc<Allocator>(otherCount);
+						GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pData, otherCount, otherCount);
+						memcpy(m_pData, other.m_pData, sizeof(T) * otherCount);
+						m_cap = otherCount;
+						m_cnt = otherCount;
+						return *this;
+					}
+					if (otherCount < m_cnt)
+						GAIA_MEM_SANI_POP_N(value_size, m_pData, m_cap, m_cnt, m_cnt - otherCount);
+					else if (otherCount > m_cnt)
+						GAIA_MEM_SANI_PUSH_N(value_size, m_pData, m_cap, m_cnt, otherCount - m_cnt);
+					if (otherCount > 0)
+						memcpy(m_pData, other.m_pData, sizeof(T) * otherCount);
+					m_cnt = otherCount;
+					return *this;
+				} else if constexpr (std::is_copy_constructible_v<T>) {
+					if (otherCount > m_cap) {
+						view_policy::template free<Allocator>(m_pData, m_cap, m_cnt);
+						detail::check_capacity(otherCount, max_size());
+						m_pData = view_policy::template alloc<Allocator>(otherCount);
+						GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pData, otherCount, otherCount);
+						auto* pDst = data();
+						const auto* pSrc = other.data();
+						for (size_type i = 0; i < otherCount; ++i)
+							core::call_ctor(&pDst[i], pSrc[i]);
+						m_cap = otherCount;
+						m_cnt = otherCount;
+						return *this;
+					}
+					if constexpr (std::is_copy_assignable_v<T>) {
+						auto* pDst = data();
+						const auto* pSrc = other.data();
+						if (otherCount <= m_cnt) {
+							for (size_type i = 0; i < otherCount; ++i)
+								pDst[i] = pSrc[i];
+							if (otherCount < m_cnt) {
+								core::call_dtor_n(&pDst[otherCount], m_cnt - otherCount);
+								GAIA_MEM_SANI_POP_N(value_size, m_pData, m_cap, m_cnt, m_cnt - otherCount);
+							}
+						} else {
+							for (size_type i = 0; i < m_cnt; ++i)
+								pDst[i] = pSrc[i];
+							GAIA_MEM_SANI_PUSH_N(value_size, m_pData, m_cap, m_cnt, otherCount - m_cnt);
+							for (size_type i = m_cnt; i < otherCount; ++i)
+								core::call_ctor(&pDst[i], pSrc[i]);
+						}
+						m_cnt = otherCount;
+						return *this;
+					} else {
+						if (m_cnt > 0) {
+							core::call_dtor_n(data(), m_cnt);
+							GAIA_MEM_SANI_POP_N(value_size, m_pData, m_cap, m_cnt, m_cnt);
+						}
+						if (otherCount > 0) {
+							GAIA_MEM_SANI_PUSH_N(value_size, m_pData, m_cap, 0, otherCount);
+							auto* pDst = data();
+							const auto* pSrc = other.data();
+							for (size_type i = 0; i < otherCount; ++i)
+								core::call_ctor(&pDst[i], pSrc[i]);
+						}
+						m_cnt = otherCount;
+						return *this;
+					}
+				} else {
+					resize(otherCount);
+					mem::copy_elements<T, false>(
+							m_pData, (const uint8_t*)other.m_pData, otherCount, 0, capacity(), other.capacity());
+					return *this;
+				}
 			}
 
 			//! Move-assigns the container.
@@ -273,16 +382,48 @@ namespace gaia {
 			//! \param policy How capacity grows when \a count exceeds it.
 			void resize(size_type count, const_reference value, ResizePolicy policy = ResizePolicy::Exact) {
 				if (count <= m_cnt) {
-					resize(count, policy);
+					if (count < m_cnt) {
+						core::call_dtor_n(&data()[count], m_cnt - count);
+						GAIA_MEM_SANI_POP_N(value_size, m_pData, m_cap, m_cnt, m_cnt - count);
+						m_cnt = count;
+					}
 					return;
 				}
-				const auto oldCount = m_cnt;
+
 				if constexpr (std::is_copy_constructible_v<value_type>) {
 					const value_type valueCopy = value;
-					resize(count, policy);
-					for (size_type i = oldCount; i < m_cnt; ++i)
-						operator[](i) = valueCopy;
+					if (m_pData == nullptr) {
+						detail::check_capacity(count, max_size());
+						m_pData = view_policy::template alloc<Allocator>(count);
+						GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pData, count, count);
+						auto* pDst = data();
+						for (size_type i = 0; i < count; ++i)
+							core::call_ctor(&pDst[i], valueCopy);
+						m_cap = count;
+						m_cnt = count;
+						return;
+					}
+					if (count <= m_cap) {
+						GAIA_MEM_SANI_PUSH_N(value_size, m_pData, m_cap, m_cnt, count - m_cnt);
+						auto* pDst = data();
+						for (size_type i = m_cnt; i < count; ++i)
+							core::call_ctor(&pDst[i], valueCopy);
+						m_cnt = count;
+						return;
+					}
+					const auto cap = detail::resize_capacity(policy, m_cap, count, max_size());
+					auto* pDataOld = m_pData;
+					m_pData = view_policy::template alloc<Allocator>(cap);
+					GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pData, cap, count);
+					mem::move_ctor_elements<T>(m_pData, pDataOld, m_cnt);
+					auto* pDst = data();
+					for (size_type i = m_cnt; i < count; ++i)
+						core::call_ctor(&pDst[i], valueCopy);
+					view_policy::template free<Allocator>(pDataOld, m_cap, m_cnt);
+					m_cap = cap;
+					m_cnt = count;
 				} else {
+					const auto oldCount = m_cnt;
 					value_type valueCopy;
 					valueCopy = value;
 					resize(count, policy);

@@ -1433,3 +1433,210 @@ TEST_CASE("BUG-102 - sparse_storage operator==, empty-tag del/front/back, and sp
 		CHECK(tags.empty());
 	}
 }
+
+namespace {
+	struct CountedCopyItem {
+		static inline int live = 0;
+		static inline int defaultCtors = 0;
+		static inline int copyCtors = 0;
+		static inline int moveCtors = 0;
+		static inline int copyAssigns = 0;
+
+		int value = 0;
+
+		static void reset_counts() {
+			defaultCtors = 0;
+			copyCtors = 0;
+			moveCtors = 0;
+			copyAssigns = 0;
+		}
+
+		CountedCopyItem(): value(-1) {
+			++live;
+			++defaultCtors;
+		}
+		explicit CountedCopyItem(int v): value(v) {
+			++live;
+		}
+		CountedCopyItem(const CountedCopyItem& other): value(other.value) {
+			++live;
+			++copyCtors;
+		}
+		CountedCopyItem(CountedCopyItem&& other) noexcept: value(other.value) {
+			++live;
+			++moveCtors;
+			other.value = -999;
+		}
+		CountedCopyItem& operator=(const CountedCopyItem& other) {
+			value = other.value;
+			++copyAssigns;
+			return *this;
+		}
+		CountedCopyItem& operator=(CountedCopyItem&& other) noexcept {
+			value = other.value;
+			other.value = -999;
+			return *this;
+		}
+		~CountedCopyItem() {
+			--live;
+		}
+	};
+
+	struct NoDefaultCopyItem {
+		static inline int live = 0;
+		int value;
+		NoDefaultCopyItem() = delete;
+		explicit NoDefaultCopyItem(int v): value(v) {
+			++live;
+		}
+		NoDefaultCopyItem(const NoDefaultCopyItem& other): value(other.value) {
+			++live;
+		}
+		NoDefaultCopyItem& operator=(const NoDefaultCopyItem& other) {
+			value = other.value;
+			return *this;
+		}
+		~NoDefaultCopyItem() {
+			--live;
+		}
+	};
+} // namespace
+
+TEST_CASE("Containers - placement copy-construct AoS elements in darr, darr_ext, and sarr_ext") {
+	REQUIRE(CountedCopyItem::live == 0);
+	REQUIRE(NoDefaultCopyItem::live == 0);
+
+	auto verify_dynamic = [](auto tag) {
+		using Arr = decltype(tag);
+		{
+			Arr src;
+			for (int i = 0; i < 6; ++i)
+				src.emplace_back(i + 1);
+
+			// 1. Copy construction performs zero default-ctors and zero copy-assigns.
+			CountedCopyItem::reset_counts();
+			Arr copy(src);
+			CHECK(CountedCopyItem::defaultCtors == 0);
+			CHECK(CountedCopyItem::copyAssigns == 0);
+			CHECK(CountedCopyItem::copyCtors == 6);
+			CHECK(copy.size() == 6);
+			for (uint32_t i = 0; i < 6; ++i)
+				CHECK(copy[i].value == (int)i + 1);
+
+			// 2. Range construction performs zero default-ctors and zero copy-assigns.
+			CountedCopyItem::reset_counts();
+			Arr ranged(src.begin(), src.end());
+			CHECK(CountedCopyItem::defaultCtors == 0);
+			CHECK(CountedCopyItem::copyAssigns == 0);
+			CHECK(CountedCopyItem::copyCtors == 6);
+
+			// 3. Growing copy assignment exceeding capacity destroys old without moving old elements.
+			Arr dst;
+			dst.emplace_back(100);
+			dst.emplace_back(200);
+			CountedCopyItem::reset_counts();
+			dst = src;
+			CHECK(CountedCopyItem::defaultCtors == 0);
+			CHECK(CountedCopyItem::moveCtors == 0);
+			CHECK(CountedCopyItem::copyAssigns == 0);
+			CHECK(CountedCopyItem::copyCtors == 6);
+			CHECK(dst.size() == 6);
+			for (uint32_t i = 0; i < 6; ++i)
+				CHECK(dst[i].value == (int)i + 1);
+
+			// 4. Shrinking copy assignment assigns existing and destroys tail with zero default-ctors.
+			Arr small;
+			small.emplace_back(77);
+			small.emplace_back(88);
+			CountedCopyItem::reset_counts();
+			dst = small;
+			CHECK(CountedCopyItem::defaultCtors == 0);
+			CHECK(CountedCopyItem::copyCtors == 0);
+			CHECK(CountedCopyItem::copyAssigns == 2);
+			CHECK(dst.size() == 2);
+			CHECK(dst[0].value == 77);
+			CHECK(dst[1].value == 88);
+
+			// 5. In-place growing copy assignment assigns existing [0..2) and copy-constructs [2..6).
+			CountedCopyItem::reset_counts();
+			dst = src;
+			CHECK(CountedCopyItem::defaultCtors == 0);
+			CHECK(CountedCopyItem::copyAssigns == 2);
+			CHECK(CountedCopyItem::copyCtors == 4);
+			CHECK(dst.size() == 6);
+
+			// 6. Fill resize(count, value) placement copy-constructs new elements and stays alias-safe.
+			CountedCopyItem::reset_counts();
+			dst.resize(10, dst[0]);
+			CHECK(CountedCopyItem::defaultCtors == 0);
+			CHECK(CountedCopyItem::copyAssigns == 0);
+			CHECK(dst.size() == 10);
+			for (uint32_t i = 6; i < 10; ++i)
+				CHECK(dst[i].value == 1);
+		}
+		CHECK(CountedCopyItem::live == 0);
+	};
+
+	verify_dynamic(cnt::darr<CountedCopyItem>{});
+	verify_dynamic(cnt::darr_ext<CountedCopyItem, 2>{});
+
+	// sarr_ext placement copy-construct paths.
+	{
+		cnt::sarr_ext<CountedCopyItem, 12> src;
+		for (int i = 0; i < 6; ++i)
+			src.emplace_back(i + 10);
+
+		CountedCopyItem::reset_counts();
+		cnt::sarr_ext<CountedCopyItem, 12> copy(src);
+		CHECK(CountedCopyItem::defaultCtors == 0);
+		CHECK(CountedCopyItem::copyAssigns == 0);
+		CHECK(CountedCopyItem::copyCtors == 6);
+
+		cnt::sarr_ext<CountedCopyItem, 12> dst;
+		dst.emplace_back(99);
+		dst.emplace_back(98);
+		CountedCopyItem::reset_counts();
+		dst = src;
+		CHECK(CountedCopyItem::defaultCtors == 0);
+		CHECK(CountedCopyItem::copyAssigns == 2);
+		CHECK(CountedCopyItem::copyCtors == 4);
+
+		CountedCopyItem::reset_counts();
+		dst.resize(9, dst[0]);
+		CHECK(CountedCopyItem::defaultCtors == 0);
+		CHECK(CountedCopyItem::copyAssigns == 0);
+		CHECK(dst.size() == 9);
+		for (uint32_t i = 6; i < 9; ++i)
+			CHECK(dst[i].value == 10);
+	}
+	CHECK(CountedCopyItem::live == 0);
+
+	// Non-default-constructible copyable elements work in copy ctor, assign, and fill resize.
+	{
+		const NoDefaultCopyItem seed(42);
+		cnt::darr<NoDefaultCopyItem> a(4, seed);
+		cnt::darr<NoDefaultCopyItem> b(a);
+		cnt::darr<NoDefaultCopyItem> c;
+		c = b;
+		c.resize(8, c[0]);
+		CHECK(c.size() == 8);
+		CHECK(c[7].value == 42);
+
+		cnt::darr_ext<NoDefaultCopyItem, 2> ea(4, seed);
+		cnt::darr_ext<NoDefaultCopyItem, 2> eb(ea);
+		cnt::darr_ext<NoDefaultCopyItem, 2> ec;
+		ec = eb;
+		ec.resize(6, ec[0]);
+		CHECK(ec.size() == 6);
+		CHECK(ec[5].value == 42);
+
+		cnt::sarr_ext<NoDefaultCopyItem, 8> sa(3, seed);
+		cnt::sarr_ext<NoDefaultCopyItem, 8> sb(sa);
+		cnt::sarr_ext<NoDefaultCopyItem, 8> sc;
+		sc = sb;
+		sc.resize(6, sc[0]);
+		CHECK(sc.size() == 6);
+		CHECK(sc[5].value == 42);
+	}
+	CHECK(NoDefaultCopyItem::live == 0);
+}
