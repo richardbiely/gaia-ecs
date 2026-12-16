@@ -69276,31 +69276,22 @@ namespace gaia {
 				++termCount;
 				hasNegativeTerm |= op == QueryOpKind::Not;
 
-				if (!allowFastPath) {
+				if (!allowFastPath || fastPath == FastPath::Disabled || termCount != 1) {
 					fastPath = FastPath::Disabled;
-					return;
-				}
-
-				if (fastPath == FastPath::Disabled)
-					return;
-
-				if (termCount != 1) {
-					fastPath = FastPath::Disabled;
-					return;
-				}
-
-				switch (op) {
-					case QueryOpKind::All:
-					case QueryOpKind::Any:
-					case QueryOpKind::Or:
-						fastPath = FastPath::SinglePositiveTerm;
-						break;
-					case QueryOpKind::Not:
-						fastPath = FastPath::SingleNegativeTerm;
-						break;
-					default:
-						fastPath = FastPath::Disabled;
-						break;
+				} else {
+					switch (op) {
+						case QueryOpKind::All:
+						case QueryOpKind::Any:
+						case QueryOpKind::Or:
+							fastPath = FastPath::SinglePositiveTerm;
+							break;
+						case QueryOpKind::Not:
+							fastPath = FastPath::SingleNegativeTerm;
+							break;
+						default:
+							fastPath = FastPath::Disabled;
+							break;
+					}
 				}
 
 				refresh_exec_kind();
