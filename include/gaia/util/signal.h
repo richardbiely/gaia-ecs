@@ -2,7 +2,6 @@
 #include "gaia/config/config.h"
 
 #include <tuple>
-#include <typeinfo>
 #include <utility>
 
 #include "gaia/core/algorithm.h"
@@ -419,7 +418,7 @@ namespace gaia {
 			}
 
 			//! Unbinds a free function or an unbound member from a signal.
-			//! \tparam FuncToUnbind* Function* or member to unbind from the signal.
+			//! \tparam FuncToUnbind Function or member to unbind from the signal.
 			template <auto FuncToUnbind>
 			void unbind() {
 				delegate<Ret(Args...)> call{};
@@ -439,15 +438,9 @@ namespace gaia {
 				delegate<Ret(Args...)> call{};
 				call.template bind<FuncToUnbind>(value_or_instance);
 
-				auto& listeners = m_s->m_listeners;
-				for (uint32_t i = 0; i < listeners.size();) {
-					if (listeners[i] != call) {
-						++i;
-						continue;
-					}
-
-					core::swap_erase_unsafe(listeners, i);
-				}
+				m_s->m_listeners.retain([&](const auto& l) {
+					return l != call;
+				});
 			}
 
 			//! Unbinds a free function with context or bound members from a signal.
@@ -458,15 +451,9 @@ namespace gaia {
 				if (!value_or_instance)
 					return;
 
-				auto& listeners = m_s->m_listeners;
-				for (uint32_t i = 0; i < listeners.size();) {
-					if (listeners[i].instance() != value_or_instance) {
-						++i;
-						continue;
-					}
-
-					core::swap_erase_unsafe(listeners, i);
-				}
+				m_s->m_listeners.retain([&](const auto& l) {
+					return l.instance() != value_or_instance;
+				});
 			}
 
 			//! Unbinds a free function with context or bound members from a signal.

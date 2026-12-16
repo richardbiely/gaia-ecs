@@ -5716,3 +5716,38 @@ TEST_CASE("Memory - PagedAllocator alloc and free") {
 	alloc.free(p1);
 	alloc.flush();
 }
+TEST_CASE("Signals - unbind preserves listener order") {
+	struct Listener {
+		uint32_t id = 0;
+		void on_emit(cnt::darr<uint32_t>& out) {
+			out.push_back(id);
+		}
+	};
+
+	Listener l1{1};
+	Listener l2{2};
+	Listener l3{3};
+	Listener l4{4};
+
+	util::signal<void(cnt::darr<uint32_t>&)> sig;
+	util::sink<void(cnt::darr<uint32_t>&)> sink{sig};
+	sink.bind<&Listener::on_emit>(l1);
+	sink.bind<&Listener::on_emit>(l2);
+	sink.bind<&Listener::on_emit>(l3);
+	sink.bind<&Listener::on_emit>(l4);
+
+	sink.unbind<&Listener::on_emit>(l1);
+	cnt::darr<uint32_t> order1;
+	sig.emit(order1);
+	CHECK(order1.size() == 3);
+	CHECK(order1[0] == 2);
+	CHECK(order1[1] == 3);
+	CHECK(order1[2] == 4);
+
+	sink.unbind(&l2);
+	cnt::darr<uint32_t> order2;
+	sig.emit(order2);
+	CHECK(order2.size() == 2);
+	CHECK(order2[0] == 3);
+	CHECK(order2[1] == 4);
+}
