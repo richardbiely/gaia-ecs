@@ -5414,3 +5414,147 @@ TEST_CASE("Multithreading - Event is non-copyable and non-movable") {
 	CHECK(true);
 }
 
+TEST_CASE("ECS - Custom ExecPool deferred drain") {
+	TestWorld twld;
+	(void)wld.add<Acceleration>();
+	const auto e = wld.add();
+	wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+
+	ecs::ExecPool customPool(wld, 2);
+	auto qOuter = wld.query().all<Position>();
+	auto q = wld.query().all<Position&>();
+	wld.sync_queries();
+	ecs::QueryWork work;
+
+	// Hold an outer World lock via an outer query iteration while ExecScope uses a custom ExecPool.
+	qOuter.each([&](ecs::Iter&) {
+		ecs::ExecScopeDesc desc{};
+		desc.pPool = &customPool;
+		desc.syncQueries = false;
+		ecs::ExecScope scope(wld, desc);
+		CHECK(work.prepare(q) == ecs::QueryJobStatus::Ready);
+		auto& worker = customPool.worker(0);
+		work.run_range({0, work.batch_cnt()}, worker, [&](ecs::Iter& it) {
+			auto pv = it.view_mut<Position>();
+			pv[0].x = 42.0f;
+			worker.cmd_buffer().add<Acceleration>(it.view<ecs::Entity>()[0], {7.0f, 8.0f, 9.0f});
+		});
+		CHECK(scope.commit());
+		// Outer lock still held: deferred command has not replayed yet.
+		CHECK_FALSE(wld.has<Acceleration>(e));
+	});
+
+	// Releasing the outer lock must drain the custom ExecPool's deferred command slices.
+	CHECK(wld.has<Acceleration>(e));
+	CHECK(wld.get<Acceleration>(e).x == 7.0f);
+	CHECK(wld.get<Position>(e).x == 42.0f);
+}
+
+TEST_CASE("ECS - ExecGraph task to sorted query barrier") {
+	TestWorld twld;
+	cnt::darray<ecs::Entity> ents;
+	GAIA_FOR(16) {
+		const auto e = wld.add();
+		wld.add<Position>(e, {(float)(16 - i), 0.0f, 0.0f});
+		ents.push_back(e);
+	}
+
+	const ecs::Entity posId = wld.add<Position>().entity;
+	auto qSorted = wld.query().all<Position>().sort_by<Position>([](const ecs::World&, const void* a, const void* b) {
+		const auto& pa = *static_cast<const Position*>(a);
+		const auto& pb = *static_cast<const Position*>(b);
+		return pa.x < pb.x ? -1 : (pa.x > pb.x ? 1 : 0);
+	});
+	// Prime initial sort order (1..16)
+	CHECK(qSorted.count() == 16);
+
+	struct SortTaskCtx {
+		ecs::World* pWorld;
+		cnt::darray<ecs::Entity>* pEnts;
+		cnt::darray<float> seen;
+	};
+	SortTaskCtx ctx{&wld, &ents, {}};
+
+	ecs::ExecGraph graph(wld);
+	ecs::ExecTaskDesc task{};
+	task.pCtx = &ctx;
+	task.mode = ecs::ExecTaskMode::Serial;
+	task.execType = ecs::QueryExecType::Parallel;
+	task.writes = std::span<const ecs::Entity>(&posId, 1);
+	task.invokeFn = [](void* p, ecs::WorkerExecCtx*) {
+		auto& c = *static_cast<SortTaskCtx*>(p);
+		// Flip sort keys so e0 becomes largest and e15 becomes smallest.
+		GAIA_EACH(*c.pEnts) {
+			c.pWorld->sset<Position>((*c.pEnts)[i]) = {(float)(i + 100), 0.0f, 0.0f};
+			c.pWorld->modify<Position, false>((*c.pEnts)[i]);
+		}
+	};
+	const auto hTask = graph.add_task(task);
+	const auto hQuery = graph.add_query(
+			qSorted,
+			[&](const Position& p) {
+				ctx.seen.push_back(p.x);
+			},
+			ecs::QueryExecType::Default);
+	CHECK(hTask.valid());
+	CHECK(hQuery.valid());
+	CHECK(graph.compile() == ecs::ExecGraph::Result::Completed);
+	// Task writing Position -> sorted Query reading Position must be split across visibility phases.
+	CHECK(graph.phase_cnt() >= 2U);
+	CHECK(graph.run() == ecs::ExecGraph::Result::Completed);
+	CHECK(ctx.seen.size() == 16U);
+	for (uint32_t i = 1; i < ctx.seen.size(); ++i)
+		CHECK(ctx.seen[i - 1] <= ctx.seen[i]);
+}
+
+TEST_CASE("ECS - ExecGraph All wildcard conflict") {
+	TestWorld twld;
+	const auto e = wld.add();
+	wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+
+	// Wildcard All on Task writes must conflict with a Query reading any component.
+	ecs::ExecGraph wildcardGraph(wld);
+	const ecs::Entity allId = ecs::All;
+	ecs::ExecTaskDesc allTask{};
+	allTask.mode = ecs::ExecTaskMode::Serial;
+	allTask.execType = ecs::QueryExecType::Parallel;
+	allTask.writes = std::span<const ecs::Entity>(&allId, 1);
+	allTask.structural = true;
+	allTask.invokeFn = [](void*, ecs::WorkerExecCtx*) {};
+	auto qReadPos = wld.query().all<Position>();
+	CHECK(wildcardGraph.add_task(allTask).valid());
+	CHECK(wildcardGraph.add_query(qReadPos, [](const Position&) {}, ecs::QueryExecType::Parallel).valid());
+	CHECK(wildcardGraph.compile() == ecs::ExecGraph::Result::Completed);
+	CHECK(wildcardGraph.phase_cnt() >= 2U);
+}
+
+TEST_CASE("ECS - ExecGraph per-range mutable query callback") {
+	TestWorld twld;
+	GAIA_FOR(2048) {
+		const auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+	}
+
+	auto q = wld.query().all<Position&>();
+	std::atomic_uint32_t totalVisited{0};
+	uint32_t localScratch = 0;
+
+	ecs::ExecGraph graph(wld);
+	const auto h = graph.add_query(
+			q,
+			[localScratch, &totalVisited](ecs::Iter& it) mutable {
+				auto pv = it.view_mut<Position>();
+				GAIA_EACH(it) {
+					++localScratch;
+					pv[i].y = (float)localScratch;
+					totalVisited.fetch_add(1, std::memory_order_relaxed);
+				}
+			},
+			ecs::QueryExecType::Parallel);
+	CHECK(h.valid());
+	CHECK(graph.compile() == ecs::ExecGraph::Result::Completed);
+	CHECK(graph.run() == ecs::ExecGraph::Result::Completed);
+	CHECK(totalVisited.load() == 2048U);
+	// Outer localScratch must remain untouched because each range ran on its own copy.
+	CHECK(localScratch == 0U);
+}

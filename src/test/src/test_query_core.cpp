@@ -8389,3 +8389,172 @@ TEST_CASE("Query - mutating a query after execution invalidates direct-seed run 
 		run_case(false);
 	}
 }
+
+TEST_CASE("Query - Shared cache canonical readWriteMask") {
+	TestWorld twld;
+	const auto e = wld.add();
+	wld.add<Position>(e, {1, 2, 3});
+	wld.add<Acceleration>(e, {4, 5, 6});
+
+	auto q1 = wld.query().scope(ecs::QueryCacheScope::Shared).all<Position&>().all<Acceleration>();
+	auto q2 = wld.query().scope(ecs::QueryCacheScope::Shared).all<Acceleration>().all<Position&>();
+	auto q3 = wld.query().scope(ecs::QueryCacheScope::Shared).all<Position>().all<Acceleration&>();
+	CHECK(q1.count() == 1);
+	CHECK(q2.count() == 1);
+	CHECK(q3.count() == 1);
+
+	const auto& info1 = q1.fetch();
+	const auto& info2 = q2.fetch();
+	const auto& info3 = q3.fetch();
+	CHECK(&info1 == &info2);
+	CHECK(&info1 != &info3);
+}
+
+TEST_CASE("Query - Wildcard pair followed by tag") {
+	TestWorld twld;
+	const auto rel = wld.add();
+	const auto tgt = wld.add();
+	const auto tagAfterPair = wld.add();
+
+	const auto eWildcard = wld.add();
+	wld.add(eWildcard, ecs::Pair(rel, tgt));
+	wld.add(eWildcard, tagAfterPair);
+
+	auto qWild = wld.query().all(ecs::Pair(rel, ecs::All)).all(tagAfterPair);
+	CHECK(qWild.count() == 1);
+	expect_exact_entities(qWild, {eWildcard});
+}
+
+TEST_CASE("Query - Mixed variable and non-variable OR") {
+	TestWorld twld;
+	const auto rel = wld.add();
+	const auto tgt = wld.add();
+	const auto tag = wld.add();
+
+	const auto eBoth = wld.add();
+	wld.add(eBoth, ecs::Pair(rel, tgt));
+	wld.add(eBoth, tag);
+
+	const auto ePosOnly = wld.add();
+	wld.add<Position>(ePosOnly, {1, 2, 3});
+
+	const auto eRelOnly = wld.add();
+	wld.add(eRelOnly, ecs::Pair(rel, tgt));
+
+	const auto eNeither = wld.add();
+	wld.add<Acceleration>(eNeither, {1, 2, 3});
+
+	auto qMixedOr = wld.query().or_<Position>().or_(ecs::Pair(rel, ecs::Var0));
+	CHECK(qMixedOr.count() == 3);
+	expect_exact_entities(qMixedOr, {eBoth, ePosOnly, eRelOnly});
+}
+
+TEST_CASE("Query - sort_by with group_by and group_id") {
+	TestWorld twld;
+	const auto grpRel = wld.add();
+	const auto gA = wld.add();
+	const auto gB = wld.add();
+
+	const auto a1 = wld.add();
+	wld.add<Position>(a1, {30.0f, 0.0f, 0.0f});
+	wld.add(a1, ecs::Pair(grpRel, gA));
+	const auto a2 = wld.add();
+	wld.add<Position>(a2, {10.0f, 0.0f, 0.0f});
+	wld.add(a2, ecs::Pair(grpRel, gA));
+	const auto a3 = wld.add();
+	wld.add<Position>(a3, {20.0f, 0.0f, 0.0f});
+	wld.add(a3, ecs::Pair(grpRel, gA));
+
+	const auto b1 = wld.add();
+	wld.add<Position>(b1, {5.0f, 0.0f, 0.0f});
+	wld.add(b1, ecs::Pair(grpRel, gB));
+
+	auto q = wld.query()
+							 .all<Position>()
+							 .group_by(grpRel)
+							 .sort_by<Position>([](const ecs::World&, const void* lhs, const void* rhs) {
+								 const auto& p0 = *static_cast<const Position*>(lhs);
+								 const auto& p1 = *static_cast<const Position*>(rhs);
+								 return p0.x < p1.x ? -1 : (p0.x > p1.x ? 1 : 0);
+							 });
+
+	cnt::darray<float> xs;
+	cnt::darray<ecs::GroupId> seenGroups;
+	q.group_id(gA).each([&](ecs::Iter& it) {
+		seenGroups.push_back(it.group_id());
+		const auto pv = it.view<Position>();
+		GAIA_EACH(it) xs.push_back(pv[i].x);
+	});
+	CHECK(xs.size() == 3);
+	CHECK(xs[0] == 10.0f);
+	CHECK(xs[1] == 20.0f);
+	CHECK(xs[2] == 30.0f);
+	CHECK_FALSE(seenGroups.empty());
+	for (auto gid: seenGroups)
+		CHECK(gid == gA.id());
+}
+
+TEST_CASE("Query - Direct-seeded count and changed() updates") {
+	TestWorld twld;
+	const auto tagA = wld.add();
+	const auto tagB = wld.add();
+	const auto parent = wld.add();
+
+	const auto e1 = wld.add();
+	wld.add<Position>(e1, {1, 0, 0});
+	wld.add(e1, tagA);
+	wld.parent(e1, parent);
+
+	const auto e2 = wld.add();
+	wld.add<Position>(e2, {2, 0, 0});
+	wld.add(e2, tagB);
+	wld.parent(e2, parent);
+
+	const auto eDisabled = wld.add();
+	wld.add<Position>(eDisabled, {3, 0, 0});
+	wld.parent(eDisabled, parent);
+	wld.enable(eDisabled, false);
+
+	// Direct-seeded non-fragmenting Parent query across multiple archetypes
+	auto qDirect = wld.query().all<Position&>().all(ecs::Pair(ecs::Parent, parent));
+	CHECK(qDirect.count() == 2);
+
+	// Direct-seeded write must advance worldVersion so changed<Position>() sees it
+	auto qChanged = wld.query().all<Position>().changed<Position>();
+	uint32_t changedSeen = 0;
+	qChanged.each([&](const Position&) {
+		++changedSeen;
+	});
+	CHECK(changedSeen == 2);
+	changedSeen = 0;
+	qChanged.each([&](const Position&) {
+		++changedSeen;
+	});
+	CHECK(changedSeen == 0);
+	qDirect.each([](Position& p) {
+		p.x += 10.0f;
+	});
+	qChanged.each([&](const Position&) {
+		++changedSeen;
+	});
+	CHECK(changedSeen == 2);
+}
+
+TEST_CASE("Query - Compound observer skips disabled entities") {
+	TestWorld twld;
+	const auto e1 = wld.add();
+	wld.add<Position>(e1, {1, 0, 0});
+
+	const auto eDisabled = wld.add();
+	wld.add<Position>(eDisabled, {2, 0, 0});
+	wld.enable(eDisabled, false);
+
+	uint32_t hits = 0;
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().all<Acceleration>().on_each([&](ecs::Iter&) {
+		++hits;
+	});
+	wld.add<Acceleration>(eDisabled, {1, 2, 3});
+	CHECK(hits == 0);
+	wld.add<Acceleration>(e1, {1, 2, 3});
+	CHECK(hits == 1);
+}
