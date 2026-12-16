@@ -72565,8 +72565,6 @@ namespace gaia {
 			//! Command slices & detached buffers deferred across a nested observer lock.
 			cnt::darray<PendingCmdSlice> m_pendingCmdSlices;
 			cnt::darray<CommandBufferST*> m_pendingCmdBufs;
-			//! Recycled command buffers detached during re-entrant drain.
-			cnt::darray<CommandBufferST*> m_execFreeCmdBufs;
 #if GAIA_ASSERT_ENABLED
 			//! Monotonic structural epoch incremented on cleanup and structural mutations to catch stale QueryWork.
 			uint64_t m_structuralEpoch = 1;
@@ -89446,11 +89444,6 @@ namespace gaia {
 						cmd_buffer_destroy(*pBuf);
 				}
 				m_pendingCmdBufs.clear();
-				for (auto* pBuf: m_execFreeCmdBufs) {
-					if (pBuf != nullptr)
-						cmd_buffer_destroy(*pBuf);
-				}
-				m_execFreeCmdBufs.clear();
 				detail::exec_pool_destroy(m_pDefaultExecPool);
 
 #if GAIA_ECS_CHUNK_ALLOCATOR
