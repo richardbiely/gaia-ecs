@@ -10082,6 +10082,15 @@ namespace gaia {
 					return cache;
 
 				const auto visitStamp = next_entity_visit_stamp();
+				cnt::darray_ext<Entity, 8> visitedPairs;
+				auto try_mark_source = [&](Entity source) {
+					if (!source.pair())
+						return try_mark_entity_visited(source, visitStamp);
+					if (core::has(visitedPairs, source))
+						return false;
+					visitedPairs.push_back(source);
+					return true;
+				};
 
 				for (const auto& [relKey, store]: m_nonFragmentingRelationsByRel) {
 					(void)relKey;
@@ -10090,7 +10099,7 @@ namespace gaia {
 						continue;
 
 					for (auto source: *pSources) {
-						if (valid(source) && try_mark_entity_visited(source, visitStamp))
+						if (valid(source) && try_mark_source(source))
 							cache.push_back(source);
 					}
 				}
@@ -10111,7 +10120,7 @@ namespace gaia {
 							const auto source = entities[i];
 							if (!valid(source))
 								continue;
-							if (try_mark_entity_visited(source, visitStamp))
+							if (try_mark_source(source))
 								cache.push_back(source);
 						}
 					}
