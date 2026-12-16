@@ -15588,6 +15588,24 @@ namespace gaia {
 			}
 
 			template <typename Serializer, typename T>
+			constexpr uint32_t min_serialized_size();
+
+			template <typename Serializer, typename Tuple>
+			struct min_serialized_tuple_size {
+				static constexpr uint32_t value = 0U;
+			};
+
+			template <typename Serializer, typename... Members>
+			struct min_serialized_tuple_size<Serializer, std::tuple<Members...>> {
+				static constexpr uint32_t compute() {
+					uint64_t total = 0;
+					((total += min_serialized_size<Serializer, Members>()), ...);
+					return total > (uint64_t)uint32_t(-1) ? uint32_t(-1) : (uint32_t)total;
+				}
+				static constexpr uint32_t value = compute();
+			};
+
+			template <typename Serializer, typename T>
 			constexpr uint32_t min_serialized_size() {
 				using U = dispatch_t<T>;
 				if constexpr (has_func_load<U, Serializer&>::value || has_tag_load<Serializer, U>::value)
@@ -15600,7 +15618,10 @@ namespace gaia {
 					return std::is_empty_v<U> ? 0U : (uint32_t)sizeof(U);
 				else if constexpr (core::has_size_begin_end<U>::value)
 					return (uint32_t)sizeof(decltype(std::declval<const U&>().size()));
-				else
+				else if constexpr (std::is_class_v<U> && meta::detail::struct_member_count_v<U> > 0) {
+					using TupleType = decltype(meta::struct_to_tuple(std::declval<const U&>()));
+					return min_serialized_tuple_size<Serializer, TupleType>::value;
+				} else
 					return 0U;
 			}
 
