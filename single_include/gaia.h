@@ -38389,7 +38389,18 @@ namespace gaia {
 			}
 			template <typename Serializer>
 			void load(Serializer& s) {
-				s.load(m_entity);
+				release();
+				m_entity = EntityBad;
+				Entity loaded = EntityBad;
+				s.load(loaded);
+				if (s.failed())
+					return;
+				if (m_w != nullptr && loaded != EntityBad && valid(*m_w, loaded)) {
+					m_entity = loaded;
+					acquire();
+				} else if (m_w == nullptr) {
+					m_entity = loaded;
+				}
 			}
 
 			GAIA_NODISCARD Entity entity() const noexcept {
@@ -38550,12 +38561,20 @@ namespace gaia {
 			template <typename Serializer>
 			void load(Serializer& s) {
 				del_tracker();
+				m_entity = EntityBad;
 				Identifier id{};
 				s.load(id);
-				m_entity = Entity(id);
-				if (m_w != nullptr && m_entity != EntityBad) {
+				if (s.failed())
+					return;
+				const auto loaded = Entity(id);
+				if (m_w != nullptr && loaded != EntityBad) {
+					if (!valid(*m_w, loaded))
+						return;
+					m_entity = loaded;
 					m_pTracker = new WeakEntityTracker();
 					set_tracker();
+				} else if (m_w == nullptr) {
+					m_entity = loaded;
 				}
 			}
 

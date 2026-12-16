@@ -4853,3 +4853,60 @@ TEST_CASE("World - alias and alias_raw return false when unchanged") {
 	CHECK(wld.alias_raw(e, nullptr));
 	CHECK_FALSE(wld.alias_raw(e, nullptr));
 }
+
+TEST_CASE("SafeEntity and WeakEntity load handle refcount and liveness") {
+	TestWorld twld;
+	const auto e1 = wld.add();
+	const auto e2 = wld.add();
+	const auto dead = wld.add();
+	wld.del(dead);
+
+	ser::bin_stream sLive;
+	{
+		ecs::SafeEntity seOut(wld, e2);
+		seOut.save(sLive);
+	}
+	sLive.seek(0);
+
+	{
+		ecs::SafeEntity se(wld, e1);
+		wld.del(e1);
+		CHECK(wld.valid(e1));
+		se.load(sLive);
+		CHECK(se.entity() == e2);
+		CHECK_FALSE(wld.valid(e1));
+	}
+
+	ser::bin_stream sDead;
+	{
+		ecs::SafeEntity seDeadOut;
+		sDead.save(dead);
+		sDead.seek(0);
+		seDeadOut.load(sDead);
+		CHECK(seDeadOut.entity() == dead);
+	}
+	sDead.seek(0);
+	{
+		ecs::SafeEntity seTarget(wld, e2);
+		seTarget.load(sDead);
+		CHECK(seTarget.entity() == ecs::EntityBad);
+	}
+
+	ser::bin_stream sWeakDead;
+	sWeakDead.save(dead.value());
+	sWeakDead.seek(0);
+	{
+		ecs::WeakEntity we(wld, e2);
+		CHECK(we.entity() == e2);
+		we.load(sWeakDead);
+		CHECK(we.entity() == ecs::EntityBad);
+	}
+
+	ser::bin_stream sEmpty;
+	{
+		ecs::SafeEntity se(wld, e2);
+		se.load(sEmpty);
+		CHECK(sEmpty.failed());
+		CHECK(se.entity() == ecs::EntityBad);
+	}
+}
