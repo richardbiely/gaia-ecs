@@ -19263,28 +19263,109 @@ namespace gaia {
 				return false;
 			}
 
-			//! Computes a cycle-safe DependsOn depth for one scheduling key.
-			//! \param world World containing \a entity.
+			//! Context passed to memoized DependsOn depth calculation.
+			struct SystemDepDepthCtx {
+				//! World containing queried entities.
+				World* pWorld = nullptr;
+				//! Target ignored during traversal (usually the system's phase marker).
+				Entity skipTarget = EntityBad;
+				//! Active DFS stack guarding cycles.
+				cnt::darray<Entity>* pStack = nullptr;
+				//! Memoization table storing verified acyclic depths.
+				cnt::map<SystemDepDepthKey, uint32_t>* pMemo = nullptr;
+			};
+
+			//! Computes a cycle-safe, memoized DependsOn depth for one scheduling key.
+			//! \param ctx World, skip target, active stack, and memoization table.
 			//! \param entity Entity whose DependsOn targets are inspected.
-			//! \param skipTarget Target to ignore, usually the phase marker added by SystemBuilder::phase().
-			//! \param stack Current dependency traversal stack.
+			//! \param outHitCycle Set to true if traversal encountered a cycle below \a entity.
 			//! \return Longest target chain reachable from \a entity, or zero when a cycle is hit.
 			GAIA_NODISCARD inline uint32_t
-			system_schedule_dep_depth(World& world, Entity entity, Entity skipTarget, cnt::darray<Entity>& stack) {
-				if (entity == EntityBad || system_schedule_stack_contains(stack, entity))
+			system_schedule_dep_depth(SystemDepDepthCtx& ctx, Entity entity, bool& outHitCycle) {
+				if (entity == EntityBad)
 					return 0;
+
+				auto& stack = *ctx.pStack;
+				if (system_schedule_stack_contains(stack, entity)) {
+					outHitCycle = true;
+					return 0;
+				}
+
+				const SystemDepDepthKey key(entity, ctx.skipTarget);
+				const auto itMemo = ctx.pMemo->find(key);
+				if (itMemo != ctx.pMemo->end())
+					return itMemo->second;
 
 				stack.push_back(entity);
 				uint32_t depth = 0;
-				world.targets(entity, DependsOn, [&](Entity target) {
-					if (target == skipTarget)
+				bool localHitCycle = false;
+				ctx.pWorld->targets(entity, DependsOn, [&](Entity target) {
+					if (target == ctx.skipTarget)
 						return;
-					const auto targetDepth = system_schedule_dep_depth(world, target, skipTarget, stack) + 1;
+					bool childHitCycle = false;
+					const auto targetDepth = system_schedule_dep_depth(ctx, target, childHitCycle) + 1;
+					if (childHitCycle)
+						localHitCycle = true;
 					if (targetDepth > depth)
 						depth = targetDepth;
 				});
 				stack.pop_back();
+
+				if (localHitCycle)
+					outHitCycle = true;
+				else
+					ctx.pMemo->emplace(key, depth);
+
 				return depth;
+			}
+
+			//! Pushes \a item into a binary min-heap ordered by \a lessFn.
+			//! \tparam TLess Strict weak ordering comparator where \a lessFn(a, b) puts \a a ahead of \a b.
+			//! \param heap Underlying heap array.
+			//! \param item Element index to insert.
+			//! \param lessFn Comparator ordering heap elements.
+			template <typename TLess>
+			inline void system_schedule_heap_push(cnt::darray<uint32_t>& heap, uint32_t item, const TLess& lessFn) {
+				uint32_t pos = heap.size();
+				heap.push_back(item);
+				while (pos > 0) {
+					const uint32_t parent = (pos - 1) >> 1;
+					if (!lessFn(heap[pos], heap[parent]))
+						break;
+					core::swap(heap[pos], heap[parent]);
+					pos = parent;
+				}
+			}
+
+			//! Pops and returns the smallest element from a non-empty binary min-heap ordered by \a lessFn.
+			//! \tparam TLess Strict weak ordering comparator where \a lessFn(a, b) puts \a a ahead of \a b.
+			//! \param heap Non-empty underlying heap array.
+			//! \param lessFn Comparator ordering heap elements.
+			//! \return Minimum element index removed from the heap.
+			template <typename TLess>
+			GAIA_NODISCARD inline uint32_t system_schedule_heap_pop(cnt::darray<uint32_t>& heap, const TLess& lessFn) {
+				GAIA_ASSERT(!heap.empty());
+				const uint32_t result = heap[0];
+				const uint32_t last = heap.back();
+				heap.pop_back();
+				const uint32_t cnt = heap.size();
+				if (cnt == 0)
+					return result;
+
+				heap[0] = last;
+				uint32_t pos = 0;
+				while (true) {
+					const uint32_t left = (pos << 1) + 1;
+					if (left >= cnt)
+						break;
+					const uint32_t right = left + 1;
+					const uint32_t bestChild = (right < cnt && lessFn(heap[right], heap[left])) ? right : left;
+					if (!lessFn(heap[bestChild], heap[pos]))
+						break;
+					core::swap(heap[pos], heap[bestChild]);
+					pos = bestChild;
+				}
+				return result;
 			}
 
 			//! Returns the phase assigned to \a systemEntity, if any.
@@ -19486,17 +19567,14 @@ namespace gaia {
 				}
 			}
 
-			//! Returns the index of \a phase in \a phases.
-			//! \param phases Collected phase keys.
+			//! Returns the index of \a phase using \a phaseIndexMap.
+			//! \param phaseIndexMap Map from phase entity to phase array index.
 			//! \param phase Phase entity to find.
 			//! \return Phase index or UINT32_MAX when not found.
 			GAIA_NODISCARD inline uint32_t
-			system_schedule_find_phase(const cnt::darray<SystemPhaseScheduleItem>& phases, Entity phase) {
-				for (uint32_t i = 0; i < phases.size(); ++i) {
-					if (phases[i].phase == phase)
-						return i;
-				}
-				return UINT32_MAX;
+			system_schedule_find_phase(const cnt::map<EntityLookupKey, uint32_t>& phaseIndexMap, Entity phase) {
+				const auto it = phaseIndexMap.find(EntityLookupKey(phase));
+				return it != phaseIndexMap.end() ? it->second : UINT32_MAX;
 			}
 
 			//! Assigns deterministic postorder keys below one collected phase.
@@ -19555,7 +19633,7 @@ namespace gaia {
 				for (uint32_t phaseIdx = 0; phaseIdx < phases.size(); ++phaseIdx) {
 					const uint32_t seenMark = system_schedule_next_seen_stamp(scratch, phases.size());
 					auto try_emit_target = [&](Entity target) -> bool {
-						const auto targetIdx = system_schedule_find_phase(phases, target);
+						const auto targetIdx = system_schedule_find_phase(scratch.phaseIndexMap, target);
 						if (targetIdx == UINT32_MAX)
 							return false;
 						if (targetIdx != phaseIdx && scratch.targetSeenStamp[targetIdx] != seenMark) {
@@ -19677,14 +19755,14 @@ namespace gaia {
 				}
 
 				auto& firstEdges = scratch.firstEdges;
-				auto& readyNext = scratch.readyNext;
+				auto& readyHeap = scratch.readyHeap;
 				auto& ordered = scratch.sortedIndices;
 				auto& visited = scratch.visited;
 
 				if (edges.empty())
 					return;
 
-				// Link outgoing edges per child phase. This lets the ready-list pass touch only edges affected by
+				// Link outgoing edges per child phase. This lets the ready-heap pass touch only edges affected by
 				// the phase it just emitted.
 				firstEdges.clear();
 				firstEdges.resize(phases.size(), UINT32_MAX);
@@ -19703,30 +19781,21 @@ namespace gaia {
 						return lhsPhase.depth > rhsPhase.depth;
 					return entity_schedule_less(lhsPhase.phase, rhsPhase.phase);
 				};
-				auto ready_insert = [&](uint32_t& readyHead, uint32_t phaseIdx) {
-					uint32_t* ppCurr = &readyHead;
-					while (*ppCurr != UINT32_MAX && phase_less(*ppCurr, phaseIdx))
-						ppCurr = &readyNext[*ppCurr];
-					readyNext[phaseIdx] = *ppCurr;
-					*ppCurr = phaseIdx;
-				};
 
-				readyNext.clear();
-				readyNext.resize(phases.size(), UINT32_MAX);
+				readyHeap.clear();
+				readyHeap.reserve(phases.size());
 
 				// Kahn pass in Gaia's scheduler direction: children run before their DependsOn targets. The
-				// ordered ready list preserves the primary DFS order whenever several phases are unblocked.
-				uint32_t readyHead = UINT32_MAX;
+				// binary min-heap preserves the primary DFS order whenever several phases are unblocked.
 				for (auto phaseIdx: sortedPhases) {
 					if (childCounts[phaseIdx] == 0)
-						ready_insert(readyHead, phaseIdx);
+						system_schedule_heap_push(readyHeap, phaseIdx, phase_less);
 				}
 
 				ordered.clear();
 				ordered.reserve(phases.size());
-				while (readyHead != UINT32_MAX) {
-					const auto phaseIdx = readyHead;
-					readyHead = readyNext[readyHead];
+				while (!readyHeap.empty()) {
+					const auto phaseIdx = system_schedule_heap_pop(readyHeap, phase_less);
 					ordered.push_back(phaseIdx);
 
 					for (uint32_t edgeIdx = firstEdges[phaseIdx]; edgeIdx != UINT32_MAX; edgeIdx = edges[edgeIdx].next) {
@@ -19734,7 +19803,7 @@ namespace gaia {
 						GAIA_ASSERT(childCounts[targetIdx] > 0);
 						--childCounts[targetIdx];
 						if (childCounts[targetIdx] == 0)
-							ready_insert(readyHead, targetIdx);
+							system_schedule_heap_push(readyHeap, targetIdx, phase_less);
 					}
 				}
 
@@ -19763,28 +19832,45 @@ namespace gaia {
 					World& world, cnt::darray<SystemScheduleItem>& items, SystemScheduleScratch& scratch) {
 				auto& stack = scratch.entityStack;
 				auto& phases = scratch.phases;
+				auto& phaseIndexMap = scratch.phaseIndexMap;
+				auto& depthMemo = scratch.depthMemo;
+
+				if (!depthMemo.empty())
+					depthMemo.clear();
+				SystemDepDepthCtx depthCtx{&world, EntityBad, &stack, &depthMemo};
 
 				for (auto& item: items) {
 					stack.clear();
-					item.systemDepth = system_schedule_dep_depth(world, item.entity, item.phase, stack);
+					depthCtx.skipTarget = item.phase;
+					bool hitCycle = false;
+					item.systemDepth = system_schedule_dep_depth(depthCtx, item.entity, hitCycle);
 				}
 
 				phases.clear();
+				if (!phaseIndexMap.empty())
+					phaseIndexMap.clear();
+				depthCtx.skipTarget = EntityBad;
 				for (auto& item: items) {
-					if (!item.hasPhase || system_schedule_find_phase(phases, item.phase) != UINT32_MAX)
+					if (!item.hasPhase)
+						continue;
+					const auto phaseKey = EntityLookupKey(item.phase);
+					if (phaseIndexMap.find(phaseKey) != phaseIndexMap.end())
 						continue;
 					SystemPhaseScheduleItem phaseItem{};
 					phaseItem.phase = item.phase;
 					stack.clear();
-					phaseItem.depth = system_schedule_dep_depth(world, phaseItem.phase, EntityBad, stack);
+					bool hitCycle = false;
+					phaseItem.depth = system_schedule_dep_depth(depthCtx, phaseItem.phase, hitCycle);
+					const uint32_t newIdx = phases.size();
 					phases.push_back(phaseItem);
+					phaseIndexMap.emplace(phaseKey, newIdx);
 				}
 
 				system_schedule_assign_phase_orders(world, phases, scratch);
 				for (auto& item: items) {
 					if (!item.hasPhase)
 						continue;
-					const auto phaseIdx = system_schedule_find_phase(phases, item.phase);
+					const auto phaseIdx = system_schedule_find_phase(phaseIndexMap, item.phase);
 					if (phaseIdx == UINT32_MAX)
 						continue;
 					item.phaseOrder = phases[phaseIdx].order;
@@ -19891,21 +19977,6 @@ namespace gaia {
 				}
 			}
 
-			//! Inserts an item into the ready list sorted by deterministic schedule order.
-			//! \param items Scheduling keys used for order comparison.
-			//! \param readyNext Next-item links for the ready list.
-			//! \param readyHead Current ready-list head.
-			//! \param itemIdx Item to insert.
-			inline void system_schedule_ready_insert(
-					const cnt::darray<SystemScheduleItem>& items, cnt::darray<uint32_t>& readyNext, uint32_t& readyHead,
-					uint32_t itemIdx) {
-				uint32_t* ppCurr = &readyHead;
-				while (*ppCurr != UINT32_MAX && system_schedule_less(items[*ppCurr], items[itemIdx]))
-					ppCurr = &readyNext[*ppCurr];
-				readyNext[itemIdx] = *ppCurr;
-				*ppCurr = itemIdx;
-			}
-
 			//! Orders system scheduling keys with a deterministic child-before-target pass.
 			//!
 			//! Direct and transitive DependsOn edges are respected first. The compact order keys provide deterministic
@@ -19923,14 +19994,17 @@ namespace gaia {
 				auto& sortedIndices = scratch.sortedIndices;
 				auto& firstEdges = scratch.firstEdges;
 				auto& ordered = scratch.ordered;
+				auto& orderedPosByOldIdx = scratch.orderedPosByOldIdx;
+				auto& maxPredPos = scratch.maxPredPos;
 				auto& visited = scratch.visited;
-				auto& readyNext = scratch.readyNext;
+				auto& readyHeap = scratch.readyHeap;
 
 				system_schedule_entity_indices(items, entityIndices);
 				system_schedule_assign_phase_and_depth_keys(world, items, scratch);
 				system_schedule_build_edges(world, items, entityIndices, scratch);
 				system_schedule_assign_system_orders(items, entityIndices, scratch);
 
+				maxPredPos.clear();
 				if (edges.empty()) {
 					core::sort(items, [](const SystemScheduleItem& lhs, const SystemScheduleItem& rhs) {
 						return system_schedule_less(lhs, rhs);
@@ -19956,32 +20030,33 @@ namespace gaia {
 
 				ordered.clear();
 				ordered.reserve(items.size());
+				orderedPosByOldIdx.clear();
+				orderedPosByOldIdx.resize(items.size(), UINT32_MAX);
 
 				visited.clear();
 				visited.resize(items.size(), 0);
-				readyNext.clear();
-				readyNext.resize(items.size(), UINT32_MAX);
 
-				uint32_t readyHead = UINT32_MAX;
-				for (uint32_t i = sortedIndices.size(); i > 0; --i) {
-					const auto itemIdx = sortedIndices[i - 1];
-					if (childCounts[itemIdx] == 0) {
-						readyNext[itemIdx] = readyHead;
-						readyHead = itemIdx;
-					}
+				auto item_less = [&](uint32_t lhs, uint32_t rhs) {
+					return system_schedule_less(items[lhs], items[rhs]);
+				};
+
+				readyHeap.clear();
+				readyHeap.reserve(items.size());
+				for (auto itemIdx: sortedIndices) {
+					if (childCounts[itemIdx] == 0)
+						system_schedule_heap_push(readyHeap, itemIdx, item_less);
 				}
 
+				uint32_t cycleCursor = 0;
 				while (ordered.size() < items.size()) {
-					uint32_t bestIdx = readyHead;
-					if (bestIdx != UINT32_MAX)
-						readyHead = readyNext[bestIdx];
-					if (bestIdx == UINT32_MAX) {
-						for (auto itemIdx: sortedIndices) {
-							if (visited[itemIdx] == 0) {
-								bestIdx = itemIdx;
-								break;
-							}
-						}
+					uint32_t bestIdx = UINT32_MAX;
+					if (!readyHeap.empty())
+						bestIdx = system_schedule_heap_pop(readyHeap, item_less);
+					else {
+						while (cycleCursor < sortedIndices.size() && visited[sortedIndices[cycleCursor]] != 0)
+							++cycleCursor;
+						if (cycleCursor < sortedIndices.size())
+							bestIdx = sortedIndices[cycleCursor++];
 					}
 
 					GAIA_ASSERT(bestIdx != UINT32_MAX);
@@ -19989,6 +20064,7 @@ namespace gaia {
 						break;
 
 					visited[bestIdx] = 1;
+					orderedPosByOldIdx[bestIdx] = ordered.size();
 					ordered.push_back(items[bestIdx]);
 
 					for (uint32_t edgeIdx = firstEdges[bestIdx]; edgeIdx != UINT32_MAX; edgeIdx = edges[edgeIdx].next) {
@@ -19999,15 +20075,25 @@ namespace gaia {
 						if (childCounts[targetIdx] > 0) {
 							--childCounts[targetIdx];
 							if (childCounts[targetIdx] == 0)
-								system_schedule_ready_insert(items, readyNext, readyHead, targetIdx);
+								system_schedule_heap_push(readyHeap, targetIdx, item_less);
 						}
 					}
+				}
+
+				// Record the latest explicit DependsOn predecessor position per ordered item so batch
+				// preparation can check in O(1) whether an earlier system in the current batch must commit first.
+				maxPredPos.resize(ordered.size(), UINT32_MAX);
+				for (const auto& edge: edges) {
+					const uint32_t cPos = orderedPosByOldIdx[edge.child];
+					const uint32_t tPos = orderedPosByOldIdx[edge.target];
+					if (cPos < tPos && (maxPredPos[tPos] == UINT32_MAX || cPos > maxPredPos[tPos]))
+						maxPredPos[tPos] = cPos;
 				}
 
 				items = ordered;
 			}
 
-			//! Returns whether \a lhs and \a rhs belong to different scheduler batches.
+			//! Returns whether \a lhs and \a rhs belong to different phase groups.
 			//! \param lhs Current batch key.
 			//! \param rhs Candidate system key.
 			//! \return True when pending jobs must be flushed before \a rhs runs.
@@ -20015,9 +20101,20 @@ namespace gaia {
 			system_schedule_batch_changed(const SystemScheduleItem& lhs, const SystemScheduleItem& rhs) {
 				if (lhs.hasPhase != rhs.hasPhase)
 					return true;
-				if (lhs.hasPhase)
-					return lhs.phase != rhs.phase || lhs.systemDepth != rhs.systemDepth;
-				return lhs.systemDepth != rhs.systemDepth;
+				return lhs.hasPhase && lhs.phase != rhs.phase;
+			}
+
+			//! Returns whether ordered system \a itemIdx has an explicit DependsOn predecessor inside the active batch.
+			//! \param pMaxPredPos Per-item latest predecessor position array, or null when no explicit edges exist.
+			//! \param batchStart First ordered item index belonging to the active batch.
+			//! \param itemIdx Candidate ordered item index.
+			//! \return True when a predecessor in \c [batchStart, itemIdx) must commit before \a itemIdx runs.
+			GAIA_NODISCARD inline bool system_schedule_has_pred_in_batch(
+					const cnt::darray<uint32_t>* pMaxPredPos, uint32_t batchStart, uint32_t itemIdx) {
+				if (pMaxPredPos == nullptr || pMaxPredPos->empty())
+					return false;
+				const uint32_t predPos = (*pMaxPredPos)[itemIdx];
+				return predPos != UINT32_MAX && predPos >= batchStart;
 			}
 
 			//! Returns whether \a type asks Gaia-ECS to prepare scheduler work for a system.
@@ -20031,17 +20128,21 @@ namespace gaia {
 			//! Prepares one compatible system inside the current query-job completion scope.
 			//! \param ctx World, pending jobs, and current scheduling key.
 			//! \param item Precomputed scheduling key for the system to prepare.
+			//! \param itemIdx Ordered index of \a item in the current schedule.
 			//! \return True when consumed, false when a completed batch is required first.
-			inline bool prepare_system_entity(SystemRunCtx& ctx, const SystemScheduleItem& item) {
+			inline bool prepare_system_entity(SystemRunCtx& ctx, const SystemScheduleItem& item, uint32_t itemIdx) {
 				auto& world = *ctx.pWorld;
 				auto& pending = *ctx.pPending;
+				auto& depIndices = *ctx.pDepIndices;
 				const auto systemEntity = item.entity;
 				if (!world.valid(systemEntity) || !world.has(systemEntity, System))
 					return true;
 				if (!world.enabled_hierarchy(systemEntity, ChildOf))
 					return true;
 
-				if (ctx.hasCurrent && system_schedule_batch_changed(ctx.current, item))
+				if (ctx.hasCurrent &&
+						(system_schedule_batch_changed(ctx.current, item) ||
+						 system_schedule_has_pred_in_batch(ctx.pMaxPredPos, ctx.batchStart, itemIdx)))
 					return false;
 
 				auto ss = world.acc_mut(systemEntity);
@@ -20052,14 +20153,14 @@ namespace gaia {
 				// Visibility conflicts (structural mutations, changed() filters, unmatched custom writes) require the
 				// earlier batch to commit before this system prepares. Payload-only conflicts stay in the same ExecScope
 				// and are ordered through sched.dep so independent systems continue to overlap.
-				ctx.depIndices.clear();
+				depIndices.clear();
 				for (uint32_t i = 0; i < pending.size(); ++i) {
 					auto prevSs = world.acc_mut(pending[i].entity);
 					auto& prevSys = prevSs.smut<ecs::System_>();
 					if (prevSys.query.conflicts_for_visibility(sys.query))
 						return false;
 					if (prevSys.query.conflicts_with(sys.query))
-						ctx.depIndices.push_back(i);
+						depIndices.push_back(i);
 				}
 
 				ctx.current = item;
@@ -20067,7 +20168,7 @@ namespace gaia {
 				QueryJobStatus status = QueryJobStatus::Ready;
 				auto job = sys.job(world, &status);
 				if (job.valid()) {
-					for (const uint32_t depIdx: ctx.depIndices)
+					for (const uint32_t depIdx: depIndices)
 						job.dep(pending[depIdx].job);
 					pending.emplace_back(systemEntity, GAIA_MOV(job));
 				} else {
@@ -20115,12 +20216,19 @@ namespace gaia {
 
 			//! Runs already-collected system scheduling keys with the systems_run() scheduler path.
 			//! \param world World that owns the systems.
-			//! \param items Ordered scheduling keys to run.
-			inline void run_system_schedule(World& world, const cnt::darray<SystemScheduleItem>& items) {
-				cnt::darray<PendingSystemJob> pending;
+			//! \param scratch Scheduler scratch owning ordered \a items, predecessor bounds, and reusable run buffers.
+			inline void run_system_schedule(World& world, SystemScheduleScratch& scratch) {
+				const auto& items = scratch.items;
+				auto& pending = scratch.pendingJobs;
+				auto& depIndices = scratch.depIndices;
+				pending.clear();
+				depIndices.clear();
+
 				SystemRunCtx ctx{};
 				ctx.pWorld = &world;
 				ctx.pPending = &pending;
+				ctx.pDepIndices = &depIndices;
+				ctx.pMaxPredPos = &scratch.maxPredPos;
 				ctx.canScheduleSystems = sched_supports_deferred_system_jobs(world_sched(world));
 
 				uint32_t next = 0;
@@ -20146,6 +20254,7 @@ namespace gaia {
 					// Compile uncompiled parallel batch queries before sync_queries() so cached callbacks
 					// (including Iter& systems that defer fetch()) are registered before freezing.
 					const auto& batchHead = items[next];
+					const uint32_t batchStart = next;
 					bool batchHasSortBy = false;
 					uint32_t probeEnd = next;
 					for (uint32_t probe = next; probe < items.size(); ++probe) {
@@ -20153,7 +20262,9 @@ namespace gaia {
 						if (!world.valid(probeEntity) || !world.has(probeEntity, System) ||
 								!world.enabled_hierarchy(probeEntity, ChildOf))
 							continue;
-						if (probe != next && system_schedule_batch_changed(batchHead, items[probe]))
+						if (probe != next &&
+								(system_schedule_batch_changed(batchHead, items[probe]) ||
+								 system_schedule_has_pred_in_batch(ctx.pMaxPredPos, batchStart, probe)))
 							break;
 
 						auto probeSs = world.acc_mut(probeEntity);
@@ -20202,8 +20313,9 @@ namespace gaia {
 						}
 					}
 					QueryJobScope batch(world);
+					ctx.batchStart = batchStart;
 					ctx.hasCurrent = false;
-					while (next < items.size() && prepare_system_entity(ctx, items[next]))
+					while (next < items.size() && prepare_system_entity(ctx, items[next], next))
 						++next;
 
 					flush_pending_system_jobs(pending);
@@ -20217,7 +20329,7 @@ namespace gaia {
 			//! \param scratch Reusable scheduler scratch containing the collected items.
 			inline void order_and_run_system_schedule(World& world, SystemScheduleScratch& scratch) {
 				order_system_schedule_items(world, scratch.items, scratch);
-				run_system_schedule(world, scratch.items);
+				run_system_schedule(world, scratch);
 			}
 
 			//! RAII ownership guard marking a SystemScheduleScratch instance active on the stack.

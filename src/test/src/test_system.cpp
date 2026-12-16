@@ -3331,3 +3331,124 @@ TEST_CASE("Query - conflicts_with accounts for sort_by chunk mutations and exclu
 		CHECK(xs[3] == doctest::Approx(4.0f));
 	}
 }
+
+TEST_CASE("System - memoized depth, Kahn min-heap, cycle safety, and predecessor-aware batching") {
+	// 1. Deep 24-layer diamond DAG runs in linear time and preserves strict layer order.
+	{
+		TestWorld twld;
+		const auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+
+		cnt::darr<uint32_t> visitedLayers;
+		ecs::Entity prevA = ecs::EntityBad;
+		ecs::Entity prevB = ecs::EntityBad;
+		constexpr uint32_t Layers = 24U;
+		GAIA_FOR(Layers) {
+			const uint32_t layer = i;
+			const auto sA = wld.system()
+													.all<Position>()
+													.on_each([&, layer](const Position&) {
+														visitedLayers.push_back(layer);
+													})
+													.entity();
+			const auto sB = wld.system()
+													.all<Position>()
+													.on_each([&, layer](const Position&) {
+														visitedLayers.push_back(layer);
+													})
+													.entity();
+			if (prevA != ecs::EntityBad) {
+				wld.add(prevA, ecs::Pair(ecs::DependsOn, sA));
+				wld.add(prevA, ecs::Pair(ecs::DependsOn, sB));
+				wld.add(prevB, ecs::Pair(ecs::DependsOn, sA));
+				wld.add(prevB, ecs::Pair(ecs::DependsOn, sB));
+			}
+			prevA = sA;
+			prevB = sB;
+		}
+
+		wld.systems_run();
+		CHECK(visitedLayers.size() == Layers * 2U);
+		for (uint32_t idx = 1; idx < visitedLayers.size(); ++idx)
+			CHECK(visitedLayers[idx - 1] <= visitedLayers[idx]);
+	}
+
+	// 2. Cycle mixed with acyclic branch stays deterministic and does not poison acyclic depths.
+	{
+		TestWorld twld;
+		const auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+
+		cnt::darr<uint32_t> order;
+		const auto cycA = wld.system().all<Position>().on_each([&](const Position&) {
+			order.push_back(1);
+		}).entity();
+		const auto cycB = wld.system().all<Position>().on_each([&](const Position&) {
+			order.push_back(2);
+		}).entity();
+		const auto acycChild = wld.system().all<Position>().on_each([&](const Position&) {
+			order.push_back(3);
+		}).entity();
+		const auto acycRoot = wld.system().all<Position>().on_each([&](const Position&) {
+			order.push_back(4);
+		}).entity();
+
+		wld.add(cycA, ecs::Pair(ecs::DependsOn, cycB));
+		wld.add(cycB, ecs::Pair(ecs::DependsOn, cycA));
+		wld.add(acycChild, ecs::Pair(ecs::DependsOn, acycRoot));
+
+		wld.systems_run();
+		CHECK(order.size() == 4U);
+		const auto posChild = core::get_index(order, 3U);
+		const auto posRoot = core::get_index(order, 4U);
+		CHECK(posChild < posRoot);
+	}
+
+	// 3. Parallel systems with an explicit DependsOn edge flush deferred commands before the dependent runs.
+	{
+		struct BatchProdTag {};
+		struct BatchConsTag {};
+
+		TestWorld twld;
+		(void)wld.add<BatchProdTag>();
+		(void)wld.add<BatchConsTag>();
+		const auto e = wld.add();
+		wld.add<BatchProdTag>(e);
+		wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+
+		std::atomic<uint32_t> consHits{0};
+		std::atomic<uint32_t> indepHits{0};
+
+		const auto prod = wld.system()
+													.mode(ecs::QueryExecType::Parallel)
+													.all<BatchProdTag>()
+													.on_each([&](ecs::Iter& it) {
+														auto& cb = it.cmd_buffer_mt();
+														const auto ents = it.view<ecs::Entity>();
+														GAIA_EACH(it) {
+															cb.add<BatchConsTag>(ents[i]);
+														}
+													})
+													.entity();
+		const auto cons = wld.system()
+													.mode(ecs::QueryExecType::Parallel)
+													.all<BatchConsTag>()
+													.on_each([&](ecs::Iter& it) {
+														consHits.fetch_add(it.size(), std::memory_order_relaxed);
+													})
+													.entity();
+		// Independent parallel system at depth 0 alongside cons/prod.
+		(void)wld.system()
+				.mode(ecs::QueryExecType::Parallel)
+				.all<Position>()
+				.on_each([&](const Position&) {
+					indepHits.fetch_add(1U, std::memory_order_relaxed);
+				});
+
+		wld.add(prod, ecs::Pair(ecs::DependsOn, cons));
+		wld.systems_run();
+
+		CHECK(consHits.load() == 1U);
+		CHECK(indepHits.load() == 1U);
+	}
+}

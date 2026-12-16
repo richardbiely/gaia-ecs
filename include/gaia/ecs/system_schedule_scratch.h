@@ -4,7 +4,9 @@
 #include <cstdint>
 
 #include "gaia/cnt/darray.h"
+#include "gaia/cnt/map.h"
 #include "gaia/cnt/set.h"
+#include "gaia/core/hashing_policy.h"
 #include "gaia/core/utility.h"
 #include "gaia/ecs/id.h"
 #include "gaia/ecs/sched.h"
@@ -66,16 +68,62 @@ namespace gaia {
 				uint32_t next = UINT32_MAX;
 			};
 
+			//! Direct-hashed lookup key for memoizing DependsOn depth per (entity, skipTarget).
+			struct SystemDepDepthKey {
+				//! Direct hash type used for depth memo lookups.
+				using LookupHash = core::direct_hash_key<uint64_t>;
+				//! Marks this key as a direct hash key for cnt::map.
+				static constexpr bool IsDirectHashKey = true;
+
+				//! Entity whose depth is queried.
+				Entity entity = EntityBad;
+				//! Target ignored during traversal (usually the system's phase marker).
+				Entity skipTarget = EntityBad;
+				//! Precomputed combined hash of \a entity and \a skipTarget.
+				LookupHash hashVal{};
+
+				SystemDepDepthKey() = default;
+				//! Constructs a lookup key for (\a ent, \a skip).
+				//! \param ent Entity whose depth is queried.
+				//! \param skip Target ignored during traversal.
+				SystemDepDepthKey(Entity ent, Entity skip):
+						entity(ent), skipTarget(skip),
+						hashVal{core::hash_combine(core::calculate_hash64(ent.value()), core::calculate_hash64(skip.value()))} {}
+
+				//! Returns the precomputed hash value.
+				//! \return Combined hash value.
+				GAIA_NODISCARD size_t hash() const {
+					return (size_t)hashVal.hash;
+				}
+
+				//! Compares two lookup keys for equality.
+				//! \param other Key to compare against.
+				//! \return True when both entity and skipTarget match.
+				GAIA_NODISCARD bool operator==(const SystemDepDepthKey& other) const {
+					if GAIA_LIKELY (hashVal != other.hashVal)
+						return false;
+					return entity == other.entity && skipTarget == other.skipTarget;
+				}
+			};
+
 			//! Reusable scratch arrays for one system schedule ordering pass.
 			struct SystemScheduleScratch {
 				//! Collected systems for the current run.
 				cnt::darray<SystemScheduleItem> items;
 				//! Collected unique phases for the current run.
 				cnt::darray<SystemPhaseScheduleItem> phases;
+				//! Map from phase entity to its index in \a phases.
+				cnt::map<EntityLookupKey, uint32_t> phaseIndexMap;
+				//! Memoized acyclic DependsOn depths keyed by (entity, skipTarget).
+				cnt::map<SystemDepDepthKey, uint32_t> depthMemo;
 				//! Explicit dependency edges for the current run.
 				cnt::darray<SystemScheduleEdge> edges;
 				//! Ordered item output used when explicit edges exist.
 				cnt::darray<SystemScheduleItem> ordered;
+				//! Final ordered position per pre-order item index.
+				cnt::darray<uint32_t> orderedPosByOldIdx;
+				//! Maximum ordered index of any explicit DependsOn predecessor per ordered item, or UINT32_MAX.
+				cnt::darray<uint32_t> maxPredPos;
 				//! Shared entity traversal stack.
 				cnt::darray<Entity> entityStack;
 				//! Item indices sorted by entity id.
@@ -96,8 +144,8 @@ namespace gaia {
 				cnt::darray<uint32_t> sortedIndices;
 				//! First edge index per child item.
 				cnt::darray<uint32_t> firstEdges;
-				//! Next item in the ready list.
-				cnt::darray<uint32_t> readyNext;
+				//! Binary min-heap of ready items for Kahn topological passes.
+				cnt::darray<uint32_t> readyHeap;
 				//! Visit states reused by group and phase traversal.
 				cnt::darray<uint8_t> states;
 				//! Visit states for the final topological pass.
@@ -108,6 +156,10 @@ namespace gaia {
 				cnt::darray<Entity> inactiveQueue;
 				//! Visited set guarding cycles while traversing inactive or empty DependsOn subgraphs.
 				cnt::set<EntityLookupKey> inactiveVisited;
+				//! Reusable pending scheduler jobs for run_system_schedule().
+				cnt::darray<PendingSystemJob> pendingJobs;
+				//! Reusable dependency indices for prepare_system_entity().
+				cnt::darray<uint32_t> depIndices;
 				//! Monotonic stamp value for \a targetSeenStamp.
 				uint32_t targetSeenGen = 0;
 				//! True while an active systems_run() frame owns this scratch instance.
@@ -128,10 +180,14 @@ namespace gaia {
 				World* pWorld = nullptr;
 				//! Pending scheduler jobs in the current phase/system-dependency batch.
 				cnt::darray<PendingSystemJob>* pPending = nullptr;
-				//! Scratch indices of pending jobs that the current system depends on via sched.dep.
-				cnt::darray<uint32_t> depIndices;
+				//! Reusable scratch indices of pending jobs that the current system depends on via sched.dep.
+				cnt::darray<uint32_t>* pDepIndices = nullptr;
+				//! Maximum ordered predecessor index per ordered item, or null when no explicit edges exist.
+				const cnt::darray<uint32_t>* pMaxPredPos = nullptr;
 				//! Current scheduling batch key.
 				SystemScheduleItem current{};
+				//! First ordered item index belonging to the current batch.
+				uint32_t batchStart = 0;
 				//! True once \a current has been initialized.
 				bool hasCurrent = false;
 				//! True when the active scheduler can prepare dependency-ready jobs.
