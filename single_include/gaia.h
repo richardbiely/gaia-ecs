@@ -76778,6 +76778,8 @@ namespace gaia {
 				GAIA_ASSERT(valid(entity));
 
 				EntityBuilder eb(*this, entity);
+				eb.name(nullptr);
+				eb.alias(nullptr);
 
 				// Remove back to front because it's better for the archetype graph
 				auto ids = eb.m_pArchetype->ids_view();
