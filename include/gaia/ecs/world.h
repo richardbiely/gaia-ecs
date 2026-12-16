@@ -12101,6 +12101,7 @@ namespace gaia {
 				cleanup_inter();
 
 				// Reinit
+				m_teardownActive = false;
 				m_pRootArchetype = nullptr;
 				m_pEntityArchetype = nullptr;
 				m_pCompArchetype = nullptr;

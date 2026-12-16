@@ -4922,3 +4922,18 @@ TEST_CASE("World - add_n with zero count is a no-op") {
 	CHECK(calls == 0);
 	CHECK(wld.query().all<Position>().count() == 1);
 }
+
+TEST_CASE("World - cleanup resets teardown state") {
+	TestWorld twld;
+	const auto e1 = wld.add();
+	wld.add<Position>(e1, {1, 2, 3});
+	wld.cleanup();
+
+	uint32_t addHits = 0;
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Iter&) {
+		++addHits;
+	});
+	const auto e2 = wld.add();
+	wld.add<Position>(e2, {4, 5, 6});
+	CHECK(addHits == 1);
+}
