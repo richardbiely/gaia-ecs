@@ -49509,6 +49509,8 @@ namespace gaia {
 				Entity ent;
 				//! List of entity ids in a query to consider
 				EntitySpan idsToMatch;
+				//! Per-term mask in idsToMatch that require direct (non-semantic-Is) matching
+				uint16_t directIdsMask = 0;
 				//! Current stack position (program counter)
 				uint32_t pc;
 			};
@@ -49709,6 +49711,12 @@ namespace gaia {
 					cnt::sarray_ext<Entity, MAX_ITEMS_IN_QUERY> ids_or;
 					//! Array of ops that can be evaluated with a NOT opcode
 					cnt::sarray_ext<Entity, MAX_ITEMS_IN_QUERY> ids_not;
+					//! Per-term direct-match mask for ids_all.
+					uint16_t ids_all_direct_mask = 0;
+					//! Per-term direct-match mask for ids_or.
+					uint16_t ids_or_direct_mask = 0;
+					//! Per-term direct-match mask for ids_not.
+					uint16_t ids_not_direct_mask = 0;
 					//! Source lookup terms for ALL
 					cnt::sarray_ext<SourceTermOp, MAX_ITEMS_IN_QUERY> terms_all_src;
 					//! Source lookup terms for OR
@@ -50288,14 +50296,49 @@ namespace gaia {
 							});
 				}
 
+				//! Tries to match a single entity id directly against \a archetype without semantic Is expansion.
+				//! \param archetype Archetype checked against.
+				//! \param id Entity id to match directly.
+				//! \return True when \a id is matched directly on \a archetype.
+				GAIA_NODISCARD inline bool match_single_id_on_archetype_exact(const Archetype& archetype, Entity id) {
+					const Entity ids[1] = {id};
+					return match_res<OpOr>(archetype, EntitySpan{ids, 1});
+				}
+
 				//! Tries to match entity ids in \a queryIds with those in \a archetype.
 				//! \tparam OpKind Kind of VM operation
 				//! \param w Parent world
 				//! \param archetype Archetype checked against
 				//! \param queryIds Entity ids to match
+				//! \param directMask Bitmask of queryIds indices that must match directly without semantic Is traversal
 				//! \return True on the first match, false otherwise.
 				template <typename OpKind>
-				GAIA_NODISCARD inline bool match_res_as(const World& w, const Archetype& archetype, EntitySpan queryIds) {
+				GAIA_NODISCARD inline bool
+				match_res_as(const World& w, const Archetype& archetype, EntitySpan queryIds, uint16_t directMask) {
+					if GAIA_UNLIKELY (directMask != 0) {
+						const auto cnt = (uint32_t)queryIds.size();
+						GAIA_FOR(cnt) {
+							const Entity id = queryIds[i];
+							const bool isDirect = ((directMask >> i) & 1U) != 0U;
+							const bool matched = isDirect ? match_single_id_on_archetype_exact(archetype, id)
+																						: match_res_as<OpOr>(w, archetype, EntitySpan{&id, 1}, 0);
+							if constexpr (std::is_same_v<OpKind, OpAll>) {
+								if (!matched)
+									return false;
+							} else if constexpr (std::is_same_v<OpKind, OpOr>) {
+								if (matched)
+									return true;
+							} else {
+								if (matched)
+									return false;
+							}
+						}
+						if constexpr (std::is_same_v<OpKind, OpOr>)
+							return false;
+						else
+							return true;
+					}
+
 					// Archetype has no pairs we can compare ids directly
 					if (archetype.pairs() == 0) {
 						return match_inter<OpKind>(
@@ -50314,14 +50357,25 @@ namespace gaia {
 							});
 				}
 
+				//! Tries to match entity ids in \a queryIds with those in \a archetype using semantic Is rules.
+				//! \tparam OpKind Kind of VM operation.
+				//! \param w Parent world.
+				//! \param archetype Archetype checked against.
+				//! \param queryIds Entity ids to match.
+				//! \return True on the first match, false otherwise.
+				template <typename OpKind>
+				GAIA_NODISCARD inline bool match_res_as(const World& w, const Archetype& archetype, EntitySpan queryIds) {
+					return match_res_as<OpKind>(w, archetype, queryIds, 0);
+				}
+
+				//! Tries to match a single entity id against \a archetype using semantic Is rules.
+				//! \param w Parent world.
+				//! \param archetype Archetype checked against.
+				//! \param id Entity id to match.
+				//! \return True when \a id matches \a archetype.
 				GAIA_NODISCARD inline bool match_single_id_on_archetype(const World& w, const Archetype& archetype, Entity id) {
 					const Entity ids[1] = {id};
 					return match_res_as<OpOr>(w, archetype, EntitySpan{ids, 1});
-				}
-
-				GAIA_NODISCARD inline bool match_single_id_on_archetype_exact(const Archetype& archetype, Entity id) {
-					const Entity ids[1] = {id};
-					return match_res<OpOr>(archetype, EntitySpan{ids, 1});
 				}
 
 				GAIA_NODISCARD inline EOpcode src_opcode_from_term(const QueryTerm& term) {
@@ -51403,7 +51457,7 @@ namespace gaia {
 							if (is_archetype_marked(ctx, pArchetype))
 								continue;
 
-							if (!match_res_as<OpKind>(*ctx.pWorld, *pArchetype, ctx.idsToMatch))
+							if (!match_res_as<OpKind>(*ctx.pWorld, *pArchetype, ctx.idsToMatch, ctx.directIdsMask))
 								continue;
 
 							mark_archetype_match(ctx, pArchetype);
@@ -51448,7 +51502,7 @@ namespace gaia {
 							if (is_archetype_marked(ctx, pArchetype))
 								continue;
 
-							if (!match_res_as<OpKind>(*ctx.pWorld, *pArchetype, ctx.idsToMatch))
+							if (!match_res_as<OpKind>(*ctx.pWorld, *pArchetype, ctx.idsToMatch, ctx.directIdsMask))
 								continue;
 
 							mark_archetype_match(ctx, pArchetype);
@@ -51528,7 +51582,7 @@ namespace gaia {
 					if constexpr (Style == MatchingStyle::Complex) {
 						// For ALL we need all the archetypes to match. We start by checking
 						// if the first one is registered in the world at all.
-						if (ctx.ent.id() == Is.id()) {
+						if (ctx.ent.id() == Is.id() && (ctx.directIdsMask & 1U) == 0U) {
 							ctx.ent = EntityBad;
 							match_archetype_inter<OpAll, Style>(ctx, EntityBadLookupKey, ctx.allArchetypes);
 						} else {
@@ -51573,7 +51627,7 @@ namespace gaia {
 					// For OR we need at least one archetype to match.
 					// However, because any of them can match, we need to check them all.
 					// Iterating all of them is caller's responsibility.
-					if (ctx.ent.id() == Is.id()) {
+					if (ctx.ent.id() == Is.id() && (ctx.directIdsMask & 1U) == 0U) {
 						ctx.ent = EntityBad;
 						match_archetype_inter<OpOr, MatchingStyle::Complex>(ctx, entityKey, ctx.allArchetypes);
 					} else {
@@ -51596,7 +51650,7 @@ namespace gaia {
 						for (uint32_t i = 0; i < ctx.pMatchesArr->size();) {
 							const auto* pArchetype = (*ctx.pMatchesArr)[i];
 
-							if (match_res_as<OpNo>(*ctx.pWorld, *pArchetype, ctx.idsToMatch)) {
+							if (match_res_as<OpNo>(*ctx.pWorld, *pArchetype, ctx.idsToMatch, ctx.directIdsMask)) {
 								++i;
 								continue;
 							}
@@ -51643,7 +51697,7 @@ namespace gaia {
 					if constexpr (Style == MatchingStyle::Complex) {
 						for (uint32_t i = 0; i < ctx.pMatchesArr->size();) {
 							const auto* pArchetype = (*ctx.pMatchesArr)[i];
-							if (match_res_as<OpKind>(*ctx.pWorld, *pArchetype, idsToMatch)) {
+							if (match_res_as<OpKind>(*ctx.pWorld, *pArchetype, idsToMatch, ctx.directIdsMask)) {
 								++i;
 								continue;
 							}
@@ -51669,7 +51723,8 @@ namespace gaia {
 						for (uint32_t i = 0; i < ctx.pMatchesArr->size();) {
 							const auto* pArchetype = (*ctx.pMatchesArr)[i];
 							if (match_res<OpKind>(*pArchetype, idsToMatch) ||
-									(WildcardWithAsFallback && match_res_as<OpKind>(*ctx.pWorld, *pArchetype, idsToMatch))) {
+									(WildcardWithAsFallback &&
+									 match_res_as<OpKind>(*ctx.pWorld, *pArchetype, idsToMatch, ctx.directIdsMask))) {
 								++i;
 								continue;
 							}
@@ -51682,6 +51737,7 @@ namespace gaia {
 				template <MatchingStyle Style>
 				GAIA_NODISCARD inline bool exec_not_impl(const QueryCompileCtx& comp, MatchingCtx& ctx) {
 					ctx.idsToMatch = std::span{comp.ids_not.data(), comp.ids_not.size()};
+					ctx.directIdsMask = comp.ids_not_direct_mask;
 
 					if (ctx.targetEntities.empty()) {
 						// We searched for nothing more than NOT matches
@@ -51707,6 +51763,7 @@ namespace gaia {
 				GAIA_NODISCARD inline bool exec_all_impl(const QueryCompileCtx& comp, MatchingCtx& ctx) {
 					ctx.ent = comp.ids_all[0];
 					ctx.idsToMatch = std::span{comp.ids_all.data(), comp.ids_all.size()};
+					ctx.directIdsMask = comp.ids_all_direct_mask;
 
 					if (ctx.targetEntities.empty())
 						match_archetype_all<Style>(ctx);
@@ -51728,6 +51785,7 @@ namespace gaia {
 						ctx.ent = comp.ids_or[i];
 						const Entity idsToMatchData[1] = {ctx.ent};
 						ctx.idsToMatch = EntitySpan{idsToMatchData, 1};
+						ctx.directIdsMask = (uint16_t)(((comp.ids_or_direct_mask >> i) & 1U) != 0U ? 1U : 0U);
 
 						if constexpr (Style == MatchingStyle::Complex)
 							match_archetype_or_as(ctx);
@@ -51746,6 +51804,7 @@ namespace gaia {
 						return true;
 
 					ctx.idsToMatch = std::span{comp.ids_or.data(), comp.ids_or.size()};
+					ctx.directIdsMask = comp.ids_or_direct_mask;
 
 					if constexpr (Style == MatchingStyle::Complex)
 						filter_current_matches<OpOr, MatchingStyle::Complex>(ctx, ctx.idsToMatch);
@@ -52823,8 +52882,13 @@ namespace gaia {
 						const auto* pArchetype = (*ctx.pMatchesArr)[i];
 						bool orAlreadySatisfied = baseOrSatisfied;
 						if (mixedNonVarAndVarOr && !orAlreadySatisfied) {
-							for (const auto id: m_compCtx.ids_or) {
-								if (detail::match_single_id_on_archetype(*ctx.pWorld, *pArchetype, id)) {
+							const auto orCnt = (uint32_t)m_compCtx.ids_or.size();
+							GAIA_FOR_(orCnt, orIdx) {
+								const Entity id = m_compCtx.ids_or[orIdx];
+								const bool isDirect = ((m_compCtx.ids_or_direct_mask >> orIdx) & 1U) != 0U;
+								const bool hit = isDirect ? detail::match_single_id_on_archetype_exact(*pArchetype, id)
+																					: detail::match_single_id_on_archetype(*ctx.pWorld, *pArchetype, id);
+								if (hit) {
 									orAlreadySatisfied = true;
 									break;
 								}
@@ -53131,6 +53195,9 @@ namespace gaia {
 					m_compCtx.ids_all.clear();
 					m_compCtx.ids_or.clear();
 					m_compCtx.ids_not.clear();
+					m_compCtx.ids_all_direct_mask = 0;
+					m_compCtx.ids_or_direct_mask = 0;
+					m_compCtx.ids_not_direct_mask = 0;
 					m_compCtx.terms_all_src.clear();
 					m_compCtx.terms_or_src.clear();
 					m_compCtx.terms_not_src.clear();
@@ -53174,6 +53241,8 @@ namespace gaia {
 							}
 
 							if (p.src == EntityBad) {
+								if (p.matchKind == QueryMatchKind::Direct)
+									m_compCtx.ids_all_direct_mask |= (uint16_t)(1U << m_compCtx.ids_all.size());
 								m_compCtx.ids_all.push_back(p.id);
 								continue;
 							}
@@ -53197,9 +53266,11 @@ namespace gaia {
 								continue;
 							}
 
-							if (p.src == EntityBad)
+							if (p.src == EntityBad) {
+								if (p.matchKind == QueryMatchKind::Direct)
+									m_compCtx.ids_or_direct_mask |= (uint16_t)(1U << m_compCtx.ids_or.size());
 								m_compCtx.ids_or.push_back(p.id);
-							else
+							} else
 								m_compCtx.terms_or_src.push_back({detail::src_opcode_from_term(p), p});
 						}
 					}
@@ -53220,9 +53291,11 @@ namespace gaia {
 								continue;
 							}
 
-							if (p.src == EntityBad)
+							if (p.src == EntityBad) {
+								if (p.matchKind == QueryMatchKind::Direct)
+									m_compCtx.ids_not_direct_mask |= (uint16_t)(1U << m_compCtx.ids_not.size());
 								m_compCtx.ids_not.push_back(p.id);
-							else
+							} else
 								m_compCtx.terms_not_src.push_back({detail::src_opcode_from_term(p), p});
 						}
 					}

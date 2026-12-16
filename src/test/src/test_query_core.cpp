@@ -8691,3 +8691,33 @@ TEST_CASE("Query - each_arch respects group_id") {
 	});
 	CHECK(archCount == 1);
 }
+
+TEST_CASE("Query - direct Pair(Is, Base) mixed with semantic Is") {
+	TestWorld twld;
+	const auto baseA = wld.add();
+	const auto midA = wld.add();
+	const auto baseB = wld.add();
+	const auto midB = wld.add();
+	wld.add(midA, ecs::Pair(ecs::Is, baseA));
+	wld.add(midB, ecs::Pair(ecs::Is, baseB));
+
+	const auto eDirect = wld.add();
+	wld.add(eDirect, ecs::Pair(ecs::Is, midA));
+	wld.add(eDirect, ecs::Pair(ecs::Is, baseB));
+
+	const auto eIndirect = wld.add();
+	wld.add(eIndirect, ecs::Pair(ecs::Is, midA));
+	wld.add(eIndirect, ecs::Pair(ecs::Is, midB));
+
+	auto qDirectAndSemantic = wld.query()
+																.all(ecs::Pair(ecs::Is, baseA))
+																.all(ecs::Pair(ecs::Is, baseB), ecs::QueryTermOptions{}.direct());
+
+	cnt::darray<ecs::Entity> matched;
+	qDirectAndSemantic.each([&](ecs::Entity e) {
+		matched.push_back(e);
+	});
+	CHECK(matched.size() == 1);
+	CHECK(core::has(matched, eDirect));
+	CHECK_FALSE(core::has(matched, eIndirect));
+}
