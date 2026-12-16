@@ -75883,10 +75883,8 @@ namespace gaia {
 
 					if (isPair) {
 						if (relationPath == RelationMutationPath::NonFragmentingExclusive)
-							handle_add_nonfragmenting_relation<true>(entity, addSparsePayload, true);
-						else
-							handle_add_archetype_relation<true>(entity, addSparsePayload);
-						return true;
+							return handle_add_nonfragmenting_relation<true>(entity, addSparsePayload, true);
+						return handle_add_archetype_relation<true>(entity, addSparsePayload);
 					}
 
 					return handle_add<true>(entity, addSparsePayload);

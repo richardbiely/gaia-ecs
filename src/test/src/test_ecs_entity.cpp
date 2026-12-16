@@ -4782,3 +4782,21 @@ TEST_CASE("World - add<T>(Pair, value) supports sparse components") {
 	CHECK(wld.has<PairSparsePayload>(p));
 	CHECK(wld.get<PairSparsePayload>(p).v == 42);
 }
+
+TEST_CASE("EntityBuilder - add_inter_init propagates pair rejection") {
+	TestWorld twld;
+	const auto rel = wld.add();
+	const auto t1 = wld.add();
+	const auto t2 = wld.add();
+	const auto p1 = ecs::Pair(rel, t1);
+	const auto p2 = ecs::Pair(rel, t2);
+	wld.add(t1, ecs::Pair(ecs::CantCombine, t2));
+
+	const auto e = wld.add();
+	wld.add(e, p1);
+
+	ecs::CommandBufferST cmd(wld);
+	cmd.add(e, p2);
+	cmd.commit();
+	CHECK(wld.has(e, p1));
+}
