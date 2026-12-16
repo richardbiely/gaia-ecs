@@ -2090,6 +2090,8 @@ namespace gaia {
 				auto& world = *queryInfo.world();
 				const auto plan = direct_entity_seed_plan(world, queryInfo);
 				const bool hasWriteTerms = queryInfo.ctx().data.readWriteMask != 0;
+				if ((hasWriteTerms || state.hasWriteArgs) && !frozen(world))
+					::gaia::ecs::update_version(*m_worldVersion);
 
 				auto exec_direct_entity = [&](Entity entity) {
 					uint8_t indices[ChunkHeader::MAX_COMPONENTS];
@@ -2220,11 +2222,14 @@ namespace gaia {
 				TypedQueryArgMeta metas[MAX_ITEMS_IN_QUERY]{};
 				const auto argCount = init_typed_query_arg_metas(metas, world, InputArgs{});
 				const auto state = build_typed_query_exec_state(world, queryInfo, metas, argCount);
+				if (state.hasWriteArgs && !frozen(world))
+					::gaia::ecs::update_version(*m_worldVersion);
 				if (state.canUseDirectChunkEval) {
 					each_walk_dispatch_direct(*this, queryInfo, ordered, constraints, func, state, InputArgs{});
 				} else {
 					each_walk_dispatch_mapped(*this, queryInfo, ordered, constraints, func, state, InputArgs{});
 				}
+				m_changedWorldVersion = *m_worldVersion;
 			}
 
 			template <bool UseFilters, typename ContainerOut>

@@ -6269,6 +6269,8 @@ namespace gaia {
 				void each_direct_iter_inter(QueryInfo& queryInfo, Constraints constraints, Func func) {
 					auto& world = *queryInfo.world();
 					const bool hasWriteTerms = queryInfo.ctx().data.readWriteMask != 0;
+					if (hasWriteTerms && !frozen(world))
+						::gaia::ecs::update_version(*m_worldVersion);
 					const auto plan = direct_entity_seed_plan(world, queryInfo);
 
 					auto exec_entity = [&](Entity entity) {
