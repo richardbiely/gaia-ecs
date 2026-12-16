@@ -3081,3 +3081,21 @@ TEST_CASE("DontFragment component detached when component entity is deleted") {
 	CHECK_FALSE(wld.has(e1, dfItem.entity));
 	CHECK_FALSE(wld.has(e2, dfItem.entity));
 }
+
+TEST_CASE("ComponentCacheItem::cmp rejects raw memcmp for runtime SoA") {
+	TestWorld twld;
+	const uint8_t soaSizes[2] = {sizeof(float), sizeof(float)};
+	ecs::ComponentDesc soaDesc{};
+	soaDesc.name = util::str_view("Runtime_SoA_CmpTest");
+	soaDesc.size = sizeof(float) * 2;
+	soaDesc.alig = alignof(float);
+	soaDesc.soa = 2;
+	soaDesc.pSoaSizes = soaSizes;
+	const auto& soaItem = wld.add(soaDesc);
+	CHECK(soaItem.func_cmp == nullptr);
+#if !GAIA_ASSERT_ENABLED
+	alignas(16) uint8_t bufA[32]{};
+	alignas(16) uint8_t bufB[32]{};
+	CHECK_FALSE(soaItem.cmp(bufA, bufB));
+#endif
+}

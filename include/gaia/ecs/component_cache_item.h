@@ -440,8 +440,13 @@ namespace gaia {
 				if (func_cmp != nullptr)
 					return func_cmp(pLeft, pRight);
 
-				if (comp.soa() != 0 || comp.size() == 0)
+				if (comp.size() == 0)
 					return true;
+
+				if (comp.soa() != 0) {
+					GAIA_ASSERT(false);
+					return false;
+				}
 
 				return memcmp(pLeft, pRight, comp.size()) == 0;
 			}
