@@ -57188,7 +57188,7 @@ namespace gaia {
 
 			//! Archetypes tracked for one cached query plus the cache revision they were synced at.
 			struct TrackedArchetypes {
-				cnt::darray<const Archetype*> archetypes;
+				cnt::set<const Archetype*> archetypes;
 				uint32_t syncedRevision = 0;
 			};
 
@@ -57335,15 +57335,9 @@ namespace gaia {
 						return false;
 
 					const auto& tracked = pair.second.archetypes;
-					for (uint32_t i = 0; i < tracked.size(); ++i) {
-						const auto* pArchetype = tracked[i];
+					for (const auto* pArchetype: tracked) {
 						if (pArchetype == nullptr)
 							return false;
-
-						for (uint32_t j = i + 1; j < tracked.size(); ++j) {
-							if (tracked[j] == pArchetype)
-								return false;
-						}
 
 						if (!archetype_span_contains(pInfo->cache_archetype_view(), pArchetype))
 							return false;
@@ -57692,9 +57686,9 @@ namespace gaia {
 				if (!inserted)
 					tracked.clear();
 
-				tracked.reserve((uint32_t)archetypes.size());
+				tracked.reserve(archetypes.size());
 				for (const auto* pArchetype: archetypes) {
-					tracked.push_back(pArchetype);
+					tracked.insert(pArchetype);
 					add_archetype_query_pair(pArchetype, handle);
 				}
 				trackedIt->second.syncedRevision = queryInfo.result_cache_rev();
@@ -57709,7 +57703,8 @@ namespace gaia {
 				if (it == m_archetypeToQuery.end())
 					return;
 
-				const auto handles = it->second;
+				auto handles = GAIA_MOV(it->second);
+				m_archetypeToQuery.erase(it);
 				for (const auto handle: handles) {
 					auto* pInfo = try_get(handle);
 					if (pInfo != nullptr && pInfo->refs() != 0)
@@ -57720,12 +57715,10 @@ namespace gaia {
 						continue;
 
 					auto& tracked = trackedIt->second.archetypes;
-					core::swap_erase(tracked, core::get_index(tracked, pArchetype));
+					tracked.erase(pArchetype);
 					if (tracked.empty())
 						m_queryToArchetype.erase(trackedIt);
 				}
-
-				m_archetypeToQuery.erase(it);
 			}
 
 			//! Registers a newly created \a pArchetype with every cached query that may match it.
@@ -57807,7 +57800,7 @@ namespace gaia {
 			//! \param archetypeKey Archetype key to find.
 			//! \return True when found.
 			GAIA_NODISCARD static bool tracked_archetypes_contain(
-					const cnt::darray<const Archetype*>& archetypes, const ArchetypeIdLookupKey& archetypeKey) {
+					const cnt::set<const Archetype*>& archetypes, const ArchetypeIdLookupKey& archetypeKey) {
 				for (const auto* pArchetype: archetypes) {
 					if (pArchetype == nullptr)
 						return false;
@@ -58170,9 +58163,9 @@ namespace gaia {
 				auto& tracked = trackedIt->second.archetypes;
 
 				// Newly-created archetypes and sync_archetype_cache() both route through a deduplicated edge set,
-				// so reverse-index registration can append directly instead of re-scanning tracked archetypes.
-				GAIA_ASSERT(inserted || !core::has(tracked, pArchetype));
-				tracked.push_back(pArchetype);
+				// so reverse-index registration can insert directly in O(1).
+				GAIA_ASSERT(inserted || !tracked.contains(pArchetype));
+				tracked.insert(pArchetype);
 				trackedIt->second.syncedRevision = syncedRevision;
 				add_archetype_query_pair(pArchetype, handle);
 			}

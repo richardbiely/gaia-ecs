@@ -8972,3 +8972,35 @@ TEST_CASE("Query - direct entity seed count handles bucketed and streamed paths"
 	auto qStreamed = wld.query().all(ecs::Pair(relA, tgt)).all(ecs::Pair(relB, tgt));
 	CHECK(qStreamed.count() == 32U);
 }
+
+TEST_CASE("QueryCache - archetype removal maintains bidirectional tracking across multiple queries") {
+	TestWorld twld;
+	wld.set_default_max_lifespan(1);
+
+	const auto exclA = wld.add();
+	const auto exclB = wld.add();
+	auto qA = wld.query().all<Position>().no(exclA);
+	auto qB = wld.query().all<Position>().no(exclB);
+
+	cnt::darray<ecs::Entity> tempEnts;
+	GAIA_FOR(32U) {
+		const auto tag = wld.add();
+		const auto e = wld.add();
+		wld.build(e).add<Position>().add(tag);
+		tempEnts.push_back(e);
+	}
+	const auto survivor = wld.add();
+	wld.add<Position>(survivor, {1, 2, 3});
+
+	CHECK(qA.count() == 33U);
+	CHECK(qB.count() == 33U);
+	CHECK(wld.verify_query_cache());
+
+	for (const auto e: tempEnts)
+		wld.del(e);
+	GAIA_FOR(20U) wld.update();
+
+	CHECK(wld.verify_query_cache());
+	CHECK(qA.count() == 1U);
+	CHECK(qB.count() == 1U);
+}
