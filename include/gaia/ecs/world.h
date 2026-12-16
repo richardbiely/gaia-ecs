@@ -5446,10 +5446,7 @@ namespace gaia {
 			//! \warning It is expected \a entity is valid. Undefined behavior otherwise.
 			template <typename T, typename U = typename actual_type_t<T>::Type>
 			void add(Pair entity, U&& value) {
-				using FT = typename component_type_t<T>::TypeFull;
-				const auto object = register_component_id<FT>();
-
-				add((Entity)entity, object, GAIA_FWD(value));
+				add<T>((Entity)entity, GAIA_FWD(value));
 			}
 
 			//! Materializes an inherited id as directly owned storage on \p entity.

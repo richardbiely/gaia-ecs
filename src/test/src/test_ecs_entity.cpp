@@ -4762,3 +4762,23 @@ TEST_CASE("World - Scoped template component short name") {
 	CHECK(wld.path(tmplComp) == "reg_mod.Boxed<reg_short_name_ns::InnerTag>");
 	CHECK(wld.get("reg_mod.Boxed<reg_short_name_ns::InnerTag>") == tmplComp);
 }
+
+namespace {
+	struct PairSparsePayload {
+		GAIA_STORAGE(Sparse);
+		int v = 0;
+	};
+} // namespace
+
+TEST_CASE("World - add<T>(Pair, value) supports sparse components") {
+	TestWorld twld;
+	const auto rel = wld.add();
+	const auto tgt = wld.add();
+	const auto holder = wld.add();
+	const auto p = ecs::Pair(rel, tgt);
+	wld.add(holder, p);
+
+	wld.add<PairSparsePayload>(p, {42});
+	CHECK(wld.has<PairSparsePayload>(p));
+	CHECK(wld.get<PairSparsePayload>(p).v == 42);
+}
