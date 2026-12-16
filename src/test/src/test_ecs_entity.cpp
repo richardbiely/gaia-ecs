@@ -4800,3 +4800,38 @@ TEST_CASE("EntityBuilder - add_inter_init propagates pair rejection") {
 	cmd.commit();
 	CHECK(wld.has(e, p1));
 }
+
+namespace {
+	struct CancelSparseComp {
+		GAIA_STORAGE(Sparse);
+		int v = 0;
+	};
+} // namespace
+
+TEST_CASE("EntityBuilder - opposing add and del cancel in same batch") {
+	TestWorld twld;
+	uint32_t addHits = 0;
+	uint32_t delHits = 0;
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Iter&) {
+		++addHits;
+	});
+	wld.observer().event(ecs::ObserverEvent::OnDel).all<Position>().on_each([&](ecs::Iter&) {
+		++delHits;
+	});
+
+	const auto e = wld.add();
+	wld.build(e).add<Position>().del<Position>().commit();
+	CHECK_FALSE(wld.has<Position>(e));
+	CHECK(addHits == 0);
+	CHECK(delHits == 0);
+
+	wld.build(e).add<CancelSparseComp>().del<CancelSparseComp>().commit();
+	CHECK_FALSE(wld.has<CancelSparseComp>(e));
+
+	wld.add<Position>(e, {3.0f, 4.0f, 5.0f});
+	CHECK(addHits == 1);
+	wld.build(e).del<Position>().add<Position>().commit();
+	CHECK(wld.has<Position>(e));
+	CHECK(addHits == 1);
+	CHECK(delHits == 0);
+}

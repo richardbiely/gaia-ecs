@@ -3790,6 +3790,12 @@ namespace gaia {
 					if constexpr (!IsBootstrap) {
 						handle_DependsOn(entity, true);
 
+						const auto delIdx = core::get_index(tl_del_comps, entity);
+						if (delIdx != BadIndex) {
+							core::swap_erase(tl_del_comps, delIdx);
+							return;
+						}
+
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 						tl_new_comps.push_back(entity);
 #endif
@@ -3799,6 +3805,18 @@ namespace gaia {
 				//! Queues bookkeeping for a detached id.
 				//! \param entity Detached id.
 				void finish_del_id(Entity entity) {
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
+					const auto addIdx = core::get_index(tl_new_comps, entity);
+					if (addIdx != BadIndex) {
+						core::swap_erase(tl_new_comps, addIdx);
+						if (!entity.pair() && m_world.sparse_storage_mode(entity) == SparseStorageMode::Fragmenting) {
+							const auto it = m_world.m_sparseComponentsByComp.find(EntityLookupKey(entity));
+							if (it != m_world.m_sparseComponentsByComp.end())
+								it->second.func_del(it->second.pStore, m_entity);
+						}
+						return;
+					}
+#endif
 					tl_del_comps.push_back(entity);
 				}
 
