@@ -184,15 +184,15 @@ namespace gaia {
 			//! mutex/futex overhead when no thread is sleeping in wait().
 			alignas(GAIA_CACHELINE_SIZE) std::atomic_uint32_t m_waiterCount{0};
 			//! Monotonic futex generation bumped whenever a waiter should re-check completion/work.
-			std::atomic_uint32_t m_waitEventGen{0};
+			alignas(GAIA_CACHELINE_SIZE) std::atomic_uint32_t m_waitEventGen{0};
 
 			//! Manager for internal jobs
-			JobManager m_jobManager;
+			alignas(GAIA_CACHELINE_SIZE) JobManager m_jobManager;
 			//! Job allocation mutex
 			//! \note Job creation and freeing can happen from any thread, so allocation metadata remains locked.
 			//! \note Job storage uses a fixed page table for the full handle range, so adding a job while
 			//! unrelated jobs are running does not move existing job containers.
-			GAIA_PROF_MUTEX(SpinLock, m_jobAllocMtx);
+			alignas(GAIA_CACHELINE_SIZE) GAIA_PROF_MUTEX(SpinLock, m_jobAllocMtx);
 
 #if GAIA_ECS_TEST_HOOKS
 		public:
@@ -1914,7 +1914,6 @@ namespace gaia {
 
 				auto& jobData = m_jobManager.data(jobHandle);
 				const bool manualDelete = (jobData.flags & JobCreationFlags::ManualDelete) != 0U;
-				const bool canWait = (jobData.flags & JobCreationFlags::CanWait) != 0U;
 
 				m_jobManager.executing(jobData, ctx != nullptr ? ctx->workerIdx : 0U);
 
@@ -1953,11 +1952,6 @@ namespace gaia {
 
 					const auto readyCnt = signal_edges(std::span<const JobHandle>(pEdges, edgeCnt), pEdges);
 					process(std::span(pEdges, readyCnt), ctx);
-				}
-
-				if (canWait) {
-					const auto* pFutexValue = &jobData.state;
-					Futex::wake(pFutexValue, detail::WaitMaskAll);
 				}
 
 				if (!manualDelete)

@@ -29568,7 +29568,9 @@ namespace gaia {
 				Event evt;
 			};
 
-			struct FutexBucket {
+			GAIA_MSVC_WARNING_PUSH()
+			GAIA_MSVC_WARNING_DISABLE(4324)
+			struct alignas(GAIA_CACHELINE_SIZE) FutexBucket {
 				GAIA_PROF_MUTEX(std::mutex, mtx);
 				FutexWaitNode* pFirst = nullptr;
 
@@ -29581,6 +29583,7 @@ namespace gaia {
 					return s_buckets[(uintptr_t(pFutexValue) >> 2) % BUCKET_SIZE];
 				}
 			};
+			GAIA_MSVC_WARNING_POP()
 
 			//! Per-thread wait node. A thread can only be waiting on a single futex at a time.
 			//! Do NOT call Futex::wait() from the same thread concurrently (e.g. via fibers or coroutines).
@@ -31358,8 +31361,10 @@ namespace gaia {
 
 namespace gaia {
 	namespace mt {
+		GAIA_MSVC_WARNING_PUSH()
+		GAIA_MSVC_WARNING_DISABLE(4324)
 		//! An optimized version of Semaphore that avoids expensive system calls when the counter is greater than 0.
-		class GAIA_API SemaphoreFast final {
+		class alignas(GAIA_CACHELINE_SIZE) GAIA_API SemaphoreFast final {
 			Semaphore m_sem;
 			std::atomic_int32_t m_cnt;
 
@@ -31399,6 +31404,7 @@ namespace gaia {
 				return result;
 			}
 		};
+		GAIA_MSVC_WARNING_POP()
 	} // namespace mt
 } // namespace gaia
 
@@ -31569,15 +31575,15 @@ namespace gaia {
 			//! mutex/futex overhead when no thread is sleeping in wait().
 			alignas(GAIA_CACHELINE_SIZE) std::atomic_uint32_t m_waiterCount{0};
 			//! Monotonic futex generation bumped whenever a waiter should re-check completion/work.
-			std::atomic_uint32_t m_waitEventGen{0};
+			alignas(GAIA_CACHELINE_SIZE) std::atomic_uint32_t m_waitEventGen{0};
 
 			//! Manager for internal jobs
-			JobManager m_jobManager;
+			alignas(GAIA_CACHELINE_SIZE) JobManager m_jobManager;
 			//! Job allocation mutex
 			//! \note Job creation and freeing can happen from any thread, so allocation metadata remains locked.
 			//! \note Job storage uses a fixed page table for the full handle range, so adding a job while
 			//! unrelated jobs are running does not move existing job containers.
-			GAIA_PROF_MUTEX(SpinLock, m_jobAllocMtx);
+			alignas(GAIA_CACHELINE_SIZE) GAIA_PROF_MUTEX(SpinLock, m_jobAllocMtx);
 
 #if GAIA_ECS_TEST_HOOKS
 		public:
@@ -33299,7 +33305,6 @@ namespace gaia {
 
 				auto& jobData = m_jobManager.data(jobHandle);
 				const bool manualDelete = (jobData.flags & JobCreationFlags::ManualDelete) != 0U;
-				const bool canWait = (jobData.flags & JobCreationFlags::CanWait) != 0U;
 
 				m_jobManager.executing(jobData, ctx != nullptr ? ctx->workerIdx : 0U);
 
@@ -33338,11 +33343,6 @@ namespace gaia {
 
 					const auto readyCnt = signal_edges(std::span<const JobHandle>(pEdges, edgeCnt), pEdges);
 					process(std::span(pEdges, readyCnt), ctx);
-				}
-
-				if (canWait) {
-					const auto* pFutexValue = &jobData.state;
-					Futex::wake(pFutexValue, detail::WaitMaskAll);
 				}
 
 				if (!manualDelete)

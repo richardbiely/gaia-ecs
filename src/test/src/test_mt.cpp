@@ -5903,3 +5903,45 @@ TEST_CASE("Sched - sched_submit_n and sched_wait_n respect custom submit/wait wr
 		CHECK(probe.waits == 0U);
 	}
 }
+
+TEST_CASE("Multithreading - FutexBucket and SemaphoreFast cache-line isolation and CanWait completion") {
+	static_assert(alignof(mt::detail::FutexBucket) >= GAIA_CACHELINE_SIZE);
+	static_assert(sizeof(mt::detail::FutexBucket) >= GAIA_CACHELINE_SIZE);
+	static_assert(alignof(mt::SemaphoreFast) >= GAIA_CACHELINE_SIZE);
+	static_assert(sizeof(mt::SemaphoreFast) >= GAIA_CACHELINE_SIZE);
+
+	// Adjacent FutexBuckets occupy distinct cache lines.
+	std::atomic_uint32_t futexes[2]{};
+	const auto addr0 = reinterpret_cast<uintptr_t>(&mt::detail::FutexBucket::get(&futexes[0]));
+	const auto addr1 = reinterpret_cast<uintptr_t>(&mt::detail::FutexBucket::get(&futexes[1]));
+	const auto diff = addr0 > addr1 ? addr0 - addr1 : addr1 - addr0;
+	CHECK(diff >= GAIA_CACHELINE_SIZE);
+
+	// Jobs marked CanWait still complete and wake ThreadPool::wait() cleanly.
+	auto& tp = mt::ThreadPool::get();
+	const auto prevWorkers = tp.workers();
+	tp.set_max_workers(2, 0);
+
+	std::atomic_uint32_t counter{0};
+	mt::Job sync{};
+	sync.flags = (mt::JobCreationFlags)((uint8_t)mt::JobCreationFlags::ManualDelete | (uint8_t)mt::JobCreationFlags::CanWait);
+	const auto syncHandle = tp.add(GAIA_MOV(sync));
+
+	constexpr uint32_t JobCount = 64U;
+	GAIA_FOR(JobCount) {
+		mt::Job j{};
+		j.flags = mt::JobCreationFlags::CanWait;
+		j.func = [&counter]() {
+			counter.fetch_add(1U, std::memory_order_relaxed);
+		};
+		const auto h = tp.add(GAIA_MOV(j));
+		tp.dep(h, syncHandle);
+		tp.submit(h);
+	}
+	tp.submit(syncHandle);
+	tp.wait(syncHandle);
+	tp.del(syncHandle);
+
+	CHECK(counter.load() == JobCount);
+	tp.set_max_workers(prevWorkers, prevWorkers);
+}

@@ -22,7 +22,9 @@ namespace gaia {
 				Event evt;
 			};
 
-			struct FutexBucket {
+			GAIA_MSVC_WARNING_PUSH()
+			GAIA_MSVC_WARNING_DISABLE(4324)
+			struct alignas(GAIA_CACHELINE_SIZE) FutexBucket {
 				GAIA_PROF_MUTEX(std::mutex, mtx);
 				FutexWaitNode* pFirst = nullptr;
 
@@ -35,6 +37,7 @@ namespace gaia {
 					return s_buckets[(uintptr_t(pFutexValue) >> 2) % BUCKET_SIZE];
 				}
 			};
+			GAIA_MSVC_WARNING_POP()
 
 			//! Per-thread wait node. A thread can only be waiting on a single futex at a time.
 			//! Do NOT call Futex::wait() from the same thread concurrently (e.g. via fibers or coroutines).

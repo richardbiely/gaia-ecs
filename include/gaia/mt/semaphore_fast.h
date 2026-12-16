@@ -8,8 +8,10 @@
 
 namespace gaia {
 	namespace mt {
+		GAIA_MSVC_WARNING_PUSH()
+		GAIA_MSVC_WARNING_DISABLE(4324)
 		//! An optimized version of Semaphore that avoids expensive system calls when the counter is greater than 0.
-		class GAIA_API SemaphoreFast final {
+		class alignas(GAIA_CACHELINE_SIZE) GAIA_API SemaphoreFast final {
 			Semaphore m_sem;
 			std::atomic_int32_t m_cnt;
 
@@ -49,5 +51,6 @@ namespace gaia {
 				return result;
 			}
 		};
+		GAIA_MSVC_WARNING_POP()
 	} // namespace mt
 } // namespace gaia
