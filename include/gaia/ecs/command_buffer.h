@@ -578,14 +578,15 @@ namespace gaia {
 					}
 
 					const auto* pItem = m_world.comp_cache().find(object);
-					if (pItem != nullptr && pItem->comp.storage_type() == DataStorageType::Sparse) {
+					if (pItem != nullptr) {
 						const auto mode = m_world.sparse_storage_mode(object);
-						GAIA_ASSERT(mode != World::SparseStorageMode::None);
-						(void)m_world.add_sparse_component_inter(target, object, mode, [&]() {
-							auto& store = m_world.sparse_component_store_erased_mut(object, *pItem);
-							(void)store.func_add(store.pStore, target);
-						});
-						return;
+						if (mode != World::SparseStorageMode::None) {
+							(void)m_world.add_sparse_component_inter(target, object, mode, [&]() {
+								auto& store = m_world.sparse_component_store_erased_mut(object, *pItem);
+								(void)store.func_add(store.pStore, target);
+							});
+							return;
+						}
 					}
 
 					World::EntityBuilder(m_world, target).add(object);
