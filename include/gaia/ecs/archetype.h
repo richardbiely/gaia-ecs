@@ -289,6 +289,16 @@ namespace gaia {
 				uint8_t pairCntIs = 0;
 
 				static PairIndexData* create(EntitySpan ids) {
+					bool hasPair = false;
+					for (auto id: ids) {
+						if (id.pair()) {
+							hasPair = true;
+							break;
+						}
+					}
+					if (!hasPair)
+						return nullptr;
+
 					auto* pPairIndex = mem::AllocHelper::alloc<PairIndexData>("ArchetypePairIndex");
 					(void)new (pPairIndex) PairIndexData();
 
