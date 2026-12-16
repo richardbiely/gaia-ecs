@@ -170,9 +170,45 @@ namespace gaia {
 			}
 		};
 
+		//! Identifies a dispatch index map bucket storing an observer registration.
+		enum class ObserverIndexKind : uint8_t {
+			Add,
+			Del,
+			Set,
+			AddIs,
+			DelIs,
+			DiffAddDirect,
+			DiffAddSourceTerm,
+			DiffAddTraversalRelation,
+			DiffAddPairRelation,
+			DiffAddPairTarget,
+			DiffDelDirect,
+			DiffDelSourceTerm,
+			DiffDelTraversalRelation,
+			DiffDelPairRelation,
+			DiffDelPairTarget
+		};
+
+		//! Tracks one dispatch map bucket containing an observer so unregistration runs in O(K).
+		struct ObserverIndexEntry {
+			//! Map lookup key under which the observer was registered.
+			Entity key = EntityBad;
+			//! Target index map kind.
+			ObserverIndexKind kind = ObserverIndexKind::Add;
+		};
+
 		//! Runtime payload for observers kept outside ECS component storage.
 		struct ObserverRuntimeData {
 			using TObserverIterFunc = util::MoveFunc<void(Iter&)>;
+
+			//! Bitmask flag indicating presence in m_diff_index_add.all.
+			static constexpr uint8_t DiffListAddAll = 1U << 0;
+			//! Bitmask flag indicating presence in m_diff_index_add.global.
+			static constexpr uint8_t DiffListAddGlobal = 1U << 1;
+			//! Bitmask flag indicating presence in m_diff_index_del.all.
+			static constexpr uint8_t DiffListDelAll = 1U << 2;
+			//! Bitmask flag indicating presence in m_diff_index_del.global.
+			static constexpr uint8_t DiffListDelGlobal = 1U << 3;
 
 			ObserverRuntimeData() {
 				GAIA_FOR(MAX_ITEMS_IN_QUERY) {
@@ -196,6 +232,21 @@ namespace gaia {
 			QueryMatchKind queryTermMatchKinds[MAX_ITEMS_IN_QUERY]{};
 			//! Hot-path stamp used for O(1) deduplication during observer candidate collection.
 			uint64_t lastMatchStamp = 0;
+			//! Index map entries currently referencing this observer.
+			cnt::darray_ext<ObserverIndexEntry, 8> indexEntries;
+			//! Bitmask of global diff observer lists currently referencing this observer.
+			uint8_t diffListMask = 0;
+
+			//! Records a map bucket entry if not already tracked for this observer.
+			//! \param key Lookup key stored in the index map.
+			//! \param kind Index map identifier.
+			void record_index_entry(Entity key, ObserverIndexKind kind) {
+				for (const auto& entry: indexEntries) {
+					if (entry.kind == kind && entry.key == key)
+						return;
+				}
+				indexEntries.push_back({key, kind});
+			}
 
 			//! Executes the observer callback for targets with the reported logical event.
 			//! \param iter Iterator reused for each target entity.

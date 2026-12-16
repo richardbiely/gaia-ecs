@@ -624,7 +624,8 @@ namespace gaia {
 			//! Removes an observer from every dispatch index without deleting its runtime data.
 			//! \param world World that owns the observer and observed-term flags.
 			//! \param observer Observer entity to remove from the indexes.
-			void remove_observer_indices(World& world, Entity observer);
+			//! \param obsData Runtime data carrying the tracked index entries for \a observer.
+			void remove_observer_indices(World& world, Entity observer, ObserverRuntimeData& obsData);
 
 			//! Adds an observer to the list stored under a term.
 			//! Duplicate entries are allowed by this helper.

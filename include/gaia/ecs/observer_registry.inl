@@ -1170,42 +1170,91 @@ namespace gaia {
 			}
 		}
 
-		inline void ObserverRegistry::remove_observer_indices(World& world, Entity observer) {
-			auto remove_from_map = [&](auto& map) {
-				for (auto it = map.begin(); it != map.end();) {
-					auto& observers = it->second;
-					remove_observer_from_list(observers, observer);
+		inline void
+		ObserverRegistry::remove_observer_indices(World& world, Entity observer, ObserverRuntimeData& obsData) {
+			bool touchedSetMap = false;
 
-					if (observers.empty()) {
-						const auto mappedTerm = it->first.entity();
-						auto itToErase = it++;
-						map.erase(itToErase);
+			auto remove_from_bucket = [&](auto& map, Entity key, bool isDirectMap, bool isSetMap) {
+				auto it = map.find(EntityLookupKey(key));
+				if (it == map.end())
+					return;
 
-						if (can_mark_term_observed(world, mappedTerm) && !has_observers_for_term(mappedTerm))
-							mark_term_observed(world, mappedTerm, false);
-					} else
-						++it;
+				auto& observers = it->second;
+				remove_observer_from_list(observers, observer);
+				if (!observers.empty())
+					return;
+
+				map.erase(it);
+				if (isSetMap)
+					touchedSetMap = true;
+				if (isDirectMap && can_mark_term_observed(world, key) && !has_observers_for_term(key))
+					mark_term_observed(world, key, false);
+			};
+
+			for (const auto& entry: obsData.indexEntries) {
+				switch (entry.kind) {
+					case ObserverIndexKind::Add:
+						remove_from_bucket(m_observer_map_add, entry.key, true, false);
+						break;
+					case ObserverIndexKind::Del:
+						remove_from_bucket(m_observer_map_del, entry.key, true, false);
+						break;
+					case ObserverIndexKind::Set:
+						remove_from_bucket(m_observer_map_set, entry.key, true, true);
+						break;
+					case ObserverIndexKind::AddIs:
+						remove_from_bucket(m_observer_map_add_is, entry.key, false, false);
+						break;
+					case ObserverIndexKind::DelIs:
+						remove_from_bucket(m_observer_map_del_is, entry.key, false, false);
+						break;
+					case ObserverIndexKind::DiffAddDirect:
+						remove_from_bucket(m_diff_index_add.direct, entry.key, false, false);
+						break;
+					case ObserverIndexKind::DiffAddSourceTerm:
+						remove_from_bucket(m_diff_index_add.sourceTerm, entry.key, false, false);
+						break;
+					case ObserverIndexKind::DiffAddTraversalRelation:
+						remove_from_bucket(m_diff_index_add.traversalRelation, entry.key, false, false);
+						break;
+					case ObserverIndexKind::DiffAddPairRelation:
+						remove_from_bucket(m_diff_index_add.pairRelation, entry.key, false, false);
+						break;
+					case ObserverIndexKind::DiffAddPairTarget:
+						remove_from_bucket(m_diff_index_add.pairTarget, entry.key, false, false);
+						break;
+					case ObserverIndexKind::DiffDelDirect:
+						remove_from_bucket(m_diff_index_del.direct, entry.key, false, false);
+						break;
+					case ObserverIndexKind::DiffDelSourceTerm:
+						remove_from_bucket(m_diff_index_del.sourceTerm, entry.key, false, false);
+						break;
+					case ObserverIndexKind::DiffDelTraversalRelation:
+						remove_from_bucket(m_diff_index_del.traversalRelation, entry.key, false, false);
+						break;
+					case ObserverIndexKind::DiffDelPairRelation:
+						remove_from_bucket(m_diff_index_del.pairRelation, entry.key, false, false);
+						break;
+					case ObserverIndexKind::DiffDelPairTarget:
+						remove_from_bucket(m_diff_index_del.pairTarget, entry.key, false, false);
+						break;
 				}
-			};
+			}
 
-			remove_from_map(m_observer_map_add);
-			remove_from_map(m_observer_map_del);
-			remove_from_map(m_observer_map_set);
-			m_hasOnSetObservers = !m_observer_map_set.empty();
-			remove_from_map(m_observer_map_add_is);
-			remove_from_map(m_observer_map_del_is);
+			if (touchedSetMap)
+				m_hasOnSetObservers = !m_observer_map_set.empty();
 
-			auto remove_from_diff_index = [&](auto& index) {
-				remove_from_map(index.direct);
-				remove_from_map(index.sourceTerm);
-				remove_from_map(index.traversalRelation);
-				remove_from_map(index.pairRelation);
-				remove_from_map(index.pairTarget);
-				remove_observer_from_list(index.all, observer);
-				remove_observer_from_list(index.global, observer);
-			};
-			remove_from_diff_index(m_diff_index_add);
-			remove_from_diff_index(m_diff_index_del);
+			if ((obsData.diffListMask & ObserverRuntimeData::DiffListAddAll) != 0)
+				remove_observer_from_list(m_diff_index_add.all, observer);
+			if ((obsData.diffListMask & ObserverRuntimeData::DiffListAddGlobal) != 0)
+				remove_observer_from_list(m_diff_index_add.global, observer);
+			if ((obsData.diffListMask & ObserverRuntimeData::DiffListDelAll) != 0)
+				remove_observer_from_list(m_diff_index_del.all, observer);
+			if ((obsData.diffListMask & ObserverRuntimeData::DiffListDelGlobal) != 0)
+				remove_observer_from_list(m_diff_index_del.global, observer);
+
+			obsData.indexEntries.clear();
+			obsData.diffListMask = 0;
 		}
 
 		inline void ObserverRegistry::collect_traversal_descendants(
@@ -1448,10 +1497,27 @@ namespace gaia {
 				}
 			}
 
-			const auto register_index = [&](DiffObserverIndex& index) {
+			auto* pObsData = data_try(observer);
+			GAIA_ASSERT(pObsData != nullptr);
+			if (pObsData == nullptr)
+				return;
+
+			const auto register_index = [&](DiffObserverIndex& index, bool isAddIndex) {
+				const auto directKind = isAddIndex ? ObserverIndexKind::DiffAddDirect : ObserverIndexKind::DiffDelDirect;
+				const auto sourceTermKind =
+						isAddIndex ? ObserverIndexKind::DiffAddSourceTerm : ObserverIndexKind::DiffDelSourceTerm;
+				const auto travRelKind =
+						isAddIndex ? ObserverIndexKind::DiffAddTraversalRelation : ObserverIndexKind::DiffDelTraversalRelation;
+				const auto pairRelKind =
+						isAddIndex ? ObserverIndexKind::DiffAddPairRelation : ObserverIndexKind::DiffDelPairRelation;
+				const auto pairTgtKind =
+						isAddIndex ? ObserverIndexKind::DiffAddPairTarget : ObserverIndexKind::DiffDelPairTarget;
+
 				// Every diff observer remains available through the complete list for mutation
 				// paths that cannot provide precise changed terms.
 				add_observer_to_list(index.all, observer);
+				pObsData->diffListMask |=
+						isAddIndex ? ObserverRuntimeData::DiffListAddAll : ObserverRuntimeData::DiffListDelAll;
 
 				bool registered = false;
 
@@ -1459,27 +1525,35 @@ namespace gaia {
 				// unique because one term may describe the same dependency in several ways.
 				if (term != EntityBad && term != All) {
 					add_observer_to_map_unique(index.direct, term, observer);
+					pObsData->record_index_entry(term, directKind);
 					registered = true;
 				}
 
 				if (term != EntityBad && term != All && options.entSrc != EntityBad) {
 					add_observer_to_map_unique(index.sourceTerm, term, observer);
+					pObsData->record_index_entry(term, sourceTermKind);
 					registered = true;
 				}
 
 				if (is_semantic_is_term(term, options.matchKind)) {
 					add_observer_to_map_unique(index.traversalRelation, Is, observer);
+					pObsData->record_index_entry(Is, travRelKind);
 					registered = true;
 				} else if (term_may_inherit(world, term, options.matchKind)) {
 					add_observer_to_map_unique(index.sourceTerm, term, observer);
+					pObsData->record_index_entry(term, sourceTermKind);
 					add_observer_to_map_unique(index.traversalRelation, Is, observer);
+					pObsData->record_index_entry(Is, travRelKind);
 					registered = true;
 				}
 
 				if (options.entTrav != EntityBad) {
-					if (term != EntityBad && term != All)
+					if (term != EntityBad && term != All) {
 						add_observer_to_map_unique(index.sourceTerm, term, observer);
+						pObsData->record_index_entry(term, sourceTermKind);
+					}
 					add_observer_to_map_unique(index.traversalRelation, options.entTrav, observer);
+					pObsData->record_index_entry(options.entTrav, travRelKind);
 					registered = true;
 				}
 
@@ -1488,28 +1562,36 @@ namespace gaia {
 					const bool tgtDynamic = is_dynamic_pair_endpoint(term.gen());
 
 					if (relDynamic && !tgtDynamic) {
-						add_observer_to_map_unique(index.pairTarget, world.get(term.gen()), observer);
+						const auto pairTgt = world.get(term.gen());
+						add_observer_to_map_unique(index.pairTarget, pairTgt, observer);
+						pObsData->record_index_entry(pairTgt, pairTgtKind);
 						registered = true;
 					}
 
 					if (tgtDynamic && !relDynamic) {
-						add_observer_to_map_unique(index.pairRelation, entity_from_id(world, term.id()), observer);
+						const auto pairRel = entity_from_id(world, term.id());
+						add_observer_to_map_unique(index.pairRelation, pairRel, observer);
+						pObsData->record_index_entry(pairRel, pairRelKind);
 						registered = true;
 					}
 				}
 
 				// Fully dynamic terms cannot be found from a concrete changed term alone.
-				if (!registered || is_observer_term_globally_dynamic(term))
+				if (!registered || is_observer_term_globally_dynamic(term)) {
 					add_observer_to_list(index.global, observer);
+					pObsData->diffListMask |=
+							isAddIndex ? ObserverRuntimeData::DiffListAddGlobal : ObserverRuntimeData::DiffListDelGlobal;
+				}
 			};
 
 			if (obs.monitorsQuery) {
 				// Whole-query membership can change in either direction for every term,
 				// including negative terms, so monitors listen to both mutation indexes.
-				register_index(m_diff_index_add);
-				register_index(m_diff_index_del);
+				register_index(m_diff_index_add, true);
+				register_index(m_diff_index_del, false);
 			} else {
-				register_index(diff_index(structural_event(obs.event, op)));
+				const auto event = structural_event(obs.event, op);
+				register_index(diff_index(event), event == ObserverEvent::OnAdd);
 			}
 		}
 
@@ -1570,30 +1652,48 @@ namespace gaia {
 			if (pEc == nullptr)
 				return;
 
+			auto* pObsData = data_try(observer);
+			GAIA_ASSERT(pObsData != nullptr);
+			if (pObsData == nullptr)
+				return;
+
 			const auto compIdx = pEc->pChunk->comp_idx(Observer);
 			const auto& obs = *reinterpret_cast<const Observer_*>(pEc->pChunk->comp_ptr(compIdx, pEc->row));
 			if (obs.monitorsQuery) {
 				add_observer_to_map(m_observer_map_add, term, observer);
+				pObsData->record_index_entry(term, ObserverIndexKind::Add);
 				add_observer_to_map(m_observer_map_del, term, observer);
+				pObsData->record_index_entry(term, ObserverIndexKind::Del);
 				if (is_semantic_is_term(term, matchKind)) {
 					const auto target = world.get(term.gen());
 					add_observer_to_map(m_observer_map_add_is, target, observer);
+					pObsData->record_index_entry(target, ObserverIndexKind::AddIs);
 					add_observer_to_map(m_observer_map_del_is, target, observer);
+					pObsData->record_index_entry(target, ObserverIndexKind::DelIs);
 				}
 			} else
 				switch (structural_event(obs.event, op)) {
 					case ObserverEvent::OnAdd:
 						add_observer_to_map(m_observer_map_add, term, observer);
-						if (is_semantic_is_term(term, matchKind))
-							add_observer_to_map(m_observer_map_add_is, world.get(term.gen()), observer);
+						pObsData->record_index_entry(term, ObserverIndexKind::Add);
+						if (is_semantic_is_term(term, matchKind)) {
+							const auto target = world.get(term.gen());
+							add_observer_to_map(m_observer_map_add_is, target, observer);
+							pObsData->record_index_entry(target, ObserverIndexKind::AddIs);
+						}
 						break;
 					case ObserverEvent::OnDel:
 						add_observer_to_map(m_observer_map_del, term, observer);
-						if (is_semantic_is_term(term, matchKind))
-							add_observer_to_map(m_observer_map_del_is, world.get(term.gen()), observer);
+						pObsData->record_index_entry(term, ObserverIndexKind::Del);
+						if (is_semantic_is_term(term, matchKind)) {
+							const auto target = world.get(term.gen());
+							add_observer_to_map(m_observer_map_del_is, target, observer);
+							pObsData->record_index_entry(target, ObserverIndexKind::DelIs);
+						}
 						break;
 					case ObserverEvent::OnSet:
 						add_observer_to_map(m_observer_map_set, term, observer);
+						pObsData->record_index_entry(term, ObserverIndexKind::Set);
 						m_hasOnSetObservers = true;
 						break;
 					case ObserverEvent::None:
@@ -1643,8 +1743,8 @@ namespace gaia {
 				return;
 
 			// The observer may appear under several query dependencies. Remove every
-			// occurrence and clear observed flags when the last registration disappears.
-			remove_observer_indices(world, term);
+			// occurrence in O(K) and clear observed flags when the last registration disappears.
+			remove_observer_indices(world, term, m_observer_runtime_slots[erasedData.id()].runtime);
 			retire_observer_data(erasedData);
 		}
 

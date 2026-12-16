@@ -501,7 +501,7 @@ namespace gaia {
 
 				auto& runtime = runtime_data();
 				if (runtime.plan.termCount != 0)
-					m_world.observers().remove_observer_indices(m_world, m_entity);
+					m_world.observers().remove_observer_indices(m_world, m_entity, runtime);
 
 				observer.event = event;
 				observer.monitorsQuery = false;
@@ -523,7 +523,7 @@ namespace gaia {
 
 				auto& runtime = runtime_data();
 				if (runtime.plan.termCount != 0)
-					m_world.observers().remove_observer_indices(m_world, m_entity);
+					m_world.observers().remove_observer_indices(m_world, m_entity, runtime);
 
 				observer.monitorsQuery = true;
 				runtime.plan.monitorsQuery = true;

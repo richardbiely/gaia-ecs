@@ -2686,4 +2686,88 @@ TEST_CASE("Observer - monitor OnDel fires before deleted entity storage pointers
 	CHECK(delHits == 1);
 }
 
+TEST_CASE("Observer - tracked index unregistration cleans direct, Is, Set, and diff maps accurately") {
+	TestWorld twld;
+
+	const auto tagA = wld.add();
+	const auto tagB = wld.add();
+	const auto base = wld.add();
+	const auto rel = wld.add();
+	const auto src = wld.add();
+
+	uint32_t addHits = 0;
+	uint32_t setHits = 0;
+	uint32_t monitorHits = 0;
+	uint32_t isHits = 0;
+	uint32_t keepHits = 0;
+
+	auto obsAddBuilder = wld.observer().event(ecs::ObserverEvent::OnAdd).all(tagA);
+	// Switch obsAdd to monitor and back to OnDel to exercise remove_observer_indices + rebuild_indices.
+	obsAddBuilder.monitor();
+	obsAddBuilder.event(ecs::ObserverEvent::OnDel);
+	const auto obsAdd = obsAddBuilder
+													.on_each([&](ecs::Iter&) {
+														++addHits;
+													})
+													.entity();
+	const auto obsSet = wld.observer()
+													.event(ecs::ObserverEvent::OnSet)
+													.all<Position>()
+													.on_each([&](ecs::Iter&) {
+														++setHits;
+													})
+													.entity();
+	const auto obsIs = wld.observer()
+												 .event(ecs::ObserverEvent::OnAdd)
+												 .is(base)
+												 .on_each([&](ecs::Iter&) {
+													 ++isHits;
+												 })
+												 .entity();
+	const auto obsDiff = wld.observer()
+													 .monitor()
+													 .all(tagB)
+													 .all(ecs::Pair(rel, ecs::All))
+													 .all(tagA, ecs::QueryTermOptions{}.src(src).trav_parent())
+													 .on_each([&](ecs::Iter&) {
+														 ++monitorHits;
+													 })
+													 .entity();
+	const auto obsKeep = wld.observer()
+													 .event(ecs::ObserverEvent::OnAdd)
+													 .all(tagA)
+													 .on_each([&](ecs::Iter&) {
+														 ++keepHits;
+													 })
+													 .entity();
+
+	CHECK(wld.observers().has_on_set_observers());
+
+	// Delete obsSet, obsIs, obsDiff, and obsAdd while obsKeep stays registered and firing on tagA.
+	wld.del(obsSet);
+	CHECK_FALSE(wld.observers().has_on_set_observers());
+	wld.del(obsIs);
+	wld.del(obsDiff);
+	wld.del(obsAdd);
+
+	const auto e = wld.add();
+	wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+	wld.set<Position>(e) = {4.0f, 5.0f, 6.0f};
+	wld.as(e, base);
+	wld.add(e, tagA);
+	wld.add(e, tagB);
+	wld.add(e, ecs::Pair(rel, tagB));
+	CHECK(setHits == 0U);
+	CHECK(isHits == 0U);
+	CHECK(monitorHits == 0U);
+	CHECK(addHits == 0U);
+	CHECK(keepHits == 1U);
+
+	// Deleting the final observer on tagA clears its observed flag.
+	wld.del(obsKeep);
+	const auto e2 = wld.add();
+	wld.add(e2, tagA);
+	CHECK(keepHits == 1U);
+}
+
 #endif
