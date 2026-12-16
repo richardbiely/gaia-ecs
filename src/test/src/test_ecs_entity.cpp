@@ -4543,3 +4543,222 @@ TEST_CASE("Component names") {
 		CHECK(wld.path(hudComp) == "ui.hud.HudComp");
 	}
 }
+
+namespace reg_short_name_ns {
+	template <typename T>
+	struct Boxed {
+		int v = 0;
+	};
+	struct InnerTag {};
+	struct DontFragOwned {
+		GAIA_STORAGE(DontFragment);
+		int v = 0;
+	};
+} // namespace reg_short_name_ns
+
+TEST_CASE("World - modify and ComponentSetter update changed()") {
+	TestWorld twld;
+	const auto e = wld.add();
+	wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+
+	auto qChanged = wld.query().all<Position>().changed<Position>();
+	uint32_t seen = 0;
+	qChanged.each([&](const Position&) {
+		++seen;
+	});
+	CHECK(seen == 1);
+
+	seen = 0;
+	qChanged.each([&](const Position&) {
+		++seen;
+	});
+	CHECK(seen == 0);
+
+	// World::modify<Position, false> must advance worldVersion
+	wld.sset<Position>(e) = {4.0f, 5.0f, 6.0f};
+	wld.modify<Position, false>(e);
+	seen = 0;
+	qChanged.each([&](const Position&) {
+		++seen;
+	});
+	CHECK(seen == 1);
+
+	// ComponentSetter::set<Position> must advance worldVersion
+	seen = 0;
+	qChanged.each([&](const Position&) {
+		++seen;
+	});
+	CHECK(seen == 0);
+	wld.acc_mut(e).set<Position>({7.0f, 8.0f, 9.0f});
+	seen = 0;
+	qChanged.each([&](const Position&) {
+		++seen;
+	});
+	CHECK(seen == 1);
+}
+
+TEST_CASE("World - IsSingleton preserved across add and del") {
+	TestWorld twld;
+	const auto tag = wld.add();
+	const auto e = wld.add();
+	wld.add(e, e);
+	CHECK(wld.has(e, e));
+
+	wld.add(e, tag);
+	CHECK(wld.has(e, e));
+	CHECK(wld.has(e, tag));
+
+	wld.del(e, tag);
+	CHECK(wld.has(e, e));
+	CHECK_FALSE(wld.has(e, tag));
+}
+
+TEST_CASE("World - clear removes name and alias") {
+	TestWorld twld;
+	const auto e = wld.add();
+	wld.add<Position>(e, {1, 2, 3});
+	wld.name(e, "hero");
+	wld.alias(e, "hero_alias");
+	CHECK(wld.get("hero") == e);
+	CHECK(wld.get("hero_alias") == e);
+
+	wld.clear(e);
+	CHECK_FALSE(wld.has<Position>(e));
+	CHECK(wld.name(e).empty());
+	CHECK(wld.alias(e).empty());
+	CHECK(wld.get("hero") == ecs::EntityBad);
+	CHECK(wld.get("hero_alias") == ecs::EntityBad);
+
+	const auto e2 = wld.add();
+	wld.name(e2, "hero");
+	wld.alias(e2, "hero_alias");
+	CHECK(wld.get("hero") == e2);
+	CHECK(wld.get("hero_alias") == e2);
+}
+
+TEST_CASE("World - sources(All) includes exact pair sources") {
+	TestWorld twld;
+	const auto rel = wld.add();
+	const auto tgt = wld.add();
+	const auto holder = wld.add();
+	const auto p = ecs::Pair(rel, tgt);
+	wld.add(holder, p);
+	const auto markRel = wld.add();
+	const auto markTgt = wld.add();
+
+	// Create exact pair record and attach a relation pointing at markTgt
+	wld.add(p, ecs::Pair(markRel, markTgt));
+	cnt::darray<ecs::Entity> srcs;
+	wld.sources(ecs::All, markTgt, [&](ecs::Entity src) {
+		srcs.push_back(src);
+	});
+	CHECK(srcs.size() == 1);
+	CHECK(srcs[0] == (ecs::Entity)p);
+}
+
+TEST_CASE("World - OnDelete Delete cascades DontFragment") {
+	TestWorld twld;
+	const auto dfComp = wld.add<reg_short_name_ns::DontFragOwned>().entity;
+	wld.add(dfComp, ecs::Pair(ecs::OnDelete, ecs::Delete));
+	const auto owner = wld.add();
+	wld.add<reg_short_name_ns::DontFragOwned>(owner, {99});
+	CHECK(wld.valid(owner));
+	wld.del(dfComp);
+	CHECK_FALSE(wld.valid(owner));
+}
+
+TEST_CASE("World - cleanup destroys observers and systems") {
+	TestWorld twld;
+	uint32_t obsHits = 0;
+	uint32_t sysHits = 0;
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Iter&) {
+		++obsHits;
+	});
+	wld.system().all<Position>().on_each([&](const Position&) {
+		++sysHits;
+	});
+	const auto e1 = wld.add();
+	wld.add<Position>(e1, {1, 2, 3});
+	wld.update();
+	CHECK(obsHits == 1);
+	CHECK(sysHits == 1);
+
+	wld.cleanup();
+
+	const auto e2 = wld.add();
+	wld.add<Position>(e2, {4, 5, 6});
+	wld.update();
+	// Neither old observer nor old system should run after cleanup()
+	CHECK(obsHits == 1);
+	CHECK(sysHits == 1);
+
+	// New observer registered after cleanup() must work normally
+	uint32_t postObsHits = 0;
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all<Acceleration>().on_each([&](ecs::Iter&) {
+		++postObsHits;
+	});
+	wld.add<Acceleration>(e2, {7, 8, 9});
+	CHECK(postObsHits == 1);
+}
+
+TEST_CASE("World - add_n(0) is a no-op") {
+	TestWorld twld;
+	uint32_t cbCalls = 0;
+	wld.add_n(0, [&](ecs::Entity) {
+		++cbCalls;
+	});
+	CHECK(cbCalls == 0);
+}
+
+TEST_CASE("World - add_n invokes func_add hooks") {
+	TestWorld twld;
+	struct HookedAddComp {
+		int v = 0;
+	};
+	static uint32_t s_addHookCalls = 0;
+	s_addHookCalls = 0;
+	const auto& hookedItem = wld.add<HookedAddComp>();
+	ecs::ComponentCache::hooks(hookedItem).func_add = [](const ecs::World&, const ecs::ComponentCacheItem&, ecs::Entity) {
+		++s_addHookCalls;
+	};
+	const auto proto = wld.add();
+	wld.add<HookedAddComp>(proto, {1});
+	s_addHookCalls = 0;
+	wld.add_n(proto, 3);
+	CHECK(s_addHookCalls == 3);
+	ecs::ComponentCache::hooks(hookedItem).func_add = nullptr;
+}
+
+TEST_CASE("World - add lvalue payload to Pair") {
+	TestWorld twld;
+	const auto r = wld.add();
+	const auto t = wld.add();
+	const auto pairHolder = wld.add();
+	const auto p = ecs::Pair(r, t);
+	wld.add(pairHolder, p);
+	Position lval{11.0f, 12.0f, 13.0f};
+	wld.add<Position>(p, lval);
+	CHECK(wld.get<Position>(p).x == 11.0f);
+}
+
+TEST_CASE("World - Chunk and Archetype has() on unregistered pair") {
+	TestWorld twld;
+	struct UnregRel {};
+	struct UnregTgt {};
+	const auto e = wld.add();
+	wld.add<Position>(e, {1, 2, 3});
+	const auto& ec = wld.fetch(e);
+	CHECK_FALSE(ec.pChunk->has<ecs::pair<UnregRel, UnregTgt>>());
+	CHECK_FALSE(ec.pArchetype->has<ecs::pair<UnregRel, UnregTgt>>());
+}
+
+TEST_CASE("World - Scoped template component short name") {
+	TestWorld twld;
+	const auto mod = wld.module("reg_mod");
+	ecs::Entity tmplComp = ecs::EntityBad;
+	wld.scope(mod, [&] {
+		tmplComp = wld.add<reg_short_name_ns::Boxed<reg_short_name_ns::InnerTag>>().entity;
+	});
+	CHECK(wld.path(tmplComp) == "reg_mod.Boxed<reg_short_name_ns::InnerTag>");
+	CHECK(wld.get("reg_mod.Boxed<reg_short_name_ns::InnerTag>") == tmplComp);
+}

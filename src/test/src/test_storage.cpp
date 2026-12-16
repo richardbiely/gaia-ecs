@@ -2962,3 +2962,105 @@ TEST_CASE("Over-aligned runtime table component stays aligned across archetype m
 		CHECK(((const uint8_t*)view.data)[0] == (uint8_t)i);
 	}
 }
+
+struct RegFragSparseComp {
+	GAIA_STORAGE(Sparse);
+	int v = 77;
+};
+struct RegDontFragSparseComp {
+	GAIA_STORAGE(DontFragment);
+	int v = 88;
+};
+
+TEST_CASE("EntityBuilder allocates fragmenting sparse payloads") {
+	TestWorld twld;
+	uint32_t fragHits = 0;
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all<RegFragSparseComp>().on_each([&](ecs::Iter&) {
+		++fragHits;
+	});
+
+	const auto e = wld.add();
+	wld.build(e).add<RegFragSparseComp>().commit();
+	CHECK(wld.has<RegFragSparseComp>(e));
+	CHECK(wld.get<RegFragSparseComp>(e).v == 77);
+	CHECK(fragHits == 1);
+}
+
+TEST_CASE("Sparse duplicate add ignores existing payload") {
+	TestWorld twld;
+	uint32_t fragHits = 0;
+	uint32_t dfHits = 0;
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all<RegFragSparseComp>().on_each([&](ecs::Iter&) {
+		++fragHits;
+	});
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all<RegDontFragSparseComp>().on_each([&](ecs::Iter&) {
+		++dfHits;
+	});
+
+	const auto e = wld.add();
+	wld.add<RegFragSparseComp>(e, {123});
+	wld.add<RegFragSparseComp>(e, {999});
+	CHECK(wld.get<RegFragSparseComp>(e).v == 123);
+	CHECK(fragHits == 1);
+
+	wld.add<RegDontFragSparseComp>(e, {55});
+	CHECK(wld.get<RegDontFragSparseComp>(e).v == 55);
+	CHECK(dfHits == 1);
+	wld.add<RegDontFragSparseComp>(e, {66});
+	CHECK(wld.get<RegDontFragSparseComp>(e).v == 55);
+	CHECK(dfHits == 1);
+}
+
+TEST_CASE("Runtime DontFragment component registration") {
+	TestWorld twld;
+	const auto& dfItem = add_runtime_component(wld, "Runtime_DontFrag_U32", sizeof(uint32_t), ecs::DataStorageType::DontFragment, alignof(uint32_t));
+	CHECK(wld.has(dfItem.entity, ecs::DontFragment));
+	CHECK(dfItem.comp.storage_type() == ecs::DataStorageType::Sparse);
+
+	const auto e1 = wld.add();
+	const auto e2 = wld.add();
+	const uint32_t val = 0xCAFEBABEU;
+	CHECK(wld.add_raw(e1, dfItem.entity, &val, sizeof(val)));
+	CHECK(wld.fetch(e1).pArchetype == wld.fetch(e2).pArchetype);
+	const auto raw = wld.get_raw(e1, dfItem.entity);
+	CHECK(raw.valid());
+	CHECK(*static_cast<const uint32_t*>(raw.data) == val);
+}
+
+TEST_CASE("Runtime SoA default save and load") {
+	TestWorld twld;
+	const uint8_t soaSizes[2] = {sizeof(float), sizeof(float)};
+	ecs::ComponentDesc soaDesc{};
+	soaDesc.name = util::str_view("Runtime_SoA_Vec2");
+	soaDesc.size = sizeof(float) * 2;
+	soaDesc.alig = alignof(float);
+	soaDesc.soa = 2;
+	soaDesc.pSoaSizes = soaSizes;
+	const auto& soaItem = wld.add(soaDesc);
+	CHECK(soaItem.func_save == nullptr);
+	CHECK(soaItem.func_load == nullptr);
+
+	// Allocate two SoA buffers with capacity 4, fill row 1, save row 1, load into dst row 2
+	alignas(16) uint8_t srcBuf[64]{};
+	alignas(16) uint8_t dstBuf[64]{};
+	const std::span<const uint8_t> fieldSpan{soaSizes, 2};
+	const float sx = 3.5f;
+	const float sy = -7.25f;
+	memcpy(mem::data_view_policy_soa_erased::set(srcBuf, alignof(float), fieldSpan, 0, 1, 4), &sx, sizeof(float));
+	memcpy(mem::data_view_policy_soa_erased::set(srcBuf, alignof(float), fieldSpan, 1, 1, 4), &sy, sizeof(float));
+
+	ser::bin_stream stream;
+	auto serRt = ser::make_serializer(stream);
+	soaItem.save(serRt, srcBuf, 1, 2, 4);
+	CHECK_FALSE(serRt.failed());
+	serRt.seek(0);
+	soaItem.load(serRt, dstBuf, 2, 3, 4);
+	CHECK_FALSE(serRt.failed());
+
+	float dx = 0.0f;
+	float dy = 0.0f;
+	memcpy(&dx, mem::data_view_policy_soa_erased::get(dstBuf, alignof(float), fieldSpan, 0, 2, 4), sizeof(float));
+	memcpy(&dy, mem::data_view_policy_soa_erased::get(dstBuf, alignof(float), fieldSpan, 1, 2, 4), sizeof(float));
+	CHECK(dx == 3.5f);
+	CHECK(dy == -7.25f);
+}
