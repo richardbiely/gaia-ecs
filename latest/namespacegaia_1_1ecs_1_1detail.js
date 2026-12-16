@@ -12,6 +12,7 @@ var namespacegaia_1_1ecs_1_1detail =
     [ "SystemScheduleItem", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleItem.html", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleItem" ],
     [ "SystemPhaseScheduleItem", "structgaia_1_1ecs_1_1detail_1_1SystemPhaseScheduleItem.html", "structgaia_1_1ecs_1_1detail_1_1SystemPhaseScheduleItem" ],
     [ "SystemScheduleEdge", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleEdge.html", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleEdge" ],
+    [ "SystemDepDepthKey", "structgaia_1_1ecs_1_1detail_1_1SystemDepDepthKey.html", "structgaia_1_1ecs_1_1detail_1_1SystemDepDepthKey" ],
     [ "SystemScheduleScratch", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch" ],
     [ "SystemCollectCtx", "structgaia_1_1ecs_1_1detail_1_1SystemCollectCtx.html", "structgaia_1_1ecs_1_1detail_1_1SystemCollectCtx" ],
     [ "SystemRunCtx", "structgaia_1_1ecs_1_1detail_1_1SystemRunCtx.html", "structgaia_1_1ecs_1_1detail_1_1SystemRunCtx" ],

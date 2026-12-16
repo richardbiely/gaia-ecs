@@ -148,6 +148,7 @@ var classgaia_1_1ecs_1_1detail_1_1QueryImpl =
     [ "run_query_func", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a029aee41f66a195cb5b007ed58aaf448", null ],
     [ "run_query_func", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a4b45c5a79ecb1f147d73f0846c9d031e", null ],
     [ "run_query_on_chunks_runtime_direct_plain_impl", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a4f3da7626d2532efeaaa224d22fc3b4e", null ],
+    [ "sched_version", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a52fdb120ddd92725298d272c56091409", null ],
     [ "scope", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#ab5209d3d5fc0237e8e0ff73bd3bd729e", null ],
     [ "scope", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a04d612775fede8686b71049014cb0998", null ],
     [ "set_var", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a34c08a8003d6e786061cb99b588d3604", null ],

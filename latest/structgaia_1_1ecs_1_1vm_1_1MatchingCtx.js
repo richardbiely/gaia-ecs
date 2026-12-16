@@ -4,6 +4,7 @@ var structgaia_1_1ecs_1_1vm_1_1MatchingCtx =
     [ "archetypeLookup", "structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#ab122d169ebcc196121ac8494f5a1144b", null ],
     [ "as_mask_0", "structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#a7e82fe5f74f1efc46cf9649c423d7957", null ],
     [ "as_mask_1", "structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#adad99c6c47f1d8e8ac9e51577565163d", null ],
+    [ "directIdsMask", "structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#a80bfa2f684d9f42bddf9a3ac768a2261", null ],
     [ "ent", "structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#a1db130a415f6b3ea80d05aef16070631", null ],
     [ "flags", "structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#acc2031e51f5a8b8d94d9345436b00288", null ],
     [ "idsToMatch", "structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#a19de80698b03da3499e3ef386e99ca44", null ],

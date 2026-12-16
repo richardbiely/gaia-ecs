@@ -145,6 +145,13 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>submit</b> ()</td></t
 <tr class="memitem:a8385b98c625b10ad5c84651b1fedbc6b" id="r_a8385b98c625b10ad5c84651b1fedbc6b"><td class="memItemLeft" align="right" valign="top"><a id="a8385b98c625b10ad5c84651b1fedbc6b" name="a8385b98c625b10ad5c84651b1fedbc6b"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>del</b> ()</td></tr>
 <tr class="memdesc:a8385b98c625b10ad5c84651b1fedbc6b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Deletes scheduler resources and runs wrapper cleanup. <br /></td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 id="header-friends" class="groupheader"><a id="friends" name="friends"></a>
+Friends</h2></td></tr>
+<tr class="memitem:ac5c6d0226b43bb9ce8ae72cbc2f94863" id="r_ac5c6d0226b43bb9ce8ae72cbc2f94863"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac5c6d0226b43bb9ce8ae72cbc2f94863">sched_submit_jobs</a> (const <a class="el" href="structgaia_1_1ecs_1_1Sched.html">Sched</a> &amp;sched, std::span&lt; SchedJob *const &gt; jobs)</td></tr>
+<tr class="memdesc:ac5c6d0226b43bb9ce8ae72cbc2f94863"><td class="mdescLeft">&#160;</td><td class="mdescRight">Submits a batch of unsubmitted <a class="el" href="classgaia_1_1ecs_1_1SchedJob.html" title="Move-only wrapper for scheduler-owned ECS work.">SchedJob</a> instances through <a class="el" href="namespacegaia_1_1ecs.html#a0b12a76961f3866c69746553ba9bcfeb" title="Submits a batch of added scheduler tokens. Uses Sched::submit_n when provided, otherwise submits each...">sched_submit_n()</a>.  <br /></td></tr>
+<tr class="memitem:a6e762b1a31d930835b3489b43dce6c15" id="r_a6e762b1a31d930835b3489b43dce6c15"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6e762b1a31d930835b3489b43dce6c15">sched_wait_jobs</a> (const <a class="el" href="structgaia_1_1ecs_1_1Sched.html">Sched</a> &amp;sched, std::span&lt; SchedJob *const &gt; jobs)</td></tr>
+<tr class="memdesc:a6e762b1a31d930835b3489b43dce6c15"><td class="mdescLeft">&#160;</td><td class="mdescRight">Waits for a batch of submitted <a class="el" href="classgaia_1_1ecs_1_1SchedJob.html" title="Move-only wrapper for scheduler-owned ECS work.">SchedJob</a> instances through <a class="el" href="namespacegaia_1_1ecs.html#a1c5383b4afa6ef78601d1cc287d8a6b3" title="Waits for a batch of submitted scheduler tokens. Uses Sched::wait_n when provided,...">sched_wait_n()</a> and runs their cleanup callbacks.  <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Move-only wrapper for scheduler-owned ECS work. </p>
@@ -420,6 +427,83 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>del</b> ()</td></tr>
 
 <p>Waits for submitted work to complete. </p>
 <dl class="section warning"><dt>Warning</dt><dd>Waiting does not submit deferred work. Call <a class="el" href="#a094e0dd1dc56c2359dc1a5d47d769ef4" title="Submits the added work if it has not been submitted yet.">submit()</a> first. </dd></dl>
+
+</div>
+</div>
+<a name="doc-related-members" id="doc-related-members"></a><h2 id="header-doc-related-members" class="groupheader">Friends And Related Symbol Documentation</h2>
+<a id="ac5c6d0226b43bb9ce8ae72cbc2f94863" name="ac5c6d0226b43bb9ce8ae72cbc2f94863"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac5c6d0226b43bb9ce8ae72cbc2f94863">&#9670;&#160;</a></span>sched_submit_jobs</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void sched_submit_jobs </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1Sched.html">Sched</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>sched</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">std::span&lt; SchedJob *const &gt;</td>          <td class="paramname"><span class="paramname"><em>jobs</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel friend">friend</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Submits a batch of unsubmitted <a class="el" href="classgaia_1_1ecs_1_1SchedJob.html" title="Move-only wrapper for scheduler-owned ECS work.">SchedJob</a> instances through <a class="el" href="namespacegaia_1_1ecs.html#a0b12a76961f3866c69746553ba9bcfeb" title="Submits a batch of added scheduler tokens. Uses Sched::submit_n when provided, otherwise submits each...">sched_submit_n()</a>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">sched</td><td>Scheduler descriptor shared by the jobs. </td></tr>
+    <tr><td class="paramname">jobs</td><td>Job pointers to submit. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a6e762b1a31d930835b3489b43dce6c15" name="a6e762b1a31d930835b3489b43dce6c15"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a6e762b1a31d930835b3489b43dce6c15">&#9670;&#160;</a></span>sched_wait_jobs</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void sched_wait_jobs </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1Sched.html">Sched</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>sched</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">std::span&lt; SchedJob *const &gt;</td>          <td class="paramname"><span class="paramname"><em>jobs</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel friend">friend</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Waits for a batch of submitted <a class="el" href="classgaia_1_1ecs_1_1SchedJob.html" title="Move-only wrapper for scheduler-owned ECS work.">SchedJob</a> instances through <a class="el" href="namespacegaia_1_1ecs.html#a1c5383b4afa6ef78601d1cc287d8a6b3" title="Waits for a batch of submitted scheduler tokens. Uses Sched::wait_n when provided,...">sched_wait_n()</a> and runs their cleanup callbacks. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">sched</td><td>Scheduler descriptor shared by the jobs. </td></tr>
+    <tr><td class="paramname">jobs</td><td>Job pointers to wait for. </td></tr>
+  </table>
+  </dd>
+</dl>
 
 </div>
 </div>

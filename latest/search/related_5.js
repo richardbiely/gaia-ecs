@@ -1,0 +1,25 @@
+var searchData=
+[
+  ['world_5farchetype_5fdelete_5fversion_0',['world_archetype_delete_version',['../classgaia_1_1ecs_1_1World.html#a604f2f6b57a16b579f703c89a762089d',1,'gaia::ecs::World']]],
+  ['world_5fchunk_5finherited_5fterm_5fchanged_1',['world_chunk_inherited_term_changed',['../classgaia_1_1ecs_1_1World.html#a0be599616c7b30233eb3535ece0c238a',1,'gaia::ecs::World']]],
+  ['world_5fcomponent_5findex_5fbucket_5fsize_2',['world_component_index_bucket_size',['../classgaia_1_1ecs_1_1World.html#a24b7bf3f62642d0455a31624b6afe6a8',1,'gaia::ecs::World']]],
+  ['world_5fcomponent_5findex_5fcomp_5fidx_3',['world_component_index_comp_idx',['../classgaia_1_1ecs_1_1World.html#a5a59f652f32c5c0338f8ad42bece3d9e',1,'gaia::ecs::World']]],
+  ['world_5fcomponent_5findex_5fmatch_5fcount_4',['world_component_index_match_count',['../classgaia_1_1ecs_1_1World.html#a105e9960b5c141866c7f7a88364fba01',1,'gaia::ecs::World']]],
+  ['world_5fdirect_5fentity_5farg_5',['world_direct_entity_arg',['../classgaia_1_1ecs_1_1World.html#afce808671d7d80e30613d8605bf4db34',1,'gaia::ecs::World']]],
+  ['world_5fdirect_5fentity_5farg_5fraw_6',['world_direct_entity_arg_raw',['../classgaia_1_1ecs_1_1World.html#abc0fb27785ce862b1285ca19b5dabcb4',1,'gaia::ecs::World']]],
+  ['world_5fentity_5farchetype_5fversion_7',['world_entity_archetype_version',['../classgaia_1_1ecs_1_1World.html#a5f5117bfe6572aef53b3862b66d8bf8c',1,'gaia::ecs::World']]],
+  ['world_5ffinish_5fsparse_5fchunk_5fwrite_8',['world_finish_sparse_chunk_write',['../classgaia_1_1ecs_1_1World.html#adc57b76884dc181f70a5cebdc9d38777',1,'gaia::ecs::World']]],
+  ['world_5ffinish_5fsparse_5fwrite_9',['world_finish_sparse_write',['../classgaia_1_1ecs_1_1World.html#aaad726bb3fd8c0c50708fa801c720437',1,'gaia::ecs::World']]],
+  ['world_5ffinish_5fwrite_10',['world_finish_write',['../classgaia_1_1ecs_1_1World.html#a43053a2f5325c0d8fdb34a7bfdcb2300',1,'gaia::ecs::World']]],
+  ['world_5finit_5fquery_5fentity_5farg_5fby_5fid_5fchunk_5fstable_5fconst_11',['world_init_query_entity_arg_by_id_chunk_stable_const',['../classgaia_1_1ecs_1_1World.html#a678f6f3b36d533ff258fbda4a6616084',1,'gaia::ecs::World']]],
+  ['world_5fnotify_5fon_5fset_12',['world_notify_on_set',['../classgaia_1_1ecs_1_1World.html#a12d67caa07a7ec1d205a14dac630f7d4',1,'gaia::ecs::World']]],
+  ['world_5fnotify_5fon_5fset_5fentity_13',['world_notify_on_set_entity',['../classgaia_1_1ecs_1_1World.html#a545d67dfbe1916257a723d6e771ff043',1,'gaia::ecs::World']]],
+  ['world_5fquery_5fentity_5farg_5fby_5fid_14',['world_query_entity_arg_by_id',['../classgaia_1_1ecs_1_1World.html#a15e1bfba2816b39a5d12a544a8faa0e9',1,'gaia::ecs::World']]],
+  ['world_5fquery_5fentity_5farg_5fby_5fid_5fcached_5fconst_15',['world_query_entity_arg_by_id_cached_const',['../classgaia_1_1ecs_1_1World.html#aa06df0084664974635f55b6e19d18efd',1,'gaia::ecs::World']]],
+  ['world_5fquery_5fentity_5farg_5fby_5fid_5fraw_16',['world_query_entity_arg_by_id_raw',['../classgaia_1_1ecs_1_1World.html#aef67861c095799464689a3b78502343f',1,'gaia::ecs::World']]],
+  ['world_5frel_5fversion_17',['world_rel_version',['../classgaia_1_1ecs_1_1World.html#a7aae35834ed5e240c529e04c94cb9856',1,'gaia::ecs::World']]],
+  ['world_5fresolve_5fdynamic_5fterm_5fsrc_18',['world_resolve_dynamic_term_src',['../classgaia_1_1ecs_1_1World.html#a51e48dfa72480204412ed296520c3edd',1,'gaia::ecs::World']]],
+  ['world_5fstructural_5fversion_19',['world_structural_version',['../classgaia_1_1ecs_1_1World.html#a2a416fa75354448568b00ab20e71d10b',1,'gaia::ecs::World']]],
+  ['world_5fterm_5fuses_5finherit_5fpolicy_20',['world_term_uses_inherit_policy',['../classgaia_1_1ecs_1_1World.html#a51da62fde30e790926f1e0ff6a73040f',1,'gaia::ecs::World']]],
+  ['world_5fversion_21',['world_version',['../classgaia_1_1ecs_1_1World.html#a045e0362d6201da20e31118491e11386',1,'gaia::ecs::World']]]
+];

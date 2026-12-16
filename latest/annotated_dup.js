@@ -93,6 +93,7 @@ var annotated_dup =
           [ "SystemScheduleItem", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleItem.html", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleItem" ],
           [ "SystemPhaseScheduleItem", "structgaia_1_1ecs_1_1detail_1_1SystemPhaseScheduleItem.html", "structgaia_1_1ecs_1_1detail_1_1SystemPhaseScheduleItem" ],
           [ "SystemScheduleEdge", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleEdge.html", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleEdge" ],
+          [ "SystemDepDepthKey", "structgaia_1_1ecs_1_1detail_1_1SystemDepDepthKey.html", "structgaia_1_1ecs_1_1detail_1_1SystemDepDepthKey" ],
           [ "SystemScheduleScratch", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch" ],
           [ "SystemCollectCtx", "structgaia_1_1ecs_1_1detail_1_1SystemCollectCtx.html", "structgaia_1_1ecs_1_1detail_1_1SystemCollectCtx" ],
           [ "SystemRunCtx", "structgaia_1_1ecs_1_1detail_1_1SystemRunCtx.html", "structgaia_1_1ecs_1_1detail_1_1SystemRunCtx" ],
@@ -219,10 +220,6 @@ var annotated_dup =
       ] ],
       [ "ser", "namespacegaia_1_1ser.html", [
         [ "detail", "namespacegaia_1_1ser_1_1detail.html", [
-          [ "has_save_raw_ptr", "structgaia_1_1ser_1_1detail_1_1has__save__raw__ptr.html", null ],
-          [ "has_save_raw_ptr&lt; T, std::void_t&lt; decltype(std::declval&lt; T &amp; &gt;().save_raw((const void *) nullptr, uint32_t{}, ser::serialization_type_id{}))&gt; &gt;", "structgaia_1_1ser_1_1detail_1_1has__save__raw__ptr_3_01T_00_01std_1_1void__t_3_01decltype_07std_c728a9c81f6de8c25093ad94bfbbbc30.html", null ],
-          [ "has_load_raw_ptr", "structgaia_1_1ser_1_1detail_1_1has__load__raw__ptr.html", null ],
-          [ "has_load_raw_ptr&lt; T, std::void_t&lt; decltype(std::declval&lt; T &amp; &gt;().load_raw((void *) nullptr, uint32_t{}, ser::serialization_type_id{}))&gt; &gt;", "structgaia_1_1ser_1_1detail_1_1has__load__raw__ptr_3_01T_00_01std_1_1void__t_3_01decltype_07std_c7f992cfb0294954c1bac9f9d1fc1e64.html", null ],
           [ "has_data_ptr", "structgaia_1_1ser_1_1detail_1_1has__data__ptr.html", null ],
           [ "has_data_ptr&lt; T, std::void_t&lt; decltype(std::declval&lt; const T &amp; &gt;().data())&gt; &gt;", "structgaia_1_1ser_1_1detail_1_1has__data__ptr_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1de5398e0f4947d84658557aa964b5cdec7.html", null ],
           [ "has_reset_fn", "structgaia_1_1ser_1_1detail_1_1has__reset__fn.html", null ],
@@ -244,9 +241,6 @@ var annotated_dup =
         [ "ser_buffer_binary", "classgaia_1_1ser_1_1ser__buffer__binary.html", null ],
         [ "ser_buffer_binary_dyn", "classgaia_1_1ser_1_1ser__buffer__binary__dyn.html", null ],
         [ "is_trivially_serializable", "structgaia_1_1ser_1_1is__trivially__serializable.html", "structgaia_1_1ser_1_1is__trivially__serializable" ],
-        [ "is_trivially_serializable&lt; std::span&lt; T, Extent &gt; &gt;", "structgaia_1_1ser_1_1is__trivially__serializable_3_01std_1_1span_3_01T_00_01Extent_01_4_01_4.html", null ],
-        [ "is_trivially_serializable&lt; std::basic_string_view&lt; CharT, Traits &gt; &gt;", "structgaia_1_1ser_1_1is__trivially__serializable_3_01std_1_1basic__string__view_3_01CharT_00_01Traits_01_4_01_4.html", null ],
-        [ "is_trivially_serializable&lt; util::str_view &gt;", "structgaia_1_1ser_1_1is__trivially__serializable_3_01util_1_1str__view_01_4.html", null ],
         [ "is_int_kind_id", "structgaia_1_1ser_1_1is__int__kind__id.html", null ],
         [ "is_flt_kind_id", "structgaia_1_1ser_1_1is__flt__kind__id.html", null ],
         [ "serializer_ctx", "structgaia_1_1ser_1_1serializer__ctx.html", "structgaia_1_1ser_1_1serializer__ctx" ],

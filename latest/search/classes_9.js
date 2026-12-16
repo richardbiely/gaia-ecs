@@ -19,12 +19,9 @@ var searchData=
   ['is_5fsmaller_3c_20entity_20_3e_16',['is_smaller&lt; Entity &gt;',['../structgaia_1_1core_1_1is__smaller.html',1,'gaia::core']]],
   ['is_5fsmaller_5for_5fequal_17',['is_smaller_or_equal',['../structgaia_1_1core_1_1is__smaller__or__equal.html',1,'gaia::core']]],
   ['is_5ftrivially_5fserializable_18',['is_trivially_serializable',['../structgaia_1_1ser_1_1is__trivially__serializable.html',1,'gaia::ser']]],
-  ['is_5ftrivially_5fserializable_3c_20std_3a_3abasic_5fstring_5fview_3c_20chart_2c_20traits_20_3e_20_3e_19',['is_trivially_serializable&lt; std::basic_string_view&lt; CharT, Traits &gt; &gt;',['../structgaia_1_1ser_1_1is__trivially__serializable_3_01std_1_1basic__string__view_3_01CharT_00_01Traits_01_4_01_4.html',1,'gaia::ser']]],
-  ['is_5ftrivially_5fserializable_3c_20std_3a_3aspan_3c_20t_2c_20extent_20_3e_20_3e_20',['is_trivially_serializable&lt; std::span&lt; T, Extent &gt; &gt;',['../structgaia_1_1ser_1_1is__trivially__serializable_3_01std_1_1span_3_01T_00_01Extent_01_4_01_4.html',1,'gaia::ser']]],
-  ['is_5ftrivially_5fserializable_3c_20util_3a_3astr_5fview_20_3e_21',['is_trivially_serializable&lt; util::str_view &gt;',['../structgaia_1_1ser_1_1is__trivially__serializable_3_01util_1_1str__view_01_4.html',1,'gaia::ser']]],
-  ['itemdata_22',['ItemData',['../structgaia_1_1cnt_1_1ilist__item_1_1ItemData.html',1,'gaia::cnt::ilist_item']]],
-  ['iter_23',['Iter',['../classgaia_1_1ecs_1_1Iter.html',1,'gaia::ecs']]],
-  ['itermodeacceptall_24',['IterModeAcceptAll',['../structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeAcceptAll.html',1,'gaia::ecs::detail::QueryImpl']]],
-  ['itermodedisabledonly_25',['IterModeDisabledOnly',['../structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeDisabledOnly.html',1,'gaia::ecs::detail::QueryImpl']]],
-  ['itermodeenabled_26',['IterModeEnabled',['../structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeEnabled.html',1,'gaia::ecs::detail::QueryImpl']]]
+  ['itemdata_19',['ItemData',['../structgaia_1_1cnt_1_1ilist__item_1_1ItemData.html',1,'gaia::cnt::ilist_item']]],
+  ['iter_20',['Iter',['../classgaia_1_1ecs_1_1Iter.html',1,'gaia::ecs']]],
+  ['itermodeacceptall_21',['IterModeAcceptAll',['../structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeAcceptAll.html',1,'gaia::ecs::detail::QueryImpl']]],
+  ['itermodedisabledonly_22',['IterModeDisabledOnly',['../structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeDisabledOnly.html',1,'gaia::ecs::detail::QueryImpl']]],
+  ['itermodeenabled_23',['IterModeEnabled',['../structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeEnabled.html',1,'gaia::ecs::detail::QueryImpl']]]
 ];

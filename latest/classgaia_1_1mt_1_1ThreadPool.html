@@ -1053,7 +1053,7 @@ Dependencies can't be modified for this job. </dd></dl>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">count</td><td>Requested frame execution contexts, including the main thread. The number of spawned frame worker threads is one less. </td></tr>
-    <tr><td class="paramname">countHighPrio</td><td>Number of high-priority frame execution contexts. Values larger than <em class="arg">count</em> are clamped. </td></tr>
+    <tr><td class="paramname">countHighPrio</td><td>Number of spawned high-priority frame worker threads, excluding the main thread. Values larger than the spawned frame worker count are clamped. </td></tr>
   </table>
   </dd>
 </dl>

@@ -123,12 +123,18 @@ Public Attributes</h2></td></tr>
 <tr class="memitem:a4cebcbf482bc4dd6c86e2db6077a94f0" id="r_a4cebcbf482bc4dd6c86e2db6077a94f0"><td class="memItemLeft" align="right" valign="top"><a id="a4cebcbf482bc4dd6c86e2db6077a94f0" name="a4cebcbf482bc4dd6c86e2db6077a94f0"></a>
 <a class="el" href="namespacegaia_1_1cnt.html#a72928113c241ed2d555ca5c448158dd5">cnt::darray</a>&lt; <a class="el" href="structgaia_1_1ecs_1_1detail_1_1PendingSystemJob.html">PendingSystemJob</a> &gt; *&#160;</td><td class="memItemRight" valign="bottom"><b>pPending</b> = nullptr</td></tr>
 <tr class="memdesc:a4cebcbf482bc4dd6c86e2db6077a94f0"><td class="mdescLeft">&#160;</td><td class="mdescRight">Pending scheduler jobs in the current phase/system-dependency batch. <br /></td></tr>
-<tr class="memitem:ae24a96712ae751d0b2bbc586b85e8b47" id="r_ae24a96712ae751d0b2bbc586b85e8b47"><td class="memItemLeft" align="right" valign="top"><a id="ae24a96712ae751d0b2bbc586b85e8b47" name="ae24a96712ae751d0b2bbc586b85e8b47"></a>
-<a class="el" href="namespacegaia_1_1cnt.html#a72928113c241ed2d555ca5c448158dd5">cnt::darray</a>&lt; uint32_t &gt;&#160;</td><td class="memItemRight" valign="bottom"><b>depIndices</b></td></tr>
-<tr class="memdesc:ae24a96712ae751d0b2bbc586b85e8b47"><td class="mdescLeft">&#160;</td><td class="mdescRight">Scratch indices of pending jobs that the current system depends on via sched.dep. <br /></td></tr>
+<tr class="memitem:a9e5711b612cbe701cd62d1120e5c3036" id="r_a9e5711b612cbe701cd62d1120e5c3036"><td class="memItemLeft" align="right" valign="top"><a id="a9e5711b612cbe701cd62d1120e5c3036" name="a9e5711b612cbe701cd62d1120e5c3036"></a>
+<a class="el" href="namespacegaia_1_1cnt.html#a72928113c241ed2d555ca5c448158dd5">cnt::darray</a>&lt; uint32_t &gt; *&#160;</td><td class="memItemRight" valign="bottom"><b>pDepIndices</b> = nullptr</td></tr>
+<tr class="memdesc:a9e5711b612cbe701cd62d1120e5c3036"><td class="mdescLeft">&#160;</td><td class="mdescRight">Reusable scratch indices of pending jobs that the current system depends on via sched.dep. <br /></td></tr>
+<tr class="memitem:a7b79744f94e4bd7014c667f4fbe626c5" id="r_a7b79744f94e4bd7014c667f4fbe626c5"><td class="memItemLeft" align="right" valign="top"><a id="a7b79744f94e4bd7014c667f4fbe626c5" name="a7b79744f94e4bd7014c667f4fbe626c5"></a>
+const <a class="el" href="namespacegaia_1_1cnt.html#a72928113c241ed2d555ca5c448158dd5">cnt::darray</a>&lt; uint32_t &gt; *&#160;</td><td class="memItemRight" valign="bottom"><b>pMaxPredPos</b> = nullptr</td></tr>
+<tr class="memdesc:a7b79744f94e4bd7014c667f4fbe626c5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Maximum ordered predecessor index per ordered item, or null when no explicit edges exist. <br /></td></tr>
 <tr class="memitem:a5483da3cc9c7e61ffb0a6e263137171b" id="r_a5483da3cc9c7e61ffb0a6e263137171b"><td class="memItemLeft" align="right" valign="top"><a id="a5483da3cc9c7e61ffb0a6e263137171b" name="a5483da3cc9c7e61ffb0a6e263137171b"></a>
 <a class="el" href="structgaia_1_1ecs_1_1detail_1_1SystemScheduleItem.html">SystemScheduleItem</a>&#160;</td><td class="memItemRight" valign="bottom"><b>current</b> {}</td></tr>
 <tr class="memdesc:a5483da3cc9c7e61ffb0a6e263137171b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Current scheduling batch key. <br /></td></tr>
+<tr class="memitem:a0c8978499a0de2afaf079360622eec67" id="r_a0c8978499a0de2afaf079360622eec67"><td class="memItemLeft" align="right" valign="top"><a id="a0c8978499a0de2afaf079360622eec67" name="a0c8978499a0de2afaf079360622eec67"></a>
+uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>batchStart</b> = 0</td></tr>
+<tr class="memdesc:a0c8978499a0de2afaf079360622eec67"><td class="mdescLeft">&#160;</td><td class="mdescRight">First ordered item index belonging to the current batch. <br /></td></tr>
 <tr class="memitem:a22e60686b6f27ad0de6c1f9f37ea1d99" id="r_a22e60686b6f27ad0de6c1f9f37ea1d99"><td class="memItemLeft" align="right" valign="top"><a id="a22e60686b6f27ad0de6c1f9f37ea1d99" name="a22e60686b6f27ad0de6c1f9f37ea1d99"></a>
 bool&#160;</td><td class="memItemRight" valign="bottom"><b>hasCurrent</b> = false</td></tr>
 <tr class="memdesc:a22e60686b6f27ad0de6c1f9f37ea1d99"><td class="mdescLeft">&#160;</td><td class="mdescRight">True once <em class="arg">current</em> has been initialized. <br /></td></tr>

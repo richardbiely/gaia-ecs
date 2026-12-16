@@ -49,6 +49,7 @@ var structgaia_1_1ecs_1_1QueryCtx_1_1Data =
     [ "directTargetEvalId", "structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#a800578f5f5ed8406b7406ef2fe777a26", null ],
     [ "directTargetEvalKind", "structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#aea3f2b2c059943001fecc4b7a890995d", null ],
     [ "dynamicCacheKind", "structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#a94125c6fa03139fe79a66e81a31381e6", null ],
+    [ "entityFilterTermMask", "structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#a39a563fe66a4a650344b76da5e2b6318", null ],
     [ "firstAny", "structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#a61cf8f29960c3c3adb8adc986f45b195", null ],
     [ "firstNot", "structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#abfcdb52f5aba072be6bbfb2d4e3a5bc2", null ],
     [ "firstOr", "structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#a54cf4d7408e9365a01ecd9b6bb36c921", null ],

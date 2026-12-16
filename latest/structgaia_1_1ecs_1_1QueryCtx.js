@@ -59,11 +59,11 @@ var structgaia_1_1ecs_1_1QueryCtx =
       [ "HasMatchTerms", "structgaia_1_1ecs_1_1QueryCtx.html#a5a19b18a83e14d043d91f0f854ef598aaf409bc85d21b5276ca8f25ff752f9dbd", null ],
       [ "HasPairTerms", "structgaia_1_1ecs_1_1QueryCtx.html#a5a19b18a83e14d043d91f0f854ef598aabc672a58ae67b544dcb4376b3903ab8d", null ]
     ] ],
+    [ "compute_entity_filter_term_mask", "structgaia_1_1ecs_1_1QueryCtx.html#af0b3dfa8e53e7c01807b31f39a39aede", null ],
     [ "equals_no_handle_assumption", "structgaia_1_1ecs_1_1QueryCtx.html#abbcce5017137595a7a0eafa578983f96", null ],
     [ "init", "structgaia_1_1ecs_1_1QueryCtx.html#af22f5a7d339ad8e72b4ffd4aa165756b", null ],
     [ "operator!=", "structgaia_1_1ecs_1_1QueryCtx.html#a123c667d88aa57d35f34553492ffc48a", null ],
     [ "operator==", "structgaia_1_1ecs_1_1QueryCtx.html#a5a18c7473f95f6ec788523858c850ec8", null ],
-    [ "refresh", "structgaia_1_1ecs_1_1QueryCtx.html#a488e4e2a9c868d5b047a421c147eaa60", null ],
     [ "cc", "structgaia_1_1ecs_1_1QueryCtx.html#a2795e81541eafa3d3f1fb1ec7a9a3e8d", null ],
     [ "data", "structgaia_1_1ecs_1_1QueryCtx.html#a13a3a2c402eb2d290c9c0c175094809c", null ],
     [ "hashLookup", "structgaia_1_1ecs_1_1QueryCtx.html#ad2f9b56b4cf85654f3d66ece014fa16f", null ],

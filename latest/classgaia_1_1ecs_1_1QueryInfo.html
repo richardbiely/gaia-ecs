@@ -339,6 +339,10 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>ensure_depth_order_hi
 <tr class="memdesc:a30842eb38a2f84250d6867158c651752"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns true when the matched archetype passes the depth-order hierarchy barrier.  <br /></td></tr>
 <tr class="memitem:a2dbea71a4eada5267f7f991d3e417944" id="r_a2dbea71a4eada5267f7f991d3e417944"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2dbea71a4eada5267f7f991d3e417944">barrier_may_prune</a> () const</td></tr>
 <tr class="memdesc:a2dbea71a4eada5267f7f991d3e417944"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns true when any cached archetype can be pruned by the hierarchy barrier.  <br /></td></tr>
+<tr class="memitem:a7e8c85ba93b66e352441d0711215f05a" id="r_a7e8c85ba93b66e352441d0711215f05a"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD const <a class="el" href="namespacegaia_1_1cnt.html#a6e1c4106e35325b56919d629b095356f">cnt::sarray</a>&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>, MaxVarCnt &gt; &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7e8c85ba93b66e352441d0711215f05a">snapshot_var_bindings</a> () const noexcept</td></tr>
+<tr class="memdesc:a7e8c85ba93b66e352441d0711215f05a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the snapshotted runtime variable bindings last used to populate this query cache.  <br /></td></tr>
+<tr class="memitem:a88e47764218d87c36b71c039bbd0cf24" id="r_a88e47764218d87c36b71c039bbd0cf24"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint8_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a88e47764218d87c36b71c039bbd0cf24">snapshot_var_binding_mask</a> () const noexcept</td></tr>
+<tr class="memdesc:a88e47764218d87c36b71c039bbd0cf24"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the bitmask of snapshotted runtime variable bindings.  <br /></td></tr>
 <tr class="memitem:acf05f5b41308e6c619de9882ea921465" id="r_acf05f5b41308e6c619de9882ea921465"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD CArchetypeDArray::iterator&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#acf05f5b41308e6c619de9882ea921465">begin</a> ()</td></tr>
 <tr class="memdesc:acf05f5b41308e6c619de9882ea921465"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns a mutable iterator to the first cached result archetype.  <br /></td></tr>
 <tr class="memitem:a0a37fcda5db15e814086b401402edf7e" id="r_a0a37fcda5db15e814086b401402edf7e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD CArchetypeDArray::const_iterator&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0a37fcda5db15e814086b401402edf7e">begin</a> () const</td></tr>
@@ -3204,6 +3208,62 @@ template&lt;typename ArchetypeLookup&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>True when any archetype overlaps this query's matched set. </dd></dl>
+
+</div>
+</div>
+<a id="a88e47764218d87c36b71c039bbd0cf24" name="a88e47764218d87c36b71c039bbd0cf24"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a88e47764218d87c36b71c039bbd0cf24">&#9670;&#160;</a></span>snapshot_var_binding_mask()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD uint8_t gaia::ecs::QueryInfo::snapshot_var_binding_mask </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel noexcept">noexcept</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns the bitmask of snapshotted runtime variable bindings. </p>
+<dl class="section return"><dt>Returns</dt><dd>Bitmask of valid slots in <a class="el" href="#a7e8c85ba93b66e352441d0711215f05a" title="Returns the snapshotted runtime variable bindings last used to populate this query cache.">snapshot_var_bindings()</a>. </dd></dl>
+
+</div>
+</div>
+<a id="a7e8c85ba93b66e352441d0711215f05a" name="a7e8c85ba93b66e352441d0711215f05a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a7e8c85ba93b66e352441d0711215f05a">&#9670;&#160;</a></span>snapshot_var_bindings()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD const <a class="el" href="namespacegaia_1_1cnt.html#a6e1c4106e35325b56919d629b095356f">cnt::sarray</a>&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>, MaxVarCnt &gt; &amp; gaia::ecs::QueryInfo::snapshot_var_bindings </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel noexcept">noexcept</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns the snapshotted runtime variable bindings last used to populate this query cache. </p>
+<dl class="section return"><dt>Returns</dt><dd>Snapshotted variable bindings array. </dd></dl>
 
 </div>
 </div>

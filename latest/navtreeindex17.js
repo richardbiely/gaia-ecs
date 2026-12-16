@@ -1,5 +1,15 @@
 var NAVTREEINDEX17 =
 {
+"index.html#entity-cleanup":[2,1,12],
+"index.html#entity-dependencies":[2,3,3],
+"index.html#entity-inheritance":[2,3,6],
+"index.html#entity-lifespan":[2,1,14],
+"index.html#entity-merging":[2,5,0,0],
+"index.html#enum-and-bitmask-metadata":[2,9,7],
+"index.html#examples":[5,0],
+"index.html#exclusivity":[2,3,5],
+"index.html#field-metadata":[2,9,1],
+"index.html#future":[6],
 "index.html#grouping":[2,2,14],
 "index.html#hierarchies":[2,3,10],
 "index.html#implementation":[1,1],
@@ -239,15 +249,5 @@ var NAVTREEINDEX17 =
 "namespacegaia_1_1core.html#af52d421eea3de1e9557cce9c5c62c8fd":[9,0,0,1,124],
 "namespacegaia_1_1core.html#af619e1811138d117e96c2c58b079deba":[9,0,0,1,43],
 "namespacegaia_1_1core.html#af682fee01944b3ec6a6101799449648e":[9,0,0,1,102],
-"namespacegaia_1_1core.html#af6fb5f20c540960c26b85229bd40f32c":[9,0,0,1,122],
-"namespacegaia_1_1core.html#af85bacf2f8e915bca084baf1dd2407d1":[9,0,0,1,80],
-"namespacegaia_1_1core.html#afa62b150418f1c4b5a39fb0f3ca0caad":[9,0,0,1,58],
-"namespacegaia_1_1core_1_1detail.html":[9,0,0,1,0],
-"namespacegaia_1_1core_1_1detail.html#a4fcd8b4e4826396091aa63ff8a339d1b":[9,0,0,1,0,0],
-"namespacegaia_1_1core_1_1detail.html#ac01d8f62aeb48b15583ba07180b6c8e3":[9,0,0,1,0,1],
-"namespacegaia_1_1ecs.html":[9,0,0,2],
-"namespacegaia_1_1ecs.html#a000ee8a4f5bff38504a3aba8916846b9":[9,0,0,2,190],
-"namespacegaia_1_1ecs.html#a02771fda2b5a519f96590744da0f63aa":[9,0,0,2,329],
-"namespacegaia_1_1ecs.html#a038b9b3647bc12089dfafd49819380cd":[9,0,0,2,231],
-"namespacegaia_1_1ecs.html#a044029a40bbcb9ffa3ec2b869526c61b":[9,0,0,2,241]
+"namespacegaia_1_1core.html#af6fb5f20c540960c26b85229bd40f32c":[9,0,0,1,122]
 };

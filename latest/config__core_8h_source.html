@@ -111,8 +111,8 @@ $(function(){initNavTree('config__core_8h_source.html','',''); });
 <div class="contents">
 <div class="fragment"><div class="line"><a id="l00001" name="l00001"></a><span class="lineno">    1</span><span class="preprocessor">#pragma once</span></div>
 <div class="line"><a id="l00002" name="l00002"></a><span class="lineno">    2</span> </div>
-<div class="line"><a id="l00003" name="l00003"></a><span class="lineno">    3</span><span class="preprocessor">#if __has_include(&lt;version.h&gt;)</span></div>
-<div class="line"><a id="l00004" name="l00004"></a><span class="lineno">    4</span><span class="preprocessor">  #include &lt;version.h&gt;</span></div>
+<div class="line"><a id="l00003" name="l00003"></a><span class="lineno">    3</span><span class="preprocessor">#if __has_include(&lt;version&gt;)</span></div>
+<div class="line"><a id="l00004" name="l00004"></a><span class="lineno">    4</span><span class="preprocessor">  #include &lt;version&gt;</span></div>
 <div class="line"><a id="l00005" name="l00005"></a><span class="lineno">    5</span><span class="preprocessor">#endif</span></div>
 <div class="line"><a id="l00006" name="l00006"></a><span class="lineno">    6</span><span class="preprocessor">#include &lt;cstdint&gt;</span></div>
 <div class="line"><a id="l00007" name="l00007"></a><span class="lineno">    7</span><span class="preprocessor">#include &lt;new&gt;</span></div>
@@ -311,8 +311,8 @@ $(function(){initNavTree('config__core_8h_source.html','',''); });
 <div class="foldopen" id="foldopen00203" data-start="{" data-end="}">
 <div class="line"><a id="l00203" name="l00203"></a><span class="lineno"><a class="line" href="namespacegaia.html#ab3dd1376dc6fcee15724ca9610ae35e9">  203</a></span>  <span class="keyword">inline</span> <span class="keywordtype">bool</span> <a class="code hl_function" href="namespacegaia.html#ab3dd1376dc6fcee15724ca9610ae35e9">CheckEndianess</a>() {</div>
 <div class="line"><a id="l00204" name="l00204"></a><span class="lineno">  204</span>    <span class="keyword">const</span> uint16_t testWord = 0x1234;</div>
-<div class="line"><a id="l00205" name="l00205"></a><span class="lineno">  205</span>    <span class="keyword">const</span> <span class="keywordtype">bool</span> isLittleEndian(*<span class="keyword">reinterpret_cast&lt;</span><span class="keyword">const </span>uint8_t*<span class="keyword">&gt;</span>(&amp;testWord) == 0x34);</div>
-<div class="line"><a id="l00206" name="l00206"></a><span class="lineno">  206</span>    <span class="keywordflow">return</span> isLittleEndian &amp;&amp; GAIA_LITTLE_ENDIAN;</div>
+<div class="line"><a id="l00205" name="l00205"></a><span class="lineno">  205</span>    <span class="keyword">const</span> <span class="keywordtype">bool</span> isLittleEndian = (*<span class="keyword">reinterpret_cast&lt;</span><span class="keyword">const </span>uint8_t*<span class="keyword">&gt;</span>(&amp;testWord) == 0x34);</div>
+<div class="line"><a id="l00206" name="l00206"></a><span class="lineno">  206</span>    <span class="keywordflow">return</span> isLittleEndian == (GAIA_LITTLE_ENDIAN != 0);</div>
 <div class="line"><a id="l00207" name="l00207"></a><span class="lineno">  207</span>  }</div>
 </div>
 <div class="line"><a id="l00208" name="l00208"></a><span class="lineno">  208</span>} <span class="comment">// namespace gaia</span></div>
@@ -365,7 +365,7 @@ $(function(){initNavTree('config__core_8h_source.html','',''); });
 <div class="line"><a id="l00269" name="l00269"></a><span class="lineno">  269</span> </div>
 <div class="line"><a id="l00270" name="l00270"></a><span class="lineno">  270</span><span class="preprocessor">#ifndef GAIA_CACHELINE_SIZE</span></div>
 <div class="line"><a id="l00271" name="l00271"></a><span class="lineno">  271</span><span class="preprocessor">  #ifdef __cpp_lib_hardware_interference_size</span></div>
-<div class="line"><a id="l00272" name="l00272"></a><span class="lineno">  272</span><span class="preprocessor">    #define GAIA_CACHELINE_SIZE std::hardware_constructive_interference_size</span></div>
+<div class="line"><a id="l00272" name="l00272"></a><span class="lineno">  272</span><span class="preprocessor">    #define GAIA_CACHELINE_SIZE std::hardware_destructive_interference_size</span></div>
 <div class="line"><a id="l00273" name="l00273"></a><span class="lineno">  273</span><span class="preprocessor">  #elif defined(__GCC_DESTRUCTIVE_SIZE)</span></div>
 <div class="line"><a id="l00274" name="l00274"></a><span class="lineno">  274</span><span class="preprocessor">    #define GAIA_CACHELINE_SIZE __GCC_DESTRUCTIVE_SIZE</span></div>
 <div class="line"><a id="l00275" name="l00275"></a><span class="lineno">  275</span><span class="preprocessor">  #else</span></div>

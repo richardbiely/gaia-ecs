@@ -422,6 +422,8 @@ SystemBuilder::ctx(void*) </dd></dl>
 <tr class="memdesc:a7e732d55be093f6388c3a318cca563e8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query is marked as emitting structural commands.  <br /></td></tr>
 <tr class="memitem:ab13d6e8e865d628943508cb5f781cf12" id="r_ab13d6e8e865d628943508cb5f781cf12"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab13d6e8e865d628943508cb5f781cf12">has_sort_by</a> () const</td></tr>
 <tr class="memdesc:ab13d6e8e865d628943508cb5f781cf12"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query configures an entity sort comparator.  <br /></td></tr>
+<tr class="memitem:a52fdb120ddd92725298d272c56091409" id="r_a52fdb120ddd92725298d272c56091409"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a52fdb120ddd92725298d272c56091409">sched_version</a> () const</td></tr>
+<tr class="memdesc:a52fdb120ddd92725298d272c56091409"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the monotonic scheduling-metadata version for this query. Bumped whenever terms, filters, sort_by, main_thread, structural, reads, or writes change.  <br /></td></tr>
 <tr class="memitem:ace8c4617bbe12d2567712b5beb956067" id="r_ace8c4617bbe12d2567712b5beb956067"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ace8c4617bbe12d2567712b5beb956067">has_changed_filters</a> ()</td></tr>
 <tr class="memdesc:ace8c4617bbe12d2567712b5beb956067"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query has any <a class="el" href="#aca61ae31f97ef9503ff11c032601e82e" title="Marks a typed term for changed() filtering.">changed()</a> filters configured.  <br /></td></tr>
 </table><table class="memberdecls">
@@ -4857,6 +4859,34 @@ template&lt;bool HasFilters, bool HasGroups, typename Func&gt; </div>
   </dd>
 </dl>
 <p>Direct dense plans already encode expensive process gates. When no cached archetype can require prefab filtering and no depth-order barrier cache can prune, only deletion state remains dynamic.</p>
+
+</div>
+</div>
+<a id="a52fdb120ddd92725298d272c56091409" name="a52fdb120ddd92725298d272c56091409"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a52fdb120ddd92725298d272c56091409">&#9670;&#160;</a></span>sched_version()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD uint32_t gaia::ecs::detail::QueryImpl::sched_version </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns the monotonic scheduling-metadata version for this query. Bumped whenever terms, filters, sort_by, main_thread, structural, reads, or writes change. </p>
+<dl class="section return"><dt>Returns</dt><dd>Scheduling version counter. </dd></dl>
 
 </div>
 </div>

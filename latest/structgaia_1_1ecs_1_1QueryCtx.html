@@ -201,9 +201,10 @@ Public Types</h2></td></tr>
 Public Member Functions</h2></td></tr>
 <tr class="memitem:af22f5a7d339ad8e72b4ffd4aa165756b" id="r_af22f5a7d339ad8e72b4ffd4aa165756b"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af22f5a7d339ad8e72b4ffd4aa165756b">init</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> *pWorld)</td></tr>
 <tr class="memdesc:af22f5a7d339ad8e72b4ffd4aa165756b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Attaches the query context to a world and its component cache.  <br /></td></tr>
+<tr class="memitem:af0b3dfa8e53e7c01807b31f39a39aede" id="r_af0b3dfa8e53e7c01807b31f39a39aede"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint16_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af0b3dfa8e53e7c01807b31f39a39aede">compute_entity_filter_term_mask</a> () const</td></tr>
+<tr class="memdesc:af0b3dfa8e53e7c01807b31f39a39aede"><td class="mdescLeft">&#160;</td><td class="mdescRight">Rebuilds derived masks, dependency metadata, and cache policy after authored terms change. Computes the current bitmask of compiled terms that require per-entity filter evaluation.  <br /></td></tr>
 <tr class="memitem:a488e4e2a9c868d5b047a421c147eaa60" id="r_a488e4e2a9c868d5b047a421c147eaa60"><td class="memItemLeft" align="right" valign="top"><a id="a488e4e2a9c868d5b047a421c147eaa60" name="a488e4e2a9c868d5b047a421c147eaa60"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>refresh</b> ()</td></tr>
-<tr class="memdesc:a488e4e2a9c868d5b047a421c147eaa60"><td class="mdescLeft">&#160;</td><td class="mdescRight">Rebuilds derived masks, dependency metadata, and cache policy after authored terms change. <br /></td></tr>
 <tr class="memitem:a5a18c7473f95f6ec788523858c850ec8" id="r_a5a18c7473f95f6ec788523858c850ec8"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5a18c7473f95f6ec788523858c850ec8">operator==</a> (const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx.html">QueryCtx</a> &amp;other) const noexcept</td></tr>
 <tr class="memdesc:a5a18c7473f95f6ec788523858c850ec8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Compares query contexts during initial shared-query lookup.  <br /></td></tr>
 <tr class="memitem:a123c667d88aa57d35f34553492ffc48a" id="r_a123c667d88aa57d35f34553492ffc48a"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a123c667d88aa57d35f34553492ffc48a">operator!=</a> (const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx.html">QueryCtx</a> &amp;other) const noexcept</td></tr>
@@ -468,6 +469,34 @@ struct <a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data.html">gaia::ecs
 </div>
 </div>
 <a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Member Function Documentation</h2>
+<a id="af0b3dfa8e53e7c01807b31f39a39aede" name="af0b3dfa8e53e7c01807b31f39a39aede"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af0b3dfa8e53e7c01807b31f39a39aede">&#9670;&#160;</a></span>compute_entity_filter_term_mask()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD uint16_t gaia::ecs::QueryCtx::compute_entity_filter_term_mask </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Rebuilds derived masks, dependency metadata, and cache policy after authored terms change. Computes the current bitmask of compiled terms that require per-entity filter evaluation. </p>
+<dl class="section return"><dt>Returns</dt><dd>Bitmask where bit <em class="arg">i</em> is set when compiled term <em class="arg">i</em> uses per-entity filtering. </dd></dl>
+
+</div>
+</div>
 <a id="abbcce5017137595a7a0eafa578983f96" name="abbcce5017137595a7a0eafa578983f96"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#abbcce5017137595a7a0eafa578983f96">&#9670;&#160;</a></span>equals_no_handle_assumption()</h2>
 

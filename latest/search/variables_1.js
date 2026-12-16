@@ -7,13 +7,14 @@ var searchData=
   ['barriermayprune_4',['barrierMayPrune',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1NonTrivialPayload.html#a21609a6c61652aee8507b3d51d233d3a',1,'gaia::ecs::QueryInfo::QueryState::NonTrivialPayload']]],
   ['barrierpasses_5',['barrierPasses',['../structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1SortSliceRangeDesc.html#a44e35b6551ad67fa617cfc1557e9cfff',1,'gaia::ecs::detail::QueryImpl::SortSliceRangeDesc']]],
   ['barrierrelversion_6',['barrierRelVersion',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1NonTrivialPayload.html#ae26e71c8dbf68d48cedb817eeee3b179',1,'gaia::ecs::QueryInfo::QueryState::NonTrivialPayload']]],
-  ['bindingmask_7',['bindingMask',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1DynamicCacheState_1_1VariablePayload.html#a425e9cf2ff41080e330441f6c814fded',1,'gaia::ecs::QueryInfo::QueryState::DynamicCacheState::VariablePayload']]],
-  ['bindings_8',['bindings',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1DynamicCacheState_1_1VariablePayload.html#a3af207ee3c9d47921a7473325ef5e1d5',1,'gaia::ecs::QueryInfo::QueryState::DynamicCacheState::VariablePayload']]],
-  ['bitcount_9',['BitCount',['../classgaia_1_1cnt_1_1bitset.html#a20f3969c84045e36875733f3e14e8618',1,'gaia::cnt::bitset']]],
-  ['bitsperitem_10',['BitsPerItem',['../classgaia_1_1cnt_1_1bitset.html#a37967a278b75c8c14b191ff5532f67f1',1,'gaia::cnt::bitset']]],
-  ['blockarraybytes_11',['BlockArrayBytes',['../structgaia_1_1mem_1_1MemoryPage.html#aa127d16cb6ca3bd2ae58ee9695aa9bf8',1,'gaia::mem::MemoryPage']]],
-  ['bucketcnt_12',['bucketCnt',['../structgaia_1_1ecs_1_1Archetype_1_1PairIndexData_1_1PairBucketIndex.html#ac13818359b123d45061e777b81b9f01c',1,'gaia::ecs::Archetype::PairIndexData::PairBucketIndex']]],
-  ['bucketindices_13',['bucketIndices',['../structgaia_1_1ecs_1_1Archetype_1_1PairIndexData_1_1PairBucketFillDesc.html#a18e313b31f873c7adf6030115d8de123',1,'gaia::ecs::Archetype::PairIndexData::PairBucketFillDesc']]],
-  ['buckets_14',['buckets',['../structgaia_1_1ecs_1_1Archetype_1_1PairIndexData_1_1PairBucketIndex.html#abdf9a3cff6b4df4c6d3d3a5e9606b1fa',1,'gaia::ecs::Archetype::PairIndexData::PairBucketIndex']]],
-  ['bytes_15',['bytes',['../structgaia_1_1ser_1_1serializer__ctx.html#a38e0c8eaa76c0a424addfe27d36c29c2',1,'gaia::ser::serializer_ctx']]]
+  ['batchstart_7',['batchStart',['../structgaia_1_1ecs_1_1detail_1_1SystemRunCtx.html#a0c8978499a0de2afaf079360622eec67',1,'gaia::ecs::detail::SystemRunCtx']]],
+  ['bindingmask_8',['bindingMask',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1DynamicCacheState_1_1VariablePayload.html#a425e9cf2ff41080e330441f6c814fded',1,'gaia::ecs::QueryInfo::QueryState::DynamicCacheState::VariablePayload']]],
+  ['bindings_9',['bindings',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1DynamicCacheState_1_1VariablePayload.html#a3af207ee3c9d47921a7473325ef5e1d5',1,'gaia::ecs::QueryInfo::QueryState::DynamicCacheState::VariablePayload']]],
+  ['bitcount_10',['BitCount',['../classgaia_1_1cnt_1_1bitset.html#a20f3969c84045e36875733f3e14e8618',1,'gaia::cnt::bitset']]],
+  ['bitsperitem_11',['BitsPerItem',['../classgaia_1_1cnt_1_1bitset.html#a37967a278b75c8c14b191ff5532f67f1',1,'gaia::cnt::bitset']]],
+  ['blockarraybytes_12',['BlockArrayBytes',['../structgaia_1_1mem_1_1MemoryPage.html#aa127d16cb6ca3bd2ae58ee9695aa9bf8',1,'gaia::mem::MemoryPage']]],
+  ['bucketcnt_13',['bucketCnt',['../structgaia_1_1ecs_1_1Archetype_1_1PairIndexData_1_1PairBucketIndex.html#ac13818359b123d45061e777b81b9f01c',1,'gaia::ecs::Archetype::PairIndexData::PairBucketIndex']]],
+  ['bucketindices_14',['bucketIndices',['../structgaia_1_1ecs_1_1Archetype_1_1PairIndexData_1_1PairBucketFillDesc.html#a18e313b31f873c7adf6030115d8de123',1,'gaia::ecs::Archetype::PairIndexData::PairBucketFillDesc']]],
+  ['buckets_15',['buckets',['../structgaia_1_1ecs_1_1Archetype_1_1PairIndexData_1_1PairBucketIndex.html#abdf9a3cff6b4df4c6d3d3a5e9606b1fa',1,'gaia::ecs::Archetype::PairIndexData::PairBucketIndex']]],
+  ['bytes_16',['bytes',['../structgaia_1_1ser_1_1serializer__ctx.html#a38e0c8eaa76c0a424addfe27d36c29c2',1,'gaia::ser::serializer_ctx']]]
 ];

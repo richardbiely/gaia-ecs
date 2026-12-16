@@ -104,6 +104,8 @@ var classgaia_1_1ecs_1_1QueryInfo =
     [ "ser_buffer", "classgaia_1_1ecs_1_1QueryInfo.html#a48ae38116f7eb441ff97ff0fd2ef4467", null ],
     [ "ser_buffer_reset", "classgaia_1_1ecs_1_1QueryInfo.html#a6f051a87a017eac4ad1812187e6d2171", null ],
     [ "shares_any_archetype", "classgaia_1_1ecs_1_1QueryInfo.html#a8e011593c032b343a04ab2b64f24b64e", null ],
+    [ "snapshot_var_binding_mask", "classgaia_1_1ecs_1_1QueryInfo.html#a88e47764218d87c36b71c039bbd0cf24", null ],
+    [ "snapshot_var_bindings", "classgaia_1_1ecs_1_1QueryInfo.html#a7e8c85ba93b66e352441d0711215f05a", null ],
     [ "sort_cache_groups", "classgaia_1_1ecs_1_1QueryInfo.html#aa4861dff6b3bd136c5865eefb05ec1a9", null ],
     [ "sort_dirty", "classgaia_1_1ecs_1_1QueryInfo.html#ab4b8f6ac518c6b4c96343e3c1c656198", null ],
     [ "sort_entities", "classgaia_1_1ecs_1_1QueryInfo.html#a1ef23db22c0ce3974657bc9e12f6036b", null ],

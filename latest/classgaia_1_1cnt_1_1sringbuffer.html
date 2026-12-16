@@ -170,13 +170,13 @@ Public Member Functions</h2></td></tr>
 <tr class="memitem:ae51730d7024d67ded66c278bb30076d5" id="r_ae51730d7024d67ded66c278bb30076d5"><td class="memItemLeft" align="right" valign="top">constexpr void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae51730d7024d67ded66c278bb30076d5">push_back</a> (T &amp;&amp;arg)</td></tr>
 <tr class="memdesc:ae51730d7024d67ded66c278bb30076d5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Appends a moved element.  <br /></td></tr>
 <tr class="memitem:a618c18c27ea7f073944d45ae90d5b351" id="r_a618c18c27ea7f073944d45ae90d5b351"><td class="memItemLeft" align="right" valign="top">constexpr void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a618c18c27ea7f073944d45ae90d5b351">pop_front</a> (T &amp;out)</td></tr>
-<tr class="memdesc:a618c18c27ea7f073944d45ae90d5b351"><td class="mdescLeft">&#160;</td><td class="mdescRight">Removes and copies the front element.  <br /></td></tr>
+<tr class="memdesc:a618c18c27ea7f073944d45ae90d5b351"><td class="mdescLeft">&#160;</td><td class="mdescRight">Removes and moves the front element into <em class="arg">out</em>.  <br /></td></tr>
 <tr class="memitem:ad6f280bc0df255cbff7b2b2c8a04fe2a" id="r_ad6f280bc0df255cbff7b2b2c8a04fe2a"><td class="memItemLeft" align="right" valign="top">constexpr void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad6f280bc0df255cbff7b2b2c8a04fe2a">pop_front</a> (T &amp;&amp;out)</td></tr>
-<tr class="memdesc:ad6f280bc0df255cbff7b2b2c8a04fe2a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Removes and moves the front element.  <br /></td></tr>
+<tr class="memdesc:ad6f280bc0df255cbff7b2b2c8a04fe2a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Removes and moves the front element into <em class="arg">out</em>.  <br /></td></tr>
 <tr class="memitem:ab0e110c09a0e62df967043da9df9d891" id="r_ab0e110c09a0e62df967043da9df9d891"><td class="memItemLeft" align="right" valign="top">constexpr void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab0e110c09a0e62df967043da9df9d891">pop_back</a> (T &amp;out)</td></tr>
-<tr class="memdesc:ab0e110c09a0e62df967043da9df9d891"><td class="mdescLeft">&#160;</td><td class="mdescRight">Removes and copies the back element.  <br /></td></tr>
+<tr class="memdesc:ab0e110c09a0e62df967043da9df9d891"><td class="mdescLeft">&#160;</td><td class="mdescRight">Removes and moves the back element into <em class="arg">out</em>.  <br /></td></tr>
 <tr class="memitem:ac58cac864249040bec89538b3b12733d" id="r_ac58cac864249040bec89538b3b12733d"><td class="memItemLeft" align="right" valign="top">constexpr void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac58cac864249040bec89538b3b12733d">pop_back</a> (T &amp;&amp;out)</td></tr>
-<tr class="memdesc:ac58cac864249040bec89538b3b12733d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Removes and moves the back element.  <br /></td></tr>
+<tr class="memdesc:ac58cac864249040bec89538b3b12733d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Removes and moves the back element into <em class="arg">out</em>.  <br /></td></tr>
 <tr class="memitem:aeec8cd010bb5c89a9898233c5b66a945" id="r_aeec8cd010bb5c89a9898233c5b66a945"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr <a class="el" href="#a314ac9c918b57c3dd46c397b5ea5af63">size_type</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aeec8cd010bb5c89a9898233c5b66a945">size</a> () const noexcept</td></tr>
 <tr class="memdesc:aeec8cd010bb5c89a9898233c5b66a945"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the number of live elements.  <br /></td></tr>
 <tr class="memitem:a5c55b7970d8cf842b431de743c81167e" id="r_a5c55b7970d8cf842b431de743c81167e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5c55b7970d8cf842b431de743c81167e">empty</a> () const noexcept</td></tr>
@@ -988,10 +988,10 @@ template&lt;typename T, sringbuffer_detail::size_type N&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Removes and moves the back element. </p>
+<p>Removes and moves the back element into <em class="arg">out</em>. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">out</td><td>Destination receiving the removed element. </td></tr>
+    <tr><td class="paramdir">[out]</td><td class="paramname">out</td><td>Destination receiving the removed element. </td></tr>
   </table>
   </dd>
 </dl>
@@ -1023,10 +1023,10 @@ template&lt;typename T, sringbuffer_detail::size_type N&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Removes and copies the back element. </p>
+<p>Removes and moves the back element into <em class="arg">out</em>. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">out</td><td>Destination receiving the removed element. </td></tr>
+    <tr><td class="paramdir">[out]</td><td class="paramname">out</td><td>Destination receiving the removed element. </td></tr>
   </table>
   </dd>
 </dl>
@@ -1058,10 +1058,10 @@ template&lt;typename T, sringbuffer_detail::size_type N&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Removes and moves the front element. </p>
+<p>Removes and moves the front element into <em class="arg">out</em>. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">out</td><td>Destination receiving the removed element. </td></tr>
+    <tr><td class="paramdir">[out]</td><td class="paramname">out</td><td>Destination receiving the removed element. </td></tr>
   </table>
   </dd>
 </dl>
@@ -1093,10 +1093,10 @@ template&lt;typename T, sringbuffer_detail::size_type N&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Removes and copies the front element. </p>
+<p>Removes and moves the front element into <em class="arg">out</em>. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">out</td><td>Destination receiving the removed element. </td></tr>
+    <tr><td class="paramdir">[out]</td><td class="paramname">out</td><td>Destination receiving the removed element. </td></tr>
   </table>
   </dd>
 </dl>

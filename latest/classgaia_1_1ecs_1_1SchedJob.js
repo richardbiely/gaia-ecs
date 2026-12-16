@@ -10,5 +10,7 @@ var classgaia_1_1ecs_1_1SchedJob =
     [ "submit", "classgaia_1_1ecs_1_1SchedJob.html#a094e0dd1dc56c2359dc1a5d47d769ef4", null ],
     [ "token", "classgaia_1_1ecs_1_1SchedJob.html#a507e59dc3c311e6b9a67a581fcdef70c", null ],
     [ "valid", "classgaia_1_1ecs_1_1SchedJob.html#a056af6fa34c7644fc73e9b710003f506", null ],
-    [ "wait", "classgaia_1_1ecs_1_1SchedJob.html#aa37279899a4c5c2865ad03beb8fd23ee", null ]
+    [ "wait", "classgaia_1_1ecs_1_1SchedJob.html#aa37279899a4c5c2865ad03beb8fd23ee", null ],
+    [ "sched_submit_jobs", "classgaia_1_1ecs_1_1SchedJob.html#ac5c6d0226b43bb9ce8ae72cbc2f94863", null ],
+    [ "sched_wait_jobs", "classgaia_1_1ecs_1_1SchedJob.html#a6e762b1a31d930835b3489b43dce6c15", null ]
 ];
