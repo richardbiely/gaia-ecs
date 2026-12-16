@@ -4690,13 +4690,20 @@ namespace gaia {
 					return false;
 
 				const auto before = this->alias(entity);
-				EntityBuilder(*this, entity).alias(alias, len);
-				const auto after = this->alias(entity);
-				if (alias == nullptr)
-					return !before.empty() && after.empty();
+				if (alias == nullptr) {
+					if (before.empty())
+						return false;
+					EntityBuilder(*this, entity).alias(nullptr, 0);
+					return this->alias(entity).empty();
+				}
 
 				const auto l = len == 0 ? (uint32_t)GAIA_STRLEN(alias, ComponentCacheItem::MaxNameLength) : len;
-				return after == util::str_view(alias, l);
+				const util::str_view target(alias, l);
+				if (before == target)
+					return false;
+
+				EntityBuilder(*this, entity).alias(alias, len);
+				return this->alias(entity) == target;
 			}
 
 			//! Assigns an alias name to an entity without copying the string.
@@ -4715,13 +4722,20 @@ namespace gaia {
 					return false;
 
 				const auto before = this->alias(entity);
-				EntityBuilder(*this, entity).alias_raw(alias, len);
-				const auto after = this->alias(entity);
-				if (alias == nullptr)
-					return !before.empty() && after.empty();
+				if (alias == nullptr) {
+					if (before.empty())
+						return false;
+					EntityBuilder(*this, entity).alias_raw(nullptr, 0);
+					return this->alias(entity).empty();
+				}
 
 				const auto l = len == 0 ? (uint32_t)GAIA_STRLEN(alias, ComponentCacheItem::MaxNameLength) : len;
-				return after == util::str_view(alias, l);
+				const util::str_view target(alias, l);
+				if (before == target)
+					return false;
+
+				EntityBuilder(*this, entity).alias_raw(alias, len);
+				return this->alias(entity) == target;
 			}
 
 			//! Returns the preferred display name for a entity.

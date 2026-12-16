@@ -4835,3 +4835,21 @@ TEST_CASE("EntityBuilder - opposing add and del cancel in same batch") {
 	CHECK(addHits == 1);
 	CHECK(delHits == 0);
 }
+
+TEST_CASE("World - alias and alias_raw return false when unchanged") {
+	TestWorld twld;
+	const auto e = wld.add();
+
+	CHECK_FALSE(wld.alias(e, nullptr));
+	CHECK(wld.alias(e, "hero"));
+	CHECK_FALSE(wld.alias(e, "hero"));
+	CHECK(wld.alias(e, nullptr));
+	CHECK_FALSE(wld.alias(e, nullptr));
+
+	static constexpr char kRawAlias[] = "raw_hero";
+	CHECK_FALSE(wld.alias_raw(e, nullptr));
+	CHECK(wld.alias_raw(e, kRawAlias));
+	CHECK_FALSE(wld.alias_raw(e, kRawAlias));
+	CHECK(wld.alias_raw(e, nullptr));
+	CHECK_FALSE(wld.alias_raw(e, nullptr));
+}
