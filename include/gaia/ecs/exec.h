@@ -215,6 +215,11 @@ namespace gaia {
 
 			mt::SpinLock m_overflowLock;
 			cnt::darray<WorkerExecCtx*> m_overflowWorkers;
+			cnt::darray<World::PendingCmdSlice> m_drainCmdSlices;
+			cnt::darray<CommandBufferST*> m_drainCmdBufs;
+#if GAIA_OBSERVERS_ENABLED
+			cnt::darray<WorkerExecCtx::OnSetRecord> m_drainOnSet;
+#endif
 
 			void free_workers() {
 				if (m_pWorkers != nullptr) {
@@ -437,11 +442,15 @@ namespace gaia {
 
 			// 3. Detach pending command slices/buffers BEFORE invoking OnSet observers so observers
 			//    that re-enter ExecScope or Query::each(..., Parallel) see completely clean worker arenas.
-			cnt::darray<World::PendingCmdSlice> localCmdSlices;
-			cnt::darray<CommandBufferST*> localCmdBufs;
+			auto localCmdSlices = GAIA_MOV(m_drainCmdSlices);
+			auto localCmdBufs = GAIA_MOV(m_drainCmdBufs);
+			localCmdSlices.clear();
+			localCmdBufs.clear();
 			if (!world.m_pendingCmdSlices.empty()) {
-				localCmdSlices = GAIA_MOV(world.m_pendingCmdSlices);
-				localCmdBufs = GAIA_MOV(world.m_pendingCmdBufs);
+				for (const auto& s: world.m_pendingCmdSlices)
+					localCmdSlices.push_back(s);
+				for (auto* pBuf: world.m_pendingCmdBufs)
+					localCmdBufs.push_back(pBuf);
 				world.m_pendingCmdSlices.clear();
 				world.m_pendingCmdBufs.clear();
 			}
@@ -459,7 +468,8 @@ namespace gaia {
 
 			// 4. Collect and sort OnSet notifications, clearing worker queues before callbacks run.
 #if GAIA_OBSERVERS_ENABLED
-			cnt::darray<WorkerExecCtx::OnSetRecord> localOnSet;
+			auto localOnSet = GAIA_MOV(m_drainOnSet);
+			localOnSet.clear();
 			forEachWorker([&](WorkerExecCtx& w) {
 				if (!w.m_onSet.empty()) {
 					const auto oldSize = localOnSet.size();
@@ -467,6 +477,7 @@ namespace gaia {
 					GAIA_EACH(w.m_onSet) localOnSet[oldSize + i] = w.m_onSet[i];
 					w.m_onSet.clear();
 				}
+				w.m_seqCounter = 0;
 				w.m_hasEffects = false;
 			});
 
@@ -483,14 +494,29 @@ namespace gaia {
 				for (const auto& rec: localOnSet)
 					world_notify_on_set_entity(world, rec.term, rec.entity);
 			}
+			localOnSet.clear();
+			if (m_drainOnSet.capacity() < localOnSet.capacity())
+				m_drainOnSet = GAIA_MOV(localOnSet);
 #else
 			forEachWorker([](WorkerExecCtx& w) {
+				w.m_seqCounter = 0;
 				w.m_hasEffects = false;
 			});
 #endif
 
-			if (localCmdSlices.empty())
+			auto returnScratch = [&]() {
+				localCmdSlices.clear();
+				localCmdBufs.clear();
+				if (m_drainCmdSlices.capacity() < localCmdSlices.capacity())
+					m_drainCmdSlices = GAIA_MOV(localCmdSlices);
+				if (m_drainCmdBufs.capacity() < localCmdBufs.capacity())
+					m_drainCmdBufs = GAIA_MOV(localCmdBufs);
+			};
+
+			if (localCmdSlices.empty()) {
+				returnScratch();
 				return;
+			}
 
 			// Observer callbacks may have locked the world or prepared new work; defer command replay until unlocked.
 			if (world.locked()) {
@@ -499,6 +525,7 @@ namespace gaia {
 				for (auto* pBuf: localCmdBufs)
 					world.m_pendingCmdBufs.push_back(pBuf);
 				world.m_pendingExecDrain = true;
+				returnScratch();
 				return;
 			}
 
@@ -515,8 +542,9 @@ namespace gaia {
 			for (const auto& item: localCmdSlices)
 				cmd_buffer_commit_slice(*item.pCmdBuf, item.slice);
 
-			// Clear and recycle detached command buffers back into empty worker slots (or World free list).
+			// Clear and recycle detached command buffers back into empty worker slots, destroying surplus buffers.
 			uint32_t workerSlot = 0;
+			uint32_t overflowSlot = 0;
 			for (auto* pBuf: localCmdBufs) {
 				cmd_buffer_clear(*pBuf);
 				while (workerSlot < m_workerCnt && m_pWorkers[workerSlot].m_pCmdBuf != nullptr)
@@ -524,10 +552,19 @@ namespace gaia {
 				if (workerSlot < m_workerCnt) {
 					m_pWorkers[workerSlot].m_pCmdBuf = pBuf;
 					++workerSlot;
-				} else {
-					world.m_execFreeCmdBufs.push_back(pBuf);
+					continue;
 				}
+				while (overflowSlot < m_overflowWorkers.size() &&
+							 (m_overflowWorkers[overflowSlot] == nullptr || m_overflowWorkers[overflowSlot]->m_pCmdBuf != nullptr))
+					++overflowSlot;
+				if (overflowSlot < m_overflowWorkers.size()) {
+					m_overflowWorkers[overflowSlot]->m_pCmdBuf = pBuf;
+					++overflowSlot;
+					continue;
+				}
+				cmd_buffer_destroy(*pBuf);
 			}
+			returnScratch();
 		}
 
 		inline void ExecPool::drain_pending_cmd_slices(World& world, ExecPool* pRecyclePool) {
