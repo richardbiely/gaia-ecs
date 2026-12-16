@@ -2762,3 +2762,37 @@ TEST_CASE_TEMPLATE(
 	CHECK(wld.get<Position>(eSib).x == 11.0f);
 	CHECK(wld.get<Acceleration>(eSib).z == 16.0f);
 }
+
+namespace {
+	struct InheritedSparseVal {
+		GAIA_STORAGE(Sparse);
+		int v = 0;
+	};
+} // namespace
+
+TEST_CASE("ComponentGetter::get resolves Is-inherited components") {
+	TestWorld twld;
+	const auto posEntity = wld.add<Position>().entity;
+	const auto sparseEntity = wld.add<InheritedSparseVal>().entity;
+	wld.add(posEntity, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+	wld.add(sparseEntity, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+	const auto base = wld.prefab();
+	wld.add<Position>(base, {10.0f, 20.0f, 30.0f});
+	wld.add<InheritedSparseVal>(base, {99});
+
+	const auto derived = wld.instantiate(base);
+
+	const auto acc = wld.acc(derived);
+	const auto& pos = acc.get<Position>();
+	CHECK(pos.x == 10.0f);
+	CHECK(pos.y == 20.0f);
+	CHECK(pos.z == 30.0f);
+
+	const auto& posByEntity = acc.get<Position>(posEntity);
+	CHECK(posByEntity.x == 10.0f);
+
+	const auto& sparseVal = acc.get<InheritedSparseVal>();
+	CHECK(sparseVal.v == 99);
+	CHECK(acc.get<InheritedSparseVal>(sparseEntity).v == 99);
+}

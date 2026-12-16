@@ -35,17 +35,7 @@ namespace gaia {
 			//! \tparam T Component
 			//! \return Value stored in the component.
 			template <typename T>
-			GAIA_NODISCARD decltype(auto) get() const {
-				GAIA_ASSERT(m_pWorld != nullptr);
-				GAIA_ASSERT(m_entity != EntityBad);
-				GAIA_ASSERT(m_pChunk != nullptr);
-				verify_comp<T>();
-
-				if constexpr (uses_ct_sparse_storage_v<T>)
-					return get<T>(m_pChunk->template comp_entity<T>());
-				else
-					return m_pChunk->template get<T>(m_row);
-			}
+			GAIA_NODISCARD decltype(auto) get() const;
 
 			//! Returns the value stored in the component associated with \a type on entity.
 			//! \tparam T Component
