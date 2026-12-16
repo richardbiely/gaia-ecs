@@ -19037,12 +19037,14 @@ namespace gaia {
 				// Memory is aligned so we can silence this warning
 				GAIA_CLANG_WARNING_DISABLE("-Wcast-align")
 
-				//! Releases memory allocated for pointer
+				//! Releases memory allocated for \a pBlock.
+				//! \param pBlock Pointer previously returned by alloc().
 				void free(void* pBlock) {
+					GAIA_ASSERT(pBlock != nullptr);
 					const detail::ArenaLock arenaLock;
 					// Decode the page from the address
 					const auto pageAddr = *(uintptr_t*)((uint8_t*)pBlock - MemoryBlockUsableOffset);
-					GAIA_ASSERT(pageAddr % MemoryBlockAlignment == 0);
+					GAIA_ASSERT(pageAddr % alignof(Page) == 0);
 					auto* pPage = (Page*)pageAddr;
 					const bool wasFull = pPage->full();
 

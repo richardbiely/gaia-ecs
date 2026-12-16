@@ -5704,3 +5704,15 @@ TEST_CASE("Containers - sringbuffer pop_front and pop_back move elements") {
 	CHECK(backOut.v == 30U);
 	CHECK(rb.size() == 1);
 }
+TEST_CASE("Memory - PagedAllocator alloc and free") {
+	struct PagedAllocTestTag {};
+	auto& alloc = mem::PagedAllocator<PagedAllocTestTag, 64>::get();
+	void* p0 = alloc.alloc(64);
+	void* p1 = alloc.alloc(64);
+	CHECK(p0 != nullptr);
+	CHECK(p1 != nullptr);
+	CHECK(p0 != p1);
+	alloc.free(p0);
+	alloc.free(p1);
+	alloc.flush();
+}
