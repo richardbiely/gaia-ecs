@@ -15903,10 +15903,11 @@ namespace gaia {
 					return m_dataPos;
 				}
 
-				//! Writes \a value to the buffer
-				//! \param value Value to store
+				//! Writes a trivially serializable \a value directly to the buffer.
+				//! \tparam T Trivially serializable type.
+				//! \param value Value to store.
 				template <typename T>
-				void save(const T& value) {
+				void save_trivial(const T& value) {
 					if (m_failed)
 						return;
 					reserve((uint32_t)sizeof(T));
@@ -15924,6 +15925,23 @@ namespace gaia {
 					mem = value;
 
 					m_dataPos += (uint32_t)sizeof(T);
+				}
+
+				//! Writes \a value to the buffer.
+				//! \tparam T Serializable type.
+				//! \param value Value to store.
+				template <typename T>
+				void save(const T& value) {
+					using U = dispatch_t<T>;
+					if constexpr (
+							is_trivially_serializable<U>::value && !has_func_save<U, ser_buffer_binary_impl&>::value &&
+							!has_tag_save<ser_buffer_binary_impl, U>::value) {
+						save_trivial(value);
+					} else {
+						save_dispatch(*this, value, [](auto& writer, const auto& item) {
+							writer.save_trivial(item);
+						});
+					}
 				}
 
 				//! Writes \a size bytes of data starting at the address \a pSrc to the buffer
@@ -15951,10 +15969,11 @@ namespace gaia {
 					m_dataPos += size;
 				}
 
-				//! Loads \a value from the buffer
-				//! \param[out] value Value to load
+				//! Loads a trivially serializable \a value directly from the buffer.
+				//! \tparam T Trivially serializable type.
+				//! \param[out] value Value to load.
 				template <typename T>
-				void load(T& value) {
+				void load_trivial(T& value) {
 					const auto totalBytes = bytes();
 					if (m_failed || m_dataPos > totalBytes || (uint64_t)sizeof(T) > (uint64_t)(totalBytes - m_dataPos)) {
 						m_failed = true;
@@ -15969,6 +15988,23 @@ namespace gaia {
 					value = mem::unaligned_ref<T>((void*)&cdata[m_dataPos]);
 
 					m_dataPos += (uint32_t)sizeof(T);
+				}
+
+				//! Loads \a value from the buffer.
+				//! \tparam T Deserializable type.
+				//! \param[out] value Value to load.
+				template <typename T>
+				void load(T& value) {
+					using U = dispatch_t<T>;
+					if constexpr (
+							is_trivially_serializable<U>::value && !has_func_load<U, ser_buffer_binary_impl&>::value &&
+							!has_tag_load<ser_buffer_binary_impl, U>::value) {
+						load_trivial(value);
+					} else {
+						load_dispatch(*this, value, [](auto& reader, auto& item) {
+							reader.load_trivial(item);
+						});
+					}
 				}
 
 				//! Loads \a size bytes of data from the buffer and writes it to the address \a pDst
@@ -16078,14 +16114,33 @@ namespace gaia {
 			}
 	#endif
 
-			//! Minimal writer used by ser::bytes to count produced bytes without storing data.
+			//! Minimal writer used by ser::bytes to count produced unaligned bytes without storing data.
 			class size_counter {
 				uint32_t m_pos = 0;
 
 			public:
+				//! Counts the byte size of one trivially serializable value.
+				//! \tparam T Trivially serializable type.
 				template <typename T>
-				void save(const T&) {
+				void save_trivial(const T&) {
 					m_pos += (uint32_t)sizeof(T);
+				}
+
+				//! Counts the serialized byte size of \a value.
+				//! \tparam T Serializable type.
+				//! \param value Value to measure.
+				template <typename T>
+				void save(const T& value) {
+					using U = dispatch_t<T>;
+					if constexpr (
+							is_trivially_serializable<U>::value && !has_func_save<U, size_counter&>::value &&
+							!has_tag_save<size_counter, U>::value) {
+						save_trivial(value);
+					} else {
+						save_dispatch(*this, value, [](auto& writer, const auto& item) {
+							writer.save_trivial(item);
+						});
+					}
 				}
 
 				void save_raw(const void*, uint32_t size, [[maybe_unused]] ser::serialization_type_id id) {

@@ -79,14 +79,33 @@ namespace gaia {
 			}
 #endif
 
-			//! Minimal writer used by ser::bytes to count produced bytes without storing data.
+			//! Minimal writer used by ser::bytes to count produced unaligned bytes without storing data.
 			class size_counter {
 				uint32_t m_pos = 0;
 
 			public:
+				//! Counts the byte size of one trivially serializable value.
+				//! \tparam T Trivially serializable type.
 				template <typename T>
-				void save(const T&) {
+				void save_trivial(const T&) {
 					m_pos += (uint32_t)sizeof(T);
+				}
+
+				//! Counts the serialized byte size of \a value.
+				//! \tparam T Serializable type.
+				//! \param value Value to measure.
+				template <typename T>
+				void save(const T& value) {
+					using U = dispatch_t<T>;
+					if constexpr (
+							is_trivially_serializable<U>::value && !has_func_save<U, size_counter&>::value &&
+							!has_tag_save<size_counter, U>::value) {
+						save_trivial(value);
+					} else {
+						save_dispatch(*this, value, [](auto& writer, const auto& item) {
+							writer.save_trivial(item);
+						});
+					}
 				}
 
 				void save_raw(const void*, uint32_t size, [[maybe_unused]] ser::serialization_type_id id) {

@@ -7246,3 +7246,24 @@ TEST_CASE("Serialization - ser_buffer_binary ignores writes after failure") {
 	CHECK(buf.bytes() == 0);
 	CHECK(buf.tell() == 0);
 }
+
+TEST_CASE("Serialization - ser_buffer_binary and ser::bytes handle non-trivial types") {
+	cnt::darray<uint32_t> src;
+	src.push_back(10U);
+	src.push_back(20U);
+	src.push_back(30U);
+
+	ser::ser_buffer_binary buf;
+	buf.save(src);
+	CHECK_FALSE(buf.failed());
+	CHECK(buf.bytes() == ser::bytes(src));
+
+	buf.seek(0);
+	cnt::darray<uint32_t> dst;
+	buf.load(dst);
+	CHECK_FALSE(buf.failed());
+	CHECK(dst.size() == 3);
+	CHECK(dst[0] == 10U);
+	CHECK(dst[1] == 20U);
+	CHECK(dst[2] == 30U);
+}
