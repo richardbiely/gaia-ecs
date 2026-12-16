@@ -17907,7 +17907,18 @@ namespace gaia {
 			//! \param func void(Entity) functor executed for each added entity.
 			template <typename Func>
 			void add_entity_n(Archetype& archetype, uint32_t count, Func func) {
+				if (count == 0)
+					return;
+
 				EntityContainerCtx ctx{true, false};
+#if GAIA_ENABLE_ADD_DEL_HOOKS
+				cnt::darray_ext<const ComponentCacheItem*, 8> addHookItems;
+				for (const auto id: archetype.ids_view()) {
+					const auto* pItem = id.pair() ? comp_cache().find_pair_payload(id) : comp_cache().find(id);
+					if (pItem != nullptr && pItem->hooks().func_add != nullptr)
+						addHookItems.push_back(pItem);
+				}
+#endif
 #if GAIA_OBSERVERS_ENABLED
 				auto addedIds = EntitySpan{archetype.ids_view()};
 				// Observers also see the bases derived columns supply
@@ -17960,6 +17971,19 @@ namespace gaia {
 					}
 
 					pChunk->update_versions();
+
+#if GAIA_ENABLE_ADD_DEL_HOOKS
+					if GAIA_UNLIKELY (!addHookItems.empty() && !tearing_down()) {
+						lock();
+						auto entities = pChunk->entity_view();
+						GAIA_FOR2(originalChunkSize, pChunk->size()) {
+							const auto targetEntity = entities[i];
+							for (const auto* pItem: addHookItems)
+								pItem->hooks().func_add(*this, *pItem, targetEntity);
+						}
+						unlock();
+					}
+#endif
 
 #if GAIA_OBSERVERS_ENABLED
 					if (!addedIds.empty()) {
