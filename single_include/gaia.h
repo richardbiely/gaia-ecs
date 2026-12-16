@@ -28568,6 +28568,7 @@ namespace gaia {
 	#define GAIA_THREAD std::thread
 	#define GAIA_THREAD_PLATFORM GAIA_THREAD_STD
 #elif GAIA_PLATFORM_APPLE
+	#include <cerrno>
 	#include <pthread.h>
 	#include <pthread/sched.h>
 	#include <sys/qos.h>
@@ -28575,12 +28576,14 @@ namespace gaia {
 	#define GAIA_THREAD pthread_t
 	#define GAIA_THREAD_PLATFORM GAIA_THREAD_PTHREAD
 #elif GAIA_PLATFORM_LINUX
+	#include <cerrno>
 	#include <cstdio>
 	#include <pthread.h>
 	#include <unistd.h>
 	#define GAIA_THREAD pthread_t
 	#define GAIA_THREAD_PLATFORM GAIA_THREAD_PTHREAD
 #elif GAIA_PLATFORM_FREEBSD
+	#include <cerrno>
 	#include <pthread.h>
 	#include <sys/sysctl.h>
 	#define GAIA_THREAD pthread_t
@@ -30433,6 +30436,7 @@ namespace gaia {
 	#include <dispatch/dispatch.h>
 	#include <pthread.h>
 #else
+	#include <cerrno>
 	#include <pthread.h>
 	#include <semaphore.h>
 #endif
@@ -30851,6 +30855,9 @@ namespace gaia {
 				uint32_t hiPrioWorkers = hwThreads;
 				if (hwEffThreads < hwThreads)
 					hiPrioWorkers -= hwEffThreads;
+				// Main thread occupies one high-priority execution context.
+				if (hiPrioWorkers > 0)
+					--hiPrioWorkers;
 
 				set_max_workers(hwThreads, hiPrioWorkers);
 			}
@@ -30952,8 +30959,8 @@ namespace gaia {
 			//! Set the maximum number of frame execution contexts for this system.
 			//! \param count Requested frame execution contexts, including the main thread.
 			//!              The number of spawned frame worker threads is one less.
-			//! \param countHighPrio Number of high-priority frame execution contexts.
-			//!                      Values larger than \a count are clamped.
+			//! \param countHighPrio Number of spawned high-priority frame worker threads, excluding the main thread.
+			//!                      Values larger than the spawned frame worker count are clamped.
 			//! \warning All jobs are finished first before threads are recreated.
 			void set_max_workers(uint32_t count, uint32_t countHighPrio) {
 				const auto maxFrameWorkers = MaxWorkers - m_backgroundWorkersCnt;
@@ -31879,6 +31886,14 @@ namespace gaia {
 								(uint32_t)prio, ret);
 					}
 	#else
+					ret = pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+					if (ret != 0) {
+						GAIA_LOG_W(
+								"pthread_attr_setinheritsched PTHREAD_EXPLICIT_SCHED failed for worker thread %u [prio=%u]. ErrCode = "
+								"%d",
+								workerIdx, (uint32_t)prio, ret);
+					}
+
 					ret = pthread_attr_setschedpolicy(&attr, SCHED_OTHER);
 					if (ret != 0) {
 						GAIA_LOG_W(
@@ -31901,6 +31916,14 @@ namespace gaia {
 					}
 	#endif
 				} else {
+					ret = pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+					if (ret != 0) {
+						GAIA_LOG_W(
+								"pthread_attr_setinheritsched PTHREAD_EXPLICIT_SCHED failed for worker thread %u [prio=%u]. ErrCode = "
+								"%d",
+								workerIdx, (uint32_t)prio, ret);
+					}
+
 					ret = pthread_attr_setschedpolicy(&attr, SCHED_RR);
 					if (ret != 0) {
 						GAIA_LOG_W(
@@ -31925,6 +31948,13 @@ namespace gaia {
 
 				// Create the thread with given attributes
 				ret = pthread_create(&m_workers[workerIdx - 1], &attr, thread_func, (void*)&ctx);
+				if (ret == EPERM) {
+					pthread_attr_t fallbackAttr{};
+					if (pthread_attr_init(&fallbackAttr) == 0) {
+						ret = pthread_create(&m_workers[workerIdx - 1], &fallbackAttr, thread_func, (void*)&ctx);
+						pthread_attr_destroy(&fallbackAttr);
+					}
+				}
 				if (ret != 0) {
 					GAIA_LOG_W("pthread_create failed for worker thread %u. ErrCode = %d", workerIdx, ret);
 				} else {

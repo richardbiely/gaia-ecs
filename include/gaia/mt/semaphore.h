@@ -11,6 +11,7 @@
 	#include <dispatch/dispatch.h>
 	#include <pthread.h>
 #else
+	#include <cerrno>
 	#include <pthread.h>
 	#include <semaphore.h>
 #endif

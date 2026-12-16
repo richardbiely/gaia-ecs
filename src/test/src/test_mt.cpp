@@ -5607,3 +5607,31 @@ TEST_CASE("ExecScope - commit defers drains while world is locked") {
 	CHECK(wld.get<Acceleration>(e).x == 5.0f);
 	CHECK(wld.get<Rotation>(e).w == 4.0f);
 }
+
+TEST_CASE("Multithreading - set_max_workers priority split") {
+	auto& tp = mt::ThreadPool::get();
+	tp.set_max_workers(4, 2);
+	CHECK(tp.workers() == 3);
+
+	std::atomic_uint32_t highRuns{0};
+	std::atomic_uint32_t lowRuns{0};
+	mt::Job hiJob{};
+	hiJob.priority = mt::JobPriority::High;
+	hiJob.func = [&]() {
+		highRuns.fetch_add(1, std::memory_order_relaxed);
+	};
+	mt::Job loJob{};
+	loJob.priority = mt::JobPriority::Low;
+	loJob.func = [&]() {
+		lowRuns.fetch_add(1, std::memory_order_relaxed);
+	};
+
+	const auto h1 = tp.add(GAIA_MOV(hiJob));
+	const auto h2 = tp.add(GAIA_MOV(loJob));
+	tp.submit(h1);
+	tp.submit(h2);
+	tp.wait(h1);
+	tp.wait(h2);
+	CHECK(highRuns.load() == 1);
+	CHECK(lowRuns.load() == 1);
+}
