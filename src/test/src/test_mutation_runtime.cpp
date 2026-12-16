@@ -5392,3 +5392,26 @@ TEST_CASE("CommandBuffer - empty runtime sparse tag") {
 	cmd.commit();
 	CHECK(wld.has(e, emptySparseTag.entity));
 }
+
+TEST_CASE("CommandBuffer - ADD and SET in same batch triggers OnSet") {
+	TestWorld twld;
+	uint32_t addHits = 0;
+	uint32_t setHits = 0;
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Iter&) {
+		++addHits;
+	});
+	wld.observer().event(ecs::ObserverEvent::OnSet).all<Position>().on_each([&](ecs::Iter&) {
+		++setHits;
+	});
+
+	const auto e = wld.add();
+	ecs::CommandBufferST cmd(wld);
+	cmd.add<Position>(e, {1.0f, 2.0f, 3.0f});
+	cmd.set<Position>(e, {4.0f, 5.0f, 6.0f});
+	cmd.commit();
+
+	CHECK(wld.has<Position>(e));
+	CHECK(wld.get<Position>(e).x == 4.0f);
+	CHECK(addHits == 1);
+	CHECK(setHits == 1);
+}

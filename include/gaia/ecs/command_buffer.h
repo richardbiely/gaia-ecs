@@ -938,7 +938,7 @@ namespace gaia {
 							if (hasDel && group.initial)
 								replay_data<true>(target, group.object, group.dataPos);
 							else
-								replay_data(target, group.object, group.dataPos, !hasAdd);
+								replay_data(target, group.object, group.dataPos, !hasAdd || (group.mask & F_SET) != 0);
 						} else if (hasDel && group.initial) {
 							const auto* pItem = m_world.comp_cache().find(group.object);
 							if (pItem != nullptr && pItem->func_ctor != nullptr) {
