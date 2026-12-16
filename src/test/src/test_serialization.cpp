@@ -7616,3 +7616,56 @@ TEST_CASE("Serialization - ser_json fast byte arrays, integer formatting, escapi
 		}
 	}
 }
+
+TEST_CASE("Serialization - binary save/load preserves aliases on enabled and disabled entities") {
+	{
+		TestWorld srcTwld;
+		auto& src = srcTwld.m_w;
+		(void)src.add<Position>();
+		const auto e1 = src.add();
+		src.add<Position>(e1, {1, 2, 3});
+
+		ser::bin_stream s;
+		src.set_serializer(s);
+		src.save();
+
+		TestWorld dstTwld;
+		auto& dst = dstTwld.m_w;
+		(void)dst.add<Position>();
+		s.seek(0);
+		CHECK(dst.load(s));
+		CHECK(dst.alias(e1).empty());
+	}
+
+	{
+		TestWorld srcTwld;
+		auto& src = srcTwld.m_w;
+		(void)src.add<Position>();
+		const auto e1 = src.add();
+		const auto e2 = src.add();
+		const auto e3 = src.add();
+		src.add<Position>(e1, {1, 2, 3});
+		src.add<Position>(e2, {4, 5, 6});
+		src.add<Position>(e3, {7, 8, 9});
+		src.alias(e1, "FirstAlias");
+		src.alias(e2, "DisabledAlias");
+		src.enable(e2, false);
+		src.name(e3, "NamedOnly");
+
+		ser::bin_stream s;
+		src.set_serializer(s);
+		src.save();
+
+		TestWorld dstTwld;
+		auto& dst = dstTwld.m_w;
+		(void)dst.add<Position>();
+		s.seek(0);
+		CHECK(dst.load(s));
+		CHECK(dst.alias(e1) == "FirstAlias");
+		CHECK(dst.alias(e2) == "DisabledAlias");
+		CHECK_FALSE(dst.enabled(e2));
+		CHECK(dst.alias(e3).empty());
+		CHECK(dst.get("FirstAlias") == e1);
+		CHECK(dst.get("DisabledAlias") == e2);
+	}
+}

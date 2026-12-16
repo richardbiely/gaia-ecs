@@ -13458,40 +13458,33 @@ namespace gaia {
 
 				// Entity aliases
 				{
-					uint32_t aliasCnt = 0;
-					GAIA_FOR((uint32_t)m_recs.entities.size()) {
-						const auto entity = get((EntityId)i);
-						if (!valid(entity) || entity.pair())
-							continue;
+					if (m_aliasToEntity.empty()) {
+						s.save((uint32_t)0);
+					} else {
+						struct AliasEntry {
+							Entity entity;
+							const char* alias;
+							uint32_t aliasLen;
+						};
+						cnt::darray<AliasEntry> aliases;
+						aliases.reserve((uint32_t)m_aliasToEntity.size());
+						for (const auto& pair: m_aliasToEntity) {
+							const auto entity = pair.second;
+							if (!valid(entity) || entity.pair())
+								continue;
+							aliases.push_back({entity, pair.first.str(), pair.first.len()});
+						}
 
-						const auto& ec = m_recs.entities[i];
-						const auto compIdx = core::get_index(ec.pChunk->ids_view(), GAIA_ID(EntityDesc));
-						if (compIdx == BadIndex)
-							continue;
+						core::sort(aliases.begin(), aliases.end(), [](const AliasEntry& lhs, const AliasEntry& rhs) {
+							return lhs.entity.id() < rhs.entity.id();
+						});
 
-						const auto* pDesc = reinterpret_cast<const EntityDesc*>(ec.pChunk->comp_ptr(compIdx, ec.row));
-						if (pDesc->alias != nullptr)
-							++aliasCnt;
-					}
-
-					s.save(aliasCnt);
-					GAIA_FOR((uint32_t)m_recs.entities.size()) {
-						const auto entity = get((EntityId)i);
-						if (!valid(entity) || entity.pair())
-							continue;
-
-						const auto& ec = m_recs.entities[i];
-						const auto compIdx = core::get_index(ec.pChunk->ids_view(), GAIA_ID(EntityDesc));
-						if (compIdx == BadIndex)
-							continue;
-
-						const auto* pDesc = reinterpret_cast<const EntityDesc*>(ec.pChunk->comp_ptr(compIdx, ec.row));
-						if (pDesc->alias == nullptr)
-							continue;
-
-						s.save(entity);
-						s.save(pDesc->alias_len);
-						s.save_raw(pDesc->alias, pDesc->alias_len, ser::serialization_type_id::c8);
+						s.save((uint32_t)aliases.size());
+						for (const auto& entry: aliases) {
+							s.save(entry.entity);
+							s.save(entry.aliasLen);
+							s.save_raw(entry.alias, entry.aliasLen, ser::serialization_type_id::c8);
+						}
 					}
 				}
 			}
