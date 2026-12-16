@@ -110,9 +110,19 @@ namespace gaia {
 				const auto symbol = item.symbol_name();
 				const auto* pName = symbol.data();
 				const auto len = symbol.size();
+				uint32_t angleDepth = 0;
 				for (uint32_t i = len; i > 1; --i) {
 					const auto idx = i - 1;
-					if (pName[idx] != ':' || pName[idx - 1] != ':')
+					if (pName[idx] == '>') {
+						++angleDepth;
+						continue;
+					}
+					if (pName[idx] == '<') {
+						if (angleDepth > 0)
+							--angleDepth;
+						continue;
+					}
+					if (angleDepth != 0 || pName[idx] != ':' || pName[idx - 1] != ':')
 						continue;
 
 					return ComponentCacheItem::SymbolLookupKey(pName + idx + 1, len - idx - 1, 0);
