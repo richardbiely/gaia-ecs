@@ -9004,3 +9004,56 @@ TEST_CASE("QueryCache - archetype removal maintains bidirectional tracking acros
 	CHECK(qA.count() == 1U);
 	CHECK(qB.count() == 1U);
 }
+
+TEST_CASE("Query - indexed match_filters works across batch runners, count, empty, and grouped/sorted views") {
+	TestWorld twld;
+	const auto e1 = wld.add();
+	const auto e2 = wld.add();
+	wld.add<Position>(e1, {1, 0, 0});
+	wld.add<Acceleration>(e1, {0, 0, 0});
+	wld.add<Scale>(e1, {1, 1, 1});
+	wld.add<Position>(e2, {2, 0, 0});
+	wld.add<Acceleration>(e2, {0, 0, 0});
+	wld.add<Scale>(e2, {2, 2, 2});
+
+	auto qIter = wld.query().all<Position>().all<Acceleration>().all<Scale>().changed<Scale>();
+	auto qSorted = wld.query()
+										 .all<Position>()
+										 .all<Scale>()
+										 .changed<Scale>()
+										 .sort_by<Position>([](const ecs::World&, const void* a, const void* b) {
+											 const auto& pa = *static_cast<const Position*>(a);
+											 const auto& pb = *static_cast<const Position*>(b);
+											 return pa.x < pb.x ? -1 : (pa.x > pb.x ? 1 : 0);
+										 });
+
+	CHECK_FALSE(qIter.empty());
+	CHECK(qIter.count() == 2U);
+	uint32_t seen = 0;
+	qIter.each([&](ecs::Iter& it) {
+		seen += it.size();
+	});
+	CHECK(seen == 2U);
+	CHECK(qIter.empty());
+	CHECK(qIter.count() == 0U);
+
+	seen = 0;
+	qSorted.each([&](ecs::Iter& it) {
+		seen += it.size();
+	});
+	CHECK(seen == 2U);
+	seen = 0;
+	qSorted.each([&](ecs::Iter& it) {
+		seen += it.size();
+	});
+	CHECK(seen == 0U);
+
+	wld.set<Scale>(e1) = {3, 3, 3};
+	CHECK_FALSE(qIter.empty());
+	CHECK(qIter.count() == 2U);
+	seen = 0;
+	qSorted.each([&](ecs::Iter& it) {
+		seen += it.size();
+	});
+	CHECK(seen == 2U);
+}

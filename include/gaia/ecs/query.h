@@ -3352,12 +3352,12 @@ namespace gaia {
 							if (!sliceRange.valid)
 								continue;
 
+							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							if constexpr (HasFilters) {
-								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion))
+								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion, indicesView))
 									continue;
 							}
 
-							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
 							push_matching_chunk_batch(
@@ -3386,7 +3386,7 @@ namespace gaia {
 								continue;
 
 							if constexpr (HasFilters) {
-								if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+								if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 									continue;
 							}
 
@@ -3441,12 +3441,12 @@ namespace gaia {
 							if (!sliceRange.valid)
 								continue;
 
+							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							if constexpr (HasFilters) {
-								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion))
+								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion, indicesView))
 									continue;
 							}
 
-							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
 							const auto groupId =
@@ -3488,7 +3488,7 @@ namespace gaia {
 										continue;
 
 									if constexpr (HasFilters) {
-										if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+										if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 											continue;
 									}
 
@@ -3554,12 +3554,12 @@ namespace gaia {
 							if (!sliceRange.valid)
 								continue;
 
+							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							if constexpr (HasFilters) {
-								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion))
+								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion, indicesView))
 									continue;
 							}
 
-							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
 							const auto groupId =
@@ -3589,7 +3589,7 @@ namespace gaia {
 									continue;
 
 								if constexpr (HasFilters) {
-									if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+									if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 										continue;
 								}
 
@@ -3649,12 +3649,12 @@ namespace gaia {
 							if (!sliceRange.valid)
 								continue;
 
+							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							if constexpr (HasFilters) {
-								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion))
+								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion, indicesView))
 									continue;
 							}
 
-							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
 							const auto groupId = queryInfo.group_id(view.archetypeIdx);
@@ -3703,7 +3703,7 @@ namespace gaia {
 										continue;
 
 									if constexpr (HasFilters) {
-										if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+										if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 											continue;
 									}
 
@@ -3790,12 +3790,12 @@ namespace gaia {
 							if (!sliceRange.valid)
 								continue;
 
+							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							if constexpr (HasFilters) {
-								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion))
+								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion, indicesView))
 									continue;
 							}
 
-							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
 							const auto groupId = queryInfo.group_id(view.archetypeIdx);
@@ -3823,7 +3823,7 @@ namespace gaia {
 									continue;
 
 								if constexpr (HasFilters) {
-									if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+									if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 										continue;
 								}
 
@@ -4109,12 +4109,12 @@ namespace gaia {
 							if (!sliceRange.valid)
 								continue;
 
+							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							if constexpr (HasFilters) {
-								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion))
+								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion, indicesView))
 									continue;
 							}
 
-							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
 							const auto groupId =
@@ -4157,7 +4157,7 @@ namespace gaia {
 										continue;
 
 									if constexpr (HasFilters) {
-										if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+										if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 											continue;
 									}
 
@@ -4220,12 +4220,12 @@ namespace gaia {
 							if (!sliceRange.valid)
 								continue;
 
+							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							if constexpr (HasFilters) {
-								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion))
+								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion, indicesView))
 									continue;
 							}
 
-							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
 							const auto groupId =
@@ -4255,7 +4255,7 @@ namespace gaia {
 									continue;
 
 								if constexpr (HasFilters) {
-									if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+									if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 										continue;
 								}
 
@@ -4318,12 +4318,12 @@ namespace gaia {
 							if (!sliceRange.valid)
 								continue;
 
+							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							if constexpr (HasFilters) {
-								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion))
+								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion, indicesView))
 									continue;
 							}
 
-							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
 							const auto groupId = queryInfo.group_id(view.archetypeIdx);
@@ -4365,7 +4365,7 @@ namespace gaia {
 										continue;
 
 									if constexpr (HasFilters) {
-										if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+										if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 											continue;
 									}
 
@@ -4432,12 +4432,12 @@ namespace gaia {
 							if (!sliceRange.valid)
 								continue;
 
+							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							if constexpr (HasFilters) {
-								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion))
+								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion, indicesView))
 									continue;
 							}
 
-							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
 							const auto groupId = queryInfo.group_id(view.archetypeIdx);
@@ -4465,7 +4465,7 @@ namespace gaia {
 									continue;
 
 								if constexpr (HasFilters) {
-									if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+									if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 										continue;
 								}
 
@@ -5834,6 +5834,7 @@ namespace gaia {
 						it.init_query_state(queryInfo.world(), constraints, false);
 						it.set_query_access(&queryInfo.ctx().data);
 						it.set_archetype(pArchetype);
+						const auto indicesView = queryInfo.indices_mapping_view(qi);
 
 						if (!hasEntityFilters) {
 							for (auto* pChunk: chunks) {
@@ -5844,7 +5845,7 @@ namespace gaia {
 									continue;
 								it.set_chunk(pChunk, from, to);
 								if constexpr (UseFilters) {
-									if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+									if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 										continue;
 								}
 								return false;
@@ -5860,7 +5861,7 @@ namespace gaia {
 								return false;
 							it.set_chunk(pChunk, from, to);
 							if constexpr (UseFilters)
-								if (it.size() == 0 || !match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+								if (it.size() == 0 || !match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 									return false;
 							if (!hasEntityFilters)
 								return it.size() > 0;
@@ -6160,6 +6161,7 @@ namespace gaia {
 						it.init_query_state(queryInfo.world(), constraints, false);
 						it.set_query_access(&queryInfo.ctx().data);
 						it.set_archetype(pArchetype);
+						const auto indicesView = queryInfo.indices_mapping_view(qi);
 
 						if (!hasEntityFilters) {
 							for (auto* pChunk: chunks) {
@@ -6172,7 +6174,7 @@ namespace gaia {
 								it.set_chunk(pChunk, from, to);
 
 								if constexpr (UseFilters) {
-									if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+									if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 										continue;
 								}
 
@@ -6191,7 +6193,7 @@ namespace gaia {
 
 							// Filters
 							if constexpr (UseFilters) {
-								if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+								if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 									continue;
 							}
 
@@ -7677,6 +7679,7 @@ namespace gaia {
 							continue;
 
 						const auto& chunks = pArchetype->chunks();
+						const auto indicesView = queryInfo.indices_mapping_view(qi);
 						if (!hasEntityFilters) {
 							for (auto* pChunk: chunks) {
 								uint16_t from = 0;
@@ -7684,7 +7687,7 @@ namespace gaia {
 								chunk_effective_range(pChunk, constraints, needsBarrierCache, barrierPasses, from, to);
 								if (from == to)
 									continue;
-								if (hasFilters && !match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+								if (hasFilters && !match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 									continue;
 
 								const auto entityCnt = (uint32_t)(to - from);
@@ -7702,7 +7705,7 @@ namespace gaia {
 							const auto entityCnt = it.size();
 							if (entityCnt == 0)
 								continue;
-							if (hasFilters && !match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+							if (hasFilters && !match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 								continue;
 
 							const auto entities = it.view<Entity>();
@@ -7777,13 +7780,14 @@ namespace gaia {
 							continue;
 
 						const auto& chunks = pArchetype->chunks();
+						const auto indicesView = queryInfo.indices_mapping_view(qi);
 						if (!hasEntityFilters) {
 							for (auto* pChunk: chunks) {
 								const auto from = Iter::start_index(pChunk);
 								const auto to = Iter::end_index(pChunk);
 								if (from == to)
 									continue;
-								if (hasFilters && !match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+								if (hasFilters && !match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 									continue;
 
 								const auto oldSize = out.size();
@@ -7803,7 +7807,7 @@ namespace gaia {
 							const auto entityCnt = it.size();
 							if (entityCnt == 0)
 								continue;
-							if (hasFilters && !match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+							if (hasFilters && !match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 								continue;
 
 							const auto entities = it.view<Entity>();
