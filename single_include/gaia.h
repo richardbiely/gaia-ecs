@@ -103569,18 +103569,44 @@ namespace gaia {
 				//! per entity and merge only consecutive requests for the same pair.
 				//! Optimizing commit does not promise global replay order across entities and components.
 				void commit() {
-					core::lock_scope lock(m_acc);
+					CommandBuffer staged(m_world);
+					{
+						core::lock_scope lock(m_acc);
+						if (m_ops.empty())
+							return;
 
-					if (m_ops.empty())
-						return;
+						staged.m_ops = GAIA_MOV(m_ops);
+						staged.m_temp2real = GAIA_MOV(m_temp2real);
+						staged.m_tmpFlags = GAIA_MOV(m_tmpFlags);
+						staged.m_nextTemp = m_nextTemp;
+						staged.m_needsSort = m_needsSort;
+						staged.m_data = GAIA_MOV(m_data);
+
+						m_ops.clear();
+						m_temp2real.clear();
+						m_tmpFlags.reset();
+						m_nextTemp = 0;
+						m_needsSort = false;
+						m_data.reset();
+					}
 
 					GAIA_PROF_SCOPE(cmdbuf::commit);
 
 					if constexpr (!Optimize)
-						replay_plain_range(0, (uint32_t)m_ops.size());
+						staged.replay_plain_range(0, (uint32_t)staged.m_ops.size());
 					else
-						commit_optimized_range(0, (uint32_t)m_ops.size(), m_nextTemp > 0, m_needsSort);
-					clear();
+						staged.commit_optimized_range(0, (uint32_t)staged.m_ops.size(), staged.m_nextTemp > 0, staged.m_needsSort);
+
+					staged.clear();
+					{
+						core::lock_scope lock(m_acc);
+						if (m_ops.empty()) {
+							m_ops = GAIA_MOV(staged.m_ops);
+							m_temp2real = GAIA_MOV(staged.m_temp2real);
+							m_tmpFlags = GAIA_MOV(staged.m_tmpFlags);
+							m_data = GAIA_MOV(staged.m_data);
+						}
+					}
 				}
 
 			private:
