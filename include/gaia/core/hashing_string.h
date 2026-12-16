@@ -2,6 +2,7 @@
 #include "gaia/config/config.h"
 
 #include <cstdint>
+#include <cstring>
 
 #include "gaia/core/hashing_policy.h"
 #include "gaia/core/utility.h"
@@ -78,9 +79,8 @@ namespace gaia {
 			//! \param other Key to compare with.
 			//! \return True when both keys identify equal strings.
 			bool operator==(const StringLookupKey& other) const {
-				// Hash doesn't match we don't have a match.
-				// Hash collisions are expected to be very unlikely so optimize for this case.
-				if GAIA_LIKELY (m_hash != other.m_hash)
+				// operator== is typically called after a hash bucket match, so hash mismatches are unlikely.
+				if GAIA_UNLIKELY (m_hash != other.m_hash)
 					return false;
 
 				// Lengths have to match
@@ -88,13 +88,7 @@ namespace gaia {
 					return false;
 
 				// Contents have to match
-				const auto l = m_len;
-				GAIA_FOR(l) {
-					if (m_pStr[i] != other.m_pStr[i])
-						return false;
-				}
-
-				return true;
+				return m_len == 0 || memcmp(m_pStr, other.m_pStr, m_len) == 0;
 			}
 
 			//! Compares keys for inequality.

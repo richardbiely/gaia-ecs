@@ -5836,3 +5836,64 @@ TEST_CASE("Config - CheckEndianess and GAIA_ASSERT in if-else") {
 		branch = 2;
 	CHECK(branch == 2);
 }
+
+TEST_CASE("Core - StringLookupKey equality and constexpr calculate_hash64 parity") {
+	// 1. StringLookupKey equality covers empty/null, equal, hash-mismatch, length-mismatch, and content-mismatch.
+	{
+		const core::StringLookupKey emptyDefaultA;
+		const core::StringLookupKey emptyDefaultB;
+		CHECK(emptyDefaultA == emptyDefaultB);
+		CHECK_FALSE(emptyDefaultA != emptyDefaultB);
+
+		const core::StringLookupKey emptyNull(nullptr, 0U, 0U);
+		const core::StringLookupKey emptyLit("", 0U, 0U);
+		CHECK(emptyNull == emptyLit);
+		CHECK_FALSE(emptyNull != emptyLit);
+
+		const char s1[] = "gaia::ecs::ComponentTypeAlpha_0123456789_0123456789";
+		const char s2[] = "gaia::ecs::ComponentTypeAlpha_0123456789_0123456789";
+		const char s3[] = "gaia::ecs::ComponentTypeAlpha_0123456789_0123456780";
+		const uint32_t len = (uint32_t)(sizeof(s1) - 1U);
+
+		const core::StringLookupKey k1(s1, len, 0U);
+		const core::StringLookupKey k2(s2, len, 0U);
+		const core::StringLookupKey k3(s3, len, 0U);
+		CHECK(k1 == k2);
+		CHECK_FALSE(k1 != k2);
+		CHECK(k1 != k3);
+
+		// Forced hash collision with different lengths and different contents.
+		const core::StringLookupKey forcedSameHashShort(s1, len - 1U, 0U, core::StringLookupKey::LookupHash{k1.hash()});
+		const core::StringLookupKey forcedSameHashDiff(s3, len, 0U, core::StringLookupKey::LookupHash{k1.hash()});
+		CHECK_FALSE(k1 == forcedSameHashShort);
+		CHECK_FALSE(k1 == forcedSameHashDiff);
+	}
+
+	// 2. Constexpr calculate_hash64 matches runtime across tail lengths 0..15 and long strings.
+	{
+		constexpr char sample[] = "0123456789abcdef_extra_payload_for_block_hashing";
+		constexpr uint64_t h0 = core::calculate_hash64(sample, 0U);
+		constexpr uint64_t h1 = core::calculate_hash64(sample, 1U);
+		constexpr uint64_t h7 = core::calculate_hash64(sample, 7U);
+		constexpr uint64_t h8 = core::calculate_hash64(sample, 8U);
+		constexpr uint64_t h15 = core::calculate_hash64(sample, 15U);
+		constexpr uint64_t hFull = core::calculate_hash64(sample);
+
+		const char* runtimePtr = sample;
+		CHECK(h0 == core::calculate_hash64(runtimePtr, 0U));
+		CHECK(h1 == core::calculate_hash64(runtimePtr, 1U));
+		CHECK(h7 == core::calculate_hash64(runtimePtr, 7U));
+		CHECK(h8 == core::calculate_hash64(runtimePtr, 8U));
+		CHECK(h15 == core::calculate_hash64(runtimePtr, 15U));
+		CHECK(hFull == core::calculate_hash64(runtimePtr, (uint64_t)(sizeof(sample) - 1U)));
+
+		// Known Murmur2A reference values when compiled with GAIA_ECS_HASH_MURMUR2A.
+#if GAIA_ECS_HASH == GAIA_ECS_HASH_MURMUR2A
+		constexpr uint64_t refEmpty = core::detail::murmur2a::hash_murmur2a_64_ct("", 0U, core::detail::murmur2a::seed_64_const);
+		constexpr uint64_t refHello =
+				core::detail::murmur2a::hash_murmur2a_64_ct("hello world!", 12U, core::detail::murmur2a::seed_64_const);
+		CHECK(refEmpty == h0);
+		CHECK(refHello == core::calculate_hash64("hello world!", 12U));
+#endif
+	}
+}

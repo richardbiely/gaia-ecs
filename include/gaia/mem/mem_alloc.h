@@ -65,12 +65,9 @@ namespace gaia {
 				ArenaLock() noexcept {
 #if GAIA_ALLOC_ARENA_LOCK
 					while (s_lock.exchange(1, std::memory_order_acquire) != 0) {
-						while (s_lock.load(std::memory_order_relaxed) != 0)
-	#if defined(__aarch64__)
-							__asm__ volatile("yield");
-	#else
-							;
-	#endif
+						while (s_lock.load(std::memory_order_relaxed) != 0) {
+							GAIA_YIELD_CPU;
+						}
 					}
 #elif GAIA_ASSERT_ENABLED
 					const auto me = std::this_thread::get_id();

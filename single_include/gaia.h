@@ -3350,62 +3350,50 @@ namespace gaia {
 								 (uint64_t(uint8_t(data[1])) << 8) | (uint64_t(uint8_t(data[0])) << 0);
 				}
 
-				constexpr uint64_t StaticHashValueLast64(uint64_t h) {
-					return (((h * m) ^ ((h * m) >> r)) * m) ^ ((((h * m) ^ ((h * m) >> r)) * m) >> r);
-				}
-
-				constexpr uint64_t StaticHashValueLast64_(uint64_t h) {
-					return (((h) ^ ((h) >> r)) * m) ^ ((((h) ^ ((h) >> r)) * m) >> r);
-				}
-
-				constexpr uint64_t StaticHashValue64Tail1(uint64_t h, const char* data) {
-					return StaticHashValueLast64((h ^ uint64_t(uint8_t(data[0]))));
-				}
-
-				constexpr uint64_t StaticHashValue64Tail2(uint64_t h, const char* data) {
-					return StaticHashValue64Tail1((h ^ uint64_t(uint8_t(data[1])) << 8), data);
-				}
-
-				constexpr uint64_t StaticHashValue64Tail3(uint64_t h, const char* data) {
-					return StaticHashValue64Tail2((h ^ uint64_t(uint8_t(data[2])) << 16), data);
-				}
-
-				constexpr uint64_t StaticHashValue64Tail4(uint64_t h, const char* data) {
-					return StaticHashValue64Tail3((h ^ uint64_t(uint8_t(data[3])) << 24), data);
-				}
-
-				constexpr uint64_t StaticHashValue64Tail5(uint64_t h, const char* data) {
-					return StaticHashValue64Tail4((h ^ uint64_t(uint8_t(data[4])) << 32), data);
-				}
-
-				constexpr uint64_t StaticHashValue64Tail6(uint64_t h, const char* data) {
-					return StaticHashValue64Tail5((h ^ uint64_t(uint8_t(data[5])) << 40), data);
-				}
-
-				constexpr uint64_t StaticHashValue64Tail7(uint64_t h, const char* data) {
-					return StaticHashValue64Tail6((h ^ uint64_t(uint8_t(data[6])) << 48), data);
-				}
-
-				constexpr uint64_t StaticHashValueRest64(uint64_t h, uint64_t len, const char* data) {
-					return ((len & 7) == 7)		? StaticHashValue64Tail7(h, data)
-								 : ((len & 7) == 6) ? StaticHashValue64Tail6(h, data)
-								 : ((len & 7) == 5) ? StaticHashValue64Tail5(h, data)
-								 : ((len & 7) == 4) ? StaticHashValue64Tail4(h, data)
-								 : ((len & 7) == 3) ? StaticHashValue64Tail3(h, data)
-								 : ((len & 7) == 2) ? StaticHashValue64Tail2(h, data)
-								 : ((len & 7) == 1) ? StaticHashValue64Tail1(h, data)
-																		: StaticHashValueLast64_(h);
-				}
-
-				constexpr uint64_t StaticHashValueLoop64(uint64_t i, uint64_t h, uint64_t len, const char* data) {
-					return (
-							i == 0 ? StaticHashValueRest64(h, len, data)
-										 : StaticHashValueLoop64(
-													 i - 1, (h ^ (((Load8(data) * m) ^ ((Load8(data) * m) >> r)) * m)) * m, len, data + 8));
-				}
-
 				constexpr uint64_t hash_murmur2a_64_ct(const char* key, uint64_t len, uint64_t seed) {
-					return StaticHashValueLoop64(len / 8, seed ^ (len * m), (len), key);
+					uint64_t h = seed ^ (len * m);
+					const uint64_t blocks = len / 8;
+					for (uint64_t i = 0; i < blocks; ++i) {
+						uint64_t k = Load8(key);
+						k *= m;
+						k ^= k >> r;
+						k *= m;
+						h ^= k;
+						h *= m;
+						key += 8;
+					}
+
+					switch (len & 7ULL) {
+						case 7:
+							h ^= uint64_t(uint8_t(key[6])) << 48;
+							[[fallthrough]];
+						case 6:
+							h ^= uint64_t(uint8_t(key[5])) << 40;
+							[[fallthrough]];
+						case 5:
+							h ^= uint64_t(uint8_t(key[4])) << 32;
+							[[fallthrough]];
+						case 4:
+							h ^= uint64_t(uint8_t(key[3])) << 24;
+							[[fallthrough]];
+						case 3:
+							h ^= uint64_t(uint8_t(key[2])) << 16;
+							[[fallthrough]];
+						case 2:
+							h ^= uint64_t(uint8_t(key[1])) << 8;
+							[[fallthrough]];
+						case 1:
+							h ^= uint64_t(uint8_t(key[0]));
+							h *= m;
+							break;
+						default:
+							break;
+					}
+
+					h ^= h >> r;
+					h *= m;
+					h ^= h >> r;
+					return h;
 				}
 			} // namespace murmur2a
 		} // namespace detail
@@ -5599,12 +5587,9 @@ namespace gaia {
 				ArenaLock() noexcept {
 #if GAIA_ALLOC_ARENA_LOCK
 					while (s_lock.exchange(1, std::memory_order_acquire) != 0) {
-						while (s_lock.load(std::memory_order_relaxed) != 0)
-	#if defined(__aarch64__)
-							__asm__ volatile("yield");
-	#else
-							;
-	#endif
+						while (s_lock.load(std::memory_order_relaxed) != 0) {
+							GAIA_YIELD_CPU;
+						}
 					}
 #elif GAIA_ASSERT_ENABLED
 					const auto me = std::this_thread::get_id();
@@ -36251,6 +36236,7 @@ namespace gaia {
 #include <type_traits>
 
 #include <cstdint>
+#include <cstring>
 
 namespace gaia {
 	namespace core {
@@ -36324,9 +36310,8 @@ namespace gaia {
 			//! \param other Key to compare with.
 			//! \return True when both keys identify equal strings.
 			bool operator==(const StringLookupKey& other) const {
-				// Hash doesn't match we don't have a match.
-				// Hash collisions are expected to be very unlikely so optimize for this case.
-				if GAIA_LIKELY (m_hash != other.m_hash)
+				// operator== is typically called after a hash bucket match, so hash mismatches are unlikely.
+				if GAIA_UNLIKELY (m_hash != other.m_hash)
 					return false;
 
 				// Lengths have to match
@@ -36334,13 +36319,7 @@ namespace gaia {
 					return false;
 
 				// Contents have to match
-				const auto l = m_len;
-				GAIA_FOR(l) {
-					if (m_pStr[i] != other.m_pStr[i])
-						return false;
-				}
-
-				return true;
+				return m_len == 0 || memcmp(m_pStr, other.m_pStr, m_len) == 0;
 			}
 
 			//! Compares keys for inequality.
