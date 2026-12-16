@@ -3872,13 +3872,19 @@ namespace gaia {
 						//       Make it so only valid pointers are linked together.
 						//       This means one less indirection + we won't need to call can_process_archetype().
 						auto cache_view = queryInfo.cache_archetype_view();
+						const auto cacheRange = selected_query_cache_range(queryInfo);
+						if (!cacheRange.valid || cacheRange.idxFrom >= cacheRange.idxTo) {
+							unlock(*m_storage.world());
+							return;
+						}
 						const auto payloadKind = exec_payload_kind(queryInfo, constraints);
 						const bool needsBarrierCache = payloadKind == ExecPayloadKind::NonTrivial &&
 																					 needs_depth_order_hierarchy_barrier_cache(queryInfo, constraints);
 						const bool hasInheritedData = queryInfo.has_inherited_data_payload();
+						const bool hasGroup = queryInfo.has_grouped_payload();
 						if (needsBarrierCache)
 							queryInfo.ensure_depth_order_hierarchy_barrier_cache();
-						GAIA_EACH(cache_view) {
+						for (uint32_t i = cacheRange.idxFrom; i < cacheRange.idxTo; ++i) {
 							const auto* pArchetype = cache_view[i];
 							const bool barrierPasses = !needsBarrierCache || queryInfo.barrier_passes(i);
 							if GAIA_UNLIKELY (!can_process_archetype_inter(queryInfo, *pArchetype, constraints, barrierPasses))
@@ -3887,7 +3893,8 @@ namespace gaia {
 							auto indicesView = queryInfo.indices_mapping_view(i);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(i) : InheritedTermDataView{};
-							ChunkBatch batch{pArchetype, nullptr, indicesView.data(), inheritedDataView, 0, 0, 0};
+							const auto groupId = hasGroup ? queryInfo.group_id(i) : GroupId(0);
+							ChunkBatch batch{pArchetype, nullptr, indicesView.data(), inheritedDataView, groupId, 0, 0};
 							run_query_arch_func(m_storage.world(), func, batch, constraints);
 						}
 					}

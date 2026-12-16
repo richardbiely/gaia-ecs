@@ -8668,3 +8668,26 @@ TEST_CASE("Query - each_walk updates version for changed queries") {
 	});
 	CHECK(afterWalk == 2);
 }
+
+TEST_CASE("Query - each_arch respects group_id") {
+	TestWorld twld;
+	const auto grpRel = wld.add();
+	const auto gA = wld.add();
+	const auto gB = wld.add();
+
+	const auto eA = wld.add();
+	wld.add<Position>(eA, {1, 0, 0});
+	wld.add(eA, ecs::Pair(grpRel, gA));
+
+	const auto eB = wld.add();
+	wld.add<Position>(eB, {2, 0, 0});
+	wld.add(eB, ecs::Pair(grpRel, gB));
+
+	auto q = wld.query().all<Position>().group_by(grpRel).group_id(gA);
+	uint32_t archCount = 0;
+	q.each_arch([&](ecs::Iter& it) {
+		++archCount;
+		CHECK(it.group_id() == gA.id());
+	});
+	CHECK(archCount == 1);
+}
