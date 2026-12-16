@@ -2617,4 +2617,41 @@ TEST_CASE("Observer - EntityBuilder non-fragmenting relation diff snapshot") {
 	CHECK(compoundAddHits == 2);
 }
 
+TEST_CASE("Observer - direct negative Pair(Is, Base) uses diff dispatch") {
+	TestWorld twld;
+	const auto base = wld.add();
+	const auto derived = wld.add();
+	wld.add(derived, ecs::Pair(ecs::Is, base));
+
+	uint32_t lostHits = 0;
+	uint32_t gainedHits = 0;
+	wld.observer()
+			.event(ecs::ObserverEvent::OnDel)
+			.no(ecs::Pair(ecs::Is, base), ecs::QueryTermOptions{}.direct())
+			.on_each([&](ecs::Iter&) {
+				++lostHits;
+			});
+	wld.observer()
+			.event(ecs::ObserverEvent::OnAdd)
+			.no(ecs::Pair(ecs::Is, base), ecs::QueryTermOptions{}.direct())
+			.on_each([&](ecs::Iter&) {
+				++gainedHits;
+			});
+
+	const auto e = wld.add();
+	// Indirect inheritance via derived must NOT satisfy direct Pair(Is, base), so observer stays matching.
+	wld.add(e, ecs::Pair(ecs::Is, derived));
+	CHECK(lostHits == 0);
+	CHECK(gainedHits == 0);
+
+	// Direct Pair(Is, base) causes entity to leave the negative direct observer, then re-enter on del.
+	wld.add(e, ecs::Pair(ecs::Is, base));
+	CHECK(lostHits == 1);
+	CHECK(gainedHits == 0);
+
+	wld.del(e, ecs::Pair(ecs::Is, base));
+	CHECK(lostHits == 1);
+	CHECK(gainedHits == 1);
+}
+
 #endif
