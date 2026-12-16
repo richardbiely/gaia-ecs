@@ -78715,11 +78715,22 @@ namespace gaia {
 
 				const auto mode = sparse_storage_mode(object);
 				if (mode == SparseStorageMode::Fragmenting) {
+#if GAIA_OBSERVERS_ENABLED
+					const bool hasDiffAdd = m_observers.has_diff_on_add_observers();
+					auto addDiffCtx = hasDiffAdd
+																? m_observers.prepare_diff(
+																			*this, ObserverEvent::OnAdd, EntitySpan{&object, 1}, EntitySpan{&dstEntity, 1})
+																: ObserverRegistry::DiffDispatchCtx{};
+#endif
 					if (!copy_sparse_payload_inter(dstEntity, srcEntity, object))
 						return false;
 
 					make_sparse_copy_direct_inter(dstEntity, object);
 					notify_add_single(dstEntity, object);
+#if GAIA_OBSERVERS_ENABLED
+					if (hasDiffAdd)
+						m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
+#endif
 					return true;
 				}
 #if GAIA_OBSERVERS_ENABLED

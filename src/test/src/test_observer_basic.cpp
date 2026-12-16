@@ -2512,4 +2512,33 @@ TEST_CASE("Observer - Missing callback is a no-op") {
 	CHECK(wld.has<Position>(e));
 }
 
+namespace {
+	struct CopySparseComp {
+		GAIA_STORAGE(Sparse);
+		int v = 0;
+	};
+} // namespace
+
+TEST_CASE("Observer - copy fragmenting sparse component triggers diff observer") {
+	TestWorld twld;
+	uint32_t diffHits = 0;
+	wld.observer()
+			.event(ecs::ObserverEvent::OnAdd)
+			.all<Position>()
+			.all<CopySparseComp>()
+			.on_each([&](ecs::Iter&) {
+				++diffHits;
+			});
+
+	const auto prefab = wld.prefab();
+	const auto inst = wld.instantiate(prefab);
+	wld.add<Position>(inst, {1, 2, 3});
+	wld.add<CopySparseComp>(prefab, {55});
+	CHECK(diffHits == 0);
+
+	CHECK(wld.sync(prefab) == 1);
+	CHECK(diffHits == 1);
+	CHECK(wld.get<CopySparseComp>(inst).v == 55);
+}
+
 #endif
