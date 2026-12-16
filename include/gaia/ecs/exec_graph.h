@@ -414,7 +414,7 @@ namespace gaia {
 					}
 					for (const auto writeId: nodeA.taskWrites) {
 						if (pQB->access(writeId) != QueryAccess::None) {
-							outVisibility = nodeA.taskStructural;
+							outVisibility = nodeA.taskStructural || pQB->has_sort_by();
 							return true;
 						}
 					}
@@ -463,7 +463,7 @@ namespace gaia {
 					for (const auto readA: nodeA.taskReads) {
 						for (const auto writeB: nodeB.taskWrites) {
 							if (entity_ids_overlap(readA, writeB)) {
-								outVisibility = nodeA.taskStructural;
+								outVisibility = false;
 								return true;
 							}
 						}
