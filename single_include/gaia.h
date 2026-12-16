@@ -52404,6 +52404,7 @@ namespace gaia {
 					state.pendingOrMask = search.initialOrMask;
 					state.pendingFinalOrMask = search.initialOrMask;
 					state.pendingAnyMask = search.initialAnyMask;
+					state.orMatched = orAlreadySatisfied;
 					state.pc = search.selectAllPc;
 
 					for (;;) {
@@ -52694,7 +52695,8 @@ namespace gaia {
 					if (!m_compCtx.has_variable_terms())
 						return;
 
-					const bool orAlreadySatisfied = !m_compCtx.ids_or.empty() || ctx.skipOr;
+					const bool mixedNonVarAndVarOr = !m_compCtx.ids_or.empty() && !m_compCtx.terms_or_var.empty();
+					const bool baseOrSatisfied = (!mixedNonVarAndVarOr && !m_compCtx.ids_or.empty()) || ctx.skipOr;
 					const auto sourceCnt = ctx.pMatchesArr->size();
 					constexpr uint32_t FilterChunkSize = 64;
 					cnt::sarray_ext<const Archetype*, FilterChunkSize> filtered;
@@ -52709,6 +52711,15 @@ namespace gaia {
 
 					GAIA_FOR(sourceCnt) {
 						const auto* pArchetype = (*ctx.pMatchesArr)[i];
+						bool orAlreadySatisfied = baseOrSatisfied;
+						if (mixedNonVarAndVarOr && !orAlreadySatisfied) {
+							for (const auto id: m_compCtx.ids_or) {
+								if (detail::match_single_id_on_archetype(*ctx.pWorld, *pArchetype, id)) {
+									orAlreadySatisfied = true;
+									break;
+								}
+							}
+						}
 						const bool matched = (this->*evalFunc)(ctx, *pArchetype, orAlreadySatisfied);
 						if (!matched)
 							continue;
@@ -53394,10 +53405,14 @@ namespace gaia {
 						emit_src_or_terms(hasOrFallback);
 					}
 
-					// Queries without direct id terms seed from all archetypes via explicit bytecode.
-					if (!m_compCtx.has_id_terms() &&
-							(m_compCtx.has_src_terms() || m_compCtx.has_variable_terms() ||
-							 queryCtx.data.deps.has_dep_flag(QueryCtx::DependencyHasEntityFilterTerms))) {
+					const bool hasMixedVarOr = !m_compCtx.ids_or.empty() && !m_compCtx.terms_or_var.empty();
+					const bool hasNonVarOrGate = !m_compCtx.ids_or.empty() && !hasMixedVarOr;
+
+					// Queries without direct id seed terms seed from all archetypes via explicit bytecode.
+					if ((!m_compCtx.has_id_terms() &&
+							 (m_compCtx.has_src_terms() || m_compCtx.has_variable_terms() ||
+								queryCtx.data.deps.has_dep_flag(QueryCtx::DependencyHasEntityFilterTerms))) ||
+							(hasMixedVarOr && m_compCtx.ids_all.empty())) {
 						detail::CompiledOp op{};
 						op.opcode = detail::EOpcode::Seed_All;
 						(void)add_op(GAIA_MOV(op));
@@ -53410,8 +53425,9 @@ namespace gaia {
 						(void)add_gate_op(GAIA_MOV(op));
 					}
 
-					// OR
-					if (!m_compCtx.ids_or.empty()) {
+					// OR (when variable OR terms are also present, defer evaluation into Var_Filter so
+					// archetypes matching only a variable OR branch are not filtered out prematurely)
+					if (hasNonVarOrGate) {
 						detail::CompiledOp op{};
 						op.opcode = pick_or_opcode(!m_compCtx.ids_all.empty(), isSimple, isAs);
 						(void)add_op(GAIA_MOV(op));
