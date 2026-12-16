@@ -49944,32 +49944,49 @@ namespace gaia {
 
 					while (indices[0] < queryIdsCnt) {
 						const auto idInQuery = queryIds[indices[0]];
-
-						// For * and transitive ids we have to search from the start.
-						if (idInQuery == All || idInQuery.id() == Is.id())
-							indices[1] = 0;
+						const bool scanFromStart = idInQuery == All || idInQuery.id() == Is.id() || is_wildcard(idInQuery);
 
 						uint32_t queryIdMatches = 0;
-						while (indices[1] < archetypeIdsCnt) {
-							const auto idInArchetype = archetypeIds[indices[1]];
+						if (scanFromStart) {
+							// Wildcards and transitive Is ids do not follow exact Entity::val sort order;
+							// scan archetypeIds from 0 without advancing indices[1] past later exact ids.
+							uint32_t archIdx = 0;
+							while (archIdx < archetypeIdsCnt) {
+								const auto idInArchetype = archetypeIds[archIdx];
+								const auto res = func(idInQuery, idInArchetype);
+								if (res.matched) {
+									++indices[0];
+									++queryIdMatches;
 
-							// See if we have a match
-							const auto res = func(idInQuery, idInArchetype);
+									if (!match_inter_eval_matches<OpKind>(queryIdMatches, matches))
+										return false;
 
-							// Once a match is found we start matching with the next id in query.
-							if (res.matched) {
-								++indices[0];
-								++indices[1];
-								++queryIdMatches;
+									goto next_query_id;
+								}
+								++archIdx;
+							}
+						} else {
+							while (indices[1] < archetypeIdsCnt) {
+								const auto idInArchetype = archetypeIds[indices[1]];
 
-								// Only continue with the next iteration unless the given Op determines it is
-								// no longer needed.
-								if (!match_inter_eval_matches<OpKind>(queryIdMatches, matches))
-									return false;
+								// See if we have a match
+								const auto res = func(idInQuery, idInArchetype);
 
-								goto next_query_id;
-							} else {
-								++indices[1];
+								// Once a match is found we start matching with the next id in query.
+								if (res.matched) {
+									++indices[0];
+									++indices[1];
+									++queryIdMatches;
+
+									// Only continue with the next iteration unless the given Op determines it is
+									// no longer needed.
+									if (!match_inter_eval_matches<OpKind>(queryIdMatches, matches))
+										return false;
+
+									goto next_query_id;
+								} else {
+									++indices[1];
+								}
 							}
 						}
 
