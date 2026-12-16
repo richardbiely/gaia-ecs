@@ -8934,3 +8934,41 @@ TEST_CASE("Query - match scratch preserves stamp pages across acquire when relea
 		ecs::query_match_scratch_release(wld, false);
 	}
 }
+
+TEST_CASE("Query - direct entity seed count handles bucketed and streamed paths") {
+	TestWorld twld;
+	const auto relA = wld.add();
+	const auto relB = wld.add();
+	wld.add(relA, ecs::DontFragment);
+	wld.add(relA, ecs::Exclusive);
+	wld.add(relB, ecs::DontFragment);
+	wld.add(relB, ecs::Exclusive);
+	const auto tgt = wld.add();
+
+	// Spread seeded entities across 32 distinct archetypes so bucket counting indexes multiple archetype ids.
+	GAIA_FOR(32U) {
+		const auto uniqueTag = wld.add();
+		GAIA_FOR_(3U, j) {
+			const auto e = wld.add();
+			wld.add<Position>(e, {(float)i, (float)j, 0.0f});
+			wld.add(e, uniqueTag);
+			if ((i & 1U) == 0U)
+				wld.add<Acceleration>(e, {1, 0, 0});
+			wld.add(e, ecs::Pair(relA, tgt));
+			if (j == 0U)
+				wld.add(e, ecs::Pair(relB, tgt));
+			if (j == 2U)
+				wld.enable(e, false);
+		}
+	}
+
+	// Bucketed ALL-seed path (non-fragmenting seed + structural ALL/NOT).
+	auto qBucket = wld.query().all(ecs::Pair(relA, tgt)).all<Position>().no<Acceleration>();
+	CHECK(qBucket.count() == 32U);
+	CHECK(qBucket.count(ecs::Constraints::DisabledOnly) == 16U);
+	CHECK(qBucket.count(ecs::Constraints::AcceptAll) == 48U);
+
+	// Non-bucketed streamed path (two non-fragmenting terms).
+	auto qStreamed = wld.query().all(ecs::Pair(relA, tgt)).all(ecs::Pair(relB, tgt));
+	CHECK(qStreamed.count() == 32U);
+}

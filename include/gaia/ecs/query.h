@@ -598,7 +598,10 @@ namespace gaia {
 					cnt::darray<Entity> bucketEntities;
 					cnt::darray<uint32_t> bucketCounts;
 					cnt::darray<uint32_t> counts;
+					cnt::darray<uint32_t> archSeenVer;
+					cnt::darray<uint32_t> archBucketIdx;
 					uint32_t seenVersion = 1;
+					uint32_t archSeenVersion = 1;
 					//! Owns the lazily allocated slot for the next active invocation. Null marks the end of the chain.
 					DirectQueryScratch* pNext = nullptr;
 					bool inUse = false;
@@ -5518,32 +5521,63 @@ namespace gaia {
 					return true;
 				}
 
-				//! Groups seeded entities by archetype and counts whole buckets when only structural ALL/NOT terms remain.
+				//! Reserves and returns the next non-zero archetype dedup version for bucketed direct counting.
+				//! \param scratch Direct query scratch storage.
+				//! \return Non-zero stamp version.
+				GAIA_NODISCARD static uint32_t next_direct_query_arch_version(DirectQueryScratch& scratch) {
+					++scratch.archSeenVersion;
+					if (scratch.archSeenVersion != 0)
+						return scratch.archSeenVersion;
+
+					GAIA_EACH(scratch.archSeenVer) scratch.archSeenVer[i] = 0;
+					scratch.archSeenVersion = 1;
+					return scratch.archSeenVersion;
+				}
+
+				//! Groups streamed seeded entities by archetype in O(1) per entity and counts whole buckets
+				//! when only structural ALL/NOT terms remain.
+				//! \tparam ForEachSeed Callable invoking its visitor for each candidate seed entity.
+				//! \param world World to query.
+				//! \param queryInfo Query metadata.
+				//! \param seedInfo Seed descriptor for remaining term checks.
+				//! \param constraints Entity enabled/disabled filter.
+				//! \param scratch Direct query scratch storage.
+				//! \param forEachSeed Seed emitter invoking `bool(Entity)` for each entity.
+				//! \return Number of matching entities.
+				template <typename ForEachSeed>
 				GAIA_NODISCARD static uint32_t count_direct_entity_seed_by_archetype(
-						const World& world, const QueryInfo& queryInfo, const cnt::darray<Entity>& seedEntities,
-						const DirectEntitySeedInfo& seedInfo, Constraints constraints, DirectQueryScratch& scratch) {
-					scratch.archetypes.clear();
+						const World& world, const QueryInfo& queryInfo, const DirectEntitySeedInfo& seedInfo,
+						Constraints constraints, DirectQueryScratch& scratch, ForEachSeed&& forEachSeed) {
 					scratch.bucketEntities.clear();
 					scratch.bucketCounts.clear();
+					const auto archVer = next_direct_query_arch_version(scratch);
 
-					for (const auto entity: seedEntities) {
+					forEachSeed([&](Entity entity) {
 						if (!match_direct_entity_constraints(world, queryInfo, entity, constraints))
-							continue;
+							return true;
 
 						const auto* pArchetype = world_entity_archetype(world, entity);
-						const auto idx = core::get_index(scratch.archetypes, pArchetype);
-						if (idx == BadIndex) {
-							scratch.archetypes.push_back(pArchetype);
-							scratch.bucketEntities.push_back(entity);
-							scratch.bucketCounts.push_back(1);
-						} else {
-							++scratch.bucketCounts[idx];
+						const auto archId = (uint32_t)pArchetype->id();
+						if (archId >= scratch.archSeenVer.size()) {
+							const auto newSz = archId + 1U;
+							scratch.archSeenVer.resize(newSz, 0U, cnt::ResizePolicy::Scale);
+							scratch.archBucketIdx.resize(newSz, 0U, cnt::ResizePolicy::Scale);
 						}
-					}
+
+						if (scratch.archSeenVer[archId] != archVer) {
+							scratch.archSeenVer[archId] = archVer;
+							scratch.archBucketIdx[archId] = (uint32_t)scratch.bucketEntities.size();
+							scratch.bucketEntities.push_back(entity);
+							scratch.bucketCounts.push_back(1U);
+						} else {
+							++scratch.bucketCounts[scratch.archBucketIdx[archId]];
+						}
+						return true;
+					});
 
 					uint32_t cnt = 0;
-					const auto archetypeCnt = (uint32_t)scratch.archetypes.size();
-					GAIA_FOR(archetypeCnt) {
+					const auto bucketCnt = (uint32_t)scratch.bucketEntities.size();
+					GAIA_FOR(bucketCnt) {
 						if (match_direct_entity_terms(world, scratch.bucketEntities[i], queryInfo, seedInfo))
 							cnt += scratch.bucketCounts[i];
 					}
@@ -6056,15 +6090,43 @@ namespace gaia {
 							DirectQueryScratchScope scratchScope;
 							auto& scratch = scratchScope.scratch;
 
-							const auto plan = direct_entity_seed_plan(*queryInfo.world(), queryInfo);
-							const auto seedInfo = build_direct_entity_seed(*queryInfo.world(), queryInfo, scratch);
+							const auto& worldRef = *queryInfo.world();
+							const auto plan = direct_entity_seed_plan(worldRef, queryInfo);
+							DirectEntitySeedInfo seedInfo{};
+							const QueryTerm* pSeedTerm = nullptr;
+							if (plan.hasAllTerms && !plan.preferOrSeed) {
+								if (plan.bestAllTerm != EntityBad) {
+									pSeedTerm = find_direct_all_seed_term(queryInfo, plan);
+									seedInfo.seededFromAll = true;
+									seedInfo.seededAllTerm = plan.bestAllTerm;
+									seedInfo.seededAllMatchKind = plan.bestAllTermMatchKind;
+								}
+							} else {
+								seedInfo.seededFromOr = true;
+							}
 
-							if (can_use_archetype_bucket_count(*queryInfo.world(), queryInfo, seedInfo))
+							if (can_use_archetype_bucket_count(worldRef, queryInfo, seedInfo)) {
+								if (seedInfo.seededFromAll) {
+									if (pSeedTerm == nullptr)
+										return 0;
+									return count_direct_entity_seed_by_archetype(
+											worldRef, queryInfo, seedInfo, constraints, scratch, [&](auto&& visitor) {
+												(void)each_direct_term_entity(worldRef, *pSeedTerm, visitor);
+											});
+								}
+
+								const auto builtSeedInfo = build_direct_entity_seed(worldRef, queryInfo, scratch);
 								return count_direct_entity_seed_by_archetype(
-										*queryInfo.world(), queryInfo, scratch.entities, seedInfo, constraints, scratch);
+										worldRef, queryInfo, builtSeedInfo, constraints, scratch, [&](auto&& visitor) {
+											for (const auto entity: scratch.entities) {
+												if (!visitor(entity))
+													break;
+											}
+										});
+							}
 
 							uint32_t cnt = 0;
-							(void)each_direct_all_seed(*queryInfo.world(), queryInfo, plan, constraints, [&](Entity) {
+							(void)each_direct_all_seed(worldRef, queryInfo, plan, constraints, [&](Entity) {
 								++cnt;
 								return true;
 							});
