@@ -8914,3 +8914,23 @@ TEST_CASE("Query - sparse chunk write updates tracked src entity and Is-ancestor
 	});
 	CHECK(cnt == 1U);
 }
+
+TEST_CASE("Query - match scratch preserves stamp pages across acquire when released with keepStamps") {
+	TestWorld twld;
+	{
+		auto& s1 = ecs::query_match_scratch_acquire(wld);
+		const auto v1 = s1.next_match_version();
+		CHECK(v1 > 0U);
+		ecs::query_match_scratch_release(wld, true);
+
+		auto& s2 = ecs::query_match_scratch_acquire(wld);
+		CHECK(s2.matchVersion == v1);
+		const auto v2 = s2.next_match_version();
+		CHECK(v2 == v1 + 1U);
+		ecs::query_match_scratch_release(wld, false);
+
+		auto& s3 = ecs::query_match_scratch_acquire(wld);
+		CHECK(s3.matchVersion == 0U);
+		ecs::query_match_scratch_release(wld, false);
+	}
+}

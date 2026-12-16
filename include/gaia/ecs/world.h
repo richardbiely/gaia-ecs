@@ -20364,7 +20364,7 @@ namespace gaia {
 				}
 
 				auto& scratch = *world.m_queryMatchScratchStack[world.m_queryMatchScratchDepth++];
-				scratch.clear_temporary_matches();
+				scratch.clear_temporary_matches_keep_stamps();
 				return scratch;
 			}
 
@@ -20376,7 +20376,7 @@ namespace gaia {
 			}
 
 			auto& scratch = *tls.stack[tls.depth++];
-			scratch.clear_temporary_matches();
+			scratch.clear_temporary_matches_keep_stamps();
 			return scratch;
 		}
 
