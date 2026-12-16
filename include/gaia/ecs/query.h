@@ -3421,9 +3421,12 @@ namespace gaia {
 							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
+							const auto groupId =
+									queryInfo.ctx().data.groupBy != EntityBad ? queryInfo.group_id(view.archetypeIdx) : GroupId(0);
 
 							chunkBatches.push_back(
-									{pArchetype, view.pChunk, indicesView.data(), inheritedDataView, 0U, sliceRange.from, sliceRange.to});
+									{pArchetype, view.pChunk, indicesView.data(), inheritedDataView, groupId, sliceRange.from,
+									 sliceRange.to});
 
 							if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
 								run_query_func<Func, TMode>(m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()});
@@ -3440,6 +3443,7 @@ namespace gaia {
 							auto indicesView = queryInfo.indices_mapping_view(i);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(i) : InheritedTermDataView{};
+							const auto groupId = queryInfo.ctx().data.groupBy != EntityBad ? queryInfo.group_id(i) : GroupId(0);
 							const auto& chunks = pArchetype->chunks();
 							uint32_t chunkOffset = 0;
 							uint32_t itemsLeft = chunks.size();
@@ -3460,7 +3464,7 @@ namespace gaia {
 											continue;
 									}
 
-									chunkBatches.push_back({pArchetype, pChunk, indicesView.data(), inheritedDataView, 0, from, to});
+									chunkBatches.push_back({pArchetype, pChunk, indicesView.data(), inheritedDataView, groupId, from, to});
 								}
 
 								if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
@@ -3530,9 +3534,12 @@ namespace gaia {
 							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
+							const auto groupId =
+									queryInfo.ctx().data.groupBy != EntityBad ? queryInfo.group_id(view.archetypeIdx) : GroupId(0);
 
 							m_batches.push_back(
-									{pArchetype, view.pChunk, indicesView.data(), inheritedDataView, 0U, sliceRange.from, sliceRange.to});
+									{pArchetype, view.pChunk, indicesView.data(), inheritedDataView, groupId, sliceRange.from,
+									 sliceRange.to});
 						}
 					} else {
 						for (uint32_t i = idxFrom; i < idxTo; ++i) {
@@ -3544,6 +3551,7 @@ namespace gaia {
 							auto indicesView = queryInfo.indices_mapping_view(i);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(i) : InheritedTermDataView{};
+							const auto groupId = queryInfo.ctx().data.groupBy != EntityBad ? queryInfo.group_id(i) : GroupId(0);
 							const auto& chunks = pArchetype->chunks();
 							for (auto* pChunk: chunks) {
 								uint16_t from = 0;
@@ -3557,7 +3565,7 @@ namespace gaia {
 										continue;
 								}
 
-								m_batches.push_back({pArchetype, pChunk, indicesView.data(), inheritedDataView, 0, from, to});
+								m_batches.push_back({pArchetype, pChunk, indicesView.data(), inheritedDataView, groupId, from, to});
 							}
 						}
 					}
@@ -3583,60 +3591,105 @@ namespace gaia {
 					const auto payloadKind = exec_payload_kind(queryInfo, constraints);
 					const bool needsBarrierCache = payloadKind == ExecPayloadKind::NonTrivial &&
 																				 needs_depth_order_hierarchy_barrier_cache(queryInfo, constraints);
+					const bool hasSortedBatchPayload =
+							payloadKind == ExecPayloadKind::NonTrivial && (queryInfo.has_sorted_payload() || needsBarrierCache);
+					const auto sortView =
+							hasSortedBatchPayload ? queryInfo.cache_sort_view() : decltype(queryInfo.cache_sort_view()){};
 					if (needsBarrierCache)
 						const_cast<QueryInfo&>(queryInfo).ensure_depth_order_hierarchy_barrier_cache();
 
 					lock(*m_storage.world());
 
-					for (uint32_t i = idxFrom; i < idxTo; ++i) {
-						const auto* pArchetype = cacheView[i];
-						const bool barrierPasses = !needsBarrierCache || queryInfo.barrier_passes(i);
-						if GAIA_UNLIKELY (!can_process_archetype_inter(queryInfo, *pArchetype, constraints, barrierPasses))
-							continue;
+					if (!sortView.empty()) {
+						for (const auto& view: sortView) {
+							if (view.archetypeIdx < idxFrom || view.archetypeIdx >= idxTo)
+								continue;
 
-						auto indicesView = queryInfo.indices_mapping_view(i);
-						const auto inheritedDataView =
-								hasInheritedData ? queryInfo.inherited_data_view(i) : InheritedTermDataView{};
-						const auto& chunks = pArchetype->chunks();
-						const auto groupId = queryInfo.group_id(i);
+							const auto* pArchetype = cacheView[view.archetypeIdx];
+							const bool barrierPasses = !needsBarrierCache || queryInfo.barrier_passes(view.archetypeIdx);
+							if GAIA_UNLIKELY (!can_process_archetype_inter(queryInfo, *pArchetype, constraints, barrierPasses))
+								continue;
 
-#if GAIA_ASSERT_ENABLED
-						GAIA_ASSERT(
-								// ... or no groupId is set...
-								m_groupIdSet == 0 ||
-								// ... or the groupId must match the requested one
-								groupId == m_groupIdSet);
-#endif
+							SortSliceRangeDesc sliceDesc{};
+							sliceDesc.pChunk = view.pChunk;
+							sliceDesc.startRow = view.startRow;
+							sliceDesc.count = view.count;
+							sliceDesc.constraints = constraints;
+							sliceDesc.needsBarrierCache = needsBarrierCache;
+							sliceDesc.barrierPasses = barrierPasses;
+							const auto sliceRange = sort_slice_effective_range(sliceDesc);
+							if (!sliceRange.valid)
+								continue;
 
-						uint32_t chunkOffset = 0;
-						uint32_t itemsLeft = chunks.size();
-						while (itemsLeft > 0) {
-							const auto maxBatchSize = chunkBatches.max_size() - chunkBatches.size();
-							const auto batchSize = itemsLeft > maxBatchSize ? maxBatchSize : itemsLeft;
-
-							ChunkSpanMut chunkSpan((Chunk**)&chunks[chunkOffset], batchSize);
-							for (auto* pChunk: chunkSpan) {
-								uint16_t from = 0;
-								uint16_t to = 0;
-								chunk_effective_range(pChunk, constraints, needsBarrierCache, barrierPasses, from, to);
-								if GAIA_UNLIKELY (from == to)
+							if constexpr (HasFilters) {
+								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion))
 									continue;
-
-								if constexpr (HasFilters) {
-									if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion))
-										continue;
-								}
-
-								chunkBatches.push_back({pArchetype, pChunk, indicesView.data(), inheritedDataView, groupId, from, to});
 							}
+
+							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
+							const auto inheritedDataView =
+									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
+							const auto groupId = queryInfo.group_id(view.archetypeIdx);
+							chunkBatches.push_back(
+									{pArchetype, view.pChunk, indicesView.data(), inheritedDataView, groupId, sliceRange.from,
+									 sliceRange.to});
 
 							if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
 								run_query_func<Func, TMode>(m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()});
 								chunkBatches.clear();
 							}
+						}
+					} else {
+						for (uint32_t i = idxFrom; i < idxTo; ++i) {
+							const auto* pArchetype = cacheView[i];
+							const bool barrierPasses = !needsBarrierCache || queryInfo.barrier_passes(i);
+							if GAIA_UNLIKELY (!can_process_archetype_inter(queryInfo, *pArchetype, constraints, barrierPasses))
+								continue;
 
-							itemsLeft -= batchSize;
-							chunkOffset += batchSize;
+							auto indicesView = queryInfo.indices_mapping_view(i);
+							const auto inheritedDataView =
+									hasInheritedData ? queryInfo.inherited_data_view(i) : InheritedTermDataView{};
+							const auto& chunks = pArchetype->chunks();
+							const auto groupId = queryInfo.group_id(i);
+
+#if GAIA_ASSERT_ENABLED
+							GAIA_ASSERT(
+									// ... or no groupId is set...
+									m_groupIdSet == 0 ||
+									// ... or the groupId must match the requested one
+									groupId == m_groupIdSet);
+#endif
+
+							uint32_t chunkOffset = 0;
+							uint32_t itemsLeft = chunks.size();
+							while (itemsLeft > 0) {
+								const auto maxBatchSize = chunkBatches.max_size() - chunkBatches.size();
+								const auto batchSize = itemsLeft > maxBatchSize ? maxBatchSize : itemsLeft;
+
+								ChunkSpanMut chunkSpan((Chunk**)&chunks[chunkOffset], batchSize);
+								for (auto* pChunk: chunkSpan) {
+									uint16_t from = 0;
+									uint16_t to = 0;
+									chunk_effective_range(pChunk, constraints, needsBarrierCache, barrierPasses, from, to);
+									if GAIA_UNLIKELY (from == to)
+										continue;
+
+									if constexpr (HasFilters) {
+										if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+											continue;
+									}
+
+									chunkBatches.push_back({pArchetype, pChunk, indicesView.data(), inheritedDataView, groupId, from, to});
+								}
+
+								if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
+									run_query_func<Func, TMode>(m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()});
+									chunkBatches.clear();
+								}
+
+								itemsLeft -= batchSize;
+								chunkOffset += batchSize;
+							}
 						}
 					}
 
@@ -3989,9 +4042,11 @@ namespace gaia {
 							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
+							const auto groupId =
+									queryInfo.ctx().data.groupBy != EntityBad ? queryInfo.group_id(view.archetypeIdx) : GroupId(0);
 
 							push_matching_chunk_batch(
-									chunkBatches, queryInfo, pArchetype, view.pChunk, indicesView.data(), inheritedDataView, 0U,
+									chunkBatches, queryInfo, pArchetype, view.pChunk, indicesView.data(), inheritedDataView, groupId,
 									sliceRange.from, sliceRange.to, flush_chunk_batches);
 
 							if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
@@ -4010,6 +4065,7 @@ namespace gaia {
 							auto indicesView = queryInfo.indices_mapping_view(i);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(i) : InheritedTermDataView{};
+							const auto groupId = queryInfo.ctx().data.groupBy != EntityBad ? queryInfo.group_id(i) : GroupId(0);
 							const auto& chunks = pArchetype->chunks();
 							uint32_t chunkOffset = 0;
 							uint32_t itemsLeft = chunks.size();
@@ -4031,8 +4087,8 @@ namespace gaia {
 									}
 
 									push_matching_chunk_batch(
-											chunkBatches, queryInfo, pArchetype, pChunk, indicesView.data(), inheritedDataView, 0, from, to,
-											flush_chunk_batches);
+											chunkBatches, queryInfo, pArchetype, pChunk, indicesView.data(), inheritedDataView, groupId, from,
+											to, flush_chunk_batches);
 								}
 
 								if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
@@ -4097,9 +4153,11 @@ namespace gaia {
 							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
+							const auto groupId =
+									queryInfo.ctx().data.groupBy != EntityBad ? queryInfo.group_id(view.archetypeIdx) : GroupId(0);
 
 							push_matching_chunk_batch(
-									m_batches, queryInfo, pArchetype, view.pChunk, indicesView.data(), inheritedDataView, 0U,
+									m_batches, queryInfo, pArchetype, view.pChunk, indicesView.data(), inheritedDataView, groupId,
 									sliceRange.from, sliceRange.to);
 						}
 					} else {
@@ -4112,6 +4170,7 @@ namespace gaia {
 							auto indicesView = queryInfo.indices_mapping_view(i);
 							const auto inheritedDataView =
 									hasInheritedData ? queryInfo.inherited_data_view(i) : InheritedTermDataView{};
+							const auto groupId = queryInfo.ctx().data.groupBy != EntityBad ? queryInfo.group_id(i) : GroupId(0);
 							const auto& chunks = pArchetype->chunks();
 							for (auto* pChunk: chunks) {
 								uint16_t from = 0;
@@ -4126,7 +4185,7 @@ namespace gaia {
 								}
 
 								push_matching_chunk_batch(
-										m_batches, queryInfo, pArchetype, pChunk, indicesView.data(), inheritedDataView, 0, from, to);
+										m_batches, queryInfo, pArchetype, pChunk, indicesView.data(), inheritedDataView, groupId, from, to);
 							}
 						}
 					}
@@ -4154,55 +4213,101 @@ namespace gaia {
 					auto cacheView = queryInfo.cache_archetype_view();
 					const bool hasInheritedData = (plan.flags & QueryPlanFlag_InheritedPayload) != 0;
 					const bool needsBarrierCache = (plan.flags & QueryPlanFlag_BarrierCache) != 0;
+					const bool hasSortedPlanPayload =
+							plan.payloadKind == ExecPayloadKind::NonTrivial && (plan.flags & QueryPlanFlag_Sorted) != 0;
+					const auto sortView =
+							hasSortedPlanPayload ? queryInfo.cache_sort_view() : decltype(queryInfo.cache_sort_view()){};
 					if (needsBarrierCache)
 						const_cast<QueryInfo&>(queryInfo).ensure_depth_order_hierarchy_barrier_cache();
 
 					lock(*m_storage.world());
 
-					for (uint32_t i = plan.idxFrom; i < plan.idxTo; ++i) {
-						const auto* pArchetype = cacheView[i];
-						const bool barrierPasses = !needsBarrierCache || queryInfo.barrier_passes(i);
-						if GAIA_UNLIKELY (!can_process_archetype_inter(queryInfo, *pArchetype, constraints, barrierPasses))
-							continue;
+					if (!sortView.empty()) {
+						for (const auto& view: sortView) {
+							if (view.archetypeIdx < plan.idxFrom || view.archetypeIdx >= plan.idxTo)
+								continue;
 
-						auto indicesView = queryInfo.indices_mapping_view(i);
-						const auto inheritedDataView =
-								hasInheritedData ? queryInfo.inherited_data_view(i) : InheritedTermDataView{};
-						const auto& chunks = pArchetype->chunks();
-						const auto groupId = queryInfo.group_id(i);
+							const auto* pArchetype = cacheView[view.archetypeIdx];
+							const bool barrierPasses = !needsBarrierCache || queryInfo.barrier_passes(view.archetypeIdx);
+							if GAIA_UNLIKELY (!can_process_archetype_inter(queryInfo, *pArchetype, constraints, barrierPasses))
+								continue;
 
-						uint32_t chunkOffset = 0;
-						uint32_t itemsLeft = chunks.size();
-						while (itemsLeft > 0) {
-							const auto maxBatchSize = chunkBatches.max_size() - chunkBatches.size();
-							const auto batchSize = itemsLeft > maxBatchSize ? maxBatchSize : itemsLeft;
+							SortSliceRangeDesc sliceDesc{};
+							sliceDesc.pChunk = view.pChunk;
+							sliceDesc.startRow = view.startRow;
+							sliceDesc.count = view.count;
+							sliceDesc.constraints = constraints;
+							sliceDesc.needsBarrierCache = needsBarrierCache;
+							sliceDesc.barrierPasses = barrierPasses;
+							const auto sliceRange = sort_slice_effective_range(sliceDesc);
+							if (!sliceRange.valid)
+								continue;
 
-							ChunkSpanMut chunkSpan((Chunk**)&chunks[chunkOffset], batchSize);
-							for (auto* pChunk: chunkSpan) {
-								uint16_t from = 0;
-								uint16_t to = 0;
-								chunk_effective_range(pChunk, constraints, needsBarrierCache, barrierPasses, from, to);
-								if GAIA_UNLIKELY (from == to)
+							if constexpr (HasFilters) {
+								if (!match_filters(*view.pChunk, queryInfo, m_changedWorldVersion))
 									continue;
-
-								if constexpr (HasFilters) {
-									if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion))
-										continue;
-								}
-
-								push_matching_chunk_batch(
-										chunkBatches, queryInfo, pArchetype, pChunk, indicesView.data(), inheritedDataView, groupId, from,
-										to, flush_chunk_batches);
 							}
+
+							auto indicesView = queryInfo.indices_mapping_view(view.archetypeIdx);
+							const auto inheritedDataView =
+									hasInheritedData ? queryInfo.inherited_data_view(view.archetypeIdx) : InheritedTermDataView{};
+							const auto groupId = queryInfo.group_id(view.archetypeIdx);
+							push_matching_chunk_batch(
+									chunkBatches, queryInfo, pArchetype, view.pChunk, indicesView.data(), inheritedDataView, groupId,
+									sliceRange.from, sliceRange.to, flush_chunk_batches);
 
 							if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
 								run_query_func_runtime(
 										m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()}, constraints);
 								chunkBatches.clear();
 							}
+						}
+					} else {
+						for (uint32_t i = plan.idxFrom; i < plan.idxTo; ++i) {
+							const auto* pArchetype = cacheView[i];
+							const bool barrierPasses = !needsBarrierCache || queryInfo.barrier_passes(i);
+							if GAIA_UNLIKELY (!can_process_archetype_inter(queryInfo, *pArchetype, constraints, barrierPasses))
+								continue;
 
-							itemsLeft -= batchSize;
-							chunkOffset += batchSize;
+							auto indicesView = queryInfo.indices_mapping_view(i);
+							const auto inheritedDataView =
+									hasInheritedData ? queryInfo.inherited_data_view(i) : InheritedTermDataView{};
+							const auto& chunks = pArchetype->chunks();
+							const auto groupId = queryInfo.group_id(i);
+
+							uint32_t chunkOffset = 0;
+							uint32_t itemsLeft = chunks.size();
+							while (itemsLeft > 0) {
+								const auto maxBatchSize = chunkBatches.max_size() - chunkBatches.size();
+								const auto batchSize = itemsLeft > maxBatchSize ? maxBatchSize : itemsLeft;
+
+								ChunkSpanMut chunkSpan((Chunk**)&chunks[chunkOffset], batchSize);
+								for (auto* pChunk: chunkSpan) {
+									uint16_t from = 0;
+									uint16_t to = 0;
+									chunk_effective_range(pChunk, constraints, needsBarrierCache, barrierPasses, from, to);
+									if GAIA_UNLIKELY (from == to)
+										continue;
+
+									if constexpr (HasFilters) {
+										if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion))
+											continue;
+									}
+
+									push_matching_chunk_batch(
+											chunkBatches, queryInfo, pArchetype, pChunk, indicesView.data(), inheritedDataView, groupId, from,
+											to, flush_chunk_batches);
+								}
+
+								if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
+									run_query_func_runtime(
+											m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()}, constraints);
+									chunkBatches.clear();
+								}
+
+								itemsLeft -= batchSize;
+								chunkOffset += batchSize;
+							}
 						}
 					}
 
