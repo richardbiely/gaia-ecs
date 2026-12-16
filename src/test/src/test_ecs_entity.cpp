@@ -4910,3 +4910,15 @@ TEST_CASE("SafeEntity and WeakEntity load handle refcount and liveness") {
 		CHECK(se.entity() == ecs::EntityBad);
 	}
 }
+
+TEST_CASE("World - add_n with zero count is a no-op") {
+	TestWorld twld;
+	const auto proto = wld.add();
+	wld.add<Position>(proto, {1, 2, 3});
+	uint32_t calls = 0;
+	wld.add_n(proto, 0, [&](ecs::Entity) {
+		++calls;
+	});
+	CHECK(calls == 0);
+	CHECK(wld.query().all<Position>().count() == 1);
+}

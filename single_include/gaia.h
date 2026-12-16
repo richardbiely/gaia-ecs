@@ -76718,6 +76718,9 @@ namespace gaia {
 			//! \note Similar to copy_n(), but table component payloads are not copied.
 			template <typename Func = TFunc_Void_With_Entity>
 			void add_n(Entity entity, uint32_t count, Func func = func_void_with_entity) {
+				if (count == 0)
+					return;
+
 				auto& ec = cont(entity);
 
 				GAIA_ASSERT(ec.pArchetype != nullptr);
