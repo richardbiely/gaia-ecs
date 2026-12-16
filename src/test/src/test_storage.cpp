@@ -148,6 +148,8 @@ namespace {
 	struct alignas(16) OverAligned16 {
 		float x, y, z, w;
 	};
+	GAIA_MSVC_WARNING_PUSH()
+	GAIA_MSVC_WARNING_DISABLE(4324)
 	struct alignas(64) OverAligned64 {
 		uint32_t value;
 	};
@@ -155,6 +157,7 @@ namespace {
 		GAIA_STORAGE(Sparse);
 		uint32_t value;
 	};
+	GAIA_MSVC_WARNING_POP()
 
 	bool is_aligned_to(const void* ptr, uintptr_t alig) {
 		return (uintptr_t)ptr % alig == 0;

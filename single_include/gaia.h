@@ -70975,6 +70975,9 @@ namespace gaia {
 //! \cond INTERNAL
 namespace gaia {
 	namespace ecs {
+		GAIA_MSVC_WARNING_PUSH()
+		GAIA_MSVC_WARNING_DISABLE(4324)
+
 		//! Sparse component record keyed by entity id.
 		template <typename T>
 		struct SparseComponentRecord {
@@ -70983,6 +70986,8 @@ namespace gaia {
 			//! Sparse component value.
 			T value{};
 		};
+
+		GAIA_MSVC_WARNING_POP()
 
 		//! Runtime sparse component record owning one aligned payload allocation.
 		struct RuntimeSparseComponentRecord {
@@ -100148,6 +100153,9 @@ namespace gaia {
 
 namespace gaia {
 	namespace ecs {
+		GAIA_MSVC_WARNING_PUSH()
+		GAIA_MSVC_WARNING_DISABLE(4324)
+
 		//! Per-worker lock-free deferral and command recording arena.
 		//!
 		//! Owned by an ExecPool (at most one per worker thread, not per chunk). Steady-state
@@ -100320,6 +100328,8 @@ namespace gaia {
 			}
 #endif
 		};
+
+		GAIA_MSVC_WARNING_POP()
 
 		//! Reusable pool of cache-line-aligned WorkerExecCtx slots sized to worker count (not chunk count).
 		//!

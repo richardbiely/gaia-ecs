@@ -25,6 +25,9 @@
 
 namespace gaia {
 	namespace ecs {
+		GAIA_MSVC_WARNING_PUSH()
+		GAIA_MSVC_WARNING_DISABLE(4324)
+
 		//! Per-worker lock-free deferral and command recording arena.
 		//!
 		//! Owned by an ExecPool (at most one per worker thread, not per chunk). Steady-state
@@ -198,6 +201,8 @@ namespace gaia {
 			}
 #endif
 		};
+
+		GAIA_MSVC_WARNING_POP()
 
 		//! Reusable pool of cache-line-aligned WorkerExecCtx slots sized to worker count (not chunk count).
 		//!

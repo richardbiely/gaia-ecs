@@ -20,6 +20,9 @@
 //! \cond INTERNAL
 namespace gaia {
 	namespace ecs {
+		GAIA_MSVC_WARNING_PUSH()
+		GAIA_MSVC_WARNING_DISABLE(4324)
+
 		//! Sparse component record keyed by entity id.
 		template <typename T>
 		struct SparseComponentRecord {
@@ -28,6 +31,8 @@ namespace gaia {
 			//! Sparse component value.
 			T value{};
 		};
+
+		GAIA_MSVC_WARNING_POP()
 
 		//! Runtime sparse component record owning one aligned payload allocation.
 		struct RuntimeSparseComponentRecord {

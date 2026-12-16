@@ -5095,9 +5095,12 @@ TEST_CASE("Small alignment requests work with named and unnamed allocations") {
 }
 
 TEST_CASE("AoS storage respects over-aligned elements on the heap") {
+	GAIA_MSVC_WARNING_PUSH()
+	GAIA_MSVC_WARNING_DISABLE(4324)
 	struct alignas(64) Value {
 		int n;
 	};
+	GAIA_MSVC_WARNING_POP()
 	cnt::darray<Value> dynamic;
 	cnt::darray_ext<Value, 2> extended;
 	for (uint32_t n = 3; n < 20; ++n) {
@@ -5116,12 +5119,15 @@ TEST_CASE("StackAllocator handles exact fits, excessive counts and wide alignmen
 	CHECK(exact.alloc<uint8_t>(8) != nullptr);
 	CHECK(exact.alloc<uint8_t>(1) == nullptr);
 
+	GAIA_MSVC_WARNING_PUSH()
+	GAIA_MSVC_WARNING_DISABLE(4324)
 	struct alignas(512) Wide {
 		unsigned* destroyed = nullptr;
 		~Wide() {
 			++*destroyed;
 		}
 	};
+	GAIA_MSVC_WARNING_POP()
 	unsigned destroyed = 0;
 	alignas(512) mem::StackAllocator<2048> stack;
 	auto* wide = stack.alloc<Wide>(2);

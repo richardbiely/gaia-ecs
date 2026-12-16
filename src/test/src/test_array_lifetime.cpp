@@ -684,6 +684,9 @@ namespace test_bugfix {
 		}
 	};
 
+	GAIA_MSVC_WARNING_PUSH()
+	GAIA_MSVC_WARNING_DISABLE(4324)
+
 	//! Over-aligned AoS record exceeding PagedAllocator's 16-byte block alignment.
 	struct alignas(64) PgAligned64 {
 		uint32_t id = 0;
@@ -693,6 +696,8 @@ namespace test_bugfix {
 			return id == other.id && data == other.data;
 		}
 	};
+
+	GAIA_MSVC_WARNING_POP()
 
 	//! 8-wide SoA record requiring 32-byte alignment.
 	struct PgSoA8 {
