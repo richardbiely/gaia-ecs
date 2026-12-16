@@ -64779,6 +64779,7 @@ namespace gaia {
 						Entity termIds[ChunkHeader::MAX_COMPONENTS];
 						Iter it;
 						it.set_constraints(constraints);
+						it.set_query_access(&queryInfo.ctx().data);
 						init_direct_entity_iter(queryInfo, world, entity, it, indices, termIds);
 						it.set_write_im(false);
 						it.ctx(m_ctx);
@@ -66526,10 +66527,15 @@ namespace gaia {
 					const auto ordered = ordered_entities_walk(queryInfo, relation, order, constraints);
 
 					if constexpr (std::is_invocable_v<Func, Iter&>) {
+						auto& world = *queryInfo.world();
+						if (queryInfo.ctx().data.readWriteMask != 0 && !frozen(world))
+							::gaia::ecs::update_version(*m_worldVersion);
 						each_direct_entities_iter(queryInfo, ordered, constraints, func);
+						finish_unlocked_each();
 					} else if constexpr (std::is_invocable_v<Func, const Entity&> || std::is_invocable_v<Func, Entity>) {
 						for (const auto entity: ordered)
 							func(entity);
+						m_changedWorldVersion = *m_worldVersion;
 					}
 				}
 

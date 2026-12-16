@@ -8632,3 +8632,39 @@ TEST_CASE("Query - OR with NOT returns empty when OR matches nothing") {
 	auto qAllOrNot = wld.query().all<Position>().or_(tagA).or_(tagB).no(tagC);
 	CHECK(qAllOrNot.count() == 0);
 }
+
+TEST_CASE("Query - each_walk updates version for changed queries") {
+	TestWorld twld;
+	const auto root = wld.add();
+	const auto child = wld.add();
+	wld.add<Position>(root, {1, 0, 0});
+	wld.add<Position>(child, {2, 0, 0});
+	wld.child(child, root);
+
+	auto qChanged = wld.query().all<Position>().changed<Position>();
+	uint32_t initialChanged = 0;
+	qChanged.each([&](const Position&) {
+		++initialChanged;
+	});
+	CHECK(initialChanged == 2);
+
+	uint32_t beforeWalk = 0;
+	qChanged.each([&](const Position&) {
+		++beforeWalk;
+	});
+	CHECK(beforeWalk == 0);
+
+	auto qWrite = wld.query().all<Position&>();
+	qWrite.each_walk(
+			[&](ecs::Iter& it) {
+				auto pv = it.view_mut<Position>();
+				GAIA_EACH(it) pv[i].x += 10.0f;
+			},
+			ecs::ChildOf);
+
+	uint32_t afterWalk = 0;
+	qChanged.each([&](const Position&) {
+		++afterWalk;
+	});
+	CHECK(afterWalk == 2);
+}
