@@ -194,7 +194,12 @@ namespace gaia {
 							*args.pStatus = status;
 						binding.pInvokeCtx = static_cast<void*>(&func);
 						binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
-							detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
+							if constexpr (std::is_copy_constructible_v<Func>) {
+								auto callback = *static_cast<const Func*>(pCtx);
+								detail::system_run_query_work_range<Func>(work, range, workerCtx, callback);
+							} else {
+								detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
+							}
 						};
 						return SchedJob{};
 					}
@@ -216,7 +221,12 @@ namespace gaia {
 							*args.pStatus = status;
 						binding.pInvokeCtx = static_cast<void*>(&func);
 						binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
-							detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
+							if constexpr (std::is_copy_constructible_v<Func>) {
+								auto callback = *static_cast<const Func*>(pCtx);
+								detail::system_run_query_work_range<Func>(work, range, workerCtx, callback);
+							} else {
+								detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
+							}
 						};
 						return SchedJob{};
 					}

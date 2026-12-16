@@ -723,7 +723,12 @@ namespace gaia {
 						return w.template prepare_typed<Func>(q, desc);
 				};
 				node.runQueryRange = [](void* p, const QueryWork& w, ExecRange range, WorkerExecCtx& workerCtx) {
-					w.run_range(range, workerCtx, *static_cast<Func*>(p));
+					if constexpr (std::is_copy_constructible_v<Func>) {
+						auto callback = *static_cast<const Func*>(p);
+						w.run_range(range, workerCtx, callback);
+					} else {
+						w.run_range(range, workerCtx, *static_cast<Func*>(p));
+					}
 				};
 				node.execMainThread = [](void* p, Query& q) {
 					auto callback = *static_cast<Func*>(p);
