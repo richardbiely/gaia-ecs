@@ -8796,3 +8796,51 @@ TEST_CASE("Query - access handles wildcard All and sort_by") {
 	CHECK(qWriteAll.conflicts_with(qReadPos));
 	CHECK(qReadPos.conflicts_with(qWriteAll));
 }
+
+namespace {
+	struct MatchCountBaseComp {
+		GAIA_INHERITABLE();
+		int v = 0;
+	};
+	struct MatchCountDerivedComp {
+		int v = 0;
+		int extra = 0;
+	};
+} // namespace
+
+TEST_CASE("Query - archetype match count covers direct, pair wildcard, and base ids") {
+	TestWorld twld;
+	const auto baseId = wld.add<MatchCountBaseComp>().entity;
+	const auto derivedId = wld.add<MatchCountDerivedComp>().entity;
+	wld.as(derivedId, baseId);
+	const auto absentId = wld.add();
+	const auto relA = wld.add();
+	const auto relB = wld.add();
+	const auto tgt1 = wld.add();
+	const auto tgt2 = wld.add();
+
+	const auto e = wld.add();
+	wld.build(e)
+			.add<MatchCountDerivedComp>()
+			.add(ecs::Pair(relA, tgt1))
+			.add(ecs::Pair(relA, tgt2))
+			.add(ecs::Pair(relB, tgt1));
+
+	const auto* pArchetype = wld.fetch(e).pArchetype;
+	CHECK(pArchetype != nullptr);
+	if (pArchetype == nullptr)
+		return;
+
+	CHECK(ecs::world_component_index_match_count(wld, *pArchetype, derivedId) == 1U);
+	CHECK(ecs::world_component_index_match_count(wld, *pArchetype, baseId) == 1U);
+	CHECK(ecs::world_component_index_match_count(wld, *pArchetype, absentId) == 0U);
+	CHECK(ecs::world_component_index_match_count(wld, *pArchetype, ecs::All) == 0U);
+	CHECK(ecs::world_component_index_match_count(wld, *pArchetype, ecs::Pair(relA, tgt1)) == 1U);
+	CHECK(ecs::world_component_index_match_count(wld, *pArchetype, ecs::Pair(relB, tgt2)) == 0U);
+	CHECK(ecs::world_component_index_match_count(wld, *pArchetype, ecs::Pair(relA, ecs::All)) == 2U);
+	CHECK(ecs::world_component_index_match_count(wld, *pArchetype, ecs::Pair(ecs::All, tgt1)) == 2U);
+	CHECK(ecs::world_component_index_match_count(wld, *pArchetype, ecs::Pair(ecs::All, ecs::All)) == 3U);
+
+	auto qBase = wld.query().all<MatchCountBaseComp>().all(ecs::Pair(relA, ecs::All)).no(absentId);
+	CHECK(qBase.count() == 1U);
+}

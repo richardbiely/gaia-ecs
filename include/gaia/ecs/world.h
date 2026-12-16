@@ -20909,18 +20909,20 @@ namespace gaia {
 		//! \param archetype Archetype to inspect.
 		//! \param term Term to inspect.
 		//! \return Match count, or 0 if unavailable.
-		inline uint32_t world_component_index_match_count(const World& world, const Archetype& archetype, Entity term) {
-			const auto it = world.m_entityToArchetypeMap.find(EntityLookupKey(term));
-			if (it == world.m_entityToArchetypeMap.end())
+		inline uint32_t world_component_index_match_count(
+				[[maybe_unused]] const World& world, const Archetype& archetype, Entity term) {
+			if (term.pair())
+				return archetype.pair_matches(term);
+			if (term == All)
 				return 0;
 
-			const auto idx = core::get_index_if(it->second, [&](const auto& entry) {
-				return entry.matches(&archetype);
-			});
-			if (idx == BadIndex)
-				return 0;
+			if (core::has(archetype.ids_view(), term))
+				return 1;
 
-			return it->second[idx].matchCount;
+			if (const auto* pBases = archetype.base_index(); pBases != nullptr && pBases->find(term) != BadIndex)
+				return 1;
+
+			return 0;
 		}
 
 		//! Reconstructs the typed pair wrapper for an exact pair entity.
