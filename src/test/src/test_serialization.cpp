@@ -7155,3 +7155,42 @@ TEST_CASE("Serialization - is_trivially_serializable strips cv-qualifiers") {
 	CHECK_FALSE(ser::is_trivially_serializable<const std::span<int>>::value);
 	CHECK_FALSE(ser::is_trivially_serializable<const util::str_view>::value);
 }
+
+namespace {
+	struct MoveOnlyPayload {
+		uint32_t v = 0;
+		MoveOnlyPayload() = default;
+		explicit MoveOnlyPayload(uint32_t val): v(val) {}
+		MoveOnlyPayload(const MoveOnlyPayload&) = delete;
+		MoveOnlyPayload& operator=(const MoveOnlyPayload&) = delete;
+		MoveOnlyPayload(MoveOnlyPayload&&) noexcept = default;
+		MoveOnlyPayload& operator=(MoveOnlyPayload&&) noexcept = default;
+
+		template <typename Serializer>
+		void save(Serializer& s) const {
+			s.save(v);
+		}
+		template <typename Serializer>
+		void load(Serializer& s) {
+			s.load(v);
+		}
+	};
+
+	struct MoveOnlyAggregate {
+		MoveOnlyPayload payload;
+		uint32_t tag = 0;
+	};
+} // namespace
+
+TEST_CASE("Serialization - min_serialized_size handles non-copyable aggregates") {
+	ser::bin_stream s;
+	MoveOnlyAggregate src{MoveOnlyPayload(77U), 99U};
+	ser::save(s, src);
+	s.seek(0);
+
+	MoveOnlyAggregate dst{};
+	ser::load(s, dst);
+	CHECK_FALSE(s.failed());
+	CHECK(dst.payload.v == 77U);
+	CHECK(dst.tag == 99U);
+}

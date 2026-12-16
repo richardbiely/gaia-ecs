@@ -15607,6 +15607,18 @@ namespace gaia {
 				static constexpr uint32_t value = compute();
 			};
 
+			//! Compile-time visitor that forwards aggregate members as a reference tuple without copying or decaying arrays.
+			struct member_ref_tuple_visitor {
+				//! Forwards member references into a tuple.
+				//! \tparam Members Aggregate member types.
+				//! \param members Aggregate member references.
+				//! \return Tuple of const references to each member.
+				template <typename... Members>
+				auto operator()(const Members&... members) const {
+					return std::forward_as_tuple(members...);
+				}
+			};
+
 			template <typename Serializer, typename T>
 			constexpr uint32_t min_serialized_size() {
 				using U = dispatch_t<T>;
@@ -15621,7 +15633,7 @@ namespace gaia {
 				else if constexpr (core::has_size_begin_end<U>::value)
 					return (uint32_t)sizeof(decltype(std::declval<const U&>().size()));
 				else if constexpr (std::is_class_v<U> && meta::detail::struct_member_count_v<U> > 0) {
-					using TupleType = decltype(meta::struct_to_tuple(std::declval<const U&>()));
+					using TupleType = decltype(meta::each_member(std::declval<const U&>(), member_ref_tuple_visitor{}));
 					return min_serialized_tuple_size<Serializer, TupleType>::value;
 				} else
 					return 0U;
