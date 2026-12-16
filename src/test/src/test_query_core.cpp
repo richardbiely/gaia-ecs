@@ -8613,3 +8613,22 @@ TEST_CASE("Query - group_by with sort_by plan and parallel execution") {
 	CHECK(seenCount.load() == 3);
 	CHECK(wrongGroup.load() == 0);
 }
+
+TEST_CASE("Query - OR with NOT returns empty when OR matches nothing") {
+	TestWorld twld;
+	const auto tagA = wld.add();
+	const auto tagB = wld.add();
+	const auto tagC = wld.add();
+
+	const auto e1 = wld.add();
+	wld.add<Position>(e1, {1, 0, 0});
+	const auto e2 = wld.add();
+	wld.add<Position>(e2, {2, 0, 0});
+	wld.add(e2, tagC);
+
+	auto qOrNot = wld.query().or_(tagA).or_(tagB).no(tagC);
+	CHECK(qOrNot.count() == 0);
+
+	auto qAllOrNot = wld.query().all<Position>().or_(tagA).or_(tagB).no(tagC);
+	CHECK(qAllOrNot.count() == 0);
+}

@@ -51737,7 +51737,7 @@ namespace gaia {
 					// idsToMatchData lived inside the loop. Do not leave the context pointing at it.
 					ctx.idsToMatch = {};
 
-					return true;
+					return !ctx.pMatchesArr->empty();
 				}
 
 				template <MatchingStyle Style>
@@ -51754,7 +51754,7 @@ namespace gaia {
 					else
 						filter_current_matches<OpOr, MatchingStyle::Wildcard, true>(ctx, ctx.idsToMatch);
 
-					return true;
+					return !ctx.pMatchesArr->empty();
 				}
 
 				template <typename SourceTermsArray>
@@ -53540,7 +53540,7 @@ namespace gaia {
 					if (hasNonVarOrGate) {
 						detail::CompiledOp op{};
 						op.opcode = pick_or_opcode(!m_compCtx.ids_all.empty(), isSimple, isAs);
-						(void)add_op(GAIA_MOV(op));
+						(void)add_gate_op(GAIA_MOV(op));
 					}
 
 					// NOT
