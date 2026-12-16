@@ -3,7 +3,6 @@
 
 #if GAIA_JSON_ENABLED
 
-	#include <cctype>
 	#include <cmath>
 	#include <cstdint>
 	#include <cstdio>

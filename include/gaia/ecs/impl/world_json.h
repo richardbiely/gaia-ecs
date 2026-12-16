@@ -961,11 +961,18 @@ namespace gaia {
 				ser::json_str_view text;
 
 				if (item.element_type() != Char8 || adapter == nullptr || adapter->resize == nullptr ||
-						adapter->element == nullptr || !ctx.reader.parse_string_view(text)) {
+						adapter->element == nullptr) {
 					ctx.ok = false;
 					warn_runtime_json(
 							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
 							"Runtime UTF-8 string cannot be resized or traversed.");
+					return false;
+				}
+				if (!ctx.reader.parse_string_view(text)) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::InvalidJson, path,
+							"Runtime UTF-8 string payload must be a JSON string.");
 					return false;
 				}
 
@@ -1029,7 +1036,7 @@ namespace gaia {
 				uint32_t elemCount = 0;
 
 				ctx.reader.ws();
-				if (ctx.reader.peek() != '[') {
+				if (ctx.reader.eof() || ctx.reader.peek() != '[') {
 					ctx.ok = false;
 					warn_runtime_json(
 							ctx.diagnostics, ser::JsonDiagReason::InvalidJson, path,
@@ -1037,14 +1044,21 @@ namespace gaia {
 					return false;
 				}
 
-				// Count first because the adapter must resize the sequence before it can return its elements.
-				if (adapter == nullptr || adapter->resize == nullptr || adapter->element == nullptr ||
-						!count_runtime_json_array_elements(ctx.reader, elemCount)) {
+				if (adapter == nullptr || adapter->resize == nullptr || adapter->element == nullptr) {
 					ctx.ok = false;
 					warn_runtime_json(
 							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
 							"Runtime vector payload cannot be resized or traversed.");
 					return ctx.reader.skip_value();
+				}
+
+				// Count first because the adapter must resize the sequence before it can return its elements.
+				if (!count_runtime_json_array_elements(ctx.reader, elemCount)) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::InvalidJson, path,
+							"Runtime vector payload is not a valid JSON array.");
+					return false;
 				}
 
 				RuntimeSequenceScope sequence{typeEntity, pData, pData, valueSize};
@@ -1768,7 +1782,8 @@ namespace gaia {
 													component.pair() ? comp_cache().find_pair_payload(component) : comp_cache().find(component);
 											if (!write_component_key(component, pItem)) {
 												writer.key("<unnamed>");
-												ok = false;
+												if (component.pair() && !includeBinarySnapshot)
+													ok = false;
 											}
 											if (pItem == nullptr || pItem->comp.size() == 0)
 												writer.value_bool(true);

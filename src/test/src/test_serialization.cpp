@@ -7267,3 +7267,116 @@ TEST_CASE("Serialization - ser_buffer_binary and ser::bytes handle non-trivial t
 	CHECK(dst[1] == 20U);
 	CHECK(dst[2] == 30U);
 }
+
+TEST_CASE("Serialization - runtime JSON vector error diagnostics and unnamed sparse tags") {
+	TestWorld twld;
+	const ecs::RuntimeSequenceAdapter adapter{
+			nullptr,
+			[](void*, const ecs::RuntimeSequenceScope& scope, uint32_t& count) {
+				const auto* value = (const RuntimeFloatVector*)scope.data;
+				if (value == nullptr)
+					return false;
+				count = (uint32_t)value->values.size();
+				return true;
+			},
+			[](void*, const ecs::RuntimeSequenceScope& scope, uint32_t index, ecs::RuntimeSequenceElement& out) {
+				const auto* value = (const RuntimeFloatVector*)scope.data;
+				if (value == nullptr || index >= value->values.size())
+					return false;
+				out.type = ecs::F32;
+				out.data = &value->values[index];
+				if (scope.mutData != nullptr)
+					out.mutData = &((RuntimeFloatVector*)scope.mutData)->values[index];
+				out.size = sizeof(float);
+				return true;
+			},
+			[](void*, ecs::RuntimeSequenceScope& scope, uint32_t newSize) {
+				auto* value = (RuntimeFloatVector*)scope.mutData;
+				if (value == nullptr)
+					return false;
+				value->values.resize(newSize);
+				return true;
+			},
+			nullptr};
+
+	ecs::RuntimeTypeDesc schema{};
+	schema.typeKind = ecs::RuntimeTypeKind::Vector;
+	schema.elementType = ecs::F32;
+	schema.sequenceAdapter = &adapter;
+	const auto& vecItem = wld.add<RuntimeFloatVector>(schema);
+	const auto e = wld.add();
+	RuntimeFloatVector v{};
+	v.values.push_back(42.5f);
+	wld.add<RuntimeFloatVector>(e, v);
+
+	// Non-array JSON payload in load_json reports InvalidJson.
+	bool vecSaveOk = false;
+	const auto validJson = wld.save_json(vecSaveOk, ser::JsonSaveFlags::RawFallback);
+	CHECK(vecSaveOk);
+	const std::string_view validView(validJson.data(), validJson.size());
+	const size_t arrStart = validView.find("[42.5]");
+	const size_t arrEnd = arrStart != std::string_view::npos ? arrStart + 5 : std::string_view::npos;
+	CHECK(arrStart != std::string_view::npos);
+	CHECK(arrEnd != std::string_view::npos);
+	if (arrStart != std::string_view::npos && arrEnd != std::string_view::npos) {
+		cnt::darray<char> badJson;
+		GAIA_FOR((uint32_t)arrStart) badJson.push_back(validView[i]);
+		badJson.push_back('1');
+		badJson.push_back('2');
+		badJson.push_back('3');
+		for (size_t i = arrEnd + 1; i < validView.size(); ++i)
+			badJson.push_back(validView[i]);
+
+		TestWorld dstTwld;
+		(void)dstTwld.m_w.add<RuntimeFloatVector>(schema);
+		ser::JsonDiagnostics diag;
+		CHECK_FALSE(dstTwld.m_w.load_json(util::str_view(badJson.data(), badJson.size()), diag));
+		bool sawInvalidJson = false;
+		for (const auto& item: diag.items) {
+			if (item.reason == ser::JsonDiagReason::InvalidJson)
+				sawInvalidJson = true;
+		}
+		CHECK(sawInvalidJson);
+	}
+
+	// Direct EOF and malformed array inputs classify as InvalidJson (never FieldOutOfBounds or UB peek).
+	{
+		ser::ser_json eofReader("");
+		ser::JsonDiagnostics diag;
+		ser::RuntimeJsonPolicy policy{};
+		bool ok = true;
+		ecs::detail::RuntimeJsonReadContext ctx{&wld.comp_cache(), eofReader, diag, policy, ok};
+		RuntimeFloatVector target{};
+		CHECK_FALSE(ecs::detail::read_runtime_json_vector(
+				ctx, vecItem, vecItem.entity, (uint8_t*)&target, sizeof(target), util::str_view("$"), 0));
+		CHECK_FALSE(ok);
+		CHECK_FALSE(diag.items.empty());
+		if (!diag.items.empty())
+			CHECK(diag.items[0].reason == ser::JsonDiagReason::InvalidJson);
+	}
+	{
+		ser::ser_json badArrReader("[1.0, ");
+		ser::JsonDiagnostics diag;
+		ser::RuntimeJsonPolicy policy{};
+		bool ok = true;
+		ecs::detail::RuntimeJsonReadContext ctx{&wld.comp_cache(), badArrReader, diag, policy, ok};
+		RuntimeFloatVector target{};
+		CHECK_FALSE(ecs::detail::read_runtime_json_vector(
+				ctx, vecItem, vecItem.entity, (uint8_t*)&target, sizeof(target), util::str_view("$"), 0));
+		CHECK_FALSE(ok);
+		CHECK_FALSE(diag.items.empty());
+		if (!diag.items.empty())
+			CHECK(diag.items[0].reason == ser::JsonDiagReason::InvalidJson);
+	}
+
+	// Unnamed non-fragmenting sparse tag matches archetype unnamed tag save_json return status.
+	const auto unnamedSparseTag = wld.add();
+	wld.add(unnamedSparseTag, ecs::DontFragment);
+	const auto eTag = wld.add();
+	wld.add(eTag, unnamedSparseTag);
+
+	bool saveOk = false;
+	const auto jsonText = wld.save_json(saveOk, ser::JsonSaveFlags::RawFallback);
+	CHECK(saveOk);
+	CHECK_FALSE(jsonText.empty());
+}
