@@ -206,12 +206,6 @@ install(FILES
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME}
 )
 
-if(NOT GAIA_USE_SANITIZER STREQUAL "")
-    add_definitions(-DGAIA_USE_SANITIZER=1)
-else()
-    add_definitions(-DGAIA_USE_SANITIZER=0)
-endif()
-
 if(GAIA_GENERATE_PACKAGES)
     add_custom_target(
         conan_run

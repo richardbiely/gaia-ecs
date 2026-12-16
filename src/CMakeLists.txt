@@ -27,6 +27,12 @@ else()
   add_definitions(-DGAIA_DISABLE_ASSERTS=0)
 endif()
 
+if(NOT GAIA_USE_SANITIZER STREQUAL "")
+  add_definitions(-DGAIA_USE_SANITIZER=1)
+else()
+  add_definitions(-DGAIA_USE_SANITIZER=0)
+endif()
+
 # Compiler settings
 include(CheckCXXCompilerFlag)
 
