@@ -830,6 +830,8 @@ namespace gaia {
 				bool m_structural = false;
 				//! True when this query configures an entity sort comparator.
 				bool m_hasSortBy = false;
+				//! Monotonic version bumped whenever query terms, filters, or scheduling flags mutate.
+				uint32_t m_schedVersion = 1;
 				//! User-declared accesses that are not part of the query term shape.
 				QueryAccessSet m_access;
 
@@ -1537,7 +1539,10 @@ namespace gaia {
 				//! \param required True when the query requires the main thread/serial path.
 				//! \return Self reference.
 				QueryImpl& main_thread(bool required = true) {
-					m_mainThread = required;
+					if (m_mainThread != required) {
+						m_mainThread = required;
+						++m_schedVersion;
+					}
 					return *this;
 				}
 
@@ -1551,7 +1556,10 @@ namespace gaia {
 				//! \param required True when conflicting successors require a visibility boundary after this query.
 				//! \return Self reference.
 				QueryImpl& structural(bool required = true) {
-					m_structural = required;
+					if (m_structural != required) {
+						m_structural = required;
+						++m_schedVersion;
+					}
 					return *this;
 				}
 
@@ -1565,6 +1573,13 @@ namespace gaia {
 				//! \return True when sort_by() is active on this query.
 				GAIA_NODISCARD bool has_sort_by() const {
 					return m_hasSortBy;
+				}
+
+				//! Returns the monotonic scheduling-metadata version for this query.
+				//! Bumped whenever terms, filters, sort_by, main_thread, structural, reads, or writes change.
+				//! \return Scheduling version counter.
+				GAIA_NODISCARD uint32_t sched_version() const {
+					return m_schedVersion;
 				}
 
 				//! Returns whether this query has any changed() filters configured.
@@ -1589,6 +1604,7 @@ namespace gaia {
 				QueryImpl& reads(Entity entity) {
 					refresh_world_lifetime();
 					m_access.add_read(entity);
+					++m_schedVersion;
 					return *this;
 				}
 
@@ -1612,6 +1628,7 @@ namespace gaia {
 				QueryImpl& writes(Entity entity) {
 					refresh_world_lifetime();
 					m_access.add_write(entity);
+					++m_schedVersion;
 					return *this;
 				}
 
@@ -2174,6 +2191,7 @@ namespace gaia {
 					refresh_world_lifetime();
 					invalidate_each_walk_cache();
 					invalidate_direct_seed_run_cache();
+					++m_schedVersion;
 
 					// Make sure to invalidate if necessary.
 					if constexpr (T::InvalidatesHash) {

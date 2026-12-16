@@ -5764,3 +5764,142 @@ TEST_CASE("ExecGraph - O(1) edge deduplication upgrades payload to visibility an
 	CHECK(g.compile() == ecs::ExecGraph::Result::Completed);
 	CHECK(g.phase_cnt() == 1U);
 }
+
+TEST_CASE("QueryJobBatch - caches plan across runs, invalidates on query mutation, and batches submit_n/wait_n") {
+	TestWorld twld;
+	const auto e = wld.add();
+	wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+	wld.add<Scale>(e, {4.0f, 5.0f, 6.0f});
+
+	auto qA = wld.query().all<Position>();
+	auto qB = wld.query().all<Scale>();
+
+	std::atomic_uint32_t hitsA{0};
+	std::atomic_uint32_t hitsB{0};
+
+	ecs::QueryJobBatch batch(wld);
+	const auto hA = batch.add(
+			qA,
+			[&](ecs::Iter& it) {
+				hitsA.fetch_add(it.size(), std::memory_order_relaxed);
+			},
+			ecs::QueryExecType::Parallel);
+	const auto hB = batch.add(
+			qB,
+			[&](ecs::Iter& it) {
+				hitsB.fetch_add(it.size(), std::memory_order_relaxed);
+			},
+			ecs::QueryExecType::Parallel);
+
+	// Duplicate payload edge is deduplicated and upgraded cleanly.
+	CHECK(batch.dep_payload(hA, hB));
+	CHECK(batch.dep_payload(hA, hB));
+
+	// The first run builds the plan, and the second run hits the cached plan.
+	CHECK(batch.run() == ecs::QueryJobBatch::Result::Completed);
+	CHECK(batch.run() == ecs::QueryJobBatch::Result::Completed);
+	CHECK(hitsA.load() == 2U);
+	CHECK(hitsB.load() == 2U);
+
+	// Mutating a registered query bumps sched_version() and triggers plan rebuild.
+	const auto verBefore = qB.sched_version();
+	qB.main_thread(true);
+	CHECK(qB.sched_version() != verBefore);
+	CHECK(batch.run() == ecs::QueryJobBatch::Result::Completed);
+	CHECK(hitsA.load() == 3U);
+	CHECK(hitsB.load() == 3U);
+
+	// Swapping to an incomplete scheduler still diagnoses UnsupportedScheduler on cached plan.
+	qB.main_thread(false);
+	CHECK(batch.run() == ecs::QueryJobBatch::Result::Completed);
+	ecs::Sched broken{};
+	broken.submit = ecs::sched_def().submit;
+	broken.wait = ecs::sched_def().wait;
+	broken.del = ecs::sched_def().del;
+	wld.set_sched(broken);
+	CHECK(batch.run() == ecs::QueryJobBatch::Result::UnsupportedScheduler);
+	wld.set_sched(ecs::sched_def());
+}
+
+
+TEST_CASE("Sched - sched_submit_n and sched_wait_n respect custom submit/wait wrappers") {
+	struct WrapperProbe {
+		ecs::Sched base = ecs::sched_def();
+		uint32_t submits = 0;
+		uint32_t waits = 0;
+		uint32_t batchSubmits = 0;
+		uint32_t batchWaits = 0;
+	};
+
+	auto run_noop = [](void*) {};
+
+	// 1. Wrapper copying sched_def() and overriding only submit/wait must invoke those overrides.
+	{
+		WrapperProbe probe{};
+		ecs::Sched wrapped = probe.base;
+		wrapped.pCtx = &probe;
+		wrapped.submit = [](void* p, ecs::SchedToken t) {
+			auto& pr = *static_cast<WrapperProbe*>(p);
+			++pr.submits;
+			pr.base.submit(pr.base.pCtx, t);
+		};
+		wrapped.wait = [](void* p, ecs::SchedToken t) {
+			auto& pr = *static_cast<WrapperProbe*>(p);
+			++pr.waits;
+			pr.base.wait(pr.base.pCtx, t);
+		};
+
+		ecs::SchedTaskDesc desc{};
+		desc.invoke = run_noop;
+		ecs::SchedToken tokens[2] = {
+				wrapped.add(wrapped.pCtx, &desc),
+				wrapped.add(wrapped.pCtx, &desc),
+		};
+		ecs::sched_submit_n(wrapped, tokens, 2U);
+		ecs::sched_wait_n(wrapped, tokens, 2U);
+		GAIA_FOR(2U) ecs::sched_del(wrapped, tokens[i]);
+		CHECK(probe.submits == 2U);
+		CHECK(probe.waits == 2U);
+	}
+
+	// 2. Wrapper providing custom submit_n/wait_n dispatches through the custom batch hooks.
+	{
+		WrapperProbe probe{};
+		ecs::Sched wrapped = probe.base;
+		wrapped.pCtx = &probe;
+		wrapped.submit = [](void* p, ecs::SchedToken t) {
+			auto& pr = *static_cast<WrapperProbe*>(p);
+			++pr.submits;
+			pr.base.submit(pr.base.pCtx, t);
+		};
+		wrapped.wait = [](void* p, ecs::SchedToken t) {
+			auto& pr = *static_cast<WrapperProbe*>(p);
+			++pr.waits;
+			pr.base.wait(pr.base.pCtx, t);
+		};
+		wrapped.submit_n = [](void* p, const ecs::SchedToken* pTokens, uint32_t count) {
+			auto& pr = *static_cast<WrapperProbe*>(p);
+			++pr.batchSubmits;
+			pr.base.submit_n(pr.base.pCtx, pTokens, count);
+		};
+		wrapped.wait_n = [](void* p, const ecs::SchedToken* pTokens, uint32_t count) {
+			auto& pr = *static_cast<WrapperProbe*>(p);
+			++pr.batchWaits;
+			pr.base.wait_n(pr.base.pCtx, pTokens, count);
+		};
+
+		ecs::SchedTaskDesc desc{};
+		desc.invoke = run_noop;
+		ecs::SchedToken tokens[2] = {
+				wrapped.add(wrapped.pCtx, &desc),
+				wrapped.add(wrapped.pCtx, &desc),
+		};
+		ecs::sched_submit_n(wrapped, tokens, 2U);
+		ecs::sched_wait_n(wrapped, tokens, 2U);
+		GAIA_FOR(2U) ecs::sched_del(wrapped, tokens[i]);
+		CHECK(probe.batchSubmits == 1U);
+		CHECK(probe.batchWaits == 1U);
+		CHECK(probe.submits == 0U);
+		CHECK(probe.waits == 0U);
+	}
+}

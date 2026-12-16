@@ -166,6 +166,9 @@ namespace gaia {
 							 a.submit_n == b.submit_n && a.wait_n == b.wait_n;
 			}
 
+			friend void sched_submit_jobs(const Sched& sched, std::span<SchedJob* const> jobs);
+			friend void sched_wait_jobs(const Sched& sched, std::span<SchedJob* const> jobs);
+
 		public:
 			SchedJob() = default;
 
@@ -732,7 +735,9 @@ namespace gaia {
 			if (pTokens == nullptr || count == 0)
 				return;
 			const auto& resolved = sched_resolve(sched);
-			if (resolved.submit_n != nullptr) {
+			const bool useBatch = resolved.submit_n != nullptr &&
+														!(resolved.submit_n == &detail::sched_submit_n_def && resolved.submit != &detail::sched_submit_def);
+			if (useBatch) {
 				resolved.submit_n(resolved.pCtx, pTokens, count);
 				return;
 			}
@@ -750,7 +755,9 @@ namespace gaia {
 			if (pTokens == nullptr || count == 0)
 				return;
 			const auto& resolved = sched_resolve(sched);
-			if (resolved.wait_n != nullptr) {
+			const bool useBatch = resolved.wait_n != nullptr &&
+														!(resolved.wait_n == &detail::sched_wait_n_def && resolved.wait != &detail::sched_wait_def);
+			if (useBatch) {
 				resolved.wait_n(resolved.pCtx, pTokens, count);
 				return;
 			}
@@ -808,6 +815,49 @@ namespace gaia {
 			m_valid = false;
 			m_submitted = false;
 			m_waited = false;
+		}
+
+		//! Submits a batch of unsubmitted SchedJob instances through sched_submit_n().
+		//! \param sched Scheduler descriptor shared by the jobs.
+		//! \param jobs Job pointers to submit.
+		inline void sched_submit_jobs(const Sched& sched, std::span<SchedJob* const> jobs) {
+			if (jobs.empty())
+				return;
+			cnt::darray_ext<SchedToken, 32> tokens;
+			tokens.reserve((uint32_t)jobs.size());
+			for (auto* pJob: jobs) {
+				if (pJob == nullptr || !pJob->m_valid || pJob->m_submitted)
+					continue;
+				GAIA_ASSERT(SchedJob::same_sched(pJob->m_sched, sched));
+				tokens.push_back(pJob->m_token);
+				pJob->m_submitted = true;
+			}
+			if (!tokens.empty())
+				sched_submit_n(sched, tokens.data(), (uint32_t)tokens.size());
+		}
+
+		//! Waits for a batch of submitted SchedJob instances through sched_wait_n() and runs their cleanup callbacks.
+		//! \param sched Scheduler descriptor shared by the jobs.
+		//! \param jobs Job pointers to wait for.
+		inline void sched_wait_jobs(const Sched& sched, std::span<SchedJob* const> jobs) {
+			if (jobs.empty())
+				return;
+			cnt::darray_ext<SchedToken, 32> tokens;
+			tokens.reserve((uint32_t)jobs.size());
+			for (auto* pJob: jobs) {
+				if (pJob == nullptr || !pJob->m_valid || !pJob->m_submitted || pJob->m_waited)
+					continue;
+				GAIA_ASSERT(SchedJob::same_sched(pJob->m_sched, sched));
+				tokens.push_back(pJob->m_token);
+			}
+			if (!tokens.empty())
+				sched_wait_n(sched, tokens.data(), (uint32_t)tokens.size());
+			for (auto* pJob: jobs) {
+				if (pJob == nullptr || !pJob->m_valid || !pJob->m_submitted || pJob->m_waited)
+					continue;
+				pJob->m_waited = true;
+				pJob->cleanup();
+			}
 		}
 	} // namespace ecs
 } // namespace gaia

@@ -71,12 +71,21 @@ namespace gaia {
 			World& m_world;
 			cnt::darray<Node> m_nodes;
 			cnt::darray<Edge> m_edges;
+			cnt::map<uint64_t, uint32_t> m_edgeIndex;
 			cnt::darray<Edge> m_runEdges;
 			//! Reused adjacency, min-heap and phase buckets. No transitive closure is materialized.
 			cnt::darray<uint32_t> m_order, m_indegree, m_phase, m_head, m_next, m_ready;
 			cnt::darray<uint32_t> m_phaseHead, m_phaseTail, m_phaseNext;
 			cnt::darray<SchedJob> m_jobs;
+			cnt::darray<SchedJob*> m_phaseJobPtrs;
+			cnt::darray<uint32_t> m_nodeSchedVersions;
 			uint32_t m_group = 0;
+			uint32_t m_planMaxPhase = 0;
+			uint32_t m_planIsVersion = 0;
+			bool m_planValid = false;
+			bool m_planHasSamePhaseEdge = false;
+			bool m_planNeedsAdd = false;
+			bool m_planNeedsAddPar = false;
 			bool m_running = false;
 			Failure m_failure;
 
@@ -95,12 +104,18 @@ namespace gaia {
 			bool edge(Handle a, Handle b, bool visibility) {
 				if (m_running || !valid(a) || !valid(b))
 					return false;
-				for (auto& e: m_edges)
-					if (e.first == a.index && e.second == b.index) {
-						e.visibility |= visibility;
-						return true;
+				const uint64_t key = ((uint64_t)a.index << 32) | (uint64_t)b.index;
+				const auto res = m_edgeIndex.try_emplace(key, (uint32_t)m_edges.size());
+				if (!res.second) {
+					auto& existing = m_edges[res.first->second];
+					if (visibility && !existing.visibility) {
+						existing.visibility = true;
+						m_planValid = false;
 					}
+					return true;
+				}
 				m_edges.push_back({a.index, b.index, visibility});
+				m_planValid = false;
 				return true;
 			}
 
@@ -202,6 +217,7 @@ namespace gaia {
 							 delete static_cast<Func*>(p);
 						 },
 						 mode, m_group});
+				m_planValid = false;
 				return {this, idx};
 			}
 
@@ -230,6 +246,7 @@ namespace gaia {
 					return false;
 
 				++m_group;
+				m_planValid = false;
 				return true;
 			}
 
@@ -266,93 +283,130 @@ namespace gaia {
 					}
 				} guard{m_running};
 
-				m_runEdges = m_edges;
 				const auto n = (uint32_t)m_nodes.size();
-				if (!order())
-					return Result::Cycle;
-
-				for (uint32_t a = 0; a < n; ++a) {
-					auto& node = m_nodes[a];
-					if (node.mode != QueryExecType::Default && node.mode != QueryExecType::Parallel &&
-							node.mode != QueryExecType::ParallelPerf && node.mode != QueryExecType::ParallelEff) {
-						m_failure = {{this, a}, QueryJobStatus::InvalidMode};
-						return Result::PreparationFailed;
-					}
-					if (node.query->fetch().world() != &m_world)
-						return Result::WrongWorld;
-				}
-
-				// Explicit order determines conflict direction. Different groups already have completion boundaries.
-				for (uint32_t i = 0; i < n; ++i) {
-					for (uint32_t j = i + 1; j < n; ++j) {
-						auto a = m_order[i], b = m_order[j];
-						if (m_nodes[a].group != m_nodes[b].group)
+				const uint32_t currIsVersion = world_rel_version(m_world, Is);
+				bool planFresh = m_planValid && m_planIsVersion == currIsVersion && m_nodeSchedVersions.size() == n;
+				if (planFresh) {
+					for (uint32_t a = 0; a < n; ++a) {
+						const auto& node = m_nodes[a];
+						if (node.query->sched_version() != m_nodeSchedVersions[a]) {
+							planFresh = false;
 							break;
-						if (m_nodes[a].query->conflicts_for_visibility(*m_nodes[b].query))
-							m_runEdges.push_back({a, b, true});
-						else if (m_nodes[a].query->conflicts_with(*m_nodes[b].query))
-							m_runEdges.push_back({a, b, false});
+						}
 					}
 				}
 
-				adjacency();
-				m_phase.resize(n);
-				m_jobs.resize(n);
-				for (auto& phase: m_phase)
-					phase = 0;
-				uint32_t maxPhase = 0, floor = 0, group = m_nodes[m_order[0]].group;
+				if (!planFresh) {
+					m_planValid = false;
+					m_runEdges = m_edges;
+					if (!order())
+						return Result::Cycle;
 
-				// Group bounds replace dense barrier edges. Main-thread nodes occupy an exclusive phase.
-				for (auto a: m_order) {
-					if (group != m_nodes[a].group) {
-						floor = maxPhase + 1;
-						group = m_nodes[a].group;
+					for (uint32_t a = 0; a < n; ++a) {
+						auto& node = m_nodes[a];
+						if (node.mode != QueryExecType::Default && node.mode != QueryExecType::Parallel &&
+								node.mode != QueryExecType::ParallelPerf && node.mode != QueryExecType::ParallelEff) {
+							m_failure = {{this, a}, QueryJobStatus::InvalidMode};
+							return Result::PreparationFailed;
+						}
+						if (node.query->fetch().world() != &m_world)
+							return Result::WrongWorld;
 					}
 
-					const bool main = m_nodes[a].query->main_thread_required();
-					if (main)
-						floor = maxPhase + 1;
-					m_phase[a] = core::get_max(m_phase[a], floor);
-					maxPhase = core::get_max(maxPhase, m_phase[a]);
-					if (main)
-						floor = maxPhase + 1;
-
-					for (auto e = m_head[a]; e != (uint32_t)-1; e = m_next[e]) {
-						const auto& edge = m_runEdges[e];
-						m_phase[edge.second] = core::get_max(m_phase[edge.second], m_phase[a] + (uint32_t)edge.visibility);
+					// Explicit order determines conflict direction. Different groups already have completion boundaries.
+					for (uint32_t i = 0; i < n; ++i) {
+						for (uint32_t j = i + 1; j < n; ++j) {
+							auto a = m_order[i], b = m_order[j];
+							if (m_nodes[a].group != m_nodes[b].group)
+								break;
+							if (m_nodes[a].query->conflicts_for_visibility(*m_nodes[b].query))
+								m_runEdges.push_back({a, b, true});
+							else if (m_nodes[a].query->conflicts_with(*m_nodes[b].query))
+								m_runEdges.push_back({a, b, false});
+						}
 					}
+
+					adjacency();
+					m_phase.resize(n);
+					m_jobs.resize(n);
+					for (auto& phase: m_phase)
+						phase = 0;
+					uint32_t maxPhase = 0, floor = 0, group = m_nodes[m_order[0]].group;
+
+					// Group bounds replace dense barrier edges. Main-thread nodes occupy an exclusive phase.
+					for (auto a: m_order) {
+						if (group != m_nodes[a].group) {
+							floor = maxPhase + 1;
+							group = m_nodes[a].group;
+						}
+
+						const bool main = m_nodes[a].query->main_thread_required();
+						if (main)
+							floor = maxPhase + 1;
+						m_phase[a] = core::get_max(m_phase[a], floor);
+						maxPhase = core::get_max(maxPhase, m_phase[a]);
+						if (main)
+							floor = maxPhase + 1;
+
+						for (auto e = m_head[a]; e != (uint32_t)-1; e = m_next[e]) {
+							const auto& edge = m_runEdges[e];
+							m_phase[edge.second] = core::get_max(m_phase[edge.second], m_phase[a] + (uint32_t)edge.visibility);
+						}
+					}
+
+					m_planNeedsAdd = false;
+					m_planNeedsAddPar = false;
+					for (const auto& node: m_nodes) {
+						if (node.query->main_thread_required())
+							continue;
+						if (node.mode == QueryExecType::Default)
+							m_planNeedsAdd = true;
+						else
+							m_planNeedsAddPar = true;
+					}
+					m_planHasSamePhaseEdge = false;
+					for (const auto& edge: m_runEdges) {
+						if (m_phase[edge.first] == m_phase[edge.second]) {
+							m_planHasSamePhaseEdge = true;
+							break;
+						}
+					}
+
+					m_phaseHead.resize(maxPhase + 1);
+					m_phaseTail.resize(maxPhase + 1);
+					m_phaseNext.resize(n);
+
+					for (auto& head: m_phaseHead)
+						head = (uint32_t)-1;
+
+					for (auto a: m_order) {
+						auto phase = m_phase[a];
+						m_phaseNext[a] = (uint32_t)-1;
+						if (m_phaseHead[phase] == (uint32_t)-1)
+							m_phaseHead[phase] = a;
+						else
+							m_phaseNext[m_phaseTail[phase]] = a;
+						m_phaseTail[phase] = a;
+					}
+
+					m_nodeSchedVersions.resize(n);
+					for (uint32_t a = 0; a < n; ++a)
+						m_nodeSchedVersions[a] = m_nodes[a].query->sched_version();
+					m_planMaxPhase = maxPhase;
+					m_planIsVersion = currIsVersion;
+					m_planValid = true;
 				}
 
-				// Check the complete plan before preparing any jobs or consuming changed filters.
-				for (const auto& node: m_nodes) {
-					if (node.query->main_thread_required())
-						continue;
-					if (!s.submit || !s.wait || !s.del || (node.mode == QueryExecType::Default ? !s.add : !s.add_par))
-						return Result::UnsupportedScheduler;
-				}
-				if (!s.dep) {
-					for (const auto& edge: m_runEdges)
-						if (m_phase[edge.first] == m_phase[edge.second])
-							return Result::UnsupportedScheduler;
-				}
+				// Check the complete plan against the active scheduler before preparing any jobs or consuming changed filters.
+				if ((m_planNeedsAdd || m_planNeedsAddPar) && (!s.submit || !s.wait || !s.del))
+					return Result::UnsupportedScheduler;
+				if ((m_planNeedsAdd && !s.add) || (m_planNeedsAddPar && !s.add_par))
+					return Result::UnsupportedScheduler;
+				if (m_planHasSamePhaseEdge && !s.dep)
+					return Result::UnsupportedScheduler;
 
-				m_phaseHead.resize(maxPhase + 1);
-				m_phaseTail.resize(maxPhase + 1);
-				m_phaseNext.resize(n);
-
-				for (auto& head: m_phaseHead)
-					head = (uint32_t)-1;
-
-				for (auto a: m_order) {
-					auto phase = m_phase[a];
-					m_phaseNext[a] = (uint32_t)-1;
-					if (m_phaseHead[phase] == (uint32_t)-1)
-						m_phaseHead[phase] = a;
-					else
-						m_phaseNext[m_phaseTail[phase]] = a;
-					m_phaseTail[phase] = a;
-				}
-
+				const uint32_t maxPhase = m_planMaxPhase;
+				m_indegree.resize(n);
 				for (auto& stamp: m_indegree)
 					stamp = (uint32_t)-1;
 
@@ -369,6 +423,7 @@ namespace gaia {
 
 					QueryJobScope scope(m_world);
 					bool failed = false;
+					m_phaseJobPtrs.clear();
 					for (auto a = first; a != (uint32_t)-1; a = m_phaseNext[a]) {
 						auto& node = m_nodes[a];
 						QueryJobStatus status;
@@ -401,6 +456,8 @@ namespace gaia {
 								}
 							}
 						}
+						if (m_jobs[a].valid())
+							m_phaseJobPtrs.push_back(&m_jobs[a]);
 					}
 
 					if (!failed) {
@@ -415,10 +472,11 @@ namespace gaia {
 							}
 						}
 
-						for (auto a = first; a != (uint32_t)-1; a = m_phaseNext[a])
-							m_jobs[a].submit();
-						for (auto a = first; a != (uint32_t)-1; a = m_phaseNext[a])
-							m_jobs[a].wait();
+						if (!m_phaseJobPtrs.empty()) {
+							const std::span<SchedJob* const> phaseJobs(m_phaseJobPtrs.data(), m_phaseJobPtrs.size());
+							sched_submit_jobs(s, phaseJobs);
+							sched_wait_jobs(s, phaseJobs);
+						}
 					}
 
 					for (auto a = first; a != (uint32_t)-1; a = m_phaseNext[a])
