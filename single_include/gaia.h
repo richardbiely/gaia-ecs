@@ -15885,7 +15885,7 @@ namespace gaia {
 				//! Writes \a value to the buffer
 				//! \param value Value to store
 				template <typename T>
-				void save(T&& value) {
+				void save(const T& value) {
 					reserve((uint32_t)sizeof(T));
 					if (m_failed)
 						return;
@@ -15898,7 +15898,7 @@ namespace gaia {
 							zero_gap(oldSize, m_dataPos);
 					}
 					mem::unaligned_ref<T> mem((void*)&m_data[m_dataPos]);
-					mem = GAIA_FWD(value);
+					mem = value;
 
 					m_dataPos += (uint32_t)sizeof(T);
 				}
