@@ -8721,3 +8721,55 @@ TEST_CASE("Query - direct Pair(Is, Base) mixed with semantic Is") {
 	CHECK(core::has(matched, eDirect));
 	CHECK_FALSE(core::has(matched, eIndirect));
 }
+
+TEST_CASE("Query - frozen world cache sync") {
+	SUBCASE("remove_chunk invalidates frozen query cache") {
+		TestWorld twld;
+		const auto e = wld.add();
+		wld.add<Position>(e, {1, 2, 3});
+
+		auto q = wld.query().all<Position>();
+		CHECK(q.count() == 1);
+
+		wld.del(e);
+		wld.update();
+
+		ecs::ExecScope scope(wld);
+		CHECK(q.count() == 0);
+	}
+
+	SUBCASE("variable query cache syncs before freeze") {
+		TestWorld twld;
+		const auto likes = wld.add();
+		const auto target = wld.add();
+		const auto e1 = wld.add();
+		wld.add<Position>(e1, {1, 0, 0});
+		wld.add(e1, ecs::Pair(likes, target));
+
+		auto q = wld.query().all<Position>().all(ecs::Pair(likes, ecs::Var0));
+		q.set_var(ecs::Var0, target);
+		CHECK(q.count() == 1);
+
+		const auto e2 = wld.add();
+		wld.add<Position>(e2, {2, 0, 0});
+		wld.add<Acceleration>(e2, {0, 1, 0});
+		wld.add(e2, ecs::Pair(likes, target));
+
+		ecs::ExecScope scope(wld);
+		CHECK(q.count() == 2);
+	}
+
+	SUBCASE("src entity version read while frozen") {
+		TestWorld twld;
+		const auto src = wld.add();
+		wld.add<Position>(src, {1, 2, 3});
+		const auto e = wld.add();
+		wld.add<Acceleration>(e, {0, 1, 0});
+
+		auto q = wld.query().all<Acceleration>().all<Position>(ecs::QueryTermOptions{}.src(src));
+		CHECK(q.count() == 1);
+
+		ecs::ExecScope scope(wld);
+		CHECK(q.count() == 1);
+	}
+}

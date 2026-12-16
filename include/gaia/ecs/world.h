@@ -11607,18 +11607,20 @@ namespace gaia {
 				const ArchetypeId lastArchetypeId = m_nextArchetypeId - 1;
 				const cnt::sarray<Entity, MaxVarCnt> emptyVars{};
 				for (auto& queryInfo: m_queryCache) {
-					if (!queryInfo.ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasVariableTerms)) {
-						queryInfo.ensure_matches(
-								m_entityToArchetypeMap, allArchetypes, m_entityToArchetypeMapVersions, lastArchetypeId, emptyVars, 0);
-						queryInfo.ensure_comp_indices();
-						queryInfo.ensure_inherited_data();
-						if (queryInfo.ctx().data.groupBy != EntityBad) {
-							queryInfo.ensure_group_data(true);
-							if (queryInfo.ctx().data.groupByFunc == group_by_func_depth_order)
-								queryInfo.ensure_depth_order_hierarchy_barrier_cache();
-						}
-						m_queryCache.sync_archetype_cache(queryInfo);
+					const bool hasVarTerms = queryInfo.ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasVariableTerms);
+					const auto& varBindings = hasVarTerms ? queryInfo.snapshot_var_bindings() : emptyVars;
+					const uint8_t varBindingMask = hasVarTerms ? queryInfo.snapshot_var_binding_mask() : (uint8_t)0;
+					queryInfo.ensure_matches(
+							m_entityToArchetypeMap, allArchetypes, m_entityToArchetypeMapVersions, lastArchetypeId, varBindings,
+							varBindingMask);
+					queryInfo.ensure_comp_indices();
+					queryInfo.ensure_inherited_data();
+					if (queryInfo.ctx().data.groupBy != EntityBad) {
+						queryInfo.ensure_group_data(true);
+						if (queryInfo.ctx().data.groupByFunc == group_by_func_depth_order)
+							queryInfo.ensure_depth_order_hierarchy_barrier_cache();
 					}
+					m_queryCache.sync_archetype_cache(queryInfo);
 				}
 				m_queryCache.clear_sync_dirty();
 			}
@@ -13995,6 +13997,7 @@ namespace gaia {
 				archetype.del(&chunk);
 				update_version(m_worldVersion);
 				update_version(m_structuralVersion);
+				m_queryCache.mark_sync_dirty();
 				try_enqueue_archetype_for_deletion(archetype);
 			}
 
@@ -21303,6 +21306,9 @@ namespace gaia {
 			auto it = world.m_srcEntityVersions.find(key);
 			if (it != world.m_srcEntityVersions.end())
 				return it->second;
+
+			if (world.frozen())
+				return 1;
 
 			it = world.m_srcEntityVersions.try_emplace(key, 1).first;
 			return it->second;

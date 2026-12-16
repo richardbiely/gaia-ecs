@@ -2818,6 +2818,18 @@ namespace gaia {
 				return m_state.nonTrivial.barrierMayPrune != 0;
 			}
 
+			//! Returns the snapshotted runtime variable bindings last used to populate this query cache.
+			//! \return Snapshotted variable bindings array.
+			GAIA_NODISCARD const cnt::sarray<Entity, MaxVarCnt>& snapshot_var_bindings() const noexcept {
+				return m_state.dynamic.variable.bindings;
+			}
+
+			//! Returns the bitmask of snapshotted runtime variable bindings.
+			//! \return Bitmask of valid slots in snapshot_var_bindings().
+			GAIA_NODISCARD uint8_t snapshot_var_binding_mask() const noexcept {
+				return m_state.dynamic.variable.bindingMask;
+			}
+
 			//! Returns a mutable iterator to the first cached result archetype.
 			//! \return Mutable iterator to the first cached result archetype.
 			GAIA_NODISCARD CArchetypeDArray::iterator begin() {
