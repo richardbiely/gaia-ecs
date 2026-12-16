@@ -11568,8 +11568,11 @@ namespace gaia {
 								m_entityToArchetypeMap, allArchetypes, m_entityToArchetypeMapVersions, lastArchetypeId, emptyVars, 0);
 						queryInfo.ensure_comp_indices();
 						queryInfo.ensure_inherited_data();
-						if (queryInfo.ctx().data.groupBy != EntityBad)
+						if (queryInfo.ctx().data.groupBy != EntityBad) {
 							queryInfo.ensure_group_data(true);
+							if (queryInfo.ctx().data.groupByFunc == group_by_func_depth_order)
+								queryInfo.ensure_depth_order_hierarchy_barrier_cache();
+						}
 						m_queryCache.sync_archetype_cache(queryInfo);
 					}
 				}
@@ -11599,6 +11602,7 @@ namespace gaia {
 					pChunk->update_entity_order_version();
 					update_version(m_enabledHierarchyVersion);
 					update_version(m_worldVersion);
+					m_queryCache.mark_sync_dirty();
 				}
 			}
 
@@ -11624,6 +11628,7 @@ namespace gaia {
 					pChunk->update_entity_order_version();
 					update_version(m_enabledHierarchyVersion);
 					update_version(m_worldVersion);
+					m_queryCache.mark_sync_dirty();
 				}
 			}
 
@@ -11819,6 +11824,7 @@ namespace gaia {
 					return;
 
 				update_version(it->second);
+				m_queryCache.mark_sync_dirty();
 			}
 
 			//! Increments tracked source-entity versions for \a entity and any `Is` descendants
@@ -18039,6 +18045,7 @@ namespace gaia {
 			//! \param entityKey Structural entity lookup key
 			void invalidate_queries_for_structural_entity(EntityLookupKey entityKey) {
 				m_queryCache.invalidate_queries_for_entity(entityKey, QueryCache::ChangeKind::Structural);
+				m_queryCache.mark_sync_dirty();
 			}
 
 			//! Invalidates cached queries whose dynamic result depends on \a relation.
@@ -18048,6 +18055,7 @@ namespace gaia {
 					return;
 
 				m_queryCache.invalidate_queries_for_rel(relation, QueryCache::ChangeKind::DynamicResult);
+				m_queryCache.mark_sync_dirty();
 			}
 
 			//! Checks whether any cached sorted query is registered in this world.
@@ -18067,12 +18075,14 @@ namespace gaia {
 			//! \param entity Entity.
 			void invalidate_sorted_queries_for_entity(Entity entity) {
 				m_queryCache.invalidate_sorted_queries_for_entity(entity);
+				m_queryCache.mark_sync_dirty();
 			}
 
 			//! Invalidates all cached sorted queries after row-order changes.
 			void invalidate_sorted_queries() {
 				update_version(m_structuralVersion);
 				m_queryCache.invalidate_sorted_queries();
+				m_queryCache.mark_sync_dirty();
 			}
 
 			//! Invalidates cached sorted queries other than \a skipHandle whose matched archetypes intersect \a archetypes.

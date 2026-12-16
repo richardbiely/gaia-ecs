@@ -1383,8 +1383,11 @@ namespace gaia {
 						return;
 					queryInfo.ensure_comp_indices();
 					queryInfo.ensure_inherited_data();
-					if (queryInfo.ctx().data.groupBy != EntityBad)
+					if (queryInfo.ctx().data.groupBy != EntityBad) {
 						queryInfo.ensure_group_data(true);
+						if (queryInfo.ctx().data.groupByFunc == group_by_func_depth_order)
+							queryInfo.ensure_depth_order_hierarchy_barrier_cache();
+					}
 				}
 
 				//! Matches the query against a single archetype.
