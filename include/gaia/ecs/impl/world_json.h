@@ -2086,13 +2086,30 @@ namespace gaia {
 								state.created = true;
 
 								if (!state.entityName.empty()) {
-									const auto existing = get(state.entityName.data(), (uint32_t)state.entityName.size());
-									if (existing == EntityBad)
-										name(state.entity, state.entityName.data(), (uint32_t)state.entityName.size());
-									else
+									const auto nameLen = (uint32_t)state.entityName.size();
+									bool invalidName = nameLen >= ComponentCacheItem::MaxNameLength;
+									if (!invalidName) {
+										GAIA_FOR(nameLen) {
+											if (state.entityName.data()[i] == '.') {
+												invalidName = true;
+												break;
+											}
+										}
+									}
+									if (invalidName) {
 										warn(
-												ser::JsonDiagReason::DuplicateEntityName, "entity.name",
-												"Entity name already exists; keeping existing mapping.");
+												ser::JsonDiagReason::InvalidJson, "entity.name",
+												"Entity name is too long or contains '.'; skipping name assignment.");
+									} else {
+										const auto itExisting =
+												m_nameToEntity.find(EntityNameLookupKey(state.entityName.data(), nameLen, 0));
+										if (itExisting == m_nameToEntity.end())
+											name(state.entity, state.entityName.data(), nameLen);
+										else
+											warn(
+													ser::JsonDiagReason::DuplicateEntityName, "entity.name",
+													"Entity name already exists; keeping existing mapping.");
+									}
 								}
 							}
 
