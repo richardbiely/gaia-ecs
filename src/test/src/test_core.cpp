@@ -5671,3 +5671,36 @@ TEST_CASE("Containers - empty darray_soa view and view_mut") {
 	CHECK(emptyArr.view<0>().empty());
 	CHECK(emptyArr.view_mut<0>().empty());
 }
+
+TEST_CASE("Containers - sringbuffer pop_front and pop_back move elements") {
+	struct MoveOnlyVal {
+		uint32_t v = 0;
+		MoveOnlyVal() = default;
+		explicit MoveOnlyVal(uint32_t val): v(val) {}
+		MoveOnlyVal(const MoveOnlyVal&) = delete;
+		MoveOnlyVal& operator=(const MoveOnlyVal&) = delete;
+		MoveOnlyVal(MoveOnlyVal&& other) noexcept: v(other.v) {
+			other.v = 0;
+		}
+		MoveOnlyVal& operator=(MoveOnlyVal&& other) noexcept {
+			v = other.v;
+			other.v = 0;
+			return *this;
+		}
+	};
+
+	cnt::sringbuffer<MoveOnlyVal, 4> rb;
+	rb.push_back(MoveOnlyVal(10U));
+	rb.push_back(MoveOnlyVal(20U));
+	rb.push_back(MoveOnlyVal(30U));
+
+	MoveOnlyVal frontOut;
+	rb.pop_front(frontOut);
+	CHECK(frontOut.v == 10U);
+	CHECK(rb.size() == 2);
+
+	MoveOnlyVal backOut;
+	rb.pop_back(backOut);
+	CHECK(backOut.v == 30U);
+	CHECK(rb.size() == 1);
+}

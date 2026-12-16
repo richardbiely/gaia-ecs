@@ -24726,17 +24726,17 @@ namespace gaia {
 				++m_size;
 			}
 
-			//! Removes and copies the front element.
-			//! \param out Destination receiving the removed element.
+			//! Removes and moves the front element into \a out.
+			//! \param[out] out Destination receiving the removed element.
 			constexpr void pop_front(T& out) {
 				GAIA_ASSERT(!empty());
-				out = m_data[m_tail];
+				out = GAIA_MOV(m_data[m_tail]);
 				m_tail = (m_tail + 1) % N;
 				--m_size;
 			}
 
-			//! Removes and moves the front element.
-			//! \param out Destination receiving the removed element.
+			//! Removes and moves the front element into \a out.
+			//! \param[out] out Destination receiving the removed element.
 			constexpr void pop_front(T&& out) {
 				GAIA_ASSERT(!empty());
 				out = GAIA_MOV(m_data[m_tail]);
@@ -24744,17 +24744,17 @@ namespace gaia {
 				--m_size;
 			}
 
-			//! Removes and copies the back element.
-			//! \param out Destination receiving the removed element.
+			//! Removes and moves the back element into \a out.
+			//! \param[out] out Destination receiving the removed element.
 			constexpr void pop_back(T& out) {
 				GAIA_ASSERT(!empty());
 				const auto head = (m_tail + m_size - 1) % N;
-				out = m_data[head];
+				out = GAIA_MOV(m_data[head]);
 				--m_size;
 			}
 
-			//! Removes and moves the back element.
-			//! \param out Destination receiving the removed element.
+			//! Removes and moves the back element into \a out.
+			//! \param[out] out Destination receiving the removed element.
 			constexpr void pop_back(T&& out) {
 				GAIA_ASSERT(!empty());
 				const auto head = (m_tail + m_size - 1) % N;
