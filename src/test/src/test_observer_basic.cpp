@@ -2541,4 +2541,55 @@ TEST_CASE("Observer - copy fragmenting sparse component triggers diff observer")
 	CHECK(wld.get<CopySparseComp>(inst).v == 55);
 }
 
+TEST_CASE("Observer - world is locked during parent and add_n observers") {
+	TestWorld twld;
+	const auto parentA = wld.add();
+	const auto parentB = wld.add();
+	uint32_t addHits = 0;
+	uint32_t addLocked = 0;
+	uint32_t parentAddHits = 0;
+	uint32_t parentAddLocked = 0;
+	uint32_t parentDelHits = 0;
+	uint32_t parentDelLocked = 0;
+
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Iter&) {
+		++addHits;
+		if (wld.locked())
+			++addLocked;
+	});
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all(ecs::Pair(ecs::Parent, parentA)).on_each([&](ecs::Iter&) {
+		++parentAddHits;
+		if (wld.locked())
+			++parentAddLocked;
+	});
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all(ecs::Pair(ecs::Parent, parentB)).on_each([&](ecs::Iter&) {
+		++parentAddHits;
+		if (wld.locked())
+			++parentAddLocked;
+	});
+	wld.observer().event(ecs::ObserverEvent::OnDel).all(ecs::Pair(ecs::Parent, parentA)).on_each([&](ecs::Iter&) {
+		++parentDelHits;
+		if (wld.locked())
+			++parentDelLocked;
+	});
+
+	const auto proto = wld.add();
+	wld.add<Position>(proto, {1, 2, 3});
+	addHits = 0;
+	addLocked = 0;
+	wld.add_n(proto, 2);
+	CHECK(addHits == 2);
+	CHECK(addLocked == 2);
+
+	const auto child = wld.add();
+	wld.parent(child, parentA);
+	CHECK(parentAddHits == 1);
+	CHECK(parentAddLocked == 1);
+	wld.parent(child, parentB);
+	CHECK(parentDelHits == 1);
+	CHECK(parentDelLocked == 1);
+	CHECK(parentAddHits == 2);
+	CHECK(parentAddLocked == 2);
+}
+
 #endif

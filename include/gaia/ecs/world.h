@@ -5891,9 +5891,11 @@ namespace gaia {
 				}
 
 #if GAIA_OBSERVERS_ENABLED
+				lock();
 				m_observers.on_add(
 						*this, archetype, EntitySpan{&parentPair, 1}, EntitySpan{entities.data() + originalChunkSize, toCreate});
 				m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
+				unlock();
 #endif
 			}
 
@@ -5932,18 +5934,25 @@ namespace gaia {
 #else
 				prepare_parent_batch(parentEntity, parentStore);
 #endif
+#if GAIA_OBSERVERS_ENABLED
+				const auto& ec = fetch(entity);
+				if (hasOnDelObservers) {
+					lock();
+					m_observers.on_del(*this, *ec.pArchetype, EntitySpan{&oldParentPair, 1}, EntitySpan{&entity, 1});
+					unlock();
+				}
+#endif
 				nonfragmenting_relation_set(parentStore, entity, Parent, parentEntity);
 
 #if GAIA_OBSERVERS_ENABLED
-				const auto& ec = fetch(entity);
-				if (hasOnDelObservers)
-					m_observers.on_del(*this, *ec.pArchetype, EntitySpan{&oldParentPair, 1}, EntitySpan{&entity, 1});
+				lock();
 				if (hasOnAddObservers)
 					m_observers.on_add(*this, *ec.pArchetype, EntitySpan{&parentPair, 1}, EntitySpan{&entity, 1});
 				if (hasOnDelObservers)
 					m_observers.finish_diff(*this, GAIA_MOV(delDiffCtx));
 				if (hasOnAddObservers)
 					m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
+				unlock();
 #endif
 			}
 
@@ -18033,10 +18042,12 @@ namespace gaia {
 
 #if GAIA_OBSERVERS_ENABLED
 					if (!addedIds.empty()) {
+						lock();
 						auto entities = pChunk->entity_view();
 						const auto targets = EntitySpan{entities.data() + originalChunkSize, toCreate};
 						m_observers.add_diff_targets(*this, addDiffCtx, targets);
 						m_observers.on_add(*this, archetype, addedIds, targets);
+						unlock();
 					}
 #endif
 
@@ -18044,8 +18055,11 @@ namespace gaia {
 				} while (left > 0);
 
 #if GAIA_OBSERVERS_ENABLED
-				if (!addedIds.empty())
+				if (!addedIds.empty()) {
+					lock();
 					m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
+					unlock();
+				}
 #endif
 			}
 
