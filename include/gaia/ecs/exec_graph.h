@@ -342,6 +342,8 @@ namespace gaia {
 					return true;
 				if (a == EntityBad || b == EntityBad)
 					return false;
+				if (a == All || b == All)
+					return true;
 				if (a.pair() && b.pair()) {
 					const auto ep = [](EntityId x, EntityId y) {
 						return x == y || is_wildcard(x) || is_wildcard(y) || is_variable(x) || is_variable(y);
