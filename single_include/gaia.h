@@ -91569,6 +91569,7 @@ namespace gaia {
 					return;
 
 				GAIA_ASSERT(m_pWorld != nullptr);
+				GAIA_ASSERT(m_pWorld->m_deferredExecActive && "QueryWork::run_range must be called inside an active ExecScope");
 				GAIA_ASSERT(workerCtx.world() == m_pWorld);
 				GAIA_ASSERT(
 						m_structuralEpoch == m_pWorld->structural_epoch() &&
