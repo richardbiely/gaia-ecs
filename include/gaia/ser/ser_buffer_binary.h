@@ -156,6 +156,8 @@ namespace gaia {
 				//! \param value Value to store
 				template <typename T>
 				void save(const T& value) {
+					if (m_failed)
+						return;
 					reserve((uint32_t)sizeof(T));
 					if (m_failed)
 						return;
@@ -178,7 +180,7 @@ namespace gaia {
 				//! \param size Size of serialized data in bytes
 				//! \param id Type of serialized data
 				void save_raw(const void* pSrc, uint32_t size, [[maybe_unused]] ser::serialization_type_id id) {
-					if (size == 0)
+					if (m_failed || size == 0)
 						return;
 
 					reserve(size);

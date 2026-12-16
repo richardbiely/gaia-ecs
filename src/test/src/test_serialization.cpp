@@ -7231,3 +7231,18 @@ TEST_CASE("Serialization - load_dispatch loads non-resizable move-only elements"
 	CHECK(dst[0].v == 11U);
 	CHECK(dst[1].v == 22U);
 }
+
+TEST_CASE("Serialization - ser_buffer_binary ignores writes after failure") {
+	ser::ser_buffer_binary buf;
+	uint32_t out = 0;
+	buf.load(out);
+	CHECK(buf.failed());
+	CHECK(buf.bytes() == 0);
+
+	const uint32_t val = 1234U;
+	buf.save(val);
+	buf.save_raw(&val, sizeof(val), ser::serialization_type_id::u32);
+	CHECK(buf.failed());
+	CHECK(buf.bytes() == 0);
+	CHECK(buf.tell() == 0);
+}
