@@ -1288,8 +1288,8 @@ namespace gaia {
 				} else if (m_state.result_dirty()) {
 					sync_result_cache_from_seed_cache();
 					if (m_state.lastArchetypeId == archetypeLastId) {
-						sort_entities();
 						sort_cache_groups();
+						sort_entities();
 						m_state.clear_dirty();
 						return;
 					}
@@ -1360,10 +1360,10 @@ namespace gaia {
 						mark_result_cache_membership_changed();
 				}
 
-				// Sort entities if necessary
-				sort_entities();
-				// Sort cache groups if necessary
+				// Sort cache groups before computing sort slices so SortData::archetypeIdx
+				// references the final grouped archetypeCache order.
 				sort_cache_groups();
+				sort_entities();
 				snapshot_dyn_inputs(runtimeVarBindings, runtimeVarBindingMask);
 				m_state.clear_dirty();
 			}
@@ -1512,8 +1512,8 @@ namespace gaia {
 				for (const auto* pArchetype: *ctx.pMatchesArr)
 					add_archetype_to_transient_cache(pArchetype);
 
-				sort_entities();
 				ensure_group_data(false);
+				sort_entities();
 			}
 
 			//! Ensures persistent result membership for one target archetype.
@@ -1705,8 +1705,8 @@ namespace gaia {
 				if (!matched)
 					return false;
 
-				sort_entities();
 				sort_cache_groups();
+				sort_entities();
 				return true;
 			}
 
@@ -2142,6 +2142,8 @@ namespace gaia {
 				// through every swap of the sort would cost more swaps and inline the heavy swap into the sorting networks.
 				core::sort(sortKeys, core::is_smaller<uint64_t>{});
 				apply_archetype_cache_order(sortKeys);
+				if (m_plan.ctx.data.sortByFunc != nullptr && !m_state.nonTrivial.archetypeSortData.empty())
+					calculate_sort_data();
 
 				m_state.grouped.archetypeGroupData.clear();
 				m_state.grouped.selectedGroupDataValid = false;
@@ -2794,7 +2796,6 @@ namespace gaia {
 			//! \return Cached group id for the archetype index.
 			//! \param archetypeIdx Result-cache archetype index.
 			GAIA_NODISCARD GroupId group_id(uint32_t archetypeIdx) const {
-				const_cast<QueryInfo*>(this)->ensure_group_data(true);
 				GAIA_ASSERT(archetypeIdx < m_state.grouped.archetypeGroupIds.size());
 				return m_state.grouped.archetypeGroupIds[archetypeIdx];
 			}
