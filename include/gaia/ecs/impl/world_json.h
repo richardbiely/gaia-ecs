@@ -271,37 +271,59 @@ namespace gaia {
 							 item.typeKind == RuntimeTypeKind::Bitmask;
 			}
 
-			//! Builds a diagnostic path for a named child field.
-			//! \param parent Parent diagnostic path.
-			//! \param child Child field name.
-			//! \return Dot-separated child path.
-			GAIA_NODISCARD inline ser::json_str
-			make_runtime_json_child_path(ser::json_str_view parent, ser::json_str_view child) {
-				if (parent.empty())
-					return ser::json_str(child);
-				if (child.empty())
-					return ser::json_str(parent);
+			//! Stack-linked node representing a logical diagnostic path segment without heap allocation.
+			struct RuntimeJsonDiagPath final {
+				//! Parent path node, or nullptr for the root node.
+				const RuntimeJsonDiagPath* pParent = nullptr;
+				//! Field or component name when \a isIndex is false.
+				ser::json_str_view name{};
+				//! Sequence element index when \a isIndex is true.
+				uint32_t index = 0;
+				//! True when this node represents an indexed sequence element.
+				bool isIndex = false;
+
+				//! Creates a root diagnostic path node from a string view.
+				//! \param rootName Root component or value path.
+				RuntimeJsonDiagPath(ser::json_str_view rootName) noexcept:
+						pParent(nullptr), name(rootName), index(0), isIndex(false) {}
+
+				//! Creates a child field diagnostic path node.
+				//! \param parent Parent diagnostic path node.
+				//! \param childName Child field name.
+				RuntimeJsonDiagPath(const RuntimeJsonDiagPath& parent, ser::json_str_view childName) noexcept:
+						pParent(&parent), name(childName), index(0), isIndex(false) {}
+
+				//! Creates a sequence element diagnostic path node.
+				//! \param parent Parent diagnostic path node.
+				//! \param elemIndex Sequence element index.
+				RuntimeJsonDiagPath(const RuntimeJsonDiagPath& parent, uint32_t elemIndex) noexcept:
+						pParent(&parent), name{}, index(elemIndex), isIndex(true) {}
+			};
+
+			//! Formats a stack-linked diagnostic path into a dot-and-bracket string.
+			//! \param leaf Leaf diagnostic path node.
+			//! \return Formatted diagnostic path string.
+			GAIA_NODISCARD inline ser::json_str format_runtime_json_diag_path(const RuntimeJsonDiagPath& leaf) {
+				cnt::darray_ext<const RuntimeJsonDiagPath*, 32> chain;
+				for (const auto* pNode = &leaf; pNode != nullptr; pNode = pNode->pParent)
+					chain.push_back(pNode);
 
 				ser::json_str path;
-				path.reserve(parent.size() + 1 + child.size());
-				path.append(parent.data(), parent.size());
-				path.append('.');
-				path.append(child.data(), child.size());
-				return path;
-			}
-
-			//! Builds a diagnostic path for a sequence element.
-			//! \param parent Parent diagnostic path.
-			//! \param index Sequence element index.
-			//! \return Parent path with an indexed suffix.
-			GAIA_NODISCARD inline ser::json_str make_runtime_json_element_path(ser::json_str_view parent, uint32_t index) {
-				ser::json_str path(parent);
-				path.append('[');
-				char idx[16]{};
-				const int len = snprintf(idx, sizeof(idx), "%u", index);
-				if (len > 0)
-					path.append(idx, (uint32_t)len);
-				path.append(']');
+				for (uint32_t idx = chain.size(); idx > 0; --idx) {
+					const auto& node = *chain[idx - 1];
+					if (node.isIndex) {
+						path.append('[');
+						char buf[16]{};
+						const int len = snprintf(buf, sizeof(buf), "%u", node.index);
+						if (len > 0)
+							path.append(buf, (uint32_t)len);
+						path.append(']');
+					} else if (!node.name.empty()) {
+						if (!path.empty())
+							path.append('.');
+						path.append(node.name.data(), node.name.size());
+					}
+				}
 				return path;
 			}
 
@@ -638,7 +660,7 @@ namespace gaia {
 			//! \return False only when the JSON value is malformed for the expected shape.
 			inline bool read_runtime_json_value(
 					RuntimeJsonReadContext& ctx, const ComponentCacheItem* pType, Entity typeEntity, uint8_t* pData,
-					uint32_t valueSize, ser::json_str_view path, uint32_t depth);
+					uint32_t valueSize, const RuntimeJsonDiagPath& path, uint32_t depth);
 
 			//! Reads a fixed number of contiguous reflected values from a JSON array.
 			//! \param ctx Shared import state.
@@ -652,7 +674,7 @@ namespace gaia {
 			//! \return False only when the JSON value is malformed for the expected array shape.
 			inline bool read_runtime_json_elements(
 					RuntimeJsonReadContext& ctx, const ComponentCacheItem* pType, Entity typeEntity, uint8_t* pData,
-					uint32_t elemSize, uint32_t elemCount, ser::json_str_view path, uint32_t depth) {
+					uint32_t elemSize, uint32_t elemCount, const RuntimeJsonDiagPath& path, uint32_t depth) {
 				auto& reader = ctx.reader;
 				if (!reader.expect('['))
 					return false;
@@ -661,7 +683,7 @@ namespace gaia {
 					if (i > 0 && !reader.expect(','))
 						return false;
 
-					const auto elemPath = make_runtime_json_element_path(path, i);
+					const RuntimeJsonDiagPath elemPath(path, i);
 					auto* pElemData = pData + (uintptr_t)elemSize * i;
 
 					if (!read_runtime_json_value(ctx, pType, typeEntity, pElemData, elemSize, elemPath, depth))
@@ -722,8 +744,14 @@ namespace gaia {
 			//! \param path Logical value path.
 			//! \param message Human-readable error message.
 			inline void fail_runtime_json(
-					ser::JsonDiagnostics& diagnostics, ser::JsonDiagReason reason, ser::json_str_view path, const char* message) {
-				diagnostics.add(ser::JsonDiagSeverity::Error, reason, path, message);
+					ser::JsonDiagnostics& diagnostics, ser::JsonDiagReason reason, const RuntimeJsonDiagPath& path,
+					const char* message) {
+				if (path.pParent == nullptr && !path.isIndex) {
+					diagnostics.add(ser::JsonDiagSeverity::Error, reason, path.name, message);
+					return;
+				}
+				const auto formatted = format_runtime_json_diag_path(path);
+				diagnostics.add(ser::JsonDiagSeverity::Error, reason, formatted, message);
 			}
 
 			//! Adds one runtime JSON warning to diagnostics.
@@ -732,8 +760,14 @@ namespace gaia {
 			//! \param path Logical value path.
 			//! \param message Human-readable warning message.
 			inline void warn_runtime_json(
-					ser::JsonDiagnostics& diagnostics, ser::JsonDiagReason reason, ser::json_str_view path, const char* message) {
-				diagnostics.add(ser::JsonDiagSeverity::Warning, reason, path, message);
+					ser::JsonDiagnostics& diagnostics, ser::JsonDiagReason reason, const RuntimeJsonDiagPath& path,
+					const char* message) {
+				if (path.pParent == nullptr && !path.isIndex) {
+					diagnostics.add(ser::JsonDiagSeverity::Warning, reason, path.name, message);
+					return;
+				}
+				const auto formatted = format_runtime_json_diag_path(path);
+				diagnostics.add(ser::JsonDiagSeverity::Warning, reason, formatted, message);
 			}
 
 			//! Reads one field into a reflected struct value.
@@ -746,7 +780,7 @@ namespace gaia {
 			//! \return False only when the JSON value is malformed for the expected field shape.
 			inline bool read_runtime_json_field(
 					RuntimeJsonReadContext& ctx, const ComponentCacheItem& owner, const RuntimeFieldDesc& field, uint8_t* pBase,
-					ser::json_str_view path, uint32_t depth) {
+					const RuntimeJsonDiagPath& path, uint32_t depth) {
 				auto& reader = ctx.reader;
 				RuntimeJsonFieldLayout layout{};
 
@@ -821,13 +855,12 @@ namespace gaia {
 			//! \param path Logical object path used in diagnostics.
 			inline void report_missing_runtime_json_fields(
 					RuntimeJsonReadContext& ctx, const ComponentCacheItem& item, const cnt::darray_ext<uint8_t, 64>& seen,
-					ser::json_str_view path) {
+					const RuntimeJsonDiagPath& path) {
 				GAIA_FOR(item.field_count()) {
 					if (seen[i] != 0)
 						continue;
 					const auto fieldName = item.field_name(*item.field(i));
-					const auto fieldPath =
-							make_runtime_json_child_path(path, ser::json_str_view(fieldName.data(), fieldName.size()));
+					const RuntimeJsonDiagPath fieldPath(path, ser::json_str_view(fieldName.data(), fieldName.size()));
 					ctx.ok = false;
 					fail_runtime_json(ctx.diagnostics, ser::JsonDiagReason::MissingField, fieldPath, "Runtime field is missing.");
 				}
@@ -841,7 +874,7 @@ namespace gaia {
 			//! \param depth Current recursive type depth.
 			//! \return False only when the JSON value is malformed for the expected struct shape.
 			inline bool read_runtime_json_struct(
-					RuntimeJsonReadContext& ctx, const ComponentCacheItem& item, uint8_t* pData, ser::json_str_view path,
+					RuntimeJsonReadContext& ctx, const ComponentCacheItem& item, uint8_t* pData, const RuntimeJsonDiagPath& path,
 					uint32_t depth) {
 				auto& reader = ctx.reader;
 
@@ -891,7 +924,7 @@ namespace gaia {
 						return false;
 
 					const auto* pField = item.field(util::str_view(key.data(), (uint32_t)key.size()));
-					const auto fieldPath = make_runtime_json_child_path(path, key);
+					const RuntimeJsonDiagPath fieldPath(path, key);
 
 					if (pField == nullptr) {
 						ctx.ok = false;
@@ -928,7 +961,7 @@ namespace gaia {
 			//! \return False only when the JSON value is malformed for the expected array shape.
 			inline bool read_runtime_json_array(
 					RuntimeJsonReadContext& ctx, const ComponentCacheItem& item, uint8_t* pData, uint32_t valueSize,
-					ser::json_str_view path, uint32_t depth) {
+					const RuntimeJsonDiagPath& path, uint32_t depth) {
 				const auto elemCount = item.element_count();
 				const auto elementType = item.element_type();
 				const auto* pElementType = find_runtime_json_type(ctx.pCache, elementType);
@@ -956,7 +989,7 @@ namespace gaia {
 			//! \return False when the value is not a JSON string or the required adapter entry points are unavailable.
 			inline bool read_runtime_json_utf8_vector(
 					RuntimeJsonReadContext& ctx, const ComponentCacheItem& item, Entity typeEntity, uint8_t* pData,
-					uint32_t valueSize, ser::json_str_view path) {
+					uint32_t valueSize, const RuntimeJsonDiagPath& path) {
 				const auto* adapter = item.sequence_adapter();
 				ser::json_str_view text;
 
@@ -1026,7 +1059,7 @@ namespace gaia {
 			//! \return False only when the JSON array or one of its nested values is malformed.
 			inline bool read_runtime_json_vector(
 					RuntimeJsonReadContext& ctx, const ComponentCacheItem& item, Entity typeEntity, uint8_t* pData,
-					uint32_t valueSize, ser::json_str_view path, uint32_t depth) {
+					uint32_t valueSize, const RuntimeJsonDiagPath& path, uint32_t depth) {
 				if (item.jsonEncoding == RuntimeJsonEncoding::Utf8String)
 					return read_runtime_json_utf8_vector(ctx, item, typeEntity, pData, valueSize, path);
 
@@ -1098,7 +1131,7 @@ namespace gaia {
 					if (element.type == EntityBad)
 						element.type = elementType;
 
-					const auto elemPath = make_runtime_json_element_path(path, i);
+					const RuntimeJsonDiagPath elemPath(path, i);
 
 					if (!read_runtime_json_value(
 									ctx, pElementType, element.type, (uint8_t*)element.mutData, element.size, elemPath, depth + 1))
@@ -1126,7 +1159,7 @@ namespace gaia {
 			//! \return False only when the projected JSON value is malformed.
 			inline bool read_runtime_json_opaque(
 					RuntimeJsonReadContext& ctx, const ComponentCacheItem& item, Entity typeEntity, uint8_t* pData,
-					uint32_t valueSize, ser::json_str_view path, uint32_t depth) {
+					uint32_t valueSize, const RuntimeJsonDiagPath& path, uint32_t depth) {
 				const auto* adapter = item.opaque_adapter();
 				const auto semanticType = item.opaque_as_type();
 				const auto* pSemanticType = find_runtime_json_type(ctx.pCache, semanticType);
@@ -1191,7 +1224,7 @@ namespace gaia {
 			//! \return False only when the JSON value is not a valid string token.
 			inline bool read_runtime_json_enum_symbol(
 					RuntimeJsonReadContext& ctx, const ComponentCacheItem& item, ser::serialization_type_id type, uint8_t* pData,
-					uint32_t valueSize, ser::json_str_view path) {
+					uint32_t valueSize, const RuntimeJsonDiagPath& path) {
 				ser::json_str_view symbol;
 				if (!ctx.reader.parse_string_view(symbol))
 					return false;
@@ -1220,7 +1253,7 @@ namespace gaia {
 			//! \return False only when the JSON value is not a well-formed array of strings.
 			inline bool read_runtime_json_bitmask_symbols(
 					RuntimeJsonReadContext& ctx, const ComponentCacheItem& item, ser::serialization_type_id type, uint8_t* pData,
-					uint32_t valueSize, ser::json_str_view path) {
+					uint32_t valueSize, const RuntimeJsonDiagPath& path) {
 				auto& reader = ctx.reader;
 
 				if (!reader.expect('['))
@@ -1290,7 +1323,7 @@ namespace gaia {
 			//! \return False only when the JSON value is malformed for the destination type.
 			inline bool read_runtime_json_scalar(
 					RuntimeJsonReadContext& ctx, const ComponentCacheItem* pType, Entity typeEntity, uint8_t* pData,
-					uint32_t valueSize, ser::json_str_view path) {
+					uint32_t valueSize, const RuntimeJsonDiagPath& path) {
 				ser::serialization_type_id type = ser::serialization_type_id::ignore;
 
 				if (pType != nullptr) {
@@ -1339,7 +1372,7 @@ namespace gaia {
 
 			inline bool read_runtime_json_value(
 					RuntimeJsonReadContext& ctx, const ComponentCacheItem* pType, Entity typeEntity, uint8_t* pData,
-					uint32_t valueSize, ser::json_str_view path, uint32_t depth) {
+					uint32_t valueSize, const RuntimeJsonDiagPath& path, uint32_t depth) {
 				if (depth >= RuntimeJsonMaxDepth) {
 					ctx.ok = false;
 					warn_runtime_json(
@@ -1412,9 +1445,11 @@ namespace gaia {
 			if (pComponentData == nullptr)
 				return false;
 
+			const detail::RuntimeJsonDiagPath rootPath(componentPath);
+
 			if (reader.parse_null()) {
 				detail::warn_runtime_json(
-						diagnostics, ser::JsonDiagReason::NullComponentPayload, componentPath, "Component payload is null.");
+						diagnostics, ser::JsonDiagReason::NullComponentPayload, rootPath, "Component payload is null.");
 				return true;
 			}
 
@@ -1422,7 +1457,7 @@ namespace gaia {
 				bool ok = true;
 				detail::RuntimeJsonReadContext ctx{item.owner_cache(), reader, diagnostics, policy, ok};
 				return detail::read_runtime_json_value(
-						ctx, &item, item.entity, reinterpret_cast<uint8_t*>(pComponentData), item.comp.size(), componentPath, 0);
+						ctx, &item, item.entity, reinterpret_cast<uint8_t*>(pComponentData), item.comp.size(), rootPath, 0);
 			}
 
 			bool rawFound = false;
@@ -1445,10 +1480,10 @@ namespace gaia {
 			reader.ws();
 			if (reader.consume('}')) {
 				detail::warn_runtime_json(
-						diagnostics, ser::JsonDiagReason::MissingRuntimeFieldsOrRawPayload, componentPath,
+						diagnostics, ser::JsonDiagReason::MissingRuntimeFieldsOrRawPayload, rootPath,
 						"Component object is empty and contains no runtime fields or $raw payload.");
 				if (requireAllFields)
-					detail::report_missing_runtime_json_fields(ctx, item, seen, componentPath);
+					detail::report_missing_runtime_json_fields(ctx, item, seen, rootPath);
 				return true;
 			}
 
@@ -1468,7 +1503,7 @@ namespace gaia {
 				if (!reader.expect(':'))
 					return false;
 
-				const auto fieldPath = detail::make_runtime_json_child_path(componentPath, key);
+				const detail::RuntimeJsonDiagPath fieldPath(rootPath, key);
 
 				if (key == "$raw") {
 					rawFound = true;
@@ -1507,10 +1542,10 @@ namespace gaia {
 			}
 
 			if (rawFound) {
+				const detail::RuntimeJsonDiagPath rawPath(rootPath, ser::json_str_view("$raw", 4));
 				if (item.comp.soa() != 0) {
 					detail::warn_runtime_json(
-							diagnostics, ser::JsonDiagReason::SoaRawUnsupported,
-							detail::make_runtime_json_child_path(componentPath, "$raw"),
+							diagnostics, ser::JsonDiagReason::SoaRawUnsupported, rawPath,
 							"$raw payload is not supported for SoA components.");
 					return true;
 				}
@@ -1521,19 +1556,18 @@ namespace gaia {
 				item.load(s, pBase, 0, 1, 1);
 				if (s.failed()) {
 					detail::fail_runtime_json(
-							diagnostics, ser::JsonDiagReason::InvalidJson, detail::make_runtime_json_child_path(componentPath, "$raw"),
-							"$raw payload is truncated or invalid.");
+							diagnostics, ser::JsonDiagReason::InvalidJson, rawPath, "$raw payload is truncated or invalid.");
 					return false;
 				}
 			}
 
 			if (!rawFound && !fieldFound)
 				detail::warn_runtime_json(
-						diagnostics, ser::JsonDiagReason::MissingRuntimeFieldsOrRawPayload, componentPath,
+						diagnostics, ser::JsonDiagReason::MissingRuntimeFieldsOrRawPayload, rootPath,
 						"Component payload contains neither recognized runtime fields nor $raw data.");
 			// A $raw payload sets every byte, so it leaves no field missing.
 			if (requireAllFields && !rawFound)
-				detail::report_missing_runtime_json_fields(ctx, item, seen, componentPath);
+				detail::report_missing_runtime_json_fields(ctx, item, seen, rootPath);
 
 			return true;
 		}
@@ -1828,8 +1862,9 @@ namespace gaia {
 
 			ser::bin_stream binarySnapshot;
 			bool hasBinarySnapshot = false;
+			cnt::darray_ext<ser::json_str_view, 2> archetypeSlices;
 
-			// Validate top-level metadata and collect the optional binary snapshot in one pass.
+			// Validate top-level metadata, collect any binary snapshot, and locate archetype slices in one pass.
 			{
 				ser::ser_json header(json, dataLen);
 				if (!header.expect('{')) {
@@ -1866,6 +1901,15 @@ namespace gaia {
 							hasBinarySnapshot = true;
 							if (!ser::detail::parse_json_byte_array(header, binarySnapshot))
 								return false;
+						} else if (key == "archetypes") {
+							header.ws();
+							const char* archBegin = header.pos();
+							if (!header.skip_value())
+								return false;
+							const char* archEnd = header.pos();
+							if (archBegin == nullptr || archEnd == nullptr || archEnd < archBegin)
+								return false;
+							archetypeSlices.push_back(ser::json_str_view(archBegin, (uint32_t)(archEnd - archBegin)));
 						} else {
 							if (!header.skip_value())
 								return false;
@@ -1905,8 +1949,13 @@ namespace gaia {
 				return true;
 			}
 
-			// Fallback: semantic world JSON parser.
-			ser::ser_json jp(json, dataLen);
+			if (archetypeSlices.empty()) {
+				error(ser::JsonDiagReason::MissingArchetypesSection, "$.archetypes", "Missing required 'archetypes' section.");
+				return false;
+			}
+
+			// Fallback: semantic world JSON parser over the located archetype slices.
+			ser::ser_json jp;
 
 			struct CompDataLoc {
 				uint8_t* pBase = nullptr;
@@ -2275,43 +2324,13 @@ namespace gaia {
 				return true;
 			};
 
-			if (!jp.expect('{'))
-				return false;
-
-			bool hasArchetypes = false;
-			jp.ws();
-			if (!jp.consume('}')) {
-				while (true) {
-					ser::json_str_view key;
-					if (!jp.parse_string_view(key))
-						return false;
-					if (!jp.expect(':'))
-						return false;
-
-					if (key == "archetypes") {
-						hasArchetypes = true;
-						if (!parse_archetypes())
-							return false;
-					} else {
-						if (!jp.skip_value())
-							return false;
-					}
-
-					jp.ws();
-					if (jp.consume(','))
-						continue;
-					if (jp.consume('}'))
-						break;
+			for (const auto& slice: archetypeSlices) {
+				jp = ser::ser_json(slice.data(), slice.size());
+				if (!parse_archetypes())
 					return false;
-				}
-			}
-
-			jp.ws();
-			if (!jp.eof())
-				return false;
-			if (!hasArchetypes) {
-				error(ser::JsonDiagReason::MissingArchetypesSection, "$.archetypes", "Missing required 'archetypes' section.");
-				return false;
+				jp.ws();
+				if (!jp.eof())
+					return false;
 			}
 
 			return true;

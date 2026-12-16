@@ -10,17 +10,29 @@ namespace gaia {
 	namespace ecs {
 		//! \cond INTERNAL
 		namespace detail {
-			//! Decodes one RFC 6901 JSON Pointer token.
+			//! Decodes one RFC 6901 JSON Pointer token into a view, reusing \a scratch only when escapes are present.
 			//! \param encoded Encoded token text without the leading slash.
-			//! \param token Receives the decoded token.
+			//! \param scratch Stack-backed scratch buffer used when \a encoded contains escape sequences.
+			//! \param outToken Receives the decoded token view.
 			//! \return True when every escape sequence is valid.
-			inline bool runtime_patch_decode_token(ser::json_str_view encoded, util::str& token) {
-				token.clear();
+			inline bool runtime_patch_decode_token(
+					ser::json_str_view encoded, cnt::darray_ext<char, 64>& scratch, util::str_view& outToken) {
+				if (encoded.empty()) {
+					outToken = {};
+					return true;
+				}
 
+				if (memchr(encoded.data(), '~', encoded.size()) == nullptr) {
+					outToken = util::str_view(encoded.data(), encoded.size());
+					return true;
+				}
+
+				scratch.clear();
+				scratch.reserve(encoded.size());
 				GAIA_FOR(encoded.size()) {
 					const auto ch = encoded.data()[i];
 					if (ch != '~') {
-						token.append(ch);
+						scratch.push_back(ch);
 						continue;
 					}
 
@@ -29,13 +41,14 @@ namespace gaia {
 
 					const auto escaped = encoded.data()[++i];
 					if (escaped == '0')
-						token.append('~');
+						scratch.push_back('~');
 					else if (escaped == '1')
-						token.append('/');
+						scratch.push_back('/');
 					else
 						return false;
 				}
 
+				outToken = util::str_view(scratch.data(), scratch.size());
 				return true;
 			}
 
@@ -98,21 +111,24 @@ namespace gaia {
 					return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path contains an empty token.");
 
 				target.pType = &root;
+				cnt::darray_ext<char, 64> decodedToken;
 				uint32_t pos = pointer.empty() ? pointer.size() : 1;
 				while (pos < pointer.size()) {
 					uint32_t end = pos;
 					while (end < pointer.size() && pointer.data()[end] != '/')
 						++end;
 
-					util::str token;
-					if (!runtime_patch_decode_token(ser::json_str_view(pointer.data() + pos, end - pos), token) || token.empty())
+					util::str_view token;
+					if (!runtime_patch_decode_token(
+									ser::json_str_view(pointer.data() + pos, end - pos), decodedToken, token) ||
+							token.empty())
 						return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path contains an invalid token.");
 
 					// Inline arrays (elemCount > 1) share their inner struct/primitive type, so resolve sequence indexing first.
 					const auto seqCount = cursor.count();
 					if (seqCount.ok()) {
 						uint32_t index = 0;
-						if (!runtime_patch_parse_index(util::str_view(token.data(), token.size()), index) || !cursor.elem(index))
+						if (!runtime_patch_parse_index(token, index) || !cursor.elem(index))
 							return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path sequence index is invalid.");
 
 						target.endsAtField = false;
@@ -123,14 +139,14 @@ namespace gaia {
 							pFieldOwner = cache.find(pFieldOwner->opaque_as_type());
 
 						if (pFieldOwner != nullptr && pFieldOwner->typeKind == RuntimeTypeKind::Struct) {
-							const auto* pField = pFieldOwner->field(util::str_view(token.data(), token.size()));
+							const auto* pField = pFieldOwner->field(token);
 							if (pField == nullptr)
 								return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path field does not exist.");
 							if (forWrite && (pField->flags & RuntimeFieldFlag_ReadOnly) != 0)
 								return fail(ser::JsonDiagReason::ReadOnlyField, "Component path field is read-only.");
 							if (forWrite && (pField->flags & RuntimeFieldFlag_Hidden) != 0)
 								return fail(ser::JsonDiagReason::HiddenField, "Component path field is hidden.");
-							if (!cursor.field(util::str_view(token.data(), token.size())))
+							if (!cursor.field(token))
 								return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path field cannot be traversed.");
 
 							target.pField = pField;
@@ -236,12 +252,12 @@ namespace gaia {
 						ser::JsonDiagReason::UnsupportedPatchValue, "Component patch endpoint must be a supported reflected leaf.");
 
 			// Work on a copy so a failed patch does not change the component.
-			cnt::darray<uint8_t> original;
+			cnt::darray_ext<uint8_t, 64> original;
 			original.resize(cursor.size());
 			if (!cursor.get_raw(original.data(), (uint32_t)original.size()))
 				return error(ser::JsonDiagReason::UnsupportedPatchValue, "Component patch endpoint cannot be read.");
 
-			cnt::darray<uint8_t> bytes;
+			cnt::darray_ext<uint8_t, 64> bytes;
 			bytes.resize(original.size());
 			memcpy(bytes.data(), original.data(), original.size());
 

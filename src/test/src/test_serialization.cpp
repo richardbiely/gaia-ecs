@@ -7669,3 +7669,155 @@ TEST_CASE("Serialization - binary save/load preserves aliases on enabled and dis
 		CHECK(dst.get("DisabledAlias") == e2);
 	}
 }
+
+#if GAIA_JSON_ENABLED
+TEST_CASE("Serialization - JSON lazy diagnostic paths, root archetype slices, and escaped pointer patches") {
+	struct InnerPair {
+		float x;
+		uint32_t count;
+	};
+	struct OuterComp {
+		InnerPair items[2];
+		float slashTilde;
+	};
+
+	auto register_outer = [](ecs::World& w) -> ecs::Entity {
+		static const ecs::RuntimeFieldInit innerFields[] = {
+				{"x", ecs::F32, (uint32_t)offsetof(InnerPair, x), 0},
+				{"count", ecs::U32, (uint32_t)offsetof(InnerPair, count), 0},
+		};
+		ecs::ComponentDesc innerDesc{};
+		innerDesc.name = "InnerPairDiag";
+		innerDesc.size = sizeof(InnerPair);
+		innerDesc.alig = alignof(InnerPair);
+		innerDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Struct;
+		innerDesc.runtimeType.fields = innerFields;
+		innerDesc.runtimeType.fieldCount = 2;
+		const auto innerId = w.add(innerDesc).entity;
+
+		const ecs::RuntimeFieldInit outerFields[] = {
+				{"items", innerId, (uint32_t)offsetof(OuterComp, items), 2},
+				{"a/b~c", ecs::F32, (uint32_t)offsetof(OuterComp, slashTilde), 0},
+		};
+		ecs::ComponentDesc outerDesc{};
+		outerDesc.name = "OuterCompDiag";
+		outerDesc.size = sizeof(OuterComp);
+		outerDesc.alig = alignof(OuterComp);
+		outerDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Struct;
+		outerDesc.runtimeType.fields = outerFields;
+		outerDesc.runtimeType.fieldCount = 2;
+		return w.add(outerDesc).entity;
+	};
+
+	// 1. Lazy diagnostic path formatting produces exact dot/index paths on errors and warnings.
+	{
+		TestWorld twld;
+		const auto outerId = register_outer(wld);
+		const auto* pOuter = wld.comp_cache().find(outerId);
+		CHECK(pOuter != nullptr);
+		if (pOuter != nullptr) {
+			OuterComp val{};
+			const char* json = R"({"items":[{"x":1.5,"extra":9},{"x":2.5}],"a/b~c":3.5})";
+			ser::ser_json reader(json, (uint32_t)strlen(json));
+			ser::JsonDiagnostics diag;
+			ser::RuntimeJsonPolicy policy{};
+			policy.requireAllFields = true;
+			CHECK(ecs::json_to_component(*pOuter, &val, reader, diag, policy, "OuterCompDiag"));
+			CHECK(val.items[0].x == doctest::Approx(1.5f));
+			CHECK(val.items[1].x == doctest::Approx(2.5f));
+			CHECK(val.slashTilde == doctest::Approx(3.5f));
+
+			bool sawUnknown = false;
+			bool sawMissing0 = false;
+			bool sawMissing1 = false;
+			for (const auto& item: diag.items) {
+				if (item.reason == ser::JsonDiagReason::UnknownField && item.path == "OuterCompDiag.items[0].extra")
+					sawUnknown = true;
+				if (item.reason == ser::JsonDiagReason::MissingField && item.path == "OuterCompDiag.items[0].count")
+					sawMissing0 = true;
+				if (item.reason == ser::JsonDiagReason::MissingField && item.path == "OuterCompDiag.items[1].count")
+					sawMissing1 = true;
+			}
+			CHECK(sawUnknown);
+			CHECK(sawMissing0);
+			CHECK(sawMissing1);
+		}
+
+		// Empty root path formats indexed and child paths identically to legacy helpers.
+		const ecs::detail::RuntimeJsonDiagPath emptyRoot(ser::json_str_view{});
+		const ecs::detail::RuntimeJsonDiagPath idx0(emptyRoot, 0U);
+		const ecs::detail::RuntimeJsonDiagPath childX(idx0, "x");
+		CHECK(ecs::detail::format_runtime_json_diag_path(idx0) == "[0]");
+		CHECK(ecs::detail::format_runtime_json_diag_path(childX) == "[0].x");
+	}
+
+	// 2. load_json parses recorded archetype slices cleanly and rejects missing/trailing root syntax.
+	{
+		TestWorld twld;
+		const auto outerId = register_outer(wld);
+
+		const char* multiSlice =
+				R"({"extraBefore":{"nested":[1,2,3]},"archetypes":[{"entities":[{"entity":{"name":"E1"},"components":{"OuterCompDiag":{"items":[{"x":1.0,"count":2},{"x":3.0,"count":4}],"a/b~c":5.0}}}]}],"format":1,"archetypes":[{"entities":[{"entity":{"name":"E2"},"components":{"OuterCompDiag":{"items":[{"x":6.0,"count":7},{"x":8.0,"count":9}],"a/b~c":10.0}}}]}],"extraAfter":true})";
+		ser::JsonDiagnostics diag;
+		CHECK(wld.load_json(multiSlice, (uint32_t)strlen(multiSlice), diag, ser::RuntimeJsonPolicy{}));
+		CHECK_FALSE(diag.has_issues());
+
+		const auto e1 = wld.get("E1");
+		const auto e2 = wld.get("E2");
+		CHECK(wld.valid(e1));
+		CHECK(wld.valid(e2));
+		const auto c1 = wld.cursor(e1, outerId);
+		const auto c2 = wld.cursor(e2, outerId);
+		CHECK(c1.valid());
+		CHECK(c2.valid());
+		if (c1.valid() && c2.valid()) {
+			const auto* p1 = (const OuterComp*)c1.ptr();
+			const auto* p2 = (const OuterComp*)c2.ptr();
+			CHECK(p1->items[0].count == 2U);
+			CHECK(p2->items[1].count == 9U);
+		}
+
+		// Trailing garbage fails before mutating world.
+		const char* trailing =
+				R"({"format":1,"archetypes":[{"entities":[{"entity":{"name":"ShouldNotExist"},"components":{"OuterCompDiag":{"a/b~c":1.0}}}]}]} trailing)";
+		CHECK_FALSE(wld.load_json(trailing, (uint32_t)strlen(trailing), diag, ser::RuntimeJsonPolicy{}));
+		CHECK(wld.get("ShouldNotExist") == ecs::EntityBad);
+
+		// Missing archetypes reports MissingArchetypesSection.
+		const char* missingArch = R"({"format":1,"worldVersion":0})";
+		CHECK_FALSE(wld.load_json(missingArch, (uint32_t)strlen(missingArch), diag, ser::RuntimeJsonPolicy{}));
+		CHECK_FALSE(diag.items.empty());
+		if (!diag.items.empty())
+			CHECK(diag.items[0].reason == ser::JsonDiagReason::MissingArchetypesSection);
+	}
+
+	// 3. JSON Pointer walk supports zero-alloc unescaped segments, RFC 6901 escapes (~0, ~1), and rejects bad escapes.
+	{
+		TestWorld twld;
+		const auto outerId = register_outer(wld);
+		const auto* pOuter = wld.comp_cache().find(outerId);
+		CHECK(pOuter != nullptr);
+		const auto e = wld.add();
+		wld.add(e, outerId);
+
+		ser::JsonDiagnostics diag;
+		CHECK(wld.patch_comp_json(e, outerId, "/items/1/x", "12.5", diag, ser::RuntimeJsonPolicy{}, 0));
+		CHECK(wld.patch_comp_json(e, outerId, "/a~1b~0c", "99.25", diag, ser::RuntimeJsonPolicy{}, 0));
+		CHECK_FALSE(wld.patch_comp_json(e, outerId, "/a~2b", "1.0", diag, ser::RuntimeJsonPolicy{}, 0));
+		CHECK_FALSE(wld.patch_comp_json(e, outerId, "/a~", "1.0", diag, ser::RuntimeJsonPolicy{}, 0));
+
+		const auto c = wld.cursor(e, outerId);
+		CHECK(c.valid());
+		if (c.valid() && pOuter != nullptr) {
+			const auto* pVal = (const OuterComp*)c.ptr();
+			CHECK(pVal->items[1].x == doctest::Approx(12.5f));
+			CHECK(pVal->slashTilde == doctest::Approx(99.25f));
+
+			ser::ser_json out;
+			diag.clear();
+			CHECK(ecs::component_to_json_at(*pOuter, pVal, "/a~1b~0c", out, diag, ser::RuntimeJsonPolicy{}));
+			CHECK(out.str() == "99.25");
+		}
+	}
+}
+#endif
