@@ -37395,6 +37395,8 @@ namespace gaia {
 			//! True after mutable hook storage was requested for any registered component.
 			bool m_hooksAccessed = false;
 #endif
+			//! Monotonic schema-relevant version bumped whenever items, paths, or metadata change.
+			uint64_t m_version = 1;
 
 			//! Clears the contents of the component cache
 			//! \warning Should be used only after worlds are cleared because it invalidates all currently
@@ -37419,6 +37421,18 @@ namespace gaia {
 #if GAIA_ENABLE_HOOKS
 				m_hooksAccessed = false;
 #endif
+				++m_version;
+			}
+
+			//! Returns the monotonic version reflecting component registration and metadata changes.
+			//! \return Current component cache version.
+			GAIA_NODISCARD uint64_t version() const noexcept {
+				return m_version;
+			}
+
+			//! Bumps the monotonic version after an in-place metadata update.
+			void bump_version() noexcept {
+				++m_version;
 			}
 
 #if GAIA_ENABLE_HOOKS
@@ -37838,6 +37852,7 @@ namespace gaia {
 				item.m_pHooksAccessed = &m_hooksAccessed;
 #endif
 				add_name_mappings(item, scopePath);
+				++m_version;
 				return item;
 			}
 
@@ -38043,6 +38058,7 @@ namespace gaia {
 				if (name.empty()) {
 					remove_path_mapping(item);
 					item.path.clear();
+					++m_version;
 					return true;
 				}
 
@@ -38052,6 +38068,7 @@ namespace gaia {
 				remove_path_mapping(item);
 				item.path.assign(name);
 				add_path_mapping(item);
+				++m_version;
 				return true;
 			}
 
@@ -72780,6 +72797,16 @@ namespace gaia {
 			mutable Entity m_componentScopePathCacheEntity = EntityBad;
 			//! Whether the cached dotted path is up-to-date.
 			mutable bool m_componentScopePathCacheValid = false;
+#if GAIA_JSON_ENABLED
+			//! Cached canonical runtime schema hash and its invalidation keys.
+			mutable uint64_t m_runtimeSchemaHashCache = 0;
+			//! Component cache version for which m_runtimeSchemaHashCache was computed.
+			mutable uint64_t m_runtimeSchemaHashCompVer = 0;
+			//! ChildOf relation version for which m_runtimeSchemaHashCache was computed.
+			mutable uint32_t m_runtimeSchemaHashChildOfVer = 0;
+			//! Whether m_runtimeSchemaHashCache is currently valid with respect to scope/name changes.
+			mutable bool m_runtimeSchemaHashValid = false;
+#endif
 
 			//! Archetypes requested to be deleted
 			cnt::set<ArchetypeLookupKey> m_reqArchetypesToDel;
@@ -73484,6 +73511,7 @@ namespace gaia {
 			void sync_component_record(Entity component, Component comp) {
 				auto& item = comp_cache_mut().get(component);
 				item.comp = comp;
+				comp_cache_mut().bump_version();
 
 				auto& ec = m_recs.entities[component.id()];
 				if (ec.pArchetype == nullptr || ec.pChunk == nullptr)
@@ -76679,6 +76707,9 @@ namespace gaia {
 				m_componentScopePathCache.clear();
 				m_componentScopePathCacheEntity = EntityBad;
 				m_componentScopePathCacheValid = false;
+#if GAIA_JSON_ENABLED
+				m_runtimeSchemaHashValid = false;
+#endif
 			}
 
 			//! Builds a dotted scope path for \a scope by walking its ChildOf chain.
@@ -97851,10 +97882,23 @@ namespace gaia {
 		}
 
 		inline uint64_t World::runtime_schema_hash() const {
+			const auto compVer = m_compCache.version();
+			const auto childOfVer = rel_version(ChildOf);
+			if (m_runtimeSchemaHashValid && m_runtimeSchemaHashCompVer == compVer &&
+					m_runtimeSchemaHashChildOfVer == childOfVer)
+				return m_runtimeSchemaHashCache;
+
 			ser::ser_json writer;
 			(void)write_runtime_schema_json(writer, nullptr, false);
 			const auto& canonical = writer.str();
-			return core::calculate_hash64(canonical.data(), canonical.size());
+			const auto hash = core::calculate_hash64(canonical.data(), canonical.size());
+			if (!m_frozen) {
+				m_runtimeSchemaHashCache = hash;
+				m_runtimeSchemaHashCompVer = compVer;
+				m_runtimeSchemaHashChildOfVer = childOfVer;
+				m_runtimeSchemaHashValid = true;
+			}
+			return hash;
 		}
 
 		inline bool World::save_runtime_schema_json(ser::ser_json& writer) const {

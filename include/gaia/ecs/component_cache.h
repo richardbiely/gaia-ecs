@@ -66,6 +66,8 @@ namespace gaia {
 			//! True after mutable hook storage was requested for any registered component.
 			bool m_hooksAccessed = false;
 #endif
+			//! Monotonic schema-relevant version bumped whenever items, paths, or metadata change.
+			uint64_t m_version = 1;
 
 			//! Clears the contents of the component cache
 			//! \warning Should be used only after worlds are cleared because it invalidates all currently
@@ -90,6 +92,18 @@ namespace gaia {
 #if GAIA_ENABLE_HOOKS
 				m_hooksAccessed = false;
 #endif
+				++m_version;
+			}
+
+			//! Returns the monotonic version reflecting component registration and metadata changes.
+			//! \return Current component cache version.
+			GAIA_NODISCARD uint64_t version() const noexcept {
+				return m_version;
+			}
+
+			//! Bumps the monotonic version after an in-place metadata update.
+			void bump_version() noexcept {
+				++m_version;
 			}
 
 #if GAIA_ENABLE_HOOKS
@@ -509,6 +523,7 @@ namespace gaia {
 				item.m_pHooksAccessed = &m_hooksAccessed;
 #endif
 				add_name_mappings(item, scopePath);
+				++m_version;
 				return item;
 			}
 
@@ -714,6 +729,7 @@ namespace gaia {
 				if (name.empty()) {
 					remove_path_mapping(item);
 					item.path.clear();
+					++m_version;
 					return true;
 				}
 
@@ -723,6 +739,7 @@ namespace gaia {
 				remove_path_mapping(item);
 				item.path.assign(name);
 				add_path_mapping(item);
+				++m_version;
 				return true;
 			}
 

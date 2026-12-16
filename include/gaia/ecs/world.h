@@ -921,6 +921,16 @@ namespace gaia {
 			mutable Entity m_componentScopePathCacheEntity = EntityBad;
 			//! Whether the cached dotted path is up-to-date.
 			mutable bool m_componentScopePathCacheValid = false;
+#if GAIA_JSON_ENABLED
+			//! Cached canonical runtime schema hash and its invalidation keys.
+			mutable uint64_t m_runtimeSchemaHashCache = 0;
+			//! Component cache version for which m_runtimeSchemaHashCache was computed.
+			mutable uint64_t m_runtimeSchemaHashCompVer = 0;
+			//! ChildOf relation version for which m_runtimeSchemaHashCache was computed.
+			mutable uint32_t m_runtimeSchemaHashChildOfVer = 0;
+			//! Whether m_runtimeSchemaHashCache is currently valid with respect to scope/name changes.
+			mutable bool m_runtimeSchemaHashValid = false;
+#endif
 
 			//! Archetypes requested to be deleted
 			cnt::set<ArchetypeLookupKey> m_reqArchetypesToDel;
@@ -1625,6 +1635,7 @@ namespace gaia {
 			void sync_component_record(Entity component, Component comp) {
 				auto& item = comp_cache_mut().get(component);
 				item.comp = comp;
+				comp_cache_mut().bump_version();
 
 				auto& ec = m_recs.entities[component.id()];
 				if (ec.pArchetype == nullptr || ec.pChunk == nullptr)
@@ -4821,6 +4832,9 @@ namespace gaia {
 				m_componentScopePathCache.clear();
 				m_componentScopePathCacheEntity = EntityBad;
 				m_componentScopePathCacheValid = false;
+#if GAIA_JSON_ENABLED
+				m_runtimeSchemaHashValid = false;
+#endif
 			}
 
 			//! Builds a dotted scope path for \a scope by walking its ChildOf chain.

@@ -406,10 +406,23 @@ namespace gaia {
 		}
 
 		inline uint64_t World::runtime_schema_hash() const {
+			const auto compVer = m_compCache.version();
+			const auto childOfVer = rel_version(ChildOf);
+			if (m_runtimeSchemaHashValid && m_runtimeSchemaHashCompVer == compVer &&
+					m_runtimeSchemaHashChildOfVer == childOfVer)
+				return m_runtimeSchemaHashCache;
+
 			ser::ser_json writer;
 			(void)write_runtime_schema_json(writer, nullptr, false);
 			const auto& canonical = writer.str();
-			return core::calculate_hash64(canonical.data(), canonical.size());
+			const auto hash = core::calculate_hash64(canonical.data(), canonical.size());
+			if (!m_frozen) {
+				m_runtimeSchemaHashCache = hash;
+				m_runtimeSchemaHashCompVer = compVer;
+				m_runtimeSchemaHashChildOfVer = childOfVer;
+				m_runtimeSchemaHashValid = true;
+			}
+			return hash;
 		}
 
 		inline bool World::save_runtime_schema_json(ser::ser_json& writer) const {

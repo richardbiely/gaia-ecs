@@ -7471,3 +7471,64 @@ TEST_CASE("Serialization - is_flt_kind_id and type_id handle long double") {
 	CHECK_FALSE(s.failed());
 	CHECK(dstVal == srcVal);
 }
+
+TEST_CASE("Serialization - runtime_schema_hash cache invalidates on metadata and semantic changes") {
+	TestWorld twld;
+
+	const auto scopeA = wld.add();
+	wld.name(scopeA, "SemScopeA");
+	const auto scopeB = wld.add();
+	wld.name(scopeB, "SemScopeB");
+	const auto sem = wld.add();
+	wld.name(sem, "Meters");
+	wld.add(sem, ecs::Pair(ecs::ChildOf, scopeA));
+
+	const ecs::RuntimeFieldInit fields[] = {
+			{"value", ecs::F32, 0U, 0U, sem},
+	};
+	ecs::ComponentDesc desc{};
+	desc.name = "SchemaHashCachedComp";
+	desc.size = sizeof(float);
+	desc.alig = alignof(float);
+	desc.runtimeType.typeKind = ecs::RuntimeTypeKind::Struct;
+	desc.runtimeType.fields = fields;
+	desc.runtimeType.fieldCount = 1U;
+	const auto compId = wld.add(desc).entity;
+
+	const auto h0 = wld.runtime_schema_hash();
+	CHECK(h0 != 0U);
+	CHECK(wld.runtime_schema_hash() == h0);
+
+	// Frozen read returns cached hash safely.
+	{
+		ecs::ExecScope scope(wld);
+		CHECK(wld.runtime_schema_hash() == h0);
+	}
+
+	// Changing component path invalidates cache.
+	CHECK(wld.path(compId, "Custom.SchemaHashCachedComp"));
+	const auto h1 = wld.runtime_schema_hash();
+	CHECK(h1 != h0);
+
+	// Renaming semantic entity invalidates cache.
+	wld.name(sem, "Centimeters");
+	const auto h2 = wld.runtime_schema_hash();
+	CHECK(h2 != h1);
+
+	// Reparenting semantic entity invalidates cache.
+	wld.del(sem, ecs::Pair(ecs::ChildOf, scopeA));
+	wld.add(sem, ecs::Pair(ecs::ChildOf, scopeB));
+	const auto h3 = wld.runtime_schema_hash();
+	CHECK(h3 != h2);
+
+	// Registering another component invalidates cache.
+	(void)wld.add<Position>();
+	const auto h4 = wld.runtime_schema_hash();
+	CHECK(h4 != h3);
+
+	// Deleting semantic entity invalidates cache.
+	wld.del(sem);
+	wld.update();
+	const auto h5 = wld.runtime_schema_hash();
+	CHECK(h5 != h4);
+}
