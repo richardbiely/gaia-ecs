@@ -27504,8 +27504,12 @@ namespace gaia {
 			void ws() {
 				if (m_it == nullptr || m_end == nullptr)
 					return;
-				while (m_it < m_end && std::isspace((unsigned char)*m_it))
+				while (m_it < m_end) {
+					const char c = *m_it;
+					if (c != ' ' && c != '\t' && c != '\n' && c != '\r')
+						break;
 					++m_it;
+				}
 			}
 
 			GAIA_NODISCARD const char* pos() const {
