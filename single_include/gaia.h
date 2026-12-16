@@ -91740,7 +91740,7 @@ namespace gaia {
 		}
 
 		inline void ObserverRuntimeData::exec(Iter& iter, EntitySpan targets, ObserverEvent reportedEvent) {
-			if (targets.empty())
+			if (targets.empty() || !on_each_func)
 				return;
 
 			auto* pWorld = iter.world();
