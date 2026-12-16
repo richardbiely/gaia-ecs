@@ -1401,7 +1401,11 @@ namespace gaia {
 						return queryInfo.ensure_matches_one_transient(archetype, targetEntities, m_varBindings, m_varBindingsMask);
 					}
 
-					return queryInfo.ensure_matches_one(archetype, targetEntities, m_varBindings, m_varBindingsMask);
+					const bool matched =
+							queryInfo.ensure_matches_one(archetype, targetEntities, m_varBindings, m_varBindingsMask);
+					if (!frozen(*m_storage.world()))
+						m_storage.m_pCache->sync_archetype_cache(queryInfo);
+					return matched;
 				}
 
 				//! Returns whether any supplied target entity matches the query on \a archetype.
@@ -5906,8 +5910,15 @@ namespace gaia {
 					if (!match_one(queryInfo, archetype, targetEntities))
 						return false;
 
-					if (!queryInfo.has_entity_filter_terms())
-						return true;
+					if (!queryInfo.has_entity_filter_terms()) {
+						if (targetEntities.empty())
+							return true;
+						for (const auto entity: targetEntities) {
+							if (match_direct_entity_constraints(world, queryInfo, entity, Constraints::EnabledOnly))
+								return true;
+						}
+						return false;
+					}
 
 					for (const auto entity: targetEntities) {
 						if (!match_direct_entity_constraints(world, queryInfo, entity, Constraints::EnabledOnly))
