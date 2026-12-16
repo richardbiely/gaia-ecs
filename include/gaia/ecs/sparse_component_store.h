@@ -321,11 +321,24 @@ namespace gaia {
 					return true;
 				}
 
+				~RuntimeSparseComponentStore() {
+					clear_store();
+				}
+
 				void clear_store() {
-					while (!data.empty())
-						del_entity(data.begin()->entity);
-					while (!pairData.empty())
-						del_entity(pairData.begin()->first.entity());
+					if (pItem != nullptr && pItem->func_dtor != nullptr) {
+						for (auto& rec: data) {
+							if (rec.pData != nullptr)
+								pItem->dtor(rec.pData);
+						}
+						for (auto& [key, rec]: pairData) {
+							(void)key;
+							if (rec.pData != nullptr)
+								pItem->dtor(rec.pData);
+						}
+					}
+					data.clear();
+					pairData.clear();
 					free_payload_pages();
 				}
 			};
