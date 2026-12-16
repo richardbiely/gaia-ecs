@@ -5332,10 +5332,9 @@ namespace gaia {
 			//! \warning It is expected \a object is valid. Undefined behavior otherwise.
 			template <typename T>
 			void add(Entity entity, Entity object, T&& value) {
-				static_assert(core::is_raw_v<T>);
-
-				if constexpr (supports_sparse_component_storage<typename component_type_t<T>::TypeFull>()) {
-					using FT = typename component_type_t<T>::TypeFull;
+				using RawT = core::raw_t<T>;
+				if constexpr (supports_sparse_component_storage<typename component_type_t<RawT>::TypeFull>()) {
+					using FT = typename component_type_t<RawT>::TypeFull;
 					if (can_use_sparse_component_storage<FT>(object)) {
 						const auto mode = sparse_storage_mode(object);
 						if (mode != SparseStorageMode::None) {
@@ -5450,8 +5449,7 @@ namespace gaia {
 				using FT = typename component_type_t<T>::TypeFull;
 				const auto object = register_component_id<FT>();
 
-				using ValueType = typename actual_type_t<T>::Type;
-				add<ValueType>((Entity)entity, object, GAIA_FWD(value));
+				add((Entity)entity, object, GAIA_FWD(value));
 			}
 
 			//! Materializes an inherited id as directly owned storage on \p entity.
