@@ -40063,9 +40063,9 @@ namespace gaia {
 			template <typename T>
 			GAIA_NODISCARD bool has() const {
 				if constexpr (is_pair<T>::value) {
-					const auto rel = m_header.cc->get<typename T::rel>().entity;
-					const auto tgt = m_header.cc->get<typename T::tgt>().entity;
-					return has((Entity)Pair(rel, tgt));
+					const auto* pRel = m_header.cc->find<typename T::rel>();
+					const auto* pTgt = m_header.cc->find<typename T::tgt>();
+					return pRel != nullptr && pTgt != nullptr && has((Entity)Pair(pRel->entity, pTgt->entity));
 				} else {
 					const auto* pComp = m_header.cc->find<T>();
 					return pComp != nullptr && has(pComp->entity);
@@ -41660,9 +41660,9 @@ namespace gaia {
 			template <typename T>
 			GAIA_NODISCARD bool has() const {
 				if constexpr (is_pair<T>::value) {
-					const auto rel = m_cc.get<typename T::rel>().entity;
-					const auto tgt = m_cc.get<typename T::tgt>().entity;
-					return has((Entity)Pair(rel, tgt));
+					const auto* pRel = m_cc.find<typename T::rel>();
+					const auto* pTgt = m_cc.find<typename T::tgt>();
+					return pRel != nullptr && pTgt != nullptr && has((Entity)Pair(pRel->entity, pTgt->entity));
 				} else {
 					const auto* pComp = m_cc.find<T>();
 					return pComp != nullptr && has(pComp->entity);
