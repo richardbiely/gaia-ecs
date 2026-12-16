@@ -1470,6 +1470,18 @@ namespace gaia {
 					return true;
 				}
 
+				//! Returns the read-write bitmask aligned with canonical `lookup_terms_view()` order.
+				//! \return Bitmask where bit `i` is set when `lookup_terms_view()[i].access == QueryAccess::Write`.
+				GAIA_NODISCARD uint16_t canonical_read_write_mask() const {
+					uint16_t mask = 0;
+					const auto view = lookup_terms_view();
+					GAIA_FOR((uint32_t)view.size()) {
+						if (view[i].access == QueryAccess::Write)
+							mask |= (uint16_t)(1U << i);
+					}
+					return mask;
+				}
+
 				//! Returns the hash contribution from canonical lookup-key payload arrays.
 				//! \return Combined hash of canonical terms, filters, grouping dependencies, and identity flags.
 				GAIA_NODISCARD QueryLookupHash::Type hash_lookup_key_payload() const {
@@ -1494,7 +1506,7 @@ namespace gaia {
 							hash = core::hash_combine(hash, (QueryLookupHash::Type)(uint8_t)pair.matchKind);
 						}
 						hash = core::hash_combine(hash, (QueryLookupHash::Type)idsCnt);
-						hash = core::hash_combine(hash, (QueryLookupHash::Type)(!useTermAccess ? readWriteMask : 0));
+						hash = core::hash_combine(hash, (QueryLookupHash::Type)(!useTermAccess ? canonical_read_write_mask() : 0));
 						hash = core::hash_combine(hash, (QueryLookupHash::Type)cacheSrcTrav);
 
 						const bool matchPrefab = (flags & QueryFlags::MatchPrefab) != 0;
@@ -1573,7 +1585,7 @@ namespace gaia {
 						return false;
 					if (has_match_terms() != other.has_match_terms())
 						return false;
-					if (!uses_term_access_identity() && readWriteMask != other.readWriteMask)
+					if (!uses_term_access_identity() && canonical_read_write_mask() != other.canonical_read_write_mask())
 						return false;
 					if (cacheSrcTrav != other.cacheSrcTrav)
 						return false;
