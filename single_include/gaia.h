@@ -36449,8 +36449,19 @@ namespace gaia {
 					return;
 				}
 
-				if (comp.soa() != 0 || comp.size() == 0)
+				if (comp.size() == 0)
 					return;
+
+				if (comp.soa() != 0) {
+					const std::span<const uint8_t> fieldSizes{soaSizes, comp.soa()};
+					GAIA_FOR2(from, to) {
+						GAIA_FOR_(comp.soa(), fieldIdx) {
+							const auto* p = mem::data_view_policy_soa_erased::get(pSrc, comp.alig(), fieldSizes, fieldIdx, i, cap);
+							serializer.save_raw((const void*)p, soaSizes[fieldIdx], ser::serialization_type_id::trivial_wrapper);
+						}
+					}
+					return;
+				}
 
 				const auto* pBase = (const uint8_t*)pSrc;
 				GAIA_FOR2(from, to) {
@@ -36472,8 +36483,19 @@ namespace gaia {
 					return;
 				}
 
-				if (comp.soa() != 0 || comp.size() == 0)
+				if (comp.size() == 0)
 					return;
+
+				if (comp.soa() != 0) {
+					const std::span<const uint8_t> fieldSizes{soaSizes, comp.soa()};
+					GAIA_FOR2(from, to) {
+						GAIA_FOR_(comp.soa(), fieldIdx) {
+							auto* p = mem::data_view_policy_soa_erased::set(pDst, comp.alig(), fieldSizes, fieldIdx, i, cap);
+							serializer.load_raw((void*)p, soaSizes[fieldIdx], ser::serialization_type_id::trivial_wrapper);
+						}
+					}
+					return;
+				}
 
 				auto* pBase = (uint8_t*)pDst;
 				GAIA_FOR2(from, to) {
