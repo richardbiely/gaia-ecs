@@ -250,12 +250,13 @@ namespace gaia {
 			detail::RuntimeJsonReadContext ctx{&m_compCache, reader, diagnostics, policy, valueOk};
 
 			if (cursor.type() == Char8 && cursor.size() == sizeof(char)) {
-				// One Char8 value is written as a one-character JSON string.
+				// One Char8 value is written as a one-character JSON string, or "" for '\0'.
 				ser::json_str_view text;
-				if (!reader.parse_string_view(text) || text.size() != 1)
-					return error(ser::JsonDiagReason::InvalidJson, "Component patch character value must contain one character.");
+				if (!reader.parse_string_view(text) || text.size() > 1)
+					return error(
+							ser::JsonDiagReason::InvalidJson, "Component patch character value must contain at most one character.");
 
-				bytes[0] = (uint8_t)text.data()[0];
+				bytes[0] = text.size() == 1 ? (uint8_t)text.data()[0] : uint8_t(0);
 			} else if (!detail::read_runtime_json_value(
 										 ctx, pCurrent, cursor.type(), bytes.data(), (uint32_t)bytes.size(), pointer, 0)) {
 				return error(
