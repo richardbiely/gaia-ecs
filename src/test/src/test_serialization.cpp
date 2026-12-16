@@ -6979,3 +6979,169 @@ TEST_CASE("Serialization - type_id and int_kind_id classify all standard integra
 		CHECK(dstSz == srcSz);
 	}
 }
+
+struct RegMoveOnlySerItem {
+	int value = 0;
+	RegMoveOnlySerItem() = default;
+	explicit RegMoveOnlySerItem(int v): value(v) {}
+	RegMoveOnlySerItem(const RegMoveOnlySerItem&) = delete;
+	RegMoveOnlySerItem& operator=(const RegMoveOnlySerItem&) = delete;
+	RegMoveOnlySerItem(RegMoveOnlySerItem&&) noexcept = default;
+	RegMoveOnlySerItem& operator=(RegMoveOnlySerItem&&) noexcept = default;
+	template <typename S>
+	void save(S& s) const {
+		ser::save(s, value);
+	}
+	template <typename S>
+	void load(S& s) {
+		ser::load(s, value);
+	}
+};
+
+TEST_CASE("Serialization - is_trivially_serializable rejects pointers and views") {
+	static_assert(!ser::is_trivially_serializable<int*>::value);
+	static_assert(!ser::is_trivially_serializable<const char*>::value);
+	static_assert(!ser::is_trivially_serializable<std::nullptr_t>::value);
+	static_assert(!ser::is_trivially_serializable<std::span<int>>::value);
+	static_assert(!ser::is_trivially_serializable<std::string_view>::value);
+	static_assert(!ser::is_trivially_serializable<util::str_view>::value);
+	static_assert(ser::is_trivially_serializable<Position>::value);
+	CHECK(true);
+}
+
+TEST_CASE("Serialization - min_serialized_size rejects truncated aggregate count") {
+	struct NonTrivialAgg {
+		int id = 0;
+		cnt::darray<uint32_t> items;
+	};
+	constexpr uint32_t minBytes = ser::detail::min_serialized_size<ser::ser_buffer_binary, NonTrivialAgg>();
+	CHECK(minBytes >= sizeof(int));
+
+	// Crafted buffer claiming 1'000'000 NonTrivialAgg elements in 8 bytes must fail bounds check without huge allocation
+	ser::ser_buffer_binary badBuf;
+	const uint32_t hugeCount = 1000000U;
+	ser::save(badBuf, hugeCount);
+	badBuf.seek(0);
+	cnt::darray<NonTrivialAgg> outAggs;
+	ser::load(badBuf, outAggs);
+	CHECK(badBuf.failed());
+	CHECK(outAggs.empty());
+}
+
+TEST_CASE("Serialization - move-only container load") {
+	cnt::darray<RegMoveOnlySerItem> srcItems;
+	srcItems.push_back(RegMoveOnlySerItem(11));
+	srcItems.push_back(RegMoveOnlySerItem(22));
+	ser::ser_buffer_binary moBuf;
+	ser::save(moBuf, srcItems);
+	moBuf.seek(0);
+	cnt::darray<RegMoveOnlySerItem> dstItems;
+	ser::load(moBuf, dstItems);
+	CHECK_FALSE(moBuf.failed());
+	CHECK(dstItems.size() == 2);
+	CHECK(dstItems[0].value == 11);
+	CHECK(dstItems[1].value == 22);
+}
+
+TEST_CASE("Serialization - ser_rt::save_raw skips writes after failure") {
+	ser::bin_stream bs;
+	auto rt = ser::make_serializer(bs);
+	rt.fail();
+	const uint32_t beforeBytes = bs.bytes();
+	const uint32_t payload = 42;
+	rt.save_raw(&payload, sizeof(payload), ser::serialization_type_id::u32);
+	CHECK(rt.failed());
+	CHECK(bs.bytes() == beforeBytes);
+}
+
+TEST_CASE("Serialization - JSON whitespace follows RFC 8259") {
+	const char* rfcWs = " \t\r\n\v123";
+	ser::ser_json jp(rfcWs, 8);
+	jp.ws();
+	CHECK(jp.peek() == '\v');
+}
+
+TEST_CASE("World JSON - name validation and alias lookup") {
+	TestWorld twld;
+	(void)wld.add<Position>();
+
+	// Register an entity with alias "shared_label" (not its name)
+	const auto aliasOwner = wld.add();
+	wld.alias(aliasOwner, "shared_label");
+
+	// Semantic JSON with:
+	// 1. Entity named "shared_label" (should NOT collide with alias on aliasOwner)
+	// 2. Entity with dotted name "bad.name" (must warn, not assert)
+	constexpr char semanticJson[] = R"({
+		"format": 1,
+		"archetypes": [
+			{
+				"entities": [
+					{ "entity": { "name": "shared_label" }, "components": { "Position": { "$raw": [0,0,128,63, 0,0,0,64, 0,0,64,64] } } },
+					{ "entity": { "name": "bad.name" }, "components": { "Position": { "$raw": [0,0,128,63, 0,0,0,64, 0,0,64,64] } } }
+				]
+			}
+		]
+	})";
+	ser::JsonDiagnostics diag;
+	CHECK(wld.load_json(util::str_view(semanticJson), diag));
+	CHECK_FALSE(diag.hasErrors);
+	bool sawInvalidNameWarn = false;
+	bool sawDupNameWarn = false;
+	for (const auto& issue: diag.items) {
+		if (issue.reason == ser::JsonDiagReason::InvalidJson && issue.path == "entity.name")
+			sawInvalidNameWarn = true;
+		if (issue.reason == ser::JsonDiagReason::DuplicateEntityName)
+			sawDupNameWarn = true;
+	}
+	CHECK(sawInvalidNameWarn);
+	CHECK_FALSE(sawDupNameWarn);
+}
+
+TEST_CASE("World JSON - invalid entity entry diagnostic path") {
+	TestWorld twld;
+	constexpr char badEntryJson[] = R"({
+		"format": 1,
+		"archetypes": [
+			{ "entities": [ 123 ] }
+		]
+	})";
+	ser::JsonDiagnostics diag;
+	CHECK_FALSE(wld.load_json(util::str_view(badEntryJson), diag));
+	CHECK(diag.hasErrors);
+	bool sawEntitiesPath = false;
+	for (const auto& issue: diag.items) {
+		if (issue.path == "entities")
+			sawEntitiesPath = true;
+	}
+	CHECK(sawEntitiesPath);
+}
+
+TEST_CASE("World JSON - patch_comp_json pointer index and empty char") {
+	TestWorld twld;
+	struct PatchEdgeComp {
+		float values[2];
+		char ch;
+	};
+	const ecs::RuntimeFieldInit fields[] = {
+			{util::str_view("values"), ecs::F32, (uint32_t)offsetof(PatchEdgeComp, values), 2},
+			{util::str_view("ch"), ecs::Char8, (uint32_t)offsetof(PatchEdgeComp, ch), 0},
+	};
+	ecs::RuntimeTypeDesc typeDesc{};
+	typeDesc.fields = fields;
+	typeDesc.fieldCount = 2;
+	const auto& patchComp = wld.add<PatchEdgeComp>(typeDesc);
+
+	const auto pe = wld.add();
+	wld.add<PatchEdgeComp>(pe, {{1.0f, 2.0f}, 'A'});
+
+	ser::JsonDiagnostics diag;
+	CHECK_FALSE(wld.patch_comp_json(pe, patchComp.entity, "/values/01", "9.0", diag));
+	CHECK(diag.hasErrors);
+	CHECK(wld.get<PatchEdgeComp>(pe).values[1] == 2.0f);
+
+	diag.clear();
+	CHECK(wld.patch_comp_json(pe, patchComp.entity, "/ch", "\"\"", diag));
+	CHECK_FALSE(diag.has_issues());
+	CHECK(wld.get<PatchEdgeComp>(pe).ch == '\0');
+}
