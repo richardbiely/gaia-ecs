@@ -1,8 +1,9 @@
+param(
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]]$ScriptArgs
+)
+
 $ErrorActionPreference = 'Stop'
-$script:ThisScriptPath = $PSCommandPath
-if ([string]::IsNullOrWhiteSpace($script:ThisScriptPath)) {
-    $script:ThisScriptPath = $MyInvocation.PSCommandPath
-}
 
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $input = Join-Path $repoRoot 'include/gaia.h'
@@ -23,26 +24,6 @@ function Show-Usage {
     Write-Host '  ./make_single_header.ps1 clang-format-17          # same, but with an explicit formatter'
     Write-Host '  ./make_single_header.ps1 --format clang-format-17 # explicit format request'
     Write-Host '  ./make_single_header.ps1 --no-format              # skip formatting'
-}
-
-function Get-ScriptArguments {
-    $commandLineArgs = [Environment]::GetCommandLineArgs()
-    $scriptPath = [System.IO.Path]::GetFullPath($script:ThisScriptPath)
-    $scriptArgs = [System.Collections.Generic.List[string]]::new()
-    $seenScript = $false
-
-    foreach ($arg in $commandLineArgs) {
-        if (-not $seenScript) {
-            if ([string]::Equals([System.IO.Path]::GetFullPath($arg), $scriptPath, [System.StringComparison]::OrdinalIgnoreCase)) {
-                $seenScript = $true
-            }
-            continue
-        }
-
-        $scriptArgs.Add($arg)
-    }
-
-    return $scriptArgs.ToArray()
 }
 
 function Parse-Arguments {
@@ -157,8 +138,7 @@ function Resolve-IncludePath {
     return $null
 }
 
-$scriptArgs = Get-ScriptArguments
-$argsParsed = Parse-Arguments $scriptArgs
+$argsParsed = Parse-Arguments -CliArgs $ScriptArgs
 $formatMode = $argsParsed.FormatMode
 $clangFormat = Resolve-ClangFormat -Arg $argsParsed.ClangFormatArg -FormatMode $formatMode
 
