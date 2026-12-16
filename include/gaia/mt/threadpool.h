@@ -182,7 +182,7 @@ namespace gaia {
 			//! Number of threads currently inside the blocking phase of wait().
 			//! Forms a Dekker pair with JobManager::finalize() and process() so completion has zero
 			//! mutex/futex overhead when no thread is sleeping in wait().
-			alignas(128) std::atomic_uint32_t m_waiterCount{0};
+			alignas(GAIA_CACHELINE_SIZE) std::atomic_uint32_t m_waiterCount{0};
 			//! Monotonic futex generation bumped whenever a waiter should re-check completion/work.
 			std::atomic_uint32_t m_waitEventGen{0};
 

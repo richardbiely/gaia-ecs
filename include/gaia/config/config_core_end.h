@@ -44,37 +44,41 @@
 	#ifdef GAIA_ASSERT
 		#undef GAIA_ASSERT
 	#endif
-	#define GAIA_ASSERT(cond)
+	#define GAIA_ASSERT(cond)                                                                                            \
+		do {                                                                                                               \
+		} while (0)
 
 	#ifdef GAIA_ASSERT2
 		#undef GAIA_ASSERT2
 	#endif
-	#define GAIA_ASSERT2(cond, msg)
+	#define GAIA_ASSERT2(cond, msg)                                                                                      \
+		do {                                                                                                               \
+		} while (0)
 #elif !defined(GAIA_ASSERT)
 	#include <cassert>
 	// For Debug builds use system's native assertion capabilities
 	#if GAIA_DEBUG_BUILD
 		#define GAIA_ASSERT_ENABLED 1
 		#define GAIA_ASSERT(cond)                                                                                          \
-			{                                                                                                                \
+			do {                                                                                                             \
 				GAIA_MSVC_WARNING_PUSH()                                                                                       \
 				GAIA_MSVC_WARNING_DISABLE(4127)                                                                                \
 				assert((cond));                                                                                                \
 				GAIA_MSVC_WARNING_POP()                                                                                        \
-			}
+			} while (0)
 		#define GAIA_ASSERT2(cond, msg)                                                                                    \
-			{                                                                                                                \
+			do {                                                                                                             \
 				GAIA_MSVC_WARNING_PUSH()                                                                                       \
 				GAIA_MSVC_WARNING_DISABLE(4127)                                                                                \
 				assert((cond) && (msg));                                                                                       \
 				GAIA_MSVC_WARNING_POP()                                                                                        \
-			}
+			} while (0)
 	#else
 		// For non-Debug builds simulate asserts
 		#if GAIA_DEBUG
 			#define GAIA_ASSERT_ENABLED 1
 			#define GAIA_ASSERT(cond)                                                                                        \
-				{                                                                                                              \
+				do {                                                                                                           \
 					GAIA_MSVC_WARNING_PUSH()                                                                                     \
 					GAIA_MSVC_WARNING_DISABLE(4127)                                                                              \
 					if GAIA_UNLIKELY (!(cond))                                                                                   \
@@ -82,9 +86,9 @@
 							GAIA_LOG_E("%s:%d: Assertion failed: '%s'.", __FILE__, __LINE__, #cond);                                 \
 						}();                                                                                                       \
 					GAIA_MSVC_WARNING_POP()                                                                                      \
-				}
+				} while (0)
 			#define GAIA_ASSERT2(cond, msg)                                                                                  \
-				{                                                                                                              \
+				do {                                                                                                           \
 					GAIA_MSVC_WARNING_PUSH()                                                                                     \
 					GAIA_MSVC_WARNING_DISABLE(4127)                                                                              \
 					if GAIA_UNLIKELY (!(cond))                                                                                   \
@@ -92,11 +96,15 @@
 							GAIA_LOG_E("%s:%d: Assertion failed: '%s'.", __FILE__, __LINE__, (msg));                                 \
 						}();                                                                                                       \
 					GAIA_MSVC_WARNING_POP()                                                                                      \
-				}
+				} while (0)
 		#else
 			#define GAIA_ASSERT_ENABLED 0
-			#define GAIA_ASSERT(cond)
-			#define GAIA_ASSERT2(cond, msg)
+			#define GAIA_ASSERT(cond)                                                                                        \
+				do {                                                                                                           \
+				} while (0)
+			#define GAIA_ASSERT2(cond, msg)                                                                                  \
+				do {                                                                                                           \
+				} while (0)
 		#endif
 	#endif
 #endif

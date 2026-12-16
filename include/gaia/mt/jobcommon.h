@@ -386,7 +386,7 @@ namespace gaia {
 
 		//! Per-thread execution state owned by ThreadPool.
 		//! Cache-line aligned so peer worker deques do not false-share.
-		struct alignas(128) ThreadCtx {
+		struct alignas(GAIA_CACHELINE_SIZE) ThreadCtx {
 			//! Thread pool pointer
 			ThreadPool* tp = nullptr;
 			//! Worker index

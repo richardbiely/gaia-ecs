@@ -30,7 +30,7 @@ namespace gaia {
 		//! Owned by an ExecPool (at most one per worker thread, not per chunk). Steady-state
 		//! execution performs zero heap allocations while preserving deterministic commit order
 		//! keyed by (workOrder, batchIdx, seq).
-		class alignas(128) WorkerExecCtx final {
+		class alignas(GAIA_CACHELINE_SIZE) WorkerExecCtx final {
 			friend class ExecPool;
 			friend class WorkerBind;
 			friend detail::ExecWorkerLease detail::exec_worker_acquire(World&, ExecPool&, uint32_t);

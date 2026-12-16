@@ -2,8 +2,8 @@
 // The file is generated. Do not edit it.
 #pragma once
 
-#if __has_include(<version.h>)
-	#include <version.h>
+#if __has_include(<version>)
+	#include <version>
 #endif
 #include <cstdint>
 #include <new>
@@ -204,8 +204,8 @@ namespace gaia {
 	//! \warning If false is returned, flip the values in GAIA_LITTLE_ENDIAN and GAIA_BIG_ENDIAN.
 	inline bool CheckEndianess() {
 		const uint16_t testWord = 0x1234;
-		const bool isLittleEndian(*reinterpret_cast<const uint8_t*>(&testWord) == 0x34);
-		return isLittleEndian && GAIA_LITTLE_ENDIAN;
+		const bool isLittleEndian = (*reinterpret_cast<const uint8_t*>(&testWord) == 0x34);
+		return isLittleEndian == (GAIA_LITTLE_ENDIAN != 0);
 	}
 } // namespace gaia
 
@@ -271,7 +271,7 @@ namespace gaia {
 
 #ifndef GAIA_CACHELINE_SIZE
 	#ifdef __cpp_lib_hardware_interference_size
-		#define GAIA_CACHELINE_SIZE std::hardware_constructive_interference_size
+		#define GAIA_CACHELINE_SIZE std::hardware_destructive_interference_size
 	#elif defined(__GCC_DESTRUCTIVE_SIZE)
 		#define GAIA_CACHELINE_SIZE __GCC_DESTRUCTIVE_SIZE
 	#else
@@ -860,37 +860,41 @@ namespace gaia {
 	#ifdef GAIA_ASSERT
 		#undef GAIA_ASSERT
 	#endif
-	#define GAIA_ASSERT(cond)
+	#define GAIA_ASSERT(cond)                                                                                            \
+		do {                                                                                                               \
+		} while (0)
 
 	#ifdef GAIA_ASSERT2
 		#undef GAIA_ASSERT2
 	#endif
-	#define GAIA_ASSERT2(cond, msg)
+	#define GAIA_ASSERT2(cond, msg)                                                                                      \
+		do {                                                                                                               \
+		} while (0)
 #elif !defined(GAIA_ASSERT)
 	#include <cassert>
 	// For Debug builds use system's native assertion capabilities
 	#if GAIA_DEBUG_BUILD
 		#define GAIA_ASSERT_ENABLED 1
 		#define GAIA_ASSERT(cond)                                                                                          \
-			{                                                                                                                \
+			do {                                                                                                             \
 				GAIA_MSVC_WARNING_PUSH()                                                                                       \
 				GAIA_MSVC_WARNING_DISABLE(4127)                                                                                \
 				assert((cond));                                                                                                \
 				GAIA_MSVC_WARNING_POP()                                                                                        \
-			}
+			} while (0)
 		#define GAIA_ASSERT2(cond, msg)                                                                                    \
-			{                                                                                                                \
+			do {                                                                                                             \
 				GAIA_MSVC_WARNING_PUSH()                                                                                       \
 				GAIA_MSVC_WARNING_DISABLE(4127)                                                                                \
 				assert((cond) && (msg));                                                                                       \
 				GAIA_MSVC_WARNING_POP()                                                                                        \
-			}
+			} while (0)
 	#else
 	// For non-Debug builds simulate asserts
 		#if GAIA_DEBUG
 			#define GAIA_ASSERT_ENABLED 1
 			#define GAIA_ASSERT(cond)                                                                                        \
-				{                                                                                                              \
+				do {                                                                                                           \
 					GAIA_MSVC_WARNING_PUSH()                                                                                     \
 					GAIA_MSVC_WARNING_DISABLE(4127)                                                                              \
 					if GAIA_UNLIKELY (!(cond))                                                                                   \
@@ -898,9 +902,9 @@ namespace gaia {
 							GAIA_LOG_E("%s:%d: Assertion failed: '%s'.", __FILE__, __LINE__, #cond);                                 \
 						}();                                                                                                       \
 					GAIA_MSVC_WARNING_POP()                                                                                      \
-				}
+				} while (0)
 			#define GAIA_ASSERT2(cond, msg)                                                                                  \
-				{                                                                                                              \
+				do {                                                                                                           \
 					GAIA_MSVC_WARNING_PUSH()                                                                                     \
 					GAIA_MSVC_WARNING_DISABLE(4127)                                                                              \
 					if GAIA_UNLIKELY (!(cond))                                                                                   \
@@ -908,11 +912,15 @@ namespace gaia {
 							GAIA_LOG_E("%s:%d: Assertion failed: '%s'.", __FILE__, __LINE__, (msg));                                 \
 						}();                                                                                                       \
 					GAIA_MSVC_WARNING_POP()                                                                                      \
-				}
+				} while (0)
 		#else
 			#define GAIA_ASSERT_ENABLED 0
-			#define GAIA_ASSERT(cond)
-			#define GAIA_ASSERT2(cond, msg)
+			#define GAIA_ASSERT(cond)                                                                                        \
+				do {                                                                                                           \
+				} while (0)
+			#define GAIA_ASSERT2(cond, msg)                                                                                  \
+				do {                                                                                                           \
+				} while (0)
 		#endif
 	#endif
 #endif
@@ -29716,7 +29724,7 @@ namespace gaia {
 
 		//! Per-thread execution state owned by ThreadPool.
 		//! Cache-line aligned so peer worker deques do not false-share.
-		struct alignas(128) ThreadCtx {
+		struct alignas(GAIA_CACHELINE_SIZE) ThreadCtx {
 			//! Thread pool pointer
 			ThreadPool* tp = nullptr;
 			//! Worker index
@@ -30748,7 +30756,7 @@ namespace gaia {
 			//! Number of threads currently inside the blocking phase of wait().
 			//! Forms a Dekker pair with JobManager::finalize() and process() so completion has zero
 			//! mutex/futex overhead when no thread is sleeping in wait().
-			alignas(128) std::atomic_uint32_t m_waiterCount{0};
+			alignas(GAIA_CACHELINE_SIZE) std::atomic_uint32_t m_waiterCount{0};
 			//! Monotonic futex generation bumped whenever a waiter should re-check completion/work.
 			std::atomic_uint32_t m_waitEventGen{0};
 
@@ -100145,7 +100153,7 @@ namespace gaia {
 		//! Owned by an ExecPool (at most one per worker thread, not per chunk). Steady-state
 		//! execution performs zero heap allocations while preserving deterministic commit order
 		//! keyed by (workOrder, batchIdx, seq).
-		class alignas(128) WorkerExecCtx final {
+		class alignas(GAIA_CACHELINE_SIZE) WorkerExecCtx final {
 			friend class ExecPool;
 			friend class WorkerBind;
 			friend detail::ExecWorkerLease detail::exec_worker_acquire(World&, ExecPool&, uint32_t);

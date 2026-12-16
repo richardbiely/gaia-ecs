@@ -5751,3 +5751,21 @@ TEST_CASE("Signals - unbind preserves listener order") {
 	CHECK(order2[0] == 3);
 	CHECK(order2[1] == 4);
 }
+TEST_CASE("Config - CheckEndianess and GAIA_ASSERT in if-else") {
+	CHECK(gaia::CheckEndianess());
+	static_assert(GAIA_CACHELINE_SIZE >= 32);
+
+	int branch = 0;
+	const bool takeFirst = false;
+	if (takeFirst)
+		GAIA_ASSERT(true);
+	else
+		branch = 1;
+	CHECK(branch == 1);
+
+	if (takeFirst)
+		GAIA_ASSERT2(true, "branch check");
+	else
+		branch = 2;
+	CHECK(branch == 2);
+}

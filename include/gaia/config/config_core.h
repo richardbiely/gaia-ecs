@@ -1,7 +1,7 @@
 #pragma once
 
-#if __has_include(<version.h>)
-	#include <version.h>
+#if __has_include(<version>)
+	#include <version>
 #endif
 #include <cstdint>
 #include <new>
@@ -202,8 +202,8 @@ namespace gaia {
 	//! \warning If false is returned, flip the values in GAIA_LITTLE_ENDIAN and GAIA_BIG_ENDIAN.
 	inline bool CheckEndianess() {
 		const uint16_t testWord = 0x1234;
-		const bool isLittleEndian(*reinterpret_cast<const uint8_t*>(&testWord) == 0x34);
-		return isLittleEndian && GAIA_LITTLE_ENDIAN;
+		const bool isLittleEndian = (*reinterpret_cast<const uint8_t*>(&testWord) == 0x34);
+		return isLittleEndian == (GAIA_LITTLE_ENDIAN != 0);
 	}
 } // namespace gaia
 
@@ -269,7 +269,7 @@ namespace gaia {
 
 #ifndef GAIA_CACHELINE_SIZE
 	#ifdef __cpp_lib_hardware_interference_size
-		#define GAIA_CACHELINE_SIZE std::hardware_constructive_interference_size
+		#define GAIA_CACHELINE_SIZE std::hardware_destructive_interference_size
 	#elif defined(__GCC_DESTRUCTIVE_SIZE)
 		#define GAIA_CACHELINE_SIZE __GCC_DESTRUCTIVE_SIZE
 	#else
