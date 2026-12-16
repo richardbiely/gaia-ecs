@@ -74128,18 +74128,12 @@ namespace gaia {
 #if GAIA_OBSERVERS_ENABLED
 					const bool hasOnDelObservers = !obsRemoved.empty() && m_world.m_observers.has_on_del_observers();
 					const bool hasOnAddObservers = !obsAdded.empty() && m_world.m_observers.has_on_add_observers();
-					const bool hasNonfragmentingAdds = hasOnAddObservers && has_nonfragmenting_adds();
 					auto delDiffCtx = !hasOnDelObservers
 																? ObserverRegistry::DiffDispatchCtx{}
 																: m_world.m_observers.prepare_diff(
 																			m_world, ObserverEvent::OnDel, EntitySpan{obsRemoved}, EntitySpan{&m_entity, 1});
-					auto addDiffCtx = !hasOnAddObservers ? ObserverRegistry::DiffDispatchCtx{}
-														: hasNonfragmentingAdds
-																? m_world.m_observers.prepare_diff_add_new(m_world, EntitySpan{obsAdded})
-																: m_world.m_observers.prepare_diff(
-																			m_world, ObserverEvent::OnAdd, EntitySpan{obsAdded}, EntitySpan{&m_entity, 1});
-					if (hasNonfragmentingAdds)
-						m_world.m_observers.add_diff_targets(m_world, addDiffCtx, EntitySpan{&m_entity, 1});
+					deduplicate_diff_context(delDiffCtx, tl_del_relation_diff_contexts);
+					auto addDiffCtx = prepare_commit_add_diff(hasOnAddObservers, EntitySpan{obsAdded});
 #endif
 
 #if GAIA_OBSERVERS_ENABLED
@@ -74250,19 +74244,12 @@ namespace gaia {
 #if GAIA_OBSERVERS_ENABLED
 						const bool hasOnDelObservers = !tl_del_comps.empty() && m_world.m_observers.has_on_del_observers();
 						const bool hasOnAddObservers = !tl_new_comps.empty() && m_world.m_observers.has_on_add_observers();
-						const bool hasNonfragmentingAdds = hasOnAddObservers && has_nonfragmenting_adds();
 						auto delDiffCtx = !hasOnDelObservers ? ObserverRegistry::DiffDispatchCtx{}
 																								 : m_world.m_observers.prepare_diff(
 																											 m_world, ObserverEvent::OnDel, EntitySpan{tl_del_comps},
 																											 EntitySpan{&m_entity, 1});
-						auto addDiffCtx =
-								!hasOnAddObservers ? ObserverRegistry::DiffDispatchCtx{}
-								: hasNonfragmentingAdds
-										? m_world.m_observers.prepare_diff_add_new(m_world, EntitySpan{tl_new_comps})
-										: m_world.m_observers.prepare_diff(
-													m_world, ObserverEvent::OnAdd, EntitySpan{tl_new_comps}, EntitySpan{&m_entity, 1});
-						if (hasNonfragmentingAdds)
-							m_world.m_observers.add_diff_targets(m_world, addDiffCtx, EntitySpan{&m_entity, 1});
+						deduplicate_diff_context(delDiffCtx, tl_del_relation_diff_contexts);
+						auto addDiffCtx = prepare_commit_add_diff(hasOnAddObservers, EntitySpan{tl_new_comps});
 #endif
 
 #if GAIA_OBSERVERS_ENABLED
@@ -74692,6 +74679,68 @@ namespace gaia {
 					for (auto& ctx: tl_add_relation_diff_contexts)
 						m_world.m_observers.finish_diff(m_world, GAIA_MOV(ctx));
 					tl_add_relation_diff_contexts.clear();
+				}
+
+				//! Removes observers from \a ctx that already have an earlier pre-mutation snapshot in \a existing.
+				//! \param ctx Diff dispatch context to filter in place.
+				//! \param existing Previously captured diff dispatch contexts for this builder.
+				static void deduplicate_diff_context(
+						ObserverRegistry::DiffDispatchCtx& ctx,
+						const cnt::darray_ext<ObserverRegistry::DiffDispatchCtx, 4>& existing) {
+					if (!ctx.active || existing.empty())
+						return;
+
+					for (uint32_t i = 0; i < ctx.observers.size();) {
+						const Entity obs = ctx.observers[i].observer;
+						bool alreadyCaptured = false;
+						for (const auto& prev: existing) {
+							for (const auto& prevSnap: prev.observers) {
+								if (prevSnap.observer == obs) {
+									alreadyCaptured = true;
+									break;
+								}
+							}
+							if (alreadyCaptured)
+								break;
+						}
+						if (alreadyCaptured)
+							core::swap_erase(ctx.observers, i);
+						else
+							++i;
+					}
+					ctx.active = !ctx.observers.empty();
+				}
+
+				//! Prepares the commit-time OnAdd diff snapshot for ids whose storage mutates at commit(),
+				//! excluding non-fragmenting exclusive pairs already snapshotted before their eager mutation.
+				//! \param hasOnAddObservers True when the world has any OnAdd diff observers.
+				//! \param addedIds Ids observed as added by this builder commit.
+				//! \return Prepared diff dispatch context covering remaining deferred additions.
+				GAIA_NODISCARD ObserverRegistry::DiffDispatchCtx
+				prepare_commit_add_diff(bool hasOnAddObservers, EntitySpan addedIds) const {
+					if (!hasOnAddObservers || addedIds.empty())
+						return {};
+
+					if (!has_nonfragmenting_adds()) {
+						auto ctx =
+								m_world.m_observers.prepare_diff(m_world, ObserverEvent::OnAdd, addedIds, EntitySpan{&m_entity, 1});
+						deduplicate_diff_context(ctx, tl_add_relation_diff_contexts);
+						return ctx;
+					}
+
+					cnt::darray_ext<Entity, MAX_TERMS> deferredIds;
+					for (auto id: addedIds) {
+						if (id.pair() && relation_mutation_path(id) == RelationMutationPath::NonFragmentingExclusive)
+							continue;
+						deferredIds.push_back(id);
+					}
+					if (deferredIds.empty())
+						return {};
+
+					auto ctx = m_world.m_observers.prepare_diff(
+							m_world, ObserverEvent::OnAdd, EntitySpan{deferredIds}, EntitySpan{&m_entity, 1});
+					deduplicate_diff_context(ctx, tl_add_relation_diff_contexts);
+					return ctx;
 				}
 
 				//! Returns whether the pending additions include relation data stored outside the archetype.
@@ -75622,24 +75671,29 @@ namespace gaia {
 					if (relation == EntityBad || target == EntityBad)
 						return false;
 
-					auto& relationStore = m_world.nonfragmenting_relation_store_mut(relation);
-					const auto oldTarget = relationStore.target(m_entity);
+					const auto* pRelationStore = m_world.nonfragmenting_relation_store(relation);
+					const auto oldTarget = pRelationStore != nullptr ? pRelationStore->target(m_entity) : EntityBad;
 					if (oldTarget != EntityBad && oldTarget != target) {
 						const Entity oldPair = Pair(relation, oldTarget);
 #if GAIA_OBSERVERS_ENABLED
+						ObserverRegistry::DiffDispatchCtx delDiffCtx{};
 						if constexpr (!IsBootstrap) {
-							auto delDiffCtx = m_world.m_observers.prepare_diff(
+							delDiffCtx = m_world.m_observers.prepare_diff(
 									m_world, ObserverEvent::OnDel, EntitySpan{&oldPair, 1}, EntitySpan{&m_entity, 1});
-							if (delDiffCtx.active) {
-								delDiffCtx.targetsRemovedAfterPrepare = true;
-								tl_del_relation_diff_contexts.push_back(GAIA_MOV(delDiffCtx));
-							}
+							deduplicate_diff_context(delDiffCtx, tl_del_relation_diff_contexts);
 						}
 #endif
 						try_set_flags(oldPair, false);
 						handle_DependsOn(oldPair, false);
 						unlink_is_relation(oldPair);
 						del_sparse_pair_payload(oldPair);
+						(void)m_world.nonfragmenting_relation_del(m_entity, relation, oldTarget);
+#if GAIA_OBSERVERS_ENABLED
+						if constexpr (!IsBootstrap) {
+							if (delDiffCtx.active)
+								m_world.m_observers.finish_diff(m_world, GAIA_MOV(delDiffCtx));
+						}
+#endif
 						finish_del_id(oldPair);
 					}
 
@@ -75649,14 +75703,15 @@ namespace gaia {
 
 #if GAIA_OBSERVERS_ENABLED
 					if constexpr (!IsBootstrap) {
-						auto addDiffCtx = m_world.m_observers.prepare_diff_add_new(m_world, EntitySpan{&entity, 1});
-						m_world.m_observers.add_diff_targets(m_world, addDiffCtx, EntitySpan{&m_entity, 1});
-						if (addDiffCtx.active && !addDiffCtx.targetsAddedAfterPrepare)
+						auto addDiffCtx = m_world.m_observers.prepare_diff(
+								m_world, ObserverEvent::OnAdd, EntitySpan{&entity, 1}, EntitySpan{&m_entity, 1});
+						deduplicate_diff_context(addDiffCtx, tl_add_relation_diff_contexts);
+						if (addDiffCtx.active)
 							tl_add_relation_diff_contexts.push_back(GAIA_MOV(addDiffCtx));
 					}
 #endif
 
-					m_world.nonfragmenting_relation_set(relationStore, m_entity, relation, target);
+					m_world.nonfragmenting_relation_set(m_entity, relation, target);
 					if (addSparsePayload)
 						add_sparse_pair_payload(entity);
 
@@ -90184,6 +90239,9541 @@ namespace gaia {
 					ownerCompIdx = ec.pChunk->comp_idx(compEntity);
 				return ec.pChunk->template get_idx<T>(ec.row, ownerCompIdx);
 			}
+		}
+
+		//! Returns a typed component value selected by a runtime component entity.
+		//! \tparam T Component type represented by \p type.
+		//! \param type Component entity selecting the payload.
+		//! \return Read-only component value or proxy for the getter's entity.
+		template <typename T>
+		GAIA_NODISCARD decltype(auto) ComponentGetter::get(Entity type) const {
+			GAIA_ASSERT(m_pWorld != nullptr);
+			GAIA_ASSERT(m_entity != EntityBad);
+
+			using FT = typename component_type_t<T>::TypeFull;
+			if constexpr (World::template supports_sparse_component_storage<FT>()) {
+				if (m_pWorld->template can_use_sparse_component_storage<FT>(type)) {
+					const auto owner = m_pWorld->id_owner_inter(m_entity, type);
+					GAIA_ASSERT(owner != EntityBad);
+					return m_pWorld->template sparse_component_get_value<FT>(type, owner);
+				}
+			}
+
+			const auto compIdx = m_pChunk->find_comp_idx(type);
+			if GAIA_LIKELY (compIdx != BadIndex)
+				return m_pChunk->template get_idx<T>(m_row, compIdx);
+
+			uint32_t ownerCompIdx = BadIndex;
+			const auto owner = m_pWorld->id_owner_col_inter(m_entity, type, ownerCompIdx);
+			GAIA_ASSERT(owner != EntityBad);
+			const auto& ec = m_pWorld->fetch(owner);
+			if (ownerCompIdx == BadIndex)
+				ownerCompIdx = ec.pChunk->comp_idx(type);
+			return ec.pChunk->template get_idx<T>(ec.row, ownerCompIdx);
+		}
+	} // namespace ecs
+} // namespace gaia
+
+namespace gaia {
+	namespace ecs {
+		// Component API
+
+		GAIA_NODISCARD inline const ComponentCache& comp_cache(const World& world) {
+			return world.comp_cache();
+		}
+
+		GAIA_NODISCARD inline ComponentCache& comp_cache_mut(World& world) {
+			return world.comp_cache_mut();
+		}
+
+		template <typename T>
+		GAIA_NODISCARD inline const ComponentCacheItem& comp_cache_add(World& world) {
+			return world.reg_comp<T>();
+		}
+
+		// Entity API
+
+		GAIA_NODISCARD inline const EntityContainer& fetch(const World& world, Entity entity) {
+			return world.fetch(entity);
+		}
+
+		GAIA_NODISCARD inline EntityContainer& fetch_mut(World& world, Entity entity) {
+			return world.fetch(entity);
+		}
+
+		GAIA_NODISCARD inline EntityContainer* try_fetch_mut(World& world, Entity entity) {
+			return world.try_fetch_record(entity);
+		}
+
+		inline void del(World& world, Entity entity) {
+			world.del(entity);
+		}
+
+#if GAIA_USE_SAFE_ENTITY
+		inline void safe_entity_acquire(World& world, Entity entity) {
+			world.safe_ref_add(entity);
+		}
+
+		inline void safe_entity_release(World& world, Entity entity) {
+			world.safe_ref_del(entity);
+		}
+#endif
+
+		GAIA_NODISCARD inline Entity entity_from_id(const World& world, EntityId id) {
+			return world.get(id);
+		}
+
+		GAIA_NODISCARD inline Entity id_entity(const World& world, Entity id) {
+			GAIA_ASSERT(!id.pair());
+			return entity_from_id(world, (EntityId)id.id());
+		}
+
+		GAIA_NODISCARD inline Entity pair_rel(const World& world, Entity pair) {
+			GAIA_ASSERT(pair.pair());
+			return entity_from_id(world, (EntityId)pair.id());
+		}
+
+		GAIA_NODISCARD inline Entity pair_tgt(const World& world, Entity pair) {
+			GAIA_ASSERT(pair.pair());
+			return entity_from_id(world, (EntityId)pair.gen());
+		}
+
+		GAIA_NODISCARD inline bool valid(const World& world, Entity entity) {
+			return world.valid(entity);
+		}
+
+		GAIA_NODISCARD inline bool is(const World& world, Entity entity, Entity baseEntity) {
+			return world.is(entity, baseEntity);
+		}
+
+		GAIA_NODISCARD inline bool is_base(const World& world, Entity entity) {
+			return world.is_base(entity);
+		}
+
+		GAIA_NODISCARD inline Archetype* archetype_from_entity(const World& world, Entity entity) {
+			const auto* pEc = world.try_live_record(entity);
+			if (pEc == nullptr)
+				return nullptr;
+
+			return pEc->pArchetype;
+		}
+
+		GAIA_NODISCARD inline util::str_view entity_name(const World& world, Entity entity) {
+			const auto name = world.name(entity);
+			if (!name.empty())
+				return name;
+
+			if (!entity.pair()) {
+				const auto display = world.display_name(entity);
+				if (!display.empty())
+					return display;
+			}
+
+			return {};
+		}
+
+		GAIA_NODISCARD inline util::str_view entity_name(const World& world, EntityId entityId) {
+			return entity_name(world, world.get(entityId));
+		}
+
+		GAIA_NODISCARD inline Entity target(const World& world, Entity entity, Entity relation) {
+			return world.target(entity, relation);
+		}
+
+		// Traversal API
+
+		template <typename Func>
+		inline void as_relations_trav(const World& world, Entity target, Func func) {
+			world.as_relations_trav(target, func);
+		}
+
+		template <typename Func>
+		inline bool as_relations_trav_if(const World& world, Entity target, Func func) {
+			return world.as_relations_trav_if(target, func);
+		}
+
+		template <typename Func>
+		inline void as_targets_trav(const World& world, Entity relation, Func func) {
+			world.as_targets_trav(relation, func);
+		}
+
+		template <typename Func>
+		inline bool as_targets_trav_if(const World& world, Entity relation, Func func) {
+			return world.as_targets_trav_if(relation, func);
+		}
+
+		template <typename Func>
+		inline void targets_trav(const World& world, Entity relation, Entity source, Func func) {
+			world.targets_trav(relation, source, func);
+		}
+
+		template <typename Func>
+		inline bool targets_trav_if(const World& world, Entity relation, Entity source, Func func) {
+			return world.targets_trav_if(relation, source, func);
+		}
+
+		GAIA_NODISCARD inline const cnt::darray<Entity>&
+		targets_trav_cache(const World& world, Entity relation, Entity source) {
+			return world.targets_trav_cache(relation, source);
+		}
+
+		template <typename Func>
+		inline void sources(const World& world, Entity relation, Entity target, Func func) {
+			world.sources(relation, target, func);
+		}
+
+		template <typename Func>
+		inline void sources_if(const World& world, Entity relation, Entity target, Func func) {
+			world.sources_if(relation, target, func);
+		}
+
+		GAIA_NODISCARD inline const cnt::darray<Entity>&
+		sources_bfs_trav_cache(const World& world, Entity relation, Entity rootTarget) {
+			return world.sources_bfs_trav_cache(relation, rootTarget);
+		}
+
+		template <typename Func>
+		inline void sources_bfs(const World& world, Entity relation, Entity rootTarget, Func func) {
+			world.sources_bfs(relation, rootTarget, func);
+		}
+
+		template <typename Func>
+		inline bool sources_bfs_if(const World& world, Entity relation, Entity rootTarget, Func func) {
+			return world.sources_bfs_if(relation, rootTarget, func);
+		}
+
+		// Query API
+
+		GAIA_NODISCARD inline QuerySerBuffer& query_buffer(World& world, QueryId& serId) {
+			return world.query_buffer(serId);
+		}
+
+		inline void query_buffer_reset(World& world, QueryId& serId) {
+			world.query_buffer_reset(serId);
+		}
+
+		GAIA_NODISCARD inline Entity expr_to_entity(const World& world, va_list& args, std::span<const char> exprRaw) {
+			return world.expr_to_entity(args, exprRaw);
+		}
+
+		// Locking API
+
+		inline void lock(World& world) {
+			world.lock();
+		}
+		inline void unlock(World& world) {
+			world.unlock();
+		}
+		GAIA_NODISCARD inline bool locked(const World& world) {
+			return world.locked();
+		}
+		GAIA_NODISCARD inline bool frozen(const World& world) {
+			return world.frozen();
+		}
+#if GAIA_ASSERT_ENABLED
+		namespace detail {
+			GAIA_NODISCARD inline bool frozen_on_worker(const World& world) {
+				return world.frozen_on_worker();
+			}
+		} // namespace detail
+#endif
+
+		// CommandBuffer API
+
+		GAIA_NODISCARD inline CommandBufferST& cmd_buffer_st_get(World& world) {
+			if (auto* buffer = detail::defer_query_cmd_buffer(world))
+				return *buffer;
+			return world.cmd_buffer_st();
+		}
+
+		GAIA_NODISCARD inline CommandBufferMT& cmd_buffer_mt_get(World& world) {
+			return world.cmd_buffer_mt();
+		}
+
+		inline void commit_cmd_buffer_st(World& world) {
+			if (world.locked())
+				return;
+			detail::exec_drain_world_pending(world);
+			cmd_buffer_commit(world.cmd_buffer_st());
+		}
+
+		inline void commit_cmd_buffer_mt(World& world) {
+			if (world.locked())
+				return;
+			cmd_buffer_commit(world.cmd_buffer_mt());
+		}
+	} // namespace ecs
+} // namespace gaia
+#if GAIA_OBSERVERS_ENABLED
+	#if GAIA_OBSERVERS_ENABLED
+namespace gaia {
+	namespace ecs {
+		inline void ObserverRegistry::DiffDispatcher::collect_query_matches(
+				World& world, ObserverRuntimeData& obs, cnt::darray<Entity>& out) {
+			out.clear();
+			const auto* pEc = world.try_live_record(obs.entity);
+			if (pEc == nullptr || !world.enabled(*pEc))
+				return;
+
+			// Reset the query iterator so this snapshot always starts from the first match.
+			obs.query.reset();
+			obs.query.collect_entities_enabled(out);
+
+			// The later comparison walks two ordered lists instead of searching one list for every entity.
+			core::sort(out, core::is_smaller<Entity>{});
+		}
+
+		inline void ObserverRegistry::DiffDispatcher::collect_query_target_matches(
+				World& world, ObserverRuntimeData& obs, EntitySpan targets, cnt::darray<Entity>& out) {
+			out.clear();
+			const auto* pEc = world.try_live_record(obs.entity);
+			if (pEc == nullptr || !world.enabled(*pEc))
+				return;
+
+			auto& queryInfo = obs.query.fetch();
+			for (auto entity: targets) {
+				const auto* pEcTarget = world.try_live_record(entity);
+				if (pEcTarget == nullptr || pEcTarget->pArchetype == nullptr)
+					continue;
+
+				if (obs.query.matches_any(queryInfo, *pEcTarget->pArchetype, EntitySpan{&entity, 1}))
+					out.push_back(entity);
+			}
+		}
+
+		inline void
+		ObserverRegistry::DiffDispatcher::add_valid_targets(World& world, cnt::darray<Entity>& out, EntitySpan targets) {
+			for (auto entity: targets) {
+				if (world.try_live_record(entity) != nullptr)
+					out.push_back(entity);
+			}
+		}
+
+		inline void ObserverRegistry::DiffDispatcher::copy_target_narrow_plan(
+				const ObserverRuntimeData& obs, TargetNarrowCacheEntry& entry) {
+			entry.kind = obs.plan.diff.dispatchKind;
+			entry.bindingRelation = obs.plan.diff.bindingRelation;
+			entry.traversalRelation = obs.plan.diff.traversalRelation;
+			entry.travKind = obs.plan.diff.travKind;
+			entry.travDepth = obs.plan.diff.travDepth;
+			entry.triggerTermCount = obs.plan.diff.traversalTriggerTermCount;
+			GAIA_FOR(obs.plan.diff.traversalTriggerTermCount) {
+				entry.triggerTerms[i] = obs.plan.diff.traversalTriggerTerms[i];
+			}
+		}
+
+		inline bool ObserverRegistry::DiffDispatcher::same_target_narrow_plan(
+				const ObserverRuntimeData& obs, const TargetNarrowCacheEntry& entry) {
+			if (obs.plan.diff.dispatchKind != entry.kind || obs.plan.diff.bindingRelation != entry.bindingRelation ||
+					obs.plan.diff.traversalRelation != entry.traversalRelation || obs.plan.diff.travKind != entry.travKind ||
+					obs.plan.diff.travDepth != entry.travDepth ||
+					obs.plan.diff.traversalTriggerTermCount != entry.triggerTermCount)
+				return false;
+
+			GAIA_FOR(obs.plan.diff.traversalTriggerTermCount) {
+				if (obs.plan.diff.traversalTriggerTerms[i] != entry.triggerTerms[i])
+					return false;
+			}
+
+			return true;
+		}
+
+		inline void ObserverRegistry::DiffDispatcher::normalize_targets(cnt::darray<Entity>& targets) {
+			if (targets.empty())
+				return;
+
+			// Sorting places duplicates next to each other and gives the diff pass a deterministic order.
+			core::sort(targets, core::is_smaller<Entity>{});
+
+			uint32_t outIdx = 0;
+			for (uint32_t i = 0; i < targets.size(); ++i) {
+				if (outIdx != 0 && targets[i] == targets[outIdx - 1])
+					continue;
+				targets[outIdx++] = targets[i];
+			}
+			targets.resize(outIdx);
+		}
+
+		inline uint64_t ObserverRegistry::DiffDispatcher::query_hash(ObserverRuntimeData& obs) {
+			auto& queryInfo = obs.query.fetch();
+			return queryInfo.ctx().hashLookup.hash;
+		}
+
+		inline bool ObserverRegistry::DiffDispatcher::same_query_ctx(const QueryCtx& left, const QueryCtx& right) {
+			// The hash rejects different queries quickly. The field comparisons below make
+			// cache sharing safe even if two different queries have the same hash.
+			if (left.hashLookup != right.hashLookup)
+				return false;
+
+			const auto& leftData = left.data;
+			const auto& rightData = right.data;
+			constexpr uint16_t RelevantFlagsMask = QueryCtx::QueryFlags::MatchPrefab | QueryCtx::QueryFlags::OrderGroups;
+			if (leftData.idsCnt != rightData.idsCnt || leftData.changedCnt != rightData.changedCnt ||
+					leftData.readWriteMask != rightData.readWriteMask || leftData.cacheSrcTrav != rightData.cacheSrcTrav ||
+					leftData.sortBy != rightData.sortBy || leftData.sortByFunc != rightData.sortByFunc ||
+					leftData.groupBy != rightData.groupBy || leftData.groupByFunc != rightData.groupByFunc ||
+					(leftData.flags & RelevantFlagsMask) != (rightData.flags & RelevantFlagsMask))
+				return false;
+
+			GAIA_FOR(leftData.idsCnt) {
+				if (leftData.terms[i] != rightData.terms[i])
+					return false;
+			}
+
+			GAIA_FOR(leftData.changedCnt) {
+				if (leftData.changed[i] != rightData.changed[i])
+					return false;
+			}
+
+			return true;
+		}
+
+		template <typename TMatchCache>
+		inline int32_t
+		ObserverRegistry::DiffDispatcher::find_match_cache_entry(TMatchCache& cache, ObserverRuntimeData& obs) {
+			auto& queryInfo = obs.query.fetch();
+			auto& queryCtx = queryInfo.ctx();
+			const auto queryHash = queryCtx.hashLookup.hash;
+
+			GAIA_FOR((uint32_t)cache.size()) {
+				auto& entry = cache[i];
+
+				// The same query object is an immediate match. Other observers may still use
+				// an equivalent query, which is checked after the hash comparison.
+				if (entry.pQueryInfoRepresentative == &queryInfo)
+					return (int32_t)i;
+				if (entry.queryHash != queryHash || entry.pObsRepresentative == nullptr)
+					continue;
+
+				auto& repQueryInfo = entry.pObsRepresentative->query.fetch();
+				if (same_query_ctx(queryCtx, repQueryInfo.ctx()))
+					return (int32_t)i;
+			}
+
+			return -1;
+		}
+
+		inline ObserverRegistry::DiffDispatcher::Context ObserverRegistry::DiffDispatcher::prepare(
+				ObserverRegistry& registry, World& world, ObserverEvent event, EntitySpan terms, EntitySpan targetEntities) {
+			Context ctx{};
+			ctx.event = event;
+			const auto& index = registry.diff_index(event);
+			if (index.empty())
+				return ctx;
+
+			// Creating or deleting an entity also changes whether that entity itself can be
+			// used as a query term. Such changes may affect entities beyond the supplied targets.
+			bool hasEntityLifecycleTerm = false;
+			if (!targetEntities.empty() && !terms.empty()) {
+				for (auto term: terms) {
+					if (term.pair())
+						continue;
+
+					for (auto target: targetEntities) {
+						if (term == target) {
+							hasEntityLifecycleTerm = true;
+							break;
+						}
+					}
+
+					if (hasEntityLifecycleTerm)
+						break;
+				}
+			}
+
+			// Look up observers through the narrowest available indexes. The match stamp
+			// prevents one observer from being added more than once through different terms.
+			CandidateScope candidateScope(registry);
+			auto& relevantObservers = candidateScope.candidates();
+			const auto matchStamp = ++registry.m_current_match_stamp;
+			if (terms.empty()) {
+				SharedDispatch::collect_diff_from_list(registry, world, index.all, matchStamp, relevantObservers);
+			} else {
+				for (auto term: terms) {
+					SharedDispatch::collect_from_map<true>(registry, world, index.direct, term, matchStamp, relevantObservers);
+
+					if (!term.pair())
+						continue;
+
+					if (!is_wildcard(term.id()) && world.valid_entity_id((EntityId)term.id())) {
+						const auto relation = entity_from_id(world, term.id());
+						if (world.valid(relation)) {
+							SharedDispatch::collect_from_map<true>(
+									registry, world, index.traversalRelation, relation, matchStamp, relevantObservers);
+							SharedDispatch::collect_from_map<true>(
+									registry, world, index.pairRelation, relation, matchStamp, relevantObservers);
+						}
+					}
+
+					if (!is_wildcard(term.gen()) && world.valid_entity_id((EntityId)term.gen())) {
+						const auto target = world.get(term.gen());
+						if (world.valid(target))
+							SharedDispatch::collect_from_map<true>(
+									registry, world, index.pairTarget, target, matchStamp, relevantObservers);
+					}
+				}
+			}
+
+			// Entity lifetime changes and globally dynamic terms cannot be represented by
+			// a single exact index lookup, so include their broader observer lists.
+			if (hasEntityLifecycleTerm)
+				SharedDispatch::collect_diff_from_list(registry, world, index.all, matchStamp, relevantObservers);
+			if (!terms.empty() && !hasEntityLifecycleTerm)
+				SharedDispatch::collect_diff_from_list(registry, world, index.global, matchStamp, relevantObservers);
+
+			if (relevantObservers.empty())
+				return ctx;
+
+			// Use the supplied targets only when no observer depends on a source or relation
+			// that can carry the change to other entities.
+			if (!hasEntityLifecycleTerm && !targetEntities.empty() && !terms.empty() &&
+					!SharedDispatch::has_terms(index.sourceTerm, terms) &&
+					!SharedDispatch::has_pair_relations(world, index.traversalRelation, terms)) {
+				ctx.targeted = true;
+				ctx.targets.reserve((uint32_t)targetEntities.size());
+				add_valid_targets(world, ctx.targets, targetEntities);
+				normalize_targets(ctx.targets);
+			}
+
+			// A propagated observer may still turn a broad dispatch into a known target set.
+			// Observers with the same propagation plan share the result of that work.
+			if (!ctx.targeted && !targetEntities.empty()) {
+				cnt::darray<Entity> narrowedTargets;
+				cnt::darray<TargetNarrowCacheEntry> narrowCache;
+				bool canNarrow = true;
+
+				for (auto* pObs: relevantObservers) {
+					if (pObs == nullptr)
+						continue;
+
+					const TargetNarrowCacheEntry* pEntry = nullptr;
+					for (const auto& entry: narrowCache) {
+						if (same_target_narrow_plan(*pObs, entry)) {
+							pEntry = &entry;
+							break;
+						}
+					}
+
+					if (pEntry == nullptr) {
+						narrowCache.push_back({});
+						auto& entry = narrowCache.back();
+						copy_target_narrow_plan(*pObs, entry);
+
+						if (!collect_diff_targets_for_observer(registry, world, *pObs, terms, targetEntities, entry.targets)) {
+							canNarrow = false;
+							break;
+						}
+
+						pEntry = &entry;
+					}
+
+					for (auto entity: pEntry->targets)
+						narrowedTargets.push_back(entity);
+				}
+
+				if (canNarrow) {
+					normalize_targets(narrowedTargets);
+					ctx.targeted = true;
+					ctx.targets = GAIA_MOV(narrowedTargets);
+				}
+			}
+
+			// Capture each distinct query once. Several observers may use the same query,
+			// while keeping separate callbacks and event settings.
+			ctx.active = true;
+			for (auto* pObs: relevantObservers) {
+				if (pObs == nullptr)
+					continue;
+
+				ctx.observers.push_back({});
+				auto& snapshot = ctx.observers.back();
+				snapshot.observer = pObs->entity;
+				const auto* pEcObserver = world.try_live_record(pObs->entity);
+				if (pEcObserver == nullptr)
+					continue;
+
+				const auto observerCompIdx = pEcObserver->pChunk->comp_idx(Observer);
+				const auto& observerData =
+						*reinterpret_cast<const Observer_*>(pEcObserver->pChunk->comp_ptr(observerCompIdx, pEcObserver->row));
+				snapshot.event = observerData.event;
+				snapshot.monitorsQuery = observerData.monitorsQuery;
+				if (!ctx.resetTraversalCaches && observer_uses_changed_traversal_relation(world, *pObs, terms))
+					ctx.resetTraversalCaches = true;
+
+				auto cacheIdx = find_match_cache_entry(ctx.matchesBeforeCache, *pObs);
+				if (cacheIdx == -1) {
+					ctx.matchesBeforeCache.push_back({});
+					auto& entry = ctx.matchesBeforeCache.back();
+					entry.pObsRepresentative = pObs;
+					entry.pQueryInfoRepresentative = &pObs->query.fetch();
+					entry.queryHash = query_hash(*pObs);
+					if (ctx.targeted)
+						collect_query_target_matches(
+								world, *pObs, EntitySpan{ctx.targets.data(), ctx.targets.size()}, entry.matches);
+					else
+						collect_query_matches(world, *pObs, entry.matches);
+					cacheIdx = (int32_t)ctx.matchesBeforeCache.size() - 1;
+				}
+
+				snapshot.matchesBeforeIdx = (uint32_t)cacheIdx;
+			}
+
+			return ctx;
+		}
+
+		inline ObserverRegistry::DiffDispatcher::Context
+		ObserverRegistry::DiffDispatcher::prepare_add_new(ObserverRegistry& registry, World& world, EntitySpan terms) {
+			Context ctx{};
+			ctx.event = ObserverEvent::OnAdd;
+			const auto& index = registry.diff_index(ObserverEvent::OnAdd);
+			if (index.empty())
+				return ctx;
+
+			// Source and traversal observers can affect existing entities. They require the
+			// normal before snapshot even though the directly created entities are new.
+			if (terms.empty() || SharedDispatch::has_terms(index.sourceTerm, terms) ||
+					SharedDispatch::has_pair_relations(world, index.traversalRelation, terms)) {
+				return prepare(registry, world, ObserverEvent::OnAdd, terms);
+			}
+
+			// Only observers reachable from the new entity's terms need to be considered.
+			CandidateScope candidateScope(registry);
+			auto& relevantObservers = candidateScope.candidates();
+			const auto matchStamp = ++registry.m_current_match_stamp;
+			for (auto term: terms) {
+				SharedDispatch::collect_from_map<true>(registry, world, index.direct, term, matchStamp, relevantObservers);
+
+				if (!term.pair())
+					continue;
+
+				if (!is_wildcard(term.id()) && world.valid_entity_id((EntityId)term.id())) {
+					const auto relation = entity_from_id(world, term.id());
+					if (world.valid(relation))
+						SharedDispatch::collect_from_map<true>(
+								registry, world, index.pairRelation, relation, matchStamp, relevantObservers);
+				}
+
+				if (!is_wildcard(term.gen()) && world.valid_entity_id((EntityId)term.gen())) {
+					const auto target = world.get(term.gen());
+					if (world.valid(target))
+						SharedDispatch::collect_from_map<true>(
+								registry, world, index.pairTarget, target, matchStamp, relevantObservers);
+				}
+			}
+			SharedDispatch::collect_diff_from_list(registry, world, index.global, matchStamp, relevantObservers);
+
+			if (relevantObservers.empty())
+				return ctx;
+
+			ctx.targeted = true;
+			ctx.targetsAddedAfterPrepare = true;
+			for (auto* pObs: relevantObservers) {
+				if (pObs == nullptr)
+					continue;
+
+				const auto* pEcObserver = world.try_live_record(pObs->entity);
+				if (pEcObserver == nullptr)
+					continue;
+
+				const auto observerCompIdx = pEcObserver->pChunk->comp_idx(Observer);
+				const auto& observerData =
+						*reinterpret_cast<const Observer_*>(pEcObserver->pChunk->comp_ptr(observerCompIdx, pEcObserver->row));
+				// A newly created entity cannot leave a query because it had no prior membership.
+				if (observerData.event != ObserverEvent::OnAdd && !observerData.monitorsQuery)
+					continue;
+
+				if (!ctx.resetTraversalCaches && observer_uses_changed_traversal_relation(world, *pObs, terms))
+					ctx.resetTraversalCaches = true;
+				ctx.observers.push_back({});
+				ctx.observers.back().observer = pObs->entity;
+				ctx.observers.back().event = observerData.event;
+				ctx.observers.back().monitorsQuery = observerData.monitorsQuery;
+			}
+			ctx.active = !ctx.observers.empty();
+
+			return ctx;
+		}
+
+		inline void ObserverRegistry::DiffDispatcher::add_targets(World& world, Context& ctx, EntitySpan targets) {
+			if (!ctx.active || !ctx.targeted || targets.empty())
+				return;
+
+			add_valid_targets(world, ctx.targets, targets);
+		}
+
+		inline void ObserverRegistry::DiffDispatcher::finish(World& world, Context&& ctx) {
+			if (!ctx.active)
+				return;
+
+			// A changed traversal relation can invalidate query paths even when no local
+			// component changed on the entities returned by the query.
+			if (ctx.resetTraversalCaches) {
+				world.m_targetsTravCache = {};
+				world.m_srcBfsTravCache = {};
+				world.m_depthOrderCache = {};
+				world.m_sourcesAllCache = {};
+				world.m_targetsAllCache = {};
+				world.m_entityToAsTargetsTravCache = {};
+				world.m_entityToAsRelationsTravCache = {};
+			}
+
+			if (ctx.targeted)
+				normalize_targets(ctx.targets);
+
+			// As with the before snapshot, equivalent observer queries share one result.
+			cnt::darray_ext<MatchCacheEntry, 4> matchesAfterCache;
+			cnt::darray_ext<Entity, 16> delta;
+			cnt::darray_ext<Entity, 16> monitorLeft;
+
+			for (auto& snapshot: ctx.observers) {
+				auto* pObs = world.m_observers.data_try(snapshot.observer);
+				if (pObs == nullptr || !world.valid(snapshot.observer))
+					continue;
+
+				// Some removal paths delete the target before this function runs. Their last
+				// valid matches were captured in the before snapshot and are the event targets.
+				if (ctx.targetsRemovedAfterPrepare && (snapshot.event == ObserverEvent::OnDel || snapshot.monitorsQuery)) {
+					GAIA_ASSERT(snapshot.matchesBeforeIdx < ctx.matchesBeforeCache.size());
+					const auto& matchesBefore = ctx.matchesBeforeCache[snapshot.matchesBeforeIdx].matches;
+					SharedDispatch::execute_targets(world, *pObs, EntitySpan{matchesBefore}, ObserverEvent::OnDel);
+					continue;
+				}
+
+				auto afterCacheIdx = find_match_cache_entry(matchesAfterCache, *pObs);
+				if (afterCacheIdx == -1) {
+					matchesAfterCache.push_back({});
+					auto& entry = matchesAfterCache.back();
+					entry.pObsRepresentative = pObs;
+					entry.pQueryInfoRepresentative = &pObs->query.fetch();
+					entry.queryHash = query_hash(*pObs);
+					if (ctx.targeted)
+						collect_query_target_matches(
+								world, *pObs, EntitySpan{ctx.targets.data(), ctx.targets.size()}, entry.matches);
+					else
+						collect_query_matches(world, *pObs, entry.matches);
+					afterCacheIdx = (int32_t)matchesAfterCache.size() - 1;
+				}
+
+				const auto& matchesAfter = matchesAfterCache[(uint32_t)afterCacheIdx].matches;
+
+				// Newly created entities have no meaningful before result. Every matching
+				// entity in the after snapshot is therefore an added match.
+				if (ctx.targetsAddedAfterPrepare && (snapshot.event == ObserverEvent::OnAdd || snapshot.monitorsQuery)) {
+					SharedDispatch::execute_targets(world, *pObs, EntitySpan{matchesAfter}, ObserverEvent::OnAdd);
+					continue;
+				}
+
+				// Both lists are sorted. Walk them together once. A monitor keeps additions
+				// and removals separate because each group reports a different event.
+				GAIA_ASSERT(snapshot.matchesBeforeIdx < ctx.matchesBeforeCache.size());
+				const auto& before = ctx.matchesBeforeCache[snapshot.matchesBeforeIdx].matches;
+				delta.clear();
+				monitorLeft.clear();
+				uint32_t beforeIdx = 0;
+				uint32_t afterMatchIdx = 0;
+				while (beforeIdx < before.size() || afterMatchIdx < matchesAfter.size()) {
+					if (beforeIdx == before.size()) {
+						if (snapshot.event == ObserverEvent::OnAdd || snapshot.monitorsQuery)
+							delta.push_back(matchesAfter[afterMatchIdx]);
+						++afterMatchIdx;
+						continue;
+					}
+
+					if (afterMatchIdx == matchesAfter.size()) {
+						if (snapshot.event == ObserverEvent::OnDel)
+							delta.push_back(before[beforeIdx]);
+						else if (snapshot.monitorsQuery)
+							monitorLeft.push_back(before[beforeIdx]);
+						++beforeIdx;
+						continue;
+					}
+
+					const auto beforeEntity = before[beforeIdx];
+					const auto afterEntity = matchesAfter[afterMatchIdx];
+					if (beforeEntity == afterEntity) {
+						++beforeIdx;
+						++afterMatchIdx;
+						continue;
+					}
+
+					if (beforeEntity < afterEntity) {
+						if (snapshot.event == ObserverEvent::OnDel)
+							delta.push_back(beforeEntity);
+						else if (snapshot.monitorsQuery)
+							monitorLeft.push_back(beforeEntity);
+						++beforeIdx;
+					} else {
+						if (snapshot.event == ObserverEvent::OnAdd || snapshot.monitorsQuery)
+							delta.push_back(afterEntity);
+						++afterMatchIdx;
+					}
+				}
+
+				if (snapshot.monitorsQuery) {
+					SharedDispatch::execute_targets(world, *pObs, EntitySpan{delta.data(), delta.size()}, ObserverEvent::OnAdd);
+					SharedDispatch::execute_targets(
+							world, *pObs, EntitySpan{monitorLeft.data(), monitorLeft.size()}, ObserverEvent::OnDel);
+				} else {
+					SharedDispatch::execute_targets(world, *pObs, EntitySpan{delta.data(), delta.size()}, snapshot.event);
+				}
+			}
+		}
+
+		inline void ObserverRegistry::DirectDispatcher::on_add(
+				ObserverRegistry& registry, World& world, const Archetype& archetype, EntitySpan entsAdded,
+				EntitySpan targets) {
+			if GAIA_UNLIKELY (world.tearing_down())
+				return;
+
+			// Most mutations have no observers. Archetype and registry flags make that
+			// common path return without building a candidate list.
+			if (!archetype.has_observed_terms() && registry.m_observer_map_add.empty() &&
+					registry.m_observer_map_add_is.empty())
+				return;
+
+			if (!archetype.has_observed_terms() && !SharedDispatch::has_terms(registry.m_observer_map_add, entsAdded) &&
+					!SharedDispatch::has_semantic_is_terms(world, registry.m_observer_map_add_is, entsAdded) &&
+					!SharedDispatch::has_inherited_terms(world, registry.m_observer_map_add, entsAdded))
+				return;
+
+			// Exact terms, semantic Is targets, and inherited terms can all lead to the
+			// same observer. The match stamp keeps the candidate list unique.
+			const bool archetypeIsPrefab = archetype.has(Prefab);
+			bool hasSemanticIsEvent = false;
+			CandidateScope candidateScope(registry);
+			auto& relevantObservers = candidateScope.candidates();
+			const auto matchStamp = ++registry.m_current_match_stamp;
+			for (auto comp: entsAdded) {
+				SharedDispatch::collect_for_event_term(
+						registry, world, registry.m_observer_map_add, comp, matchStamp, relevantObservers);
+				if (!is_semantic_is_term(comp))
+					continue;
+
+				hasSemanticIsEvent = true;
+				const auto target = world.get(comp.gen());
+				if (!world.valid(target))
+					continue;
+
+				SharedDispatch::collect_for_is_target(
+						registry, world, registry.m_observer_map_add_is, target, matchStamp, relevantObservers);
+				for (auto inheritedTarget: world.as_targets_trav_cache(target))
+					SharedDispatch::collect_for_is_target(
+							registry, world, registry.m_observer_map_add_is, inheritedTarget, matchStamp, relevantObservers);
+				SharedDispatch::collect_for_inherited_terms(
+						registry, world, registry.m_observer_map_add, target, matchStamp, relevantObservers);
+			}
+
+			// The index only identifies possible observers. The plan and query decide
+			// whether this archetype and these entities are actual matches.
+			for (auto* pObs: relevantObservers) {
+				if (pObs == nullptr)
+					continue;
+
+				const auto observer = pObs->entity;
+				const auto* pObsEc = world.try_live_record(observer);
+				if (pObsEc == nullptr || !world.enabled(*pObsEc))
+					continue;
+
+				auto& obs = *pObs;
+				if (!obs.plan.uses_direct_dispatch())
+					continue;
+
+				QueryInfo* pQueryInfo = nullptr;
+				if (archetypeIsPrefab) {
+					pQueryInfo = &obs.query.fetch();
+					if (!pQueryInfo->matches_prefab_entities())
+						continue;
+				}
+
+				EntitySpan dispatchTargets = targets;
+				cnt::darray_ext<Entity, 32> filteredTargets;
+				if GAIA_UNLIKELY (hasSemanticIsEvent && SharedDispatch::obs_uses_semantic_is_or_inherit(world, obs)) {
+					SharedDispatch::filter_direct_is_targets({world, obs, entsAdded}, targets, filteredTargets);
+					if (filteredTargets.empty())
+						continue;
+					dispatchTargets = EntitySpan{filteredTargets.data(), filteredTargets.size()};
+				}
+
+				bool matches = SharedDispatch::matches_direct_targets(obs, archetype, dispatchTargets, pQueryInfo);
+				if (obs.plan.exec_kind() == ObserverPlan::ExecKind::DirectFast && obs.plan.is_fast_negative())
+					matches = true;
+
+				if (matches)
+					SharedDispatch::execute_targets(
+							world, obs, dispatchTargets, obs.plan.hasNegativeTerm ? ObserverEvent::OnDel : ObserverEvent::OnAdd);
+			}
+		}
+
+		inline void ObserverRegistry::DirectDispatcher::on_del(
+				ObserverRegistry& registry, World& world, const Archetype& archetype, EntitySpan entsRemoved,
+				EntitySpan targets) {
+			if GAIA_UNLIKELY (world.tearing_down())
+				return;
+
+			if (!archetype.has_observed_terms() && registry.m_observer_map_del.empty() &&
+					registry.m_observer_map_del_is.empty())
+				return;
+
+			// OnDel uses the old archetype, so direct negative plans are known to have
+			// stopped matching even though their normal positive check returns false.
+			const bool archetypeIsPrefab = archetype.has(Prefab);
+			if (!archetype.has_observed_terms() && !SharedDispatch::has_terms(registry.m_observer_map_del, entsRemoved) &&
+					!SharedDispatch::has_semantic_is_terms(world, registry.m_observer_map_del_is, entsRemoved) &&
+					!SharedDispatch::has_inherited_terms(world, registry.m_observer_map_del, entsRemoved))
+				return;
+
+			bool hasSemanticIsEvent = false;
+			CandidateScope candidateScope(registry);
+			auto& relevantObservers = candidateScope.candidates();
+			const auto matchStamp = ++registry.m_current_match_stamp;
+			for (auto comp: entsRemoved) {
+				SharedDispatch::collect_for_event_term(
+						registry, world, registry.m_observer_map_del, comp, matchStamp, relevantObservers);
+				if (!is_semantic_is_term(comp))
+					continue;
+
+				hasSemanticIsEvent = true;
+				const auto target = world.get(comp.gen());
+				if (!world.valid(target))
+					continue;
+
+				SharedDispatch::collect_for_is_target(
+						registry, world, registry.m_observer_map_del_is, target, matchStamp, relevantObservers);
+				for (auto inheritedTarget: world.as_targets_trav_cache(target))
+					SharedDispatch::collect_for_is_target(
+							registry, world, registry.m_observer_map_del_is, inheritedTarget, matchStamp, relevantObservers);
+				SharedDispatch::collect_for_inherited_terms(
+						registry, world, registry.m_observer_map_del, target, matchStamp, relevantObservers);
+			}
+
+			for (auto* pObs: relevantObservers) {
+				if (pObs == nullptr)
+					continue;
+
+				const auto observer = pObs->entity;
+				const auto* pObsEc = world.try_live_record(observer);
+				if (pObsEc == nullptr || !world.enabled(*pObsEc))
+					continue;
+
+				auto& obs = *pObs;
+				if (!obs.plan.uses_direct_dispatch())
+					continue;
+
+				QueryInfo* pQueryInfo = nullptr;
+				if (archetypeIsPrefab) {
+					pQueryInfo = &obs.query.fetch();
+					if (!pQueryInfo->matches_prefab_entities())
+						continue;
+				}
+
+				EntitySpan dispatchTargets = targets;
+				cnt::darray_ext<Entity, 32> filteredTargets;
+				if GAIA_UNLIKELY (hasSemanticIsEvent && SharedDispatch::obs_uses_semantic_is_or_inherit(world, obs)) {
+					SharedDispatch::filter_direct_is_targets({world, obs, entsRemoved}, targets, filteredTargets);
+					if (filteredTargets.empty())
+						continue;
+					dispatchTargets = EntitySpan{filteredTargets.data(), filteredTargets.size()};
+				}
+
+				bool matches = SharedDispatch::matches_direct_targets(obs, archetype, dispatchTargets, pQueryInfo);
+				if (obs.plan.exec_kind() == ObserverPlan::ExecKind::DirectFast && obs.plan.is_fast_negative())
+					matches = true;
+
+				if (matches)
+					SharedDispatch::execute_targets(
+							world, obs, dispatchTargets, obs.plan.hasNegativeTerm ? ObserverEvent::OnAdd : ObserverEvent::OnDel);
+			}
+		}
+
+		inline void ObserverRegistry::DirectDispatcher::on_set(
+				ObserverRegistry& registry, World& world, Entity term, EntitySpan targets) {
+			if GAIA_UNLIKELY (world.tearing_down())
+				return;
+			if (targets.empty())
+				return;
+
+			// A concrete pair can satisfy observers registered for the exact pair, either
+			// wildcard endpoint, or both wildcard endpoints.
+			CandidateScope candidateScope(registry);
+			auto& relevantObservers = candidateScope.candidates();
+			const auto matchStamp = ++registry.m_current_match_stamp;
+			SharedDispatch::collect_from_map<false>(
+					registry, world, registry.m_observer_map_set, term, matchStamp, relevantObservers);
+			if (term.pair()) {
+				Entity rel, tgt;
+				pair_endpoint_entities(term, rel, tgt);
+				SharedDispatch::collect_from_map<false>(
+						registry, world, registry.m_observer_map_set, Pair(rel, All), matchStamp, relevantObservers);
+				SharedDispatch::collect_from_map<false>(
+						registry, world, registry.m_observer_map_set, Pair(All, tgt), matchStamp, relevantObservers);
+				SharedDispatch::collect_from_map<false>(
+						registry, world, registry.m_observer_map_set, Pair(All, All), matchStamp, relevantObservers);
+			}
+			// With component inheritance one column can carry the written id, the derived id storing it and the bases
+			// that column supplies. A write through any of them is a write of all of them. Every target shares one
+			// archetype here, a chunk range or a single entity.
+			if (world.on_set_reaches_related(term)) {
+				const auto* pEc = world.try_live_record(targets[0]);
+				const auto* pBases = pEc != nullptr ? pEc->pArchetype->base_index() : nullptr;
+				if (pBases != nullptr) {
+					const auto ids = pEc->pArchetype->ids_view();
+					auto col = core::get_index(ids, term);
+					if (col == BadIndex)
+						col = pBases->find(term);
+					if (col != BadIndex) {
+						if (ids[col] != term)
+							SharedDispatch::collect_from_map<false>(
+									registry, world, registry.m_observer_map_set, ids[col], matchStamp, relevantObservers);
+						GAIA_EACH(pBases->bases) {
+							if (pBases->compIdx[i] == col && pBases->bases[i] != term)
+								SharedDispatch::collect_from_map<false>(
+										registry, world, registry.m_observer_map_set, pBases->bases[i], matchStamp, relevantObservers);
+						}
+					}
+				}
+			}
+			if (relevantObservers.empty())
+				return;
+
+			// OnSet is value based, so every target must still satisfy the complete query.
+			// Snapshot targets when dispatching multiple entities because targets may alias live chunk storage.
+			cnt::darray_ext<Entity, 32> targetSnapshot;
+			EntitySpan dispatchTargets = targets;
+			if (targets.size() > 1) {
+				targetSnapshot.reserve((uint32_t)targets.size());
+				for (auto entity: targets)
+					targetSnapshot.push_back(entity);
+				dispatchTargets = EntitySpan{targetSnapshot.data(), targetSnapshot.size()};
+			}
+
+			for (auto* pObs: relevantObservers) {
+				if (pObs == nullptr)
+					continue;
+
+				const auto obsEntity = pObs->entity;
+				const auto* pObsEc = world.try_live_record(obsEntity);
+				if (pObsEc == nullptr || !world.enabled(*pObsEc) || registry.data_try(obsEntity) == nullptr)
+					continue;
+
+				auto& obs = *pObs;
+				auto& queryInfo = obs.query.fetch();
+				GAIA_EACH(dispatchTargets) {
+					if (i > 0) {
+						const auto* pLiveObsEc = world.try_live_record(obsEntity);
+						if (pLiveObsEc == nullptr || !world.enabled(*pLiveObsEc) || registry.data_try(obsEntity) == nullptr)
+							break;
+					}
+					const auto entity = dispatchTargets[i];
+					const auto* pEc = world.try_live_record(entity);
+					if (pEc == nullptr || pEc->pArchetype == nullptr)
+						continue;
+					if (pEc->pArchetype->has(Prefab) && !queryInfo.matches_prefab_entities())
+						continue;
+					if (!obs.query.matches_any(queryInfo, *pEc->pArchetype, EntitySpan{&entity, 1}))
+						continue;
+
+					SharedDispatch::execute_targets(world, obs, EntitySpan{&entity, 1}, ObserverEvent::OnSet);
+				}
+			}
+		}
+
+		template <bool DiffOnly, typename TObserverMap, typename TObserverList>
+		void ObserverRegistry::SharedDispatch::collect_from_map(
+				ObserverRegistry& registry, World& world, const TObserverMap& map, Entity term, uint64_t matchStamp,
+				TObserverList& out) {
+			const auto it = map.find(EntityLookupKey(term));
+			if (it == map.end())
+				return;
+
+			for (auto observer: it->second) {
+				auto* pObs = registry.data_try(observer);
+				GAIA_ASSERT(pObs != nullptr);
+				if (pObs == nullptr)
+					continue;
+				// One mutation can find the same observer through several changed terms.
+				if (pObs->lastMatchStamp == matchStamp)
+					continue;
+
+				const auto* pEc = world.try_live_record(observer);
+				if (pEc == nullptr || !world.enabled(*pEc))
+					continue;
+
+				if constexpr (DiffOnly) {
+					if (!pObs->plan.uses_diff_dispatch())
+						continue;
+				}
+
+				pObs->lastMatchStamp = matchStamp;
+				out.push_back(pObs);
+			}
+		}
+
+		template <typename TObserverList>
+		inline void ObserverRegistry::SharedDispatch::collect_diff_from_list(
+				ObserverRegistry& registry, World& world, const cnt::darray<Entity>& observers, uint64_t matchStamp,
+				TObserverList& out) {
+			for (auto observer: observers) {
+				auto* pObs = registry.data_try(observer);
+				GAIA_ASSERT(pObs != nullptr);
+				if (pObs == nullptr || !pObs->plan.uses_diff_dispatch())
+					continue;
+				if (pObs->lastMatchStamp == matchStamp)
+					continue;
+
+				const auto* pEc = world.try_live_record(observer);
+				if (pEc == nullptr || !world.enabled(*pEc))
+					continue;
+
+				pObs->lastMatchStamp = matchStamp;
+				out.push_back(pObs);
+			}
+		}
+
+		template <typename TObserverMap>
+		bool ObserverRegistry::SharedDispatch::has_pair_relations(World& world, const TObserverMap& map, EntitySpan terms) {
+			for (auto term: terms) {
+				if (!term.pair())
+					continue;
+
+				const auto relation = entity_from_id(world, term.id());
+				if (!world.valid(relation))
+					continue;
+
+				const auto it = map.find(EntityLookupKey(relation));
+				if (it != map.end() && !it->second.empty())
+					return true;
+			}
+
+			return false;
+		}
+
+		template <typename TObserverMap, typename TObserverList>
+		void ObserverRegistry::SharedDispatch::collect_for_event_term(
+				ObserverRegistry& registry, World& world, const TObserverMap& map, Entity term, uint64_t matchStamp,
+				TObserverList& out) {
+			if (is_wildcard(term)) {
+				collect_from_map<false>(registry, world, map, term, matchStamp, out);
+				return;
+			}
+
+			const auto* pEc = world.try_fetch_record(term);
+			if (pEc == nullptr)
+				return;
+
+			if (!is_semantic_is_term(term)) {
+				if ((pEc->flags & EntityContainerFlags::IsObserved) == 0)
+					return;
+			}
+
+			collect_from_map<false>(registry, world, map, term, matchStamp, out);
+		}
+
+		template <typename TObserverMap, typename TObserverList>
+		void ObserverRegistry::SharedDispatch::collect_for_is_target(
+				ObserverRegistry& registry, World& world, const TObserverMap& map, Entity target, uint64_t matchStamp,
+				TObserverList& out) {
+			collect_from_map<false>(registry, world, map, target, matchStamp, out);
+		}
+
+		template <typename Func>
+		void ObserverRegistry::SharedDispatch::each_inherited_term(World& world, Entity baseEntity, Func&& func) {
+			auto collectTerms = [&](Entity entity) {
+				const auto* pEc = world.try_live_record(entity);
+				if (pEc == nullptr || pEc->pArchetype == nullptr)
+					return;
+
+				const auto* pArchetype = pEc->pArchetype;
+				const auto ids = pArchetype->ids_view();
+				for (const auto id: ids) {
+					if (is_wildcard(id))
+						continue;
+					if (id.pair() && id.id() == Is.id())
+						continue;
+					if (!world.id_uses_inherit_policy(id))
+						continue;
+
+					func(id);
+				}
+
+				if (const auto* pBases = pArchetype->base_index(); pBases != nullptr) {
+					GAIA_EACH(pBases->bases) {
+						const auto baseId = pBases->bases[i];
+						const auto derivedId = ids[pBases->compIdx[i]];
+						if (world.id_uses_inherit_policy(baseId) || world.id_uses_inherit_policy(derivedId))
+							func(baseId);
+					}
+				}
+
+				if (!world.m_sparseComponentsByComp.empty()) {
+					for (const auto& [compKey, store]: world.m_sparseComponentsByComp) {
+						const auto comp = compKey.entity();
+						if (!world.component_is_non_fragmenting(comp) || !world.id_uses_inherit_policy(comp))
+							continue;
+						if (store.func_has(store.pStore, entity))
+							func(comp);
+					}
+				}
+
+				if (!world.m_nonFragmentingRelationsByRel.empty()) {
+					for (const auto& [relKey, store]: world.m_nonFragmentingRelationsByRel) {
+						const auto rel = relKey.entity();
+						const auto tgt = store.target(entity);
+						if (tgt == EntityBad)
+							continue;
+						const auto pair = Pair(rel, tgt);
+						if (world.id_uses_inherit_policy(pair))
+							func(pair);
+					}
+				}
+			};
+
+			collectTerms(baseEntity);
+			for (const auto inheritedBase: world.as_targets_trav_cache(baseEntity))
+				collectTerms(inheritedBase);
+		}
+
+		template <typename TObserverMap>
+		bool
+		ObserverRegistry::SharedDispatch::has_semantic_is_terms(World& world, const TObserverMap& map, EntitySpan terms) {
+			for (auto term: terms) {
+				if (!is_semantic_is_term(term))
+					continue;
+
+				const auto target = world.get(term.gen());
+				if (!world.valid(target))
+					continue;
+
+				if (map.find(EntityLookupKey(target)) != map.end())
+					return true;
+
+				for (auto inheritedTarget: world.as_targets_trav_cache(target)) {
+					if (map.find(EntityLookupKey(inheritedTarget)) != map.end())
+						return true;
+				}
+			}
+
+			return false;
+		}
+
+		template <typename TObserverMap>
+		bool
+		ObserverRegistry::SharedDispatch::has_inherited_terms(World& world, const TObserverMap& map, EntitySpan terms) {
+			for (auto term: terms) {
+				if (!is_semantic_is_term(term))
+					continue;
+
+				const auto target = world.get(term.gen());
+				if (!world.valid(target))
+					continue;
+
+				bool found = false;
+				each_inherited_term(world, target, [&](Entity inheritedId) {
+					if (found)
+						return;
+					const auto it = map.find(EntityLookupKey(inheritedId));
+					found = it != map.end() && !it->second.empty();
+				});
+
+				if (found)
+					return true;
+			}
+
+			return false;
+		}
+
+		template <typename TObserverMap, typename TObserverList>
+		void ObserverRegistry::SharedDispatch::collect_for_inherited_terms(
+				ObserverRegistry& registry, World& world, const TObserverMap& map, Entity baseEntity, uint64_t matchStamp,
+				TObserverList& out) {
+			each_inherited_term(world, baseEntity, [&](Entity inheritedId) {
+				collect_for_event_term(registry, world, map, inheritedId, matchStamp, out);
+			});
+		}
+
+		inline void ObserverRegistry::SharedDispatch::execute_targets(
+				World& world, ObserverRuntimeData& obs, EntitySpan targets, ObserverEvent event) {
+			if (targets.empty())
+				return;
+
+			Iter it;
+			it.set_world(&world);
+			it.set_group_id(0);
+			it.set_comp_indices(0);
+			obs.exec(it, targets, event);
+		}
+
+		inline bool ObserverRegistry::SharedDispatch::obs_uses_semantic_is_or_inherit(
+				const World& world, const ObserverRuntimeData& obs) {
+			GAIA_FOR((uint32_t)obs.plan.termCount) {
+				const auto term = obs.queryTermIds[i];
+				const auto matchKind = obs.queryTermMatchKinds[i];
+				if (is_semantic_is_term(term, matchKind) || term_may_inherit(world, term, matchKind))
+					return true;
+			}
+			return false;
+		}
+
+		inline bool ObserverRegistry::SharedDispatch::entity_has_term_without_ids(
+				const World& world, Entity entity, const TermMatchDesc& desc, EntitySpan excludedIds) {
+			const auto* pEc = world.try_fetch_record(entity);
+			if (pEc == nullptr || pEc->pArchetype == nullptr)
+				return false;
+
+			const auto* pArchetype = pEc->pArchetype;
+			const auto archIds = pArchetype->ids_view();
+
+			if (is_semantic_is_term(desc.term, desc.matchKind)) {
+				const auto targetBase = world.try_get(desc.term.gen());
+				if (targetBase == EntityBad)
+					return false;
+				if (desc.matchKind == QueryMatchKind::Semantic && entity == targetBase)
+					return true;
+
+				for (const auto id: archIds) {
+					if (!is_semantic_is_term(id) || core::has(excludedIds, id))
+						continue;
+					const auto other = world.try_get(id.gen());
+					if (other != EntityBad && (other == targetBase || world.is(other, targetBase)))
+						return true;
+				}
+				return false;
+			}
+
+			if (!core::has(excludedIds, desc.term)) {
+				if (pArchetype->has_stored(desc.term))
+					return true;
+				if (const auto* pBases = pArchetype->base_index(); pBases != nullptr) {
+					const auto col = pBases->find(desc.term);
+					if (col != BadIndex && !core::has(excludedIds, archIds[col]))
+						return true;
+				}
+				if (world.has_direct_sparse_component_inter(entity, desc.term))
+					return true;
+				if (desc.term.pair() && world.has_direct(entity, desc.term))
+					return true;
+			}
+
+			if (!term_may_inherit(world, desc.term, desc.matchKind))
+				return false;
+
+			const bool inheritedPolicy = world.id_uses_inherit_policy(desc.term);
+			for (const auto id: archIds) {
+				if (!is_semantic_is_term(id) || core::has(excludedIds, id))
+					continue;
+				const auto other = world.try_get(id.gen());
+				if (other == EntityBad)
+					continue;
+				if (inheritedPolicy) {
+					if (world.has_inter(other, desc.term, true))
+						return true;
+				} else {
+					const auto* pOtherEc = world.try_live_record(other);
+					if (pOtherEc != nullptr && pOtherEc->pArchetype != nullptr &&
+							world.archetype_lends_through_derived(*pOtherEc->pArchetype, desc.term))
+						return true;
+					if (world.inherited_id_owner_through_derived(other, desc.term) != EntityBad)
+						return true;
+				}
+			}
+
+			return false;
+		}
+
+		inline void ObserverRegistry::SharedDispatch::filter_direct_is_targets(
+				const DirectIsFilterInput& input, EntitySpan targets, cnt::darray_ext<Entity, 32>& outTargets) {
+			outTargets.clear();
+			const auto termCnt = (uint32_t)input.obs.plan.termCount;
+			for (const auto entity: targets) {
+				bool transitioned = false;
+				GAIA_FOR(termCnt) {
+					const auto op = input.obs.queryTermOps[i];
+					if (op == QueryOpKind::Any)
+						continue;
+
+					const auto term = input.obs.queryTermIds[i];
+					const auto matchKind = input.obs.queryTermMatchKinds[i];
+					if (is_semantic_is_term(term, matchKind) || term_may_inherit(input.world, term, matchKind)) {
+						if (!entity_has_term_without_ids(input.world, entity, {term, matchKind}, input.excludedIds)) {
+							transitioned = true;
+							break;
+						}
+					} else if (core::has(input.excludedIds, term)) {
+						transitioned = true;
+						break;
+					}
+				}
+
+				if (transitioned)
+					outTargets.push_back(entity);
+			}
+		}
+
+		inline bool ObserverRegistry::SharedDispatch::matches_direct_targets(
+				ObserverRuntimeData& obs, const Archetype& archetype, EntitySpan targets, QueryInfo* pQueryInfo) {
+			switch (obs.plan.exec_kind()) {
+				case ObserverPlan::ExecKind::DirectFast:
+					if (obs.plan.is_fast_positive())
+						return true;
+					if (obs.plan.is_fast_negative())
+						return false;
+					break;
+				case ObserverPlan::ExecKind::DirectQuery:
+					break;
+				case ObserverPlan::ExecKind::DiffLocal:
+				case ObserverPlan::ExecKind::DiffPropagated:
+				case ObserverPlan::ExecKind::DiffFallback:
+					return false;
+			}
+
+			auto& queryInfo = pQueryInfo != nullptr ? *pQueryInfo : obs.query.fetch();
+			return obs.query.matches_any(queryInfo, archetype, targets);
+		}
+
+		inline bool ObserverRegistry::can_mark_term_observed(World& world, Entity term) {
+			if (!term.pair())
+				return world.valid(term);
+
+			// A wildcard pair is a search pattern, not a concrete record owned by the world.
+			if (is_wildcard(term))
+				return false;
+
+			const auto* pPair = world.m_recs.pair_record_find(term);
+			return pPair != nullptr && world.valid(*pPair, term);
+		}
+
+		inline bool ObserverRegistry::is_semantic_is_term(Entity term, QueryMatchKind matchKind) {
+			return matchKind != QueryMatchKind::Direct && term.pair() && term.id() == Is.id() && !is_wildcard(term.gen());
+		}
+
+		inline bool ObserverRegistry::term_may_inherit(const World& world, Entity term, QueryMatchKind matchKind) {
+			if (term == EntityBad || term == All || matchKind == QueryMatchKind::Direct)
+				return false;
+			return world.id_may_inherit(term) || world.term_wildcard_may_inherit(term);
+		}
+
+		inline void ObserverRegistry::mark_term_observed(World& world, Entity term, bool observed) {
+			auto& ec = world.fetch(term);
+			const bool wasObserved = (ec.flags & EntityContainerFlags::IsObserved) != 0;
+			if (wasObserved == observed)
+				return;
+
+			if (observed)
+				ec.flags |= EntityContainerFlags::IsObserved;
+			else
+				ec.flags &= (EntityContainerFlagsType)(~(EntityContainerFlagsType)EntityContainerFlags::IsObserved);
+
+			// Archetypes keep a counter so mutation dispatch can reject unobserved changes
+			// without searching the registry. Keep every archetype containing this term in sync.
+			const auto it = world.m_entityToArchetypeMap.find(EntityLookupKey(term));
+			if (it == world.m_entityToArchetypeMap.end())
+				return;
+
+			for (const auto& record: it->second) {
+				auto* pArchetype = record.pArchetype;
+				if (observed)
+					pArchetype->observed_terms_inc();
+				else
+					pArchetype->observed_terms_dec();
+			}
+		}
+
+		inline void ObserverRegistry::remove_observer_indices(World& world, Entity observer) {
+			auto remove_from_map = [&](auto& map) {
+				for (auto it = map.begin(); it != map.end();) {
+					auto& observers = it->second;
+					remove_observer_from_list(observers, observer);
+
+					if (observers.empty()) {
+						const auto mappedTerm = it->first.entity();
+						auto itToErase = it++;
+						map.erase(itToErase);
+
+						if (can_mark_term_observed(world, mappedTerm) && !has_observers_for_term(mappedTerm))
+							mark_term_observed(world, mappedTerm, false);
+					} else
+						++it;
+				}
+			};
+
+			remove_from_map(m_observer_map_add);
+			remove_from_map(m_observer_map_del);
+			remove_from_map(m_observer_map_set);
+			m_hasOnSetObservers = !m_observer_map_set.empty();
+			remove_from_map(m_observer_map_add_is);
+			remove_from_map(m_observer_map_del_is);
+
+			auto remove_from_diff_index = [&](auto& index) {
+				remove_from_map(index.direct);
+				remove_from_map(index.sourceTerm);
+				remove_from_map(index.traversalRelation);
+				remove_from_map(index.pairRelation);
+				remove_from_map(index.pairTarget);
+				remove_observer_from_list(index.all, observer);
+				remove_observer_from_list(index.global, observer);
+			};
+			remove_from_diff_index(m_diff_index_add);
+			remove_from_diff_index(m_diff_index_del);
+		}
+
+		inline void ObserverRegistry::collect_traversal_descendants(
+				World& world, Entity relation, Entity root, QueryTravKind travKind, uint8_t travDepth, uint64_t visitStamp,
+				cnt::darray<Entity>& outTargets) {
+			cnt::set<EntityLookupKey> visitedPairs;
+			auto try_mark_visited = [&](Entity entity) {
+				if (entity.pair())
+					return visitedPairs.insert(EntityLookupKey(entity)).second;
+				return world.try_mark_entity_visited(entity, visitStamp);
+			};
+
+			// Self is a query choice independent of walking the relation.
+			if (query_trav_has(travKind, QueryTravKind::Self)) {
+				if (try_mark_visited(root))
+					outTargets.push_back(root);
+			}
+
+			if (!query_trav_has(travKind, QueryTravKind::Up))
+				return;
+
+			// Use the world's cached breadth-first traversal for the common unlimited path.
+			if (travDepth == QueryTermOptions::TravDepthUnlimited && !query_trav_has(travKind, QueryTravKind::Down)) {
+				world.sources_bfs(relation, root, [&](Entity source) {
+					if (try_mark_visited(source))
+						outTargets.push_back(source);
+				});
+				return;
+			}
+
+			if (travDepth == 1) {
+				world.sources(relation, root, [&](Entity source) {
+					if (try_mark_visited(source))
+						outTargets.push_back(source);
+				});
+				return;
+			}
+
+			// Limited-depth traversal keeps the current depth beside each queued entity.
+			cnt::darray_ext<Entity, 32> queue;
+			cnt::darray_ext<uint8_t, 32> depths;
+			queue.push_back(root);
+			depths.push_back(0);
+
+			for (uint32_t i = 0; i < queue.size(); ++i) {
+				const auto curr = queue[i];
+				const auto currDepth = depths[i];
+				if (travDepth != QueryTermOptions::TravDepthUnlimited && currDepth >= travDepth)
+					continue;
+
+				world.sources(relation, curr, [&](Entity source) {
+					if (!try_mark_visited(source))
+						return;
+
+					outTargets.push_back(source);
+					queue.push_back(source);
+					depths.push_back((uint8_t)(currDepth + 1));
+				});
+			}
+		}
+
+		inline ObserverRegistry::PropagatedTargetCacheEntry& ObserverRegistry::ensure_propagated_targets_cached(
+				ObserverRegistry& registry, World& world, const ObserverRuntimeData& obs, Entity changedSource) {
+			const PropagatedTargetCacheKey key{
+					obs.plan.diff.bindingRelation, obs.plan.diff.traversalRelation, changedSource, obs.plan.diff.travKind,
+					obs.plan.diff.travDepth};
+
+			auto& entry = registry.m_propagated_target_cache[key];
+			const auto bindingRelationVersion = world.rel_version(obs.plan.diff.bindingRelation);
+			const auto traversalRelationVersion = world.rel_version(obs.plan.diff.traversalRelation);
+			// Relation versions let this cache survive unrelated world mutations.
+			const bool cacheValid = entry.initialized && entry.bindingRelationVersion == bindingRelationVersion &&
+															entry.traversalRelationVersion == traversalRelationVersion;
+
+			if (!cacheValid) {
+				entry.bindingRelationVersion = bindingRelationVersion;
+				entry.traversalRelationVersion = traversalRelationVersion;
+				entry.initialized = true;
+				entry.targets.clear();
+
+				// First find the binding targets reachable from the changed source. Then find
+				// entities whose binding relation points at any of those targets.
+				const auto visitStamp = world.next_entity_visit_stamp();
+				cnt::darray<Entity> bindingTargets;
+				collect_traversal_descendants(
+						world, obs.plan.diff.traversalRelation, changedSource, obs.plan.diff.travKind, obs.plan.diff.travDepth,
+						visitStamp, bindingTargets);
+				for (auto bindingTarget: bindingTargets) {
+					world.sources(obs.plan.diff.bindingRelation, bindingTarget, [&](Entity source) {
+						entry.targets.push_back(source);
+					});
+				}
+
+				DiffDispatcher::normalize_targets(entry.targets);
+			}
+
+			return entry;
+		}
+
+		inline void ObserverRegistry::collect_propagated_targets_cached(
+				ObserverRegistry& registry, World& world, const ObserverRuntimeData& obs, Entity changedSource,
+				uint64_t visitStamp, cnt::set<EntityLookupKey>& visitedPairs, cnt::darray<Entity>& outTargets) {
+			auto& entry = ensure_propagated_targets_cached(registry, world, obs, changedSource);
+
+			for (auto source: entry.targets) {
+				const bool isNew = source.pair() ? visitedPairs.insert(EntityLookupKey(source)).second
+																				 : world.try_mark_entity_visited(source, visitStamp);
+				if (isNew)
+					outTargets.push_back(source);
+			}
+		}
+
+		inline void ObserverRegistry::add_propagated_targets_cached(
+				ObserverRegistry& registry, World& world, const ObserverRuntimeData& obs, Entity changedSource,
+				cnt::darray<Entity>& outTargets) {
+			auto& entry = ensure_propagated_targets_cached(registry, world, obs, changedSource);
+
+			for (auto source: entry.targets)
+				outTargets.push_back(source);
+		}
+
+		inline bool ObserverRegistry::collect_source_traversal_diff_targets(
+				ObserverRegistry& registry, World& world, ObserverRuntimeData& obs, EntitySpan changedTerms,
+				EntitySpan changedSources, cnt::darray<Entity>& outTargets) {
+			if (changedSources.empty())
+				return false;
+			if (!obs.plan.uses_propagated_diff_targets())
+				return false;
+			if (obs.plan.diff.bindingRelation == EntityBad || obs.plan.diff.traversalRelation == EntityBad ||
+					obs.plan.diff.traversalTriggerTermCount == 0)
+				return false;
+
+			// A source change matters only when it touches the source entity itself, the
+			// traversal relation, or a term recorded as a traversal trigger by the plan.
+			bool termTriggered = false;
+			for (auto changedTerm: changedTerms) {
+				for (auto changedSource: changedSources) {
+					if (!changedTerm.pair() && changedTerm == changedSource) {
+						termTriggered = true;
+						break;
+					}
+				}
+				if (termTriggered)
+					break;
+
+				if (changedTerm.pair() && entity_from_id(world, changedTerm.id()) == obs.plan.diff.traversalRelation) {
+					termTriggered = true;
+					break;
+				}
+
+				GAIA_FOR(obs.plan.diff.traversalTriggerTermCount) {
+					if (obs.plan.diff.traversalTriggerTerms[i] == changedTerm) {
+						termTriggered = true;
+						break;
+					}
+				}
+
+				if (termTriggered)
+					break;
+			}
+			if (!termTriggered)
+				return false;
+
+			// One source needs no cross-source duplicate tracking. Multiple sources share
+			// a visit stamp so the same bound entity is returned only once.
+			if (changedSources.size() == 1) {
+				add_propagated_targets_cached(registry, world, obs, changedSources[0], outTargets);
+				return true;
+			}
+
+			const auto visitStamp = world.next_entity_visit_stamp();
+			cnt::set<EntityLookupKey> visitedPairs;
+			for (auto changedSource: changedSources)
+				collect_propagated_targets_cached(registry, world, obs, changedSource, visitStamp, visitedPairs, outTargets);
+
+			return true;
+		}
+
+		inline bool ObserverRegistry::collect_diff_targets_for_observer(
+				ObserverRegistry& registry, World& world, ObserverRuntimeData& obs, EntitySpan changedTerms,
+				EntitySpan changedTargets, cnt::darray<Entity>& outTargets) {
+			switch (obs.plan.exec_kind()) {
+				case ObserverPlan::ExecKind::DiffLocal:
+					DiffDispatcher::add_valid_targets(world, outTargets, changedTargets);
+					return true;
+				case ObserverPlan::ExecKind::DiffPropagated:
+					return collect_source_traversal_diff_targets(registry, world, obs, changedTerms, changedTargets, outTargets);
+				case ObserverPlan::ExecKind::DiffFallback:
+					return false;
+				case ObserverPlan::ExecKind::DirectQuery:
+				case ObserverPlan::ExecKind::DirectFast:
+					return false;
+			}
+
+			return false;
+		}
+
+		inline bool ObserverRegistry::observer_uses_changed_traversal_relation(
+				World& world, const ObserverRuntimeData& obs, EntitySpan changedTerms) {
+			if (obs.plan.diff.traversalRelationCount == 0 || changedTerms.empty())
+				return false;
+
+			for (auto changedTerm: changedTerms) {
+				if (!changedTerm.pair())
+					continue;
+
+				const auto relation = entity_from_id(world, changedTerm.id());
+				if (!world.valid(relation))
+					continue;
+
+				GAIA_FOR(obs.plan.diff.traversalRelationCount) {
+					if (obs.plan.diff.traversalRelations[i] == relation)
+						return true;
+				}
+			}
+
+			return false;
+		}
+
+		inline void ObserverRegistry::add_diff_observer_term(
+				World& world, Entity observer, QueryOpKind op, Entity term, const QueryTermOptions& options) {
+			GAIA_ASSERT(world.valid(observer));
+
+			const auto* pEc = world.try_live_record(observer);
+			if (pEc == nullptr)
+				return;
+
+			const auto& ec = *pEc;
+			const auto compIdx = ec.pChunk->comp_idx(Observer);
+			const auto& obs = *reinterpret_cast<const Observer_*>(ec.pChunk->comp_ptr(compIdx, ec.row));
+
+			if (!obs.monitorsQuery) {
+				switch (obs.event) {
+					case ObserverEvent::OnAdd:
+					case ObserverEvent::OnDel:
+						break;
+					case ObserverEvent::OnSet:
+					case ObserverEvent::None:
+						return;
+				}
+			}
+
+			const auto register_index = [&](DiffObserverIndex& index) {
+				// Every diff observer remains available through the complete list for mutation
+				// paths that cannot provide precise changed terms.
+				add_observer_to_list(index.all, observer);
+
+				bool registered = false;
+
+				// Add every index key that can identify this dependency. Registration is
+				// unique because one term may describe the same dependency in several ways.
+				if (term != EntityBad && term != All) {
+					add_observer_to_map_unique(index.direct, term, observer);
+					registered = true;
+				}
+
+				if (term != EntityBad && term != All && options.entSrc != EntityBad) {
+					add_observer_to_map_unique(index.sourceTerm, term, observer);
+					registered = true;
+				}
+
+				if (is_semantic_is_term(term, options.matchKind)) {
+					add_observer_to_map_unique(index.traversalRelation, Is, observer);
+					registered = true;
+				} else if (term_may_inherit(world, term, options.matchKind)) {
+					add_observer_to_map_unique(index.sourceTerm, term, observer);
+					add_observer_to_map_unique(index.traversalRelation, Is, observer);
+					registered = true;
+				}
+
+				if (options.entTrav != EntityBad) {
+					if (term != EntityBad && term != All)
+						add_observer_to_map_unique(index.sourceTerm, term, observer);
+					add_observer_to_map_unique(index.traversalRelation, options.entTrav, observer);
+					registered = true;
+				}
+
+				if (term.pair()) {
+					const bool relDynamic = is_dynamic_pair_endpoint(term.id());
+					const bool tgtDynamic = is_dynamic_pair_endpoint(term.gen());
+
+					if (relDynamic && !tgtDynamic) {
+						add_observer_to_map_unique(index.pairTarget, world.get(term.gen()), observer);
+						registered = true;
+					}
+
+					if (tgtDynamic && !relDynamic) {
+						add_observer_to_map_unique(index.pairRelation, entity_from_id(world, term.id()), observer);
+						registered = true;
+					}
+				}
+
+				// Fully dynamic terms cannot be found from a concrete changed term alone.
+				if (!registered || is_observer_term_globally_dynamic(term))
+					add_observer_to_list(index.global, observer);
+			};
+
+			if (obs.monitorsQuery) {
+				// Whole-query membership can change in either direction for every term,
+				// including negative terms, so monitors listen to both mutation indexes.
+				register_index(m_diff_index_add);
+				register_index(m_diff_index_del);
+			} else {
+				register_index(diff_index(structural_event(obs.event, op)));
+			}
+		}
+
+		inline ObserverRegistry::DiffDispatchCtx
+		ObserverRegistry::prepare_diff(World& world, ObserverEvent event, EntitySpan terms, EntitySpan targetEntities) {
+			if GAIA_UNLIKELY (world.tearing_down())
+				return {};
+			return DiffDispatcher::prepare(*this, world, event, terms, targetEntities);
+		}
+
+		inline ObserverRegistry::DiffDispatchCtx ObserverRegistry::prepare_diff_add_new(World& world, EntitySpan terms) {
+			if GAIA_UNLIKELY (world.tearing_down())
+				return {};
+			return DiffDispatcher::prepare_add_new(*this, world, terms);
+		}
+
+		inline void ObserverRegistry::add_diff_targets(World& world, DiffDispatchCtx& ctx, EntitySpan targets) {
+			DiffDispatcher::add_targets(world, ctx, targets);
+		}
+
+		inline void ObserverRegistry::finish_diff(World& world, DiffDispatchCtx&& ctx) {
+			if GAIA_UNLIKELY (world.tearing_down())
+				return;
+			DispatchScope dispatchScope(*this);
+			DiffDispatcher::finish(world, GAIA_MOV(ctx));
+		}
+
+		inline void ObserverRegistry::try_mark_term_observed(World& world, Entity term) {
+			if (!has_on_add_observers() && !has_on_del_observers() && !m_hasOnSetObservers)
+				return;
+			if (!can_mark_term_observed(world, term))
+				return;
+			if (!has_observers_for_term(term))
+				return;
+
+			const auto* pEc = world.try_fetch_record(term);
+			if (pEc == nullptr || (pEc->flags & EntityContainerFlags::IsObserved) != 0)
+				return;
+
+			mark_term_observed(world, term, true);
+		}
+
+		inline void
+		ObserverRegistry::add(World& world, Entity term, Entity observer, QueryOpKind op, QueryMatchKind matchKind) {
+			GAIA_ASSERT(!observer.pair());
+			GAIA_ASSERT(world.valid(observer));
+			// A concrete pair is valid only after the world has created its pair record.
+			// Observers may register pair terms before that happens, so only plain terms
+			// must already be valid here.
+			GAIA_ASSERT(term.pair() || world.valid(term));
+
+			// Mark the term only when the first observer is attached. Archetypes use this
+			// state to skip registry work for terms that nobody observes.
+			const auto wasObserved = has_observers_for_term(term);
+			const auto canMarkObserved = can_mark_term_observed(world, term);
+
+			const auto* pEc = world.try_live_record(observer);
+			if (pEc == nullptr)
+				return;
+
+			const auto compIdx = pEc->pChunk->comp_idx(Observer);
+			const auto& obs = *reinterpret_cast<const Observer_*>(pEc->pChunk->comp_ptr(compIdx, pEc->row));
+			if (obs.monitorsQuery) {
+				add_observer_to_map(m_observer_map_add, term, observer);
+				add_observer_to_map(m_observer_map_del, term, observer);
+				if (is_semantic_is_term(term, matchKind)) {
+					const auto target = world.get(term.gen());
+					add_observer_to_map(m_observer_map_add_is, target, observer);
+					add_observer_to_map(m_observer_map_del_is, target, observer);
+				}
+			} else
+				switch (structural_event(obs.event, op)) {
+					case ObserverEvent::OnAdd:
+						add_observer_to_map(m_observer_map_add, term, observer);
+						if (is_semantic_is_term(term, matchKind))
+							add_observer_to_map(m_observer_map_add_is, world.get(term.gen()), observer);
+						break;
+					case ObserverEvent::OnDel:
+						add_observer_to_map(m_observer_map_del, term, observer);
+						if (is_semantic_is_term(term, matchKind))
+							add_observer_to_map(m_observer_map_del_is, world.get(term.gen()), observer);
+						break;
+					case ObserverEvent::OnSet:
+						add_observer_to_map(m_observer_map_set, term, observer);
+						m_hasOnSetObservers = true;
+						break;
+					case ObserverEvent::None:
+						break;
+				}
+			if (!wasObserved && canMarkObserved)
+				mark_term_observed(world, term, true);
+		}
+
+		inline void ObserverRegistry::del(World& world, Entity term) {
+			GAIA_ASSERT(world.valid(term));
+
+			// First remove entries keyed directly by this entity. When term is an observer
+			// entity, its runtime data tells us whether the broader indexes must be scanned.
+			const auto termKey = EntityLookupKey(term);
+			Entity erasedData = EntityBad;
+			const auto itData = m_observer_data.find(termKey);
+			if (itData != m_observer_data.end()) {
+				erasedData = itData->second;
+				m_observer_data.erase(itData);
+			}
+			const auto erasedOnAdd = m_observer_map_add.erase(termKey);
+			const auto erasedOnDel = m_observer_map_del.erase(termKey);
+			const auto erasedOnSet = m_observer_map_set.erase(termKey);
+			if (erasedOnSet != 0)
+				m_hasOnSetObservers = !m_observer_map_set.empty();
+			m_observer_map_add_is.erase(termKey);
+			m_observer_map_del_is.erase(termKey);
+			if (is_semantic_is_term(term)) {
+				const auto isKey = EntityLookupKey(world.get(term.gen()));
+				m_observer_map_add_is.erase(isKey);
+				m_observer_map_del_is.erase(isKey);
+			}
+			auto erase_term_from_diff_index = [&](DiffObserverIndex& index) {
+				index.direct.erase(termKey);
+				index.sourceTerm.erase(termKey);
+				index.traversalRelation.erase(termKey);
+				index.pairRelation.erase(termKey);
+				index.pairTarget.erase(termKey);
+			};
+			erase_term_from_diff_index(m_diff_index_add);
+			erase_term_from_diff_index(m_diff_index_del);
+			if ((erasedOnAdd != 0 || erasedOnDel != 0 || erasedOnSet != 0) && can_mark_term_observed(world, term))
+				mark_term_observed(world, term, false);
+
+			if (erasedData == EntityBad)
+				return;
+
+			// The observer may appear under several query dependencies. Remove every
+			// occurrence and clear observed flags when the last registration disappears.
+			remove_observer_indices(world, term);
+			retire_observer_data(erasedData);
+		}
+
+		inline void
+		ObserverRegistry::on_add(World& world, const Archetype& archetype, EntitySpan entsAdded, EntitySpan targets) {
+			DispatchScope dispatchScope(*this);
+			DirectDispatcher::on_add(*this, world, archetype, entsAdded, targets);
+		}
+
+		inline void
+		ObserverRegistry::on_del(World& world, const Archetype& archetype, EntitySpan entsRemoved, EntitySpan targets) {
+			DispatchScope dispatchScope(*this);
+			DirectDispatcher::on_del(*this, world, archetype, entsRemoved, targets);
+		}
+
+		inline void ObserverRegistry::on_set(World& world, Entity term, EntitySpan targets) {
+			DispatchScope dispatchScope(*this);
+			DirectDispatcher::on_set(*this, world, term, targets);
+		}
+	} // namespace ecs
+} // namespace gaia
+	#endif
+#endif
+
+#include <cinttypes>
+
+#if GAIA_OBSERVERS_ENABLED
+namespace gaia {
+	namespace ecs {
+		inline void world_finish_write(World& world, Entity term, Entity entity);
+
+		static void observer_finish_iter_writes(Iter& it) {
+			auto* pChunk = const_cast<Chunk*>(it.chunk());
+			if (pChunk == nullptr)
+				return;
+
+			for (auto compIdx: it.touched_comp_indices())
+				pChunk->finish_write(compIdx, it.row_begin(), it.row_end());
+
+			auto terms = it.touched_terms();
+			if (terms.empty())
+				return;
+
+			auto& world = *it.world();
+			const auto entities = it.entity_rows();
+			GAIA_EACH(terms) {
+				const auto term = terms[i];
+				if (!world_component_uses_sparse_storage(world, term)) {
+					const auto compIdx = core::get_index(it.chunk()->ids_view(), term);
+					if (compIdx != BadIndex) {
+						pChunk->finish_write(compIdx, it.row_begin(), it.row_end());
+						continue;
+					}
+				}
+
+				GAIA_FOR_(entities.size(), j) {
+					world_finish_write(world, term, entities[j]);
+				}
+			}
+		}
+
+		struct ObserverMovedWriteCtx {
+			Entity target = EntityBad;
+			std::span<const uint8_t> cachedIndices;
+			std::span<const Entity> termIds;
+		};
+
+		static void observer_finish_moved_iter_writes(World& world, Iter& it, const ObserverMovedWriteCtx& ctx) {
+			for (auto compIdx: it.touched_comp_indices()) {
+				GAIA_FOR(ctx.termIds.size()) {
+					if (ctx.cachedIndices[i] == compIdx && ctx.termIds[i] != EntityBad) {
+						world_finish_write(world, ctx.termIds[i], ctx.target);
+						break;
+					}
+				}
+			}
+
+			for (auto term: it.touched_terms()) {
+				if (term != EntityBad)
+					world_finish_write(world, term, ctx.target);
+			}
+		}
+
+		inline void ObserverRuntimeData::exec(Iter& iter, EntitySpan targets, ObserverEvent reportedEvent) {
+			if (targets.empty() || !on_each_func)
+				return;
+
+			auto* pWorld = iter.world();
+			ObserverRegistry::DispatchScope dispatchScope(pWorld->observers());
+
+			const auto obsEntity = entity;
+			const auto& queryInfo = query.fetch();
+			iter.set_query_access(&queryInfo.ctx().data);
+
+	#if GAIA_PROFILER_CPU
+			const auto name = entity_name(*queryInfo.world(), obsEntity);
+			const char* pScopeName = !name.empty() ? name.data() : sc_observer_query_func_str;
+			GAIA_PROF_SCOPE2(pScopeName);
+	#endif
+
+	#if GAIA_OBSERVERS_ENABLED && GAIA_ASSERT_ENABLED
+			pWorld->observer_callback_enter();
+	#endif
+			const auto queryIdCnt = (uint32_t)plan.termCount;
+			iter.event(reportedEvent);
+			const auto termIds = queryTermIds;
+			const auto terms = queryInfo.ctx().data.terms_view();
+			const QueryTerm* termsByField[MAX_ITEMS_IN_QUERY]{};
+			for (const auto& term: terms)
+				termsByField[term.fieldIndex] = &term;
+
+			const Archetype* pCachedArchetype = nullptr;
+			ArchetypeId cachedArchetypeId = ArchetypeIdBad;
+			uint8_t cachedIndices[ChunkHeader::MAX_COMPONENTS];
+			GAIA_FOR(ChunkHeader::MAX_COMPONENTS) {
+				cachedIndices[i] = 0xFF;
+			}
+
+			const auto exec_one = [&](Entity e, bool allowDeleteRequested) {
+				const auto* pEc = allowDeleteRequested ? pWorld->try_fetch_record(e) : pWorld->try_live_record(e);
+				if (pEc == nullptr || pEc->pArchetype == nullptr || pEc->pChunk == nullptr)
+					return;
+
+				const auto& ec = *pEc;
+				if (pCachedArchetype != ec.pArchetype || cachedArchetypeId != ec.pArchetype->id()) {
+					pCachedArchetype = ec.pArchetype;
+					cachedArchetypeId = ec.pArchetype->id();
+					GAIA_FOR(ChunkHeader::MAX_COMPONENTS) {
+						cachedIndices[i] = 0xFF;
+					}
+
+					auto indicesView = queryInfo.try_indices_mapping_view(ec.pArchetype);
+					if (!indicesView.empty()) {
+						GAIA_FOR(queryIdCnt) {
+							cachedIndices[i] = indicesView[i];
+						}
+					} else {
+						GAIA_FOR(queryIdCnt) {
+							const auto* pTerm = termsByField[i];
+							if (pTerm == nullptr || !query_term_maps_to_current_archetype(*pTerm))
+								continue;
+
+							const auto queryId = termIds[i];
+							auto compIdx = world_component_index_comp_idx(*pWorld, *ec.pArchetype, queryId);
+							if (compIdx == BadIndex || compIdx == ComponentIndexBad)
+								compIdx = core::get_index(ec.pArchetype->ids_view(), queryId);
+							cachedIndices[i] =
+									(compIdx != BadIndex && compIdx != ComponentIndexBad && compIdx < ec.pArchetype->ids_view().size())
+											? (uint8_t)compIdx
+											: (uint8_t)0xFF;
+						}
+					}
+				}
+
+				auto* pPreChunk = ec.pChunk;
+				const auto preRow = ec.row;
+				iter.set_archetype(ec.pArchetype);
+				iter.set_chunk(pPreChunk, preRow, (uint16_t)(preRow + 1));
+				if GAIA_UNLIKELY (
+						allowDeleteRequested && (preRow >= pPreChunk->size() || pPreChunk->entity_view()[preRow] != e))
+					iter.set_single_entity_override(e);
+				iter.set_comp_indices(cachedIndices);
+				iter.set_term_ids(termIds.data());
+				iter.set_write_im(false);
+				on_each_func(iter);
+
+				if (!iter.touched_comp_indices().empty() || !iter.touched_terms().empty()) {
+					const auto* pPostEc = pWorld->try_fetch_record(e);
+					if (pPostEc != nullptr && pPostEc->pChunk == pPreChunk && pPostEc->row == preRow &&
+							pPostEc->pChunk != nullptr && preRow < pPostEc->pChunk->size() &&
+							pPostEc->pChunk->entity_view()[preRow] == e) {
+						observer_finish_iter_writes(iter);
+					} else if (pPostEc != nullptr && pWorld->valid(e)) {
+						observer_finish_moved_iter_writes(
+								*pWorld, iter,
+								ObserverMovedWriteCtx{
+										e, std::span<const uint8_t>{cachedIndices, queryIdCnt},
+										std::span<const Entity>{termIds.data(), queryIdCnt}});
+					}
+				}
+				iter.clear_touched_writes();
+			};
+
+			if (targets.size() == 1) {
+				const auto e = targets[0];
+				const bool allowDeleteRequested = reportedEvent == ObserverEvent::OnDel && !pWorld->valid(e);
+				exec_one(e, allowDeleteRequested);
+			} else {
+				struct SnapshotTarget {
+					Entity entity;
+					bool allowDeleteRequested;
+				};
+				cnt::darray_ext<SnapshotTarget, 32> targetSnapshot;
+				targetSnapshot.reserve((uint32_t)targets.size());
+				for (auto e: targets)
+					targetSnapshot.push_back({e, reportedEvent == ObserverEvent::OnDel && !pWorld->valid(e)});
+
+				GAIA_EACH(targetSnapshot) {
+					if (i > 0) {
+						const auto* pObsEc = pWorld->try_live_record(obsEntity);
+						if (pObsEc == nullptr || !pWorld->enabled(*pObsEc) || pWorld->observers().data_try(obsEntity) == nullptr)
+							break;
+					}
+					exec_one(targetSnapshot[i].entity, targetSnapshot[i].allowDeleteRequested);
+				}
+			}
+	#if GAIA_OBSERVERS_ENABLED && GAIA_ASSERT_ENABLED
+			pWorld->observer_callback_leave();
+	#endif
+		}
+
+		class ObserverBuilder {
+			World& m_world;
+			Entity m_entity;
+
+			void validate() {
+				GAIA_ASSERT(m_world.valid(m_entity));
+			}
+
+			Observer_& data() {
+				auto ss = m_world.acc_mut(m_entity);
+				auto& sys = ss.smut<Observer_>();
+				return sys;
+			}
+
+			const Observer_& data() const {
+				auto ss = m_world.acc(m_entity);
+				const auto& sys = ss.get<Observer_>();
+				return sys;
+			}
+
+			ObserverRuntimeData& runtime_data() {
+				return m_world.observers().data(m_entity);
+			}
+
+			const ObserverRuntimeData& runtime_data() const {
+				return m_world.observers().data(m_entity);
+			}
+
+			static void
+			cache_term_desc(ObserverRuntimeData& data, QueryOpKind op, Entity term, const QueryTermOptions& options) {
+				GAIA_ASSERT(data.plan.termCount < MAX_ITEMS_IN_QUERY);
+				if (data.plan.termCount < MAX_ITEMS_IN_QUERY) {
+					data.queryTermIds[data.plan.termCount] = term;
+					data.queryTermOps[data.plan.termCount] = op;
+					data.queryTermMatchKinds[data.plan.termCount] = options.matchKind;
+				}
+			}
+
+			bool has_default_match_options(const QueryTermOptions& options) const {
+				// Access mode (read/write) does not change membership, only access semantics.
+				// Source/traversal options can change membership and must stay on generic matcher.
+				return options.entSrc == EntityBad && options.entTrav == EntityBad;
+			}
+
+			bool is_complex_pair_term(Entity term) const {
+				GAIA_ASSERT(term.pair());
+
+				// Wildcards, Is-relations and variable-like endpoints can have dynamic semantics.
+				// Keep these on the generic matcher.
+				if (is_wildcard(term))
+					return true;
+				if (term.id() == Is.id())
+					return true;
+				if (is_variable(term.id()) || is_variable(term.gen()))
+					return true;
+
+				return false;
+			}
+
+			bool is_fast_path_eligible_term(Entity term, const QueryTermOptions& options) const {
+				// Pair/traversal/source terms can carry non-trivial semantics (e.g. IsA-like expressions).
+				// Also exclude wildcard-style terms (All), which are not fixed direct term matches.
+				// Keep these on the generic matcher for correctness.
+				if (term == EntityBad)
+					return false;
+
+				if (!has_default_match_options(options))
+					return false;
+
+				if (term == All)
+					return false;
+
+				if (!term.pair())
+					return true;
+
+				// Pair fast-path only supports fixed direct pairs.
+				if (is_complex_pair_term(term))
+					return false;
+
+				return true;
+			}
+
+			bool requires_diff_dispatch(Entity term, const QueryTermOptions& options) const {
+				if (options.entSrc != EntityBad || options.entTrav != EntityBad)
+					return true;
+
+				if (term == EntityBad || term == All)
+					return true;
+
+				if (is_variable((EntityId)term.id()))
+					return true;
+
+				if (term.pair()) {
+					if (is_wildcard(term))
+						return true;
+					if (is_variable((EntityId)term.id()) || is_variable((EntityId)term.gen()))
+						return true;
+				}
+
+				return false;
+			}
+
+			void register_diff_term_index(
+					ObserverRuntimeData& data, QueryOpKind op, Entity term, const QueryTermOptions& options) {
+				if (options.entTrav != EntityBad) {
+					bool hasRelation = false;
+					GAIA_FOR(data.plan.diff.traversalRelationCount) {
+						if (data.plan.diff.traversalRelations[i] == options.entTrav) {
+							hasRelation = true;
+							break;
+						}
+					}
+
+					if (!hasRelation) {
+						GAIA_ASSERT(data.plan.diff.traversalRelationCount < MAX_ITEMS_IN_QUERY);
+						if (data.plan.diff.traversalRelationCount < MAX_ITEMS_IN_QUERY)
+							data.plan.diff.traversalRelations[data.plan.diff.traversalRelationCount++] = options.entTrav;
+					}
+				}
+				update_diff_target_narrow_plan(data, op, term, options);
+				data.plan.refresh_exec_kind();
+				m_world.observers().add_diff_observer_term(m_world, m_entity, op, term, options);
+			}
+
+			void register_diff_term(ObserverRuntimeData& data, QueryOpKind op, Entity term, const QueryTermOptions& options) {
+				const bool negativeSemanticIs = op == QueryOpKind::Not && term.pair() && term.id() == Is.id() &&
+																				options.matchKind != QueryMatchKind::Direct;
+				if (data.plan.monitorsQuery) {
+					const bool compoundNegative = data.plan.hasNegativeTerm && data.plan.termCount > 1;
+					if (requires_diff_dispatch(term, options) || compoundNegative || negativeSemanticIs)
+						data.plan.diff.enabled = true;
+					register_diff_term_index(data, op, term, options);
+					return;
+				}
+
+				const bool compoundNegative = data.plan.hasNegativeTerm && data.plan.termCount > 1;
+				if (data.plan.diff.enabled) {
+					register_diff_term_index(data, op, term, options);
+					return;
+				}
+
+				if (!requires_diff_dispatch(term, options) && !compoundNegative && !negativeSemanticIs)
+					return;
+
+				data.plan.diff.enabled = true;
+				data.plan.refresh_exec_kind();
+
+				// A compound negative query starts using diff dispatch only after its second
+				// term is known. Register every query term so either transition direction
+				// can find the observer.
+				GAIA_FOR(data.plan.termCount) {
+					QueryTermOptions queryOptions{};
+					queryOptions.matchKind = data.queryTermMatchKinds[i];
+					if (i + 1 == data.plan.termCount)
+						queryOptions = options;
+					register_diff_term_index(data, data.queryTermOps[i], data.queryTermIds[i], queryOptions);
+				}
+			}
+
+			void update_diff_target_narrow_plan(
+					ObserverRuntimeData& data, QueryOpKind op, Entity term, const QueryTermOptions& options) {
+				using DispatchKind = ObserverPlan::DiffPlan::DispatchKind;
+				auto& diff = data.plan.diff;
+				if (diff.dispatchKind == DispatchKind::GlobalFallback)
+					return;
+
+				const auto mark_unsupported = [&] {
+					diff.dispatchKind = DispatchKind::GlobalFallback;
+					diff.bindingVar = EntityBad;
+					diff.bindingRelation = EntityBad;
+					diff.traversalRelation = EntityBad;
+					diff.travKind = QueryTravKind::None;
+					diff.travDepth = QueryTermOptions::TravDepthUnlimited;
+					diff.traversalTriggerTermCount = 0;
+				};
+
+				if (options.entSrc != EntityBad || options.entTrav != EntityBad) {
+					if (options.entSrc == EntityBad || options.entTrav == EntityBad || op != QueryOpKind::All ||
+							!query_trav_has(options.travKind, QueryTravKind::Up) ||
+							query_trav_has(options.travKind, QueryTravKind::Down)) {
+						mark_unsupported();
+						return;
+					}
+
+					if (diff.bindingVar == EntityBad)
+						diff.bindingVar = options.entSrc;
+					else if (diff.bindingVar != options.entSrc) {
+						mark_unsupported();
+						return;
+					}
+
+					if (diff.traversalRelation == EntityBad) {
+						diff.traversalRelation = options.entTrav;
+						diff.travKind = options.travKind;
+						diff.travDepth = options.travDepth;
+					} else if (
+							diff.traversalRelation != options.entTrav || diff.travKind != options.travKind ||
+							diff.travDepth != options.travDepth) {
+						mark_unsupported();
+						return;
+					}
+
+					bool hasTerm = false;
+					GAIA_FOR(diff.traversalTriggerTermCount) {
+						if (diff.traversalTriggerTerms[i] == term) {
+							hasTerm = true;
+							break;
+						}
+					}
+					if (!hasTerm) {
+						if (diff.traversalTriggerTermCount >= MAX_ITEMS_IN_QUERY) {
+							mark_unsupported();
+							return;
+						}
+						diff.traversalTriggerTerms[diff.traversalTriggerTermCount++] = term;
+					}
+
+					if (diff.dispatchKind == DispatchKind::LocalTargets)
+						diff.dispatchKind = DispatchKind::PropagatedTraversal;
+					return;
+				}
+
+				if (term.pair() && op == QueryOpKind::All && !is_wildcard(term) && !is_variable((EntityId)term.id()) &&
+						is_variable((EntityId)term.gen())) {
+					const auto bindingVar = entity_from_id(m_world, term.gen());
+					const auto bindingRelation = entity_from_id(m_world, term.id());
+					if (!m_world.valid(bindingRelation)) {
+						mark_unsupported();
+						return;
+					}
+
+					if (diff.bindingVar == EntityBad)
+						diff.bindingVar = bindingVar;
+					else if (diff.bindingVar != bindingVar) {
+						mark_unsupported();
+						return;
+					}
+
+					if (diff.bindingRelation == EntityBad)
+						diff.bindingRelation = bindingRelation;
+					else if (diff.bindingRelation != bindingRelation) {
+						mark_unsupported();
+						return;
+					}
+
+					return;
+				}
+
+				// Fixed local terms can use the entities supplied by the structural mutation.
+				// Semantic Is terms and inherited-policy terms can affect inheriting descendants,
+				// so keep those on the conservative global path.
+				const bool termMayInherit = ObserverRegistry::term_may_inherit(m_world, term, options.matchKind);
+				if (!requires_diff_dispatch(term, options) &&
+						(!term.pair() || term.id() != Is.id() || options.matchKind == QueryMatchKind::Direct) && !termMayInherit)
+					return;
+
+				mark_unsupported();
+			}
+
+			void reg_term(ObserverRuntimeData& data, QueryOpKind op, Entity term, const QueryTermOptions& options) {
+				cache_term_desc(data, op, term, options);
+				data.plan.add_term_desc(op, is_fast_path_eligible_term(term, options));
+				register_diff_term(data, op, term, options);
+				m_world.observers().add(m_world, term, m_entity, op, options.matchKind);
+			}
+
+			void rebuild_indices(ObserverRuntimeData& data) {
+				if (data.plan.termCount == 0)
+					return;
+
+				if (data.plan.uses_diff_dispatch()) {
+					const bool diffEnabled = data.plan.diff.enabled;
+					data.plan.diff = {};
+					data.plan.diff.enabled = diffEnabled;
+				}
+
+				// Terms are registered as they are added to the builder. Rebuild those indexes
+				// when the mode is selected later so fluent-call order does not change behavior.
+				const auto terms = data.query.fetch().ctx().data.terms_view();
+				for (const auto& term: terms) {
+					QueryTermOptions options{};
+					options.entSrc = term.src;
+					options.entTrav = term.entTrav;
+					options.travKind = term.travKind;
+					options.travDepth = term.travDepth;
+					options.matchKind = term.matchKind;
+
+					m_world.observers().add(m_world, term.id, m_entity, term.op, term.matchKind);
+					if (data.plan.uses_diff_dispatch())
+						register_diff_term_index(data, term.op, term.id, options);
+				}
+				data.plan.refresh_exec_kind();
+			}
+
+		public:
+			ObserverBuilder(World& world, Entity entity): m_world(world), m_entity(entity) {}
+
+			//------------------------------------------------
+
+			//! Selects the event reported by the observer.
+			//! Calling this after monitor() switches the observer back to single-event mode.
+			//! \param event Event to report.
+			//! \return Self reference.
+			ObserverBuilder& event(ObserverEvent event) {
+				validate();
+				auto& observer = data();
+				if (!observer.monitorsQuery && observer.event == event)
+					return *this;
+
+				auto& runtime = runtime_data();
+				if (runtime.plan.termCount != 0)
+					m_world.observers().remove_observer_indices(m_world, m_entity);
+
+				observer.event = event;
+				observer.monitorsQuery = false;
+				runtime.plan.monitorsQuery = false;
+				runtime.plan.refresh_exec_kind();
+				rebuild_indices(runtime);
+				return *this;
+			}
+
+			//! Tracks exact whole-query membership transitions in both directions.
+			//! The callback receives OnAdd when an entity starts matching and OnDel when it stops matching.
+			//! Calling event() afterwards switches the observer back to single-event mode.
+			//! \return Self reference.
+			ObserverBuilder& monitor() {
+				validate();
+				auto& observer = data();
+				if (observer.monitorsQuery)
+					return *this;
+
+				auto& runtime = runtime_data();
+				if (runtime.plan.termCount != 0)
+					m_world.observers().remove_observer_indices(m_world, m_entity);
+
+				observer.monitorsQuery = true;
+				runtime.plan.monitorsQuery = true;
+				runtime.plan.refresh_exec_kind();
+				rebuild_indices(runtime);
+				return *this;
+			}
+
+			//! Sets the hard cache-kind requirement for the observer query.
+			//! \param kind Requested cache-kind restriction.
+			//! \return Self reference.
+			ObserverBuilder& kind(QueryCacheKind kind) {
+				validate();
+				runtime_data().query.kind(kind);
+				return *this;
+			}
+
+			//! Sets the cache scope used by the observer query.
+			//! \param scope Requested scope.
+			//! \return Self reference.
+			ObserverBuilder& scope(QueryCacheScope scope) {
+				validate();
+				runtime_data().query.scope(scope);
+				return *this;
+			}
+
+			//------------------------------------------------
+
+			ObserverBuilder& add(QueryInput item) {
+				validate();
+				auto& data = runtime_data();
+				data.query.add(item);
+
+				QueryTermOptions options{};
+				options.entSrc = item.entSrc;
+				options.entTrav = item.entTrav;
+				options.travKind = item.travKind;
+				options.travDepth = item.travDepth;
+				options.access = item.access;
+				options.matchKind = item.matchKind;
+
+				cache_term_desc(data, item.op, item.id, options);
+				data.plan.add_term_desc(item.op, is_fast_path_eligible_term(item.id, options));
+				register_diff_term(data, item.op, item.id, options);
+				m_world.observers().add(m_world, item.id, m_entity, item.op, item.matchKind);
+				return *this;
+			}
+
+			//------------------------------------------------
+
+			ObserverBuilder& is(Entity entity, const QueryTermOptions& options = {}) {
+				return all(Pair(Is, entity), options);
+			}
+
+			//------------------------------------------------
+
+			ObserverBuilder& in(Entity entity, QueryTermOptions options = {}) {
+				options.in();
+				return all(Pair(Is, entity), options);
+			}
+
+			//------------------------------------------------
+
+			ObserverBuilder& all(Entity entity, const QueryTermOptions& options = {}) {
+				validate();
+				auto& data = runtime_data();
+				data.query.all(entity, options);
+				reg_term(data, QueryOpKind::All, entity, options);
+				return *this;
+			}
+
+			ObserverBuilder& any(Entity entity, const QueryTermOptions& options = {}) {
+				validate();
+				auto& data = runtime_data();
+				data.query.any(entity, options);
+				reg_term(data, QueryOpKind::Any, entity, options);
+				return *this;
+			}
+
+			ObserverBuilder& or_(Entity entity, const QueryTermOptions& options = {}) {
+				validate();
+				auto& data = runtime_data();
+				data.query.or_(entity, options);
+				reg_term(data, QueryOpKind::Or, entity, options);
+				return *this;
+			}
+
+			ObserverBuilder& no(Entity entity, const QueryTermOptions& options = {}) {
+				validate();
+				auto& data = runtime_data();
+				data.query.no(entity, options);
+				reg_term(data, QueryOpKind::Not, entity, options);
+				return *this;
+			}
+
+			ObserverBuilder& match_prefab() {
+				validate();
+				runtime_data().query.match_prefab();
+				return *this;
+			}
+
+			template <typename T>
+			ObserverBuilder& all(const QueryTermOptions& options);
+
+			template <typename T>
+			ObserverBuilder& any(const QueryTermOptions& options);
+
+			template <typename T>
+			ObserverBuilder& or_(const QueryTermOptions& options);
+
+			template <typename T>
+			ObserverBuilder& no(const QueryTermOptions& options);
+
+			//------------------------------------------------
+
+			template <typename T>
+			ObserverBuilder& all();
+
+			template <typename T>
+			ObserverBuilder& any();
+
+			template <typename T>
+			ObserverBuilder& or_();
+
+			template <typename T>
+			ObserverBuilder& no();
+
+			//------------------------------------------------
+
+			//! Orders cached query entries by fragmenting relation depth so iteration runs breadth-first top-down.
+			//! \param relation Fragmenting hierarchy relation
+			ObserverBuilder& depth_order(Entity relation = ChildOf) {
+				validate();
+				runtime_data().query.depth_order(relation);
+				return *this;
+			}
+
+			//! Orders cached query entries by fragmenting relation depth so iteration runs breadth-first top-down.
+			//! \tparam Rel Fragmenting hierarchy relation, typically ChildOf.
+			template <typename Rel>
+			ObserverBuilder& depth_order();
+
+			//------------------------------------------------
+
+			//! Assigns a name to the observer entity. The string is copied and kept internally.
+			//! \param name A null-terminated string.
+			//! \param len String length. If zero, the length is measured.
+			//! \return Self reference.
+			//! \see World::name()
+			//! \warning The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+			//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+			//!          ComponentCacheItem::MaxNameLength characters of a longer measured name.
+			//! \warning The name can't contain the character '.', which lookups use to step down the hierarchy
+			//!          ("parent.child.subchild"). Debug builds assert on a '.' whether \a len is passed or
+			//!          measured. Release builds ignore the request.
+			ObserverBuilder& name(const char* name, uint32_t len = 0) {
+				m_world.name(m_entity, name, len);
+				return *this;
+			}
+
+			//! Assigns a name to the observer entity without copying the string.
+			//! \param name Pointer to a stable null-terminated string. You are responsible for its lifetime.
+			//! \param len String length. If zero, the length is measured.
+			//! \return Self reference.
+			//! \see World::name_raw()
+			//! \warning The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+			//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+			//!          ComponentCacheItem::MaxNameLength characters of a longer measured name.
+			//! \warning The name can't contain the character '.', which lookups use to step down the hierarchy
+			//!          ("parent.child.subchild"). Debug builds assert on a '.' whether \a len is passed or
+			//!          measured. Release builds ignore the request.
+			ObserverBuilder& name_raw(const char* name, uint32_t len = 0) {
+				m_world.name_raw(m_entity, name, len);
+				return *this;
+			}
+
+			//------------------------------------------------
+
+			template <typename Func, std::enable_if_t<std::is_invocable_v<Func, Iter&>, int> = 0>
+			ObserverBuilder& on_each(Func func) {
+				validate();
+
+				auto& ctx = runtime_data();
+				ctx.on_each_func = [func](Iter& it) {
+					func(it);
+				};
+
+				return (ObserverBuilder&)*this;
+			}
+
+			template <typename Func, std::enable_if_t<!std::is_invocable_v<Func, Iter&>, int> = 0>
+			ObserverBuilder& on_each(Func func);
+
+			GAIA_NODISCARD Entity entity() const {
+				return m_entity;
+			}
+
+			void exec(Iter& iter, EntitySpan targets) {
+				const auto* pObsEc = m_world.try_live_record(m_entity);
+				if (pObsEc == nullptr || !m_world.enabled(*pObsEc))
+					return;
+				auto* pCtx = m_world.observers().data_try(m_entity);
+				if (pCtx == nullptr)
+					return;
+				pCtx->exec(iter, targets, data().event);
+			}
+		};
+
+	} // namespace ecs
+} // namespace gaia
+
+	#if GAIA_OBSERVERS_ENABLED
+namespace gaia {
+	namespace ecs {
+		template <typename T>
+		inline ObserverBuilder& ObserverBuilder::all(const QueryTermOptions& options) {
+			validate();
+			auto& data = runtime_data();
+			const auto resolvedOptions = detail::typed_query_term_options<T>(QueryOpKind::All, options);
+			const auto term = detail::typed_query_term_entity<T>(m_world);
+			data.query.all(term, resolvedOptions);
+			reg_term(data, QueryOpKind::All, term, resolvedOptions);
+			return *this;
+		}
+
+		template <typename T>
+		inline ObserverBuilder& ObserverBuilder::any(const QueryTermOptions& options) {
+			validate();
+			auto& data = runtime_data();
+			const auto resolvedOptions = detail::typed_query_term_options<T>(QueryOpKind::Any, options);
+			const auto term = detail::typed_query_term_entity<T>(m_world);
+			data.query.any(term, resolvedOptions);
+			reg_term(data, QueryOpKind::Any, term, resolvedOptions);
+			return *this;
+		}
+
+		template <typename T>
+		inline ObserverBuilder& ObserverBuilder::or_(const QueryTermOptions& options) {
+			validate();
+			auto& data = runtime_data();
+			const auto resolvedOptions = detail::typed_query_term_options<T>(QueryOpKind::Or, options);
+			const auto term = detail::typed_query_term_entity<T>(m_world);
+			data.query.or_(term, resolvedOptions);
+			reg_term(data, QueryOpKind::Or, term, resolvedOptions);
+			return *this;
+		}
+
+		template <typename T>
+		inline ObserverBuilder& ObserverBuilder::no(const QueryTermOptions& options) {
+			validate();
+			auto& data = runtime_data();
+			const auto resolvedOptions = detail::typed_query_term_options<T>(QueryOpKind::Not, options);
+			const auto term = detail::typed_query_term_entity<T>(m_world);
+			data.query.no(term, resolvedOptions);
+			reg_term(data, QueryOpKind::Not, term, resolvedOptions);
+			return *this;
+		}
+
+		template <typename T>
+		inline ObserverBuilder& ObserverBuilder::all() {
+			return all<T>(QueryTermOptions{});
+		}
+
+		template <typename T>
+		inline ObserverBuilder& ObserverBuilder::any() {
+			return any<T>(QueryTermOptions{});
+		}
+
+		template <typename T>
+		inline ObserverBuilder& ObserverBuilder::or_() {
+			return or_<T>(QueryTermOptions{});
+		}
+
+		template <typename T>
+		inline ObserverBuilder& ObserverBuilder::no() {
+			return no<T>(QueryTermOptions{});
+		}
+
+		template <typename Rel>
+		inline ObserverBuilder& ObserverBuilder::depth_order() {
+			return depth_order(detail::typed_query_raw_entity<Rel>(m_world));
+		}
+
+		template <typename Func, std::enable_if_t<!std::is_invocable_v<Func, Iter&>, int>>
+		inline ObserverBuilder& ObserverBuilder::on_each(Func func) {
+			validate();
+
+			auto& ctx = runtime_data();
+			using InputArgs = decltype(core::func_args(&Func::operator()));
+
+			auto& queryInfo = ctx.query.fetch();
+			TypedQueryArgMeta metas[MAX_ITEMS_IN_QUERY]{};
+			const auto argCount = init_typed_query_arg_metas(metas, m_world, InputArgs{});
+			const auto execState = detail::build_typed_query_exec_state(m_world, queryInfo, metas, argCount);
+			const auto runDirectChunk = detail::typed_run_direct_chunk_ptr<Func>(InputArgs{});
+			const auto runMappedChunk = detail::typed_run_mapped_chunk_ptr<Func>(InputArgs{});
+			const auto invokeInherited = typed_invoke_inherited_ptr<Func>(InputArgs{});
+
+		#if GAIA_ASSERT_ENABLED
+			ctx.query.match_all(queryInfo);
+			GAIA_ASSERT(typed_query_args_match_query(queryInfo, InputArgs{}));
+		#endif
+
+			ctx.on_each_func = [e = m_entity, func, execState, runDirectChunk, runMappedChunk,
+													invokeInherited](Iter& it) mutable {
+				auto* pObs = it.world()->observers().data_try(e);
+				if (pObs == nullptr)
+					return;
+				auto& obs = *pObs;
+				auto& world = *it.world();
+				const auto entity = it.view<Entity>()[0];
+				auto& queryInfo = obs.query.fetch();
+				if (execState.hasDynamicSrcTerms) {
+					auto resolvedState = execState;
+					resolve_dynamic_src_entities(world, queryInfo.ctx().data, entity, resolvedState);
+					invokeInherited(world, entity, resolvedState, &func);
+					finish_typed_query_args_by_id(world, entity, resolvedState);
+					return;
+				}
+				if (execState.hasFixedSrcTerms || execState.hasInheritedTerms) {
+					invokeInherited(world, entity, execState, &func);
+					finish_typed_query_args_by_id(world, entity, execState);
+					return;
+				}
+
+				if (execState.canUseDirectChunkEval)
+					runDirectChunk(obs.query, it, &func, execState);
+				else
+					runMappedChunk(obs.query, queryInfo, it, &func, execState);
+			};
+
+			return *this;
+		}
+	} // namespace ecs
+} // namespace gaia
+	#endif
+
+#endif
+
+#include <cinttypes>
+
+#if GAIA_SYSTEMS_ENABLED
+namespace gaia {
+	namespace ecs {
+
+	#if GAIA_PROFILER_CPU
+		inline constexpr const char* sc_system_query_func_str = "System_exec";
+		util::str_view entity_name(const World& world, Entity entity);
+	#endif
+
+		//! Component payload stored on each Gaia-ECS system entity.
+		//!
+		//! A system owns a Query plus the execution mode used when the scheduler or user runs it. The callable itself is
+		//! kept in SystemRegistry so function objects stay out of component storage and serialization.
+		//! \see SystemBuilder
+		//! \see SystemRegistry
+		struct System_ {
+			//! Entity identifying the system
+			Entity entity = EntityBad;
+			//! Query associated with the system
+			Query query;
+			//! Execution type
+			QueryExecType execType = QueryExecType::Default;
+			//! Query job dependency handle
+			mt::JobHandle jobHandle = mt::JobNull;
+
+			System_() = default;
+
+			System_(const System_& other):
+					entity(other.entity), query(other.query), execType(other.execType), jobHandle(mt::JobNull) {}
+
+			System_& operator=(const System_& other) {
+				if (this == &other)
+					return *this;
+
+				reset_job_handle();
+				entity = other.entity;
+				query = other.query;
+				execType = other.execType;
+				return *this;
+			}
+
+			System_(System_&& other) noexcept(std::is_nothrow_move_constructible_v<Query>):
+					entity(other.entity), query(GAIA_MOV(other.query)), execType(other.execType), jobHandle(other.jobHandle) {
+				other.entity = EntityBad;
+				other.execType = QueryExecType::Default;
+				other.jobHandle = mt::JobNull;
+			}
+
+			System_& operator=(System_&& other) noexcept(std::is_nothrow_move_assignable_v<Query>) {
+				if (this == &other)
+					return *this;
+
+				reset_job_handle();
+				entity = other.entity;
+				query = GAIA_MOV(other.query);
+				execType = other.execType;
+				jobHandle = other.jobHandle;
+				other.entity = EntityBad;
+				other.execType = QueryExecType::Default;
+				other.jobHandle = mt::JobNull;
+				return *this;
+			}
+
+			//! Waits for and releases any outstanding manual-delete query job.
+			//!
+			//! Gaia-ECS query jobs store their handle here so the system can avoid destroying the query while a worker may
+			//! still access it. The destructor blocks only when a job handle was actually created.
+			~System_() {
+				reset_job_handle();
+			}
+
+			//! Waits for and deletes any outstanding manual-delete query job owned by this system.
+			void reset_job_handle() {
+				// If the query contains a job handle we can only
+				// destroy the query once the task associated with the handle is finished.
+				if (jobHandle != (mt::JobHandle)mt::JobNull_t{}) {
+					auto& tp = mt::ThreadPool::get();
+					tp.wait_if_submitted(jobHandle);
+					// Job handles created by queries are MANUAL_DELETE so delete it explicitly.
+					tp.del(jobHandle);
+					jobHandle = mt::JobNull;
+				}
+			}
+
+			//! Runs the system runtime callback against the stored query.
+			//!
+			//! The callback comes from SystemRegistry and receives this system's Query and QueryExecType. The query is
+			//! fetched before execution so cache state and profiler naming use the latest query metadata.
+			//! \param world World that owns the system runtime data.
+			//! \see SystemBuilder::on_each(Func)
+			//! \see QueryImpl::each_runtime_erased(QueryExecType, void*, detail::TQueryInvokeFunc, Constraints)
+			void exec(World& world) {
+				[[maybe_unused]] auto& queryInfo = query.fetch();
+
+	#if GAIA_PROFILER_CPU
+				const auto name = entity_name(*queryInfo.world(), entity);
+				const char* pScopeName = !name.empty() ? name.data() : sc_system_query_func_str;
+				GAIA_PROF_SCOPE2(pScopeName);
+	#endif
+
+				auto* pRuntime = world.systems().data_try(entity);
+				GAIA_ASSERT(pRuntime != nullptr);
+				if (pRuntime == nullptr || !pRuntime->on_each_func)
+					return;
+
+				SystemRuntimeData::RunArgs args{};
+				args.pQuery = &query;
+				args.execType = execType;
+				args.mode = SystemRuntimeData::RunMode::Immediate;
+				static_cast<void>(pRuntime->on_each_func(args));
+			}
+
+			//! Returns the job handle associated with the system.
+			//!
+			//! The handle is created lazily and wraps exec(World&). Gaia-ECS stores the job as ManualDelete because System_
+			//! owns the handle and releases it from the destructor once the job has completed.
+			//! \param world World that owns the system runtime data.
+			//! \return Job handle for the system execution job.
+			//! \see exec(World&)
+			GAIA_NODISCARD mt::JobHandle job_handle(World& world) {
+				if (jobHandle == (mt::JobHandle)mt::JobNull_t{}) {
+					GAIA_ASSERT(entity != EntityBad);
+					auto& tp = mt::ThreadPool::get();
+					// Resolve the current System_ location by entity id so chunk or row relocations keep execution safe.
+					auto func = [systemEntity = entity, &world]() {
+						if (!world.valid(systemEntity) || !world.has_direct(systemEntity, System))
+							return;
+						world.acc_mut(systemEntity).smut<System_>().exec(world);
+					};
+					static_assert(mt::JobFunc::stores_inline<decltype(func)>(), "System jobs must not allocate");
+
+					mt::Job syncJob;
+					syncJob.func = GAIA_MOV(func);
+					syncJob.flags = mt::JobCreationFlags::ManualDelete;
+					jobHandle = tp.add(GAIA_MOV(syncJob));
+				}
+				return jobHandle;
+			}
+
+			//! Prepares this system as scheduler-agnostic deferred work.
+			//!
+			//! The returned wrapper is backed by the system's underlying query and the world's scheduler descriptor. Unlike
+			//! job_handle(World&), this path can expose the query's own parallel-for child work to external schedulers.
+			//! \param world World that owns the system runtime data.
+			//! \param pStatus Optional output receiving the underlying query-job preparation status.
+			//! \return Deferred scheduler job for this system execution, or an empty job when no callback is registered.
+			//! \warning The world, system, query cache, and callback payload must outlive the returned job.
+			//! \see QueryImpl::job(Func, QueryExecType, QueryJobStatus*)
+			//! \see SchedJob
+			GAIA_NODISCARD SchedJob job(World& world, QueryJobStatus* pStatus = nullptr) {
+				auto* pRuntime = world.systems().data_try(entity);
+				GAIA_ASSERT(pRuntime != nullptr);
+				if (pRuntime == nullptr || !pRuntime->on_each_func) {
+					if (pStatus != nullptr)
+						*pStatus = QueryJobStatus::Empty;
+					return {};
+				}
+
+				SystemRuntimeData::RunArgs args{};
+				args.pQuery = &query;
+				args.execType = execType;
+				args.mode = SystemRuntimeData::RunMode::DeferredJob;
+				args.pStatus = pStatus;
+				return pRuntime->on_each_func(args);
+			}
+
+			//! Prepares this system's underlying query into a reusable QueryWork snapshot for external pull schedulers.
+			//! \param world World that owns the system runtime data.
+			//! \param binding Output work binding containing the target QueryWork and preparation constraints.
+			//! \return Preparation status (Ready, Empty, or error status).
+			GAIA_NODISCARD QueryJobStatus prepare_work(World& world, SystemWorkBinding& binding) {
+				GAIA_ASSERT(binding.pWork != nullptr);
+				binding.pInvokeCtx = nullptr;
+				binding.runRange = nullptr;
+
+				auto* pRuntime = world.systems().data_try(entity);
+				GAIA_ASSERT(pRuntime != nullptr);
+				if (pRuntime == nullptr || !pRuntime->on_each_func)
+					return QueryJobStatus::Empty;
+
+				QueryJobStatus status = QueryJobStatus::Empty;
+				SystemRuntimeData::RunArgs args{};
+				args.pQuery = &query;
+				args.execType = execType;
+				args.mode = SystemRuntimeData::RunMode::PrepareWork;
+				args.pStatus = &status;
+				args.pWorkBinding = &binding;
+				static_cast<void>(pRuntime->on_each_func(args));
+				return status;
+			}
+
+			//! Disables automatic System_ serialization.
+			//! \tparam Serializer Serializer adapter type selected by the caller.
+			//! \param s Serializer instance. Unused because runtime systems are rebuilt by code.
+			template <typename Serializer>
+			void save(Serializer& s) const {
+				(void)s;
+			}
+			//! Disables automatic System_ deserialization.
+			//! \tparam Serializer Serializer adapter type selected by the caller.
+			//! \param s Serializer instance. Unused because runtime systems are rebuilt by code.
+			template <typename Serializer>
+			void load(Serializer& s) {
+				(void)s;
+			}
+		};
+
+		//! Fluent builder used to configure a system entity and its underlying query.
+		//!
+		//! Most query-shaping calls forward directly to the embedded Query held by System_. The system-specific part of the
+		//! builder is registration of the runtime callback in SystemRegistry and the execution mode used when the system is
+		//! run.
+		//! \see World::system()
+		//! \see Query
+		class SystemBuilder {
+			World& m_world;
+			Entity m_entity;
+
+			//! Verifies that the builder still points at a valid system entity.
+			//!
+			//! \warning Asserts when the entity has been deleted or otherwise invalidated.
+			void validate() const {
+				GAIA_ASSERT(m_world.valid(m_entity));
+			}
+
+			//! Returns the mutable System_ component configured by this builder.
+			//! \return Mutable system component payload.
+			System_& data() {
+				auto ss = m_world.acc_mut(m_entity);
+				auto& sys = ss.smut<System_>();
+				return sys;
+			}
+
+			//! Returns the immutable System_ component configured by this builder.
+			//! \return Immutable system component payload.
+			const System_& data() const {
+				auto ss = m_world.acc(m_entity);
+				const auto& sys = ss.get<System_>();
+				return sys;
+			}
+
+			//! Returns the mutable runtime callback payload configured by this builder.
+			//! \return Mutable system runtime data.
+			SystemRuntimeData& runtime_data() {
+				return m_world.systems().data(m_entity);
+			}
+
+			//! Returns the immutable runtime callback payload configured by this builder.
+			//! \return Immutable system runtime data.
+			const SystemRuntimeData& runtime_data() const {
+				return m_world.systems().data(m_entity);
+			}
+
+		public:
+			//! Constructs a builder for an existing system entity.
+			//! \param world World that owns the system entity and runtime data.
+			//! \param entity Entity carrying the System_ component configured by this builder.
+			SystemBuilder(World& world, Entity entity): m_world(world), m_entity(entity) {}
+
+			//------------------------------------------------
+
+			//! \name Query cache configuration
+			//! \{
+
+			//! Sets the hard cache-kind requirement for the system query.
+			//! \param kind Requested cache-kind restriction.
+			//! \return Self reference.
+			//! \see QueryImpl::kind(QueryCacheKind)
+			SystemBuilder& kind(QueryCacheKind kind) {
+				validate();
+				data().query.kind(kind);
+				return *this;
+			}
+
+			//! Sets the cache scope used by the system query.
+			//! \param scope Requested scope.
+			//! \return Self reference.
+			//! \see QueryImpl::scope(QueryCacheScope)
+			SystemBuilder& scope(QueryCacheScope scope) {
+				validate();
+				data().query.scope(scope);
+				return *this;
+			}
+			//! \}
+
+			//------------------------------------------------
+
+			//! \name Query term construction
+			//! \{
+
+			//! Adds a raw query term to the system query.
+			//! \param item Term descriptor to append.
+			//! \return Self reference.
+			//! \see QueryImpl::add(QueryInput)
+			SystemBuilder& add(QueryInput item) {
+				validate();
+				data().query.add(item);
+				return *this;
+			}
+
+			//------------------------------------------------
+
+			//! Adds an Is relationship term that matches entities derived from \a entity.
+			//! \param entity Target entity used with the built-in Is relation.
+			//! \param options Query-term options applied to the generated pair term.
+			//! \return Self reference.
+			SystemBuilder& is(Entity entity, const QueryTermOptions& options = {}) {
+				return all(Pair(Is, entity), options);
+			}
+
+			//------------------------------------------------
+
+			//! Adds an input-only Is relationship term for \a entity.
+			//! \param entity Target entity used with the built-in Is relation.
+			//! \param options Query-term options applied before the input flag is forced.
+			//! \return Self reference.
+			SystemBuilder& in(Entity entity, QueryTermOptions options = {}) {
+				options.in();
+				return all(Pair(Is, entity), options);
+			}
+
+			//------------------------------------------------
+
+			//! Adds a required term to the system query.
+			//! \param entity Entity or pair id that must be present.
+			//! \param options Query-term options such as source, access mode, or traversal.
+			//! \return Self reference.
+			SystemBuilder& all(Entity entity, const QueryTermOptions& options = {}) {
+				validate();
+				data().query.all(entity, options);
+				return *this;
+			}
+
+			//! Adds an optional term to the system query.
+			//! \param entity Optional entity or pair id.
+			//! \param options Query-term options such as source, access mode, or traversal.
+			//! \return Self reference.
+			SystemBuilder& any(Entity entity, const QueryTermOptions& options = {}) {
+				validate();
+				data().query.any(entity, options);
+				return *this;
+			}
+
+			//! Adds an or term to the system query.
+			//! \param entity Entity or pair id participating in the current OR chain.
+			//! \param options Query-term options such as source, access mode, or traversal.
+			//! \return Self reference.
+			SystemBuilder& or_(Entity entity, const QueryTermOptions& options = {}) {
+				validate();
+				data().query.or_(entity, options);
+				return *this;
+			}
+
+			//! Adds a negated term to the system query.
+			//! \param entity Entity or pair id that must not be present.
+			//! \param options Query-term options such as source or traversal.
+			//! \return Self reference.
+			SystemBuilder& no(Entity entity, const QueryTermOptions& options = {}) {
+				validate();
+				data().query.no(entity, options);
+				return *this;
+			}
+
+			//! Allows the system query to match prefab entities.
+			//! \return Self reference.
+			SystemBuilder& match_prefab() {
+				validate();
+				data().query.match_prefab();
+				return *this;
+			}
+
+			//! Adds a changed-filter term to the system query.
+			//! \param entity Entity or pair id whose changed state is tested.
+			//! \return Self reference.
+			SystemBuilder& changed(Entity entity) {
+				validate();
+				data().query.changed(entity);
+				return *this;
+			}
+
+			//! Adds a required component or pair term to the system query.
+			//! \tparam T Component, entity type, or pair type to require.
+			//! \param options Query-term options such as source, access mode, or traversal.
+			//! \return Self reference.
+			template <typename T>
+			SystemBuilder& all(const QueryTermOptions& options);
+
+			//! Adds an optional component or pair term to the system query.
+			//! \tparam T Optional component, entity type, or pair type.
+			//! \param options Query-term options such as source, access mode, or traversal.
+			//! \return Self reference.
+			template <typename T>
+			SystemBuilder& any(const QueryTermOptions& options);
+
+			//! Adds an or component or pair term to the system query.
+			//! \tparam T Component, entity type, or pair type participating in the OR chain.
+			//! \param options Query-term options such as source, access mode, or traversal.
+			//! \return Self reference.
+			template <typename T>
+			SystemBuilder& or_(const QueryTermOptions& options);
+
+			//! Adds a negated component or pair term to the system query.
+			//! \tparam T Component, entity type, or pair type that must not be present.
+			//! \param options Query-term options such as source or traversal.
+			//! \return Self reference.
+			template <typename T>
+			SystemBuilder& no(const QueryTermOptions& options);
+
+			//------------------------------------------------
+
+			//! Adds a required component or pair term to the system query.
+			//! \tparam T Component, entity type, or pair type to require.
+			//! \return Self reference.
+			template <typename T>
+			SystemBuilder& all();
+
+			//! Adds an optional component or pair term to the system query.
+			//! \tparam T Optional component, entity type, or pair type.
+			//! \return Self reference.
+			template <typename T>
+			SystemBuilder& any();
+
+			//! Adds an or component or pair term to the system query.
+			//! \tparam T Component, entity type, or pair type participating in the OR chain.
+			//! \return Self reference.
+			template <typename T>
+			SystemBuilder& or_();
+
+			//! Adds a negated component or pair term to the system query.
+			//! \tparam T Component, entity type, or pair type that must not be present.
+			//! \return Self reference.
+			template <typename T>
+			SystemBuilder& no();
+
+			//! Adds a changed-filter term for a component or pair.
+			//! \tparam T Component, entity type, or pair type whose changed state is tested.
+			//! \return Self reference.
+			template <typename T>
+			SystemBuilder& changed();
+			//! \}
+
+			//------------------------------------------------
+
+			//! \name Query ordering and grouping
+			//! \{
+
+			//! Orders cached query entries by fragmenting relation depth so iteration runs breadth-first top-down.
+			//! \param relation Fragmenting hierarchy relation
+			//! \return Self reference.
+			//! \see QueryImpl::depth_order(Entity)
+			SystemBuilder& depth_order(Entity relation = ChildOf) {
+				data().query.depth_order(relation);
+				return *this;
+			}
+
+			//! Orders cached query entries by fragmenting relation depth so iteration runs breadth-first top-down.
+			//! \tparam Rel Fragmenting hierarchy relation, typically ChildOf.
+			//! \return Self reference.
+			template <typename Rel>
+			SystemBuilder& depth_order();
+
+			//------------------------------------------------
+
+			//! Organizes matching archetypes into groups according to the grouping function and entity.
+			//! \param entity The entity to group by.
+			//! \param func The function to use for grouping. Returns a GroupId to group the entities by.
+			//! \return Self reference.
+			//! \see QueryImpl::group_by(Entity, TGroupByFunc)
+			SystemBuilder& group_by(Entity entity, TGroupByFunc func = group_by_func_default) {
+				data().query.group_by(entity, func);
+				return *this;
+			}
+
+			//! Organizes matching archetypes into groups according to the grouping function.
+			//! \tparam T Component to group by. It is registered if it hasn't been registered yet.
+			//! \param func The function to use for grouping. Returns a GroupId to group the entities by.
+			//! \return Self reference.
+			template <typename T>
+			SystemBuilder& group_by(TGroupByFunc func = group_by_func_default);
+
+			//! Organizes matching archetypes into groups according to the grouping function.
+			//! \tparam Rel The relation to group by. It is registered if it hasn't been registered yet.
+			//! \tparam Tgt The target to group by. It is registered if it hasn't been registered yet.
+			//! \param func The function to use for grouping. Returns a GroupId to group the entities by.
+			//! \return Self reference.
+			template <typename Rel, typename Tgt>
+			SystemBuilder& group_by(TGroupByFunc func = group_by_func_default);
+
+			//------------------------------------------------
+
+			//! Declares an explicit relation dependency for grouped cache invalidation.
+			//! Useful for custom group_by callbacks that depend on hierarchy or relation topology.
+			//! \param relation Relation the group depends on.
+			//! \return Self reference.
+			SystemBuilder& group_dep(Entity relation) {
+				data().query.group_dep(relation);
+				return *this;
+			}
+
+			//! Declares an explicit relation dependency for grouped cache invalidation.
+			//! Useful for custom group_by callbacks that depend on hierarchy or relation topology.
+			//! \tparam Rel Relation the group depends on.
+			//! \return Self reference.
+			template <typename Rel>
+			SystemBuilder& group_dep();
+
+			//------------------------------------------------
+
+			//! Selects the group to iterate over.
+			//! \param groupId The group to iterate over.
+			//! \return Self reference.
+			SystemBuilder& group_id(GroupId groupId) {
+				data().query.group_id(groupId);
+				return *this;
+			}
+
+			//! Selects the group to iterate over.
+			//! \param entity The entity to treat as a group to iterate over.
+			//! \return Self reference.
+			SystemBuilder& group_id(Entity entity) {
+				GAIA_ASSERT(!entity.pair());
+				data().query.group_id(entity.id());
+				return *this;
+			}
+
+			//! Selects the group to iterate over.
+			//! \tparam T Component to treat as a group to iterate over. It is registered if it hasn't been registered yet.
+			//! \return Self reference.
+			template <typename T>
+			SystemBuilder& group_id();
+			//! \}
+
+			//------------------------------------------------
+
+			//! \name System metadata
+			//! \{
+
+			//! Assigns a human-readable name to the system entity.
+			//! \param name UTF-8 name. Gaia-ECS copies or interns the string through World::name().
+			//! \param len Optional byte length. 0 lets Gaia-ECS measure the null-terminated string.
+			//! \return Self reference.
+			//! \warning The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+			//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+			//!          ComponentCacheItem::MaxNameLength characters of a longer measured name.
+			//! \warning The name can't contain the character '.', which lookups use to step down the hierarchy
+			//!          ("parent.child.subchild"). Debug builds assert on a '.' whether \a len is passed or
+			//!          measured. Release builds ignore the request.
+			SystemBuilder& name(const char* name, uint32_t len = 0) {
+				m_world.name(m_entity, name, len);
+				return *this;
+			}
+
+			//! Assigns a raw name to the system entity without additional name normalization.
+			//! \param name UTF-8 name. Gaia-ECS copies or interns the string through World::name_raw().
+			//! \param len Optional byte length. 0 lets Gaia-ECS measure the null-terminated string.
+			//! \return Self reference.
+			//! \warning The name must be shorter than ComponentCacheItem::MaxNameLength characters. Debug builds assert
+			//!          on a longer one whether \a len is passed or measured. Release builds keep the first
+			//!          ComponentCacheItem::MaxNameLength characters of a longer measured name.
+			//! \warning The name can't contain the character '.', which lookups use to step down the hierarchy
+			//!          ("parent.child.subchild"). Debug builds assert on a '.' whether \a len is passed or
+			//!          measured. Release builds ignore the request.
+			SystemBuilder& name_raw(const char* name, uint32_t len = 0) {
+				m_world.name_raw(m_entity, name, len);
+				return *this;
+			}
+
+			//! Adds the system to a phase entity used by World::systems_run() ordering.
+			//!
+			//! The phase is represented with existing Gaia relationships: `(ChildOf, phase)` for grouping and enabled-state
+			//! inheritance, plus `(DependsOn, phase)` so the system joins the phase's depth-first postorder path. During
+			//! World::systems_run(), phased systems are batched by phase and phase subtrees run before their DependsOn
+			//! target phase. World::systems_run(phase) runs only systems assigned to that phase. Explicit DependsOn
+			//! edges between systems use the same child-before-target postorder inside the same phase.
+			//!
+			//! \param phaseEntity Entity representing the phase this system belongs to.
+			//! \return Self reference.
+			//! \warning This appends relationships and does not remove an earlier phase assignment.
+			//! \see World::systems_run()
+			//! \see World::systems_run(Entity)
+			//! \see DependsOn
+			//! \see ChildOf
+			SystemBuilder& phase(Entity phaseEntity) {
+				validate();
+				GAIA_ASSERT(m_world.valid(phaseEntity));
+				GAIA_ASSERT(!phaseEntity.pair());
+				m_world.add(m_entity, {ChildOf, phaseEntity});
+				m_world.add(m_entity, {DependsOn, phaseEntity});
+				return *this;
+			}
+			//! \}
+
+			//------------------------------------------------
+
+			//! \name System execution
+			//! \{
+
+			//! Sets the execution mode used when the system runs.
+			//! \param type Query execution mode, for example sequential or parallel execution.
+			//! \return Self reference.
+			SystemBuilder& mode(QueryExecType type) {
+				auto& ctx = data();
+				ctx.execType = type;
+				return *this;
+			}
+
+			//! \name System context
+			//! \{
+			//! Stores a raw, user-owned pointer on the underlying query and exposes it through Iter::ctx().
+			//! \see QueryImpl::ctx(void*)
+			//! \see Iter::ctx() const
+
+			//! Sets user-owned data passed to system iterator callbacks.
+			//! The system stores this pointer on its underlying query, exactly like QueryImpl::ctx(void*). It does not own,
+			//! allocate, copy, or destroy the pointed-to data.
+			//! \note If the system runs through parallel query execution, every worker observes the same pointer. The caller
+			//! owns synchronization for mutable data referenced by the context. To make shared context access visible to
+			//! scheduling, use the same Gaia entity as a resource key in reads(Entity) or writes(Entity) on every system that
+			//! accesses the context.
+			//! \param pCtx Context pointer. May be null.
+			//! \return Self reference.
+			//! \see reads(Entity)
+			//! \see writes(Entity)
+			SystemBuilder& ctx(void* pCtx) {
+				validate();
+				data().query.ctx(pCtx);
+				return *this;
+			}
+
+			//! Returns the user-owned context pointer attached to the system.
+			//! \return Context pointer stored on the underlying query, or null when none was attached.
+			GAIA_NODISCARD void* ctx() const {
+				validate();
+				return data().query.ctx();
+			}
+			//! \}
+
+			//! \name System scheduling declarations
+			//! \{
+			//! Marks whether this system must run on the main thread/serial path.
+			//! \param required True when the system requires the main thread/serial path.
+			//! \return Self reference.
+			//! \see QueryImpl::main_thread(bool)
+			SystemBuilder& main_thread(bool required = true) {
+				validate();
+				data().query.main_thread(required);
+				return *this;
+			}
+
+			//! Marks whether this system emits structural commands that must commit before conflicting successors prepare.
+			//! \param required True when conflicting successors require a visibility boundary after this system.
+			//! \return Self reference.
+			//! \see QueryImpl::structural(bool)
+			SystemBuilder& structural(bool required = true) {
+				validate();
+				data().query.structural(required);
+				return *this;
+			}
+			//! \}
+
+			//! \name System access declarations
+			//! \{
+			//! Makes the preceding all(), or_(), or any() term presence-only.
+			//! Call before the system query is first executed or fetched. Later terms keep their own access.
+			//! \return Self reference.
+			SystemBuilder& no_access() {
+				validate();
+				data().query.no_access();
+				return *this;
+			}
+
+			//! Declares an additional id read by this system callback.
+			//! A plain Gaia entity may be used as a resource key for shared context or other application-owned state.
+			//! \param entity Component/entity id read by user code.
+			//! \return Self reference.
+			//! \see QueryImpl::reads(Entity)
+			SystemBuilder& reads(Entity entity) {
+				validate();
+				data().query.reads(entity);
+				return *this;
+			}
+
+			//! Declares an additional component or pair type read by this system callback.
+			//! \tparam T Component, entity type, or pair type to mark as read.
+			//! \return Self reference.
+			//! \see QueryImpl::reads()
+			template <typename T>
+			SystemBuilder& reads() {
+				validate();
+				data().query.template reads<T>();
+				return *this;
+			}
+
+			//! Declares an additional id written by this system callback.
+			//! A plain Gaia entity may be used as a resource key for shared context or other application-owned state.
+			//! \param entity Component/entity id written by user code.
+			//! \return Self reference.
+			//! \see QueryImpl::writes(Entity)
+			SystemBuilder& writes(Entity entity) {
+				validate();
+				data().query.writes(entity);
+				return *this;
+			}
+
+			//! Declares an additional component or pair type written by this system callback.
+			//! \tparam T Component, entity type, or pair type to mark as written.
+			//! \return Self reference.
+			//! \see QueryImpl::writes()
+			template <typename T>
+			SystemBuilder& writes() {
+				validate();
+				data().query.template writes<T>();
+				return *this;
+			}
+			//! \}
+
+			//! Registers an iterator-style callback executed when the system runs.
+			//! \tparam Func Callable type invocable with Iter&.
+			//! \param func Callback copied into the system runtime payload.
+			//! \return Self reference.
+			//! \see Iter::ctx() const
+			template <typename Func, std::enable_if_t<detail::is_query_iter_callback_v<Func>, int> = 0>
+			SystemBuilder& on_each(Func func) {
+				validate();
+
+				auto& runtime = runtime_data();
+				runtime.on_each_func = [func](const SystemRuntimeData::RunArgs& args) mutable {
+					auto& query = *args.pQuery;
+					if (args.mode == SystemRuntimeData::RunMode::DeferredJob)
+						return query.job(func, args.execType, args.pStatus);
+
+					if (args.mode == SystemRuntimeData::RunMode::PrepareWork) {
+						auto& binding = *args.pWorkBinding;
+						const auto status = detail::system_prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
+						if (args.pStatus != nullptr)
+							*args.pStatus = status;
+						binding.pInvokeCtx = static_cast<void*>(&func);
+						binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
+							if constexpr (std::is_copy_constructible_v<Func>) {
+								auto callback = *static_cast<const Func*>(pCtx);
+								detail::system_run_query_work_range<Func>(work, range, workerCtx, callback);
+							} else {
+								detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
+							}
+						};
+						return SchedJob{};
+					}
+
+					query.each_runtime_erased(
+							args.execType, static_cast<void*>(&func), &detail::QueryImpl::template invoke_runtime_iter<Func, Iter>,
+							Constraints::EnabledOnly);
+					return SchedJob{};
+				};
+
+				return (SystemBuilder&)*this;
+			}
+
+			//! Registers a typed component callback executed when the system runs.
+			//! \tparam Func Callable type accepted by the typed query callback adapter.
+			//! \param func Callback copied into the system runtime payload.
+			//! \return Self reference.
+			//! \note Typed component callbacks use Gaia-ECS typed query dispatch and do not receive Iter directly. Use an
+			//! iterator-style callback when the system needs access to Iter::ctx().
+			template <typename Func, std::enable_if_t<!detail::is_query_iter_callback_v<Func>, int> = 0>
+			SystemBuilder& on_each(Func func);
+
+			//! Returns the entity configured by this builder.
+			//! \return System entity.
+			GAIA_NODISCARD Entity entity() const {
+				return m_entity;
+			}
+
+			//! Runs the system immediately using its configured query and execution mode.
+			//! \see mode(QueryExecType)
+			//! \see job_handle()
+			void exec() {
+				auto& ctx = data();
+				ctx.exec(m_world);
+			}
+
+			//! Prepares the system as scheduler-agnostic deferred work.
+			//!
+			//! The returned wrapper uses the system's underlying query. Parallel systems therefore add query child work
+			//! directly instead of wrapping a blocking exec() call.
+			//! \param pStatus Optional output receiving the underlying query-job preparation status.
+			//! \return Deferred scheduler job for this system execution.
+			//! \warning The world, system, and callback payload must outlive the returned job.
+			//! \see QueryImpl::job(Func, QueryExecType, QueryJobStatus*)
+			//! \see SchedJob
+			GAIA_NODISCARD SchedJob job(QueryJobStatus* pStatus = nullptr) {
+				auto& ctx = data();
+				return ctx.job(m_world, pStatus);
+			}
+
+			//! Returns the active job handle for systems scheduled through Gaia-ECS jobs.
+			//! \return Job handle associated with this system runtime data.
+			GAIA_NODISCARD mt::JobHandle job_handle() {
+				auto& ctx = data();
+				return ctx.job_handle(m_world);
+			}
+			//! \}
+		};
+
+	} // namespace ecs
+} // namespace gaia
+
+	#if GAIA_SYSTEMS_ENABLED
+namespace gaia {
+	namespace ecs {
+		//! Adds a typed required term to the underlying system query.
+		//! \tparam T Component, entity type, or pair type to require.
+		//! \param options Query-term options applied after Gaia-ECS derives typed defaults.
+		//! \return Self reference.
+		//! \see SystemBuilder::all(Entity, const QueryTermOptions&)
+		template <typename T>
+		inline SystemBuilder& SystemBuilder::all(const QueryTermOptions& options) {
+			validate();
+			return all(
+					detail::typed_query_term_entity<T>(m_world), detail::typed_query_term_options<T>(QueryOpKind::All, options));
+		}
+
+		//! Adds a typed optional term to the underlying system query.
+		//! \tparam T Optional component, entity type, or pair type.
+		//! \param options Query-term options applied after Gaia-ECS derives typed defaults.
+		//! \return Self reference.
+		//! \see SystemBuilder::any(Entity, const QueryTermOptions&)
+		template <typename T>
+		inline SystemBuilder& SystemBuilder::any(const QueryTermOptions& options) {
+			validate();
+			return any(
+					detail::typed_query_term_entity<T>(m_world), detail::typed_query_term_options<T>(QueryOpKind::Any, options));
+		}
+
+		//! Adds a typed OR term to the underlying system query.
+		//! \tparam T Component, entity type, or pair type participating in the OR chain.
+		//! \param options Query-term options applied after Gaia-ECS derives typed defaults.
+		//! \return Self reference.
+		//! \see SystemBuilder::or_(Entity, const QueryTermOptions&)
+		template <typename T>
+		inline SystemBuilder& SystemBuilder::or_(const QueryTermOptions& options) {
+			validate();
+			return or_(
+					detail::typed_query_term_entity<T>(m_world), detail::typed_query_term_options<T>(QueryOpKind::Or, options));
+		}
+
+		//! Adds a typed negated term to the underlying system query.
+		//! \tparam T Component, entity type, or pair type that must not be present.
+		//! \param options Query-term options applied after Gaia-ECS derives typed defaults.
+		//! \return Self reference.
+		//! \see SystemBuilder::no(Entity, const QueryTermOptions&)
+		template <typename T>
+		inline SystemBuilder& SystemBuilder::no(const QueryTermOptions& options) {
+			validate();
+			return no(
+					detail::typed_query_term_entity<T>(m_world), detail::typed_query_term_options<T>(QueryOpKind::Not, options));
+		}
+
+		//! Adds a typed required term with default query-term options.
+		//! \tparam T Component, entity type, or pair type to require.
+		//! \return Self reference.
+		//! \see SystemBuilder::all(const QueryTermOptions&)
+		template <typename T>
+		inline SystemBuilder& SystemBuilder::all() {
+			return all<T>(QueryTermOptions{});
+		}
+
+		//! Adds a typed optional term with default query-term options.
+		//! \tparam T Optional component, entity type, or pair type.
+		//! \return Self reference.
+		//! \see SystemBuilder::any(const QueryTermOptions&)
+		template <typename T>
+		inline SystemBuilder& SystemBuilder::any() {
+			return any<T>(QueryTermOptions{});
+		}
+
+		//! Adds a typed OR term with default query-term options.
+		//! \tparam T Component, entity type, or pair type participating in the OR chain.
+		//! \return Self reference.
+		//! \see SystemBuilder::or_(const QueryTermOptions&)
+		template <typename T>
+		inline SystemBuilder& SystemBuilder::or_() {
+			return or_<T>(QueryTermOptions{});
+		}
+
+		//! Adds a typed negated term with default query-term options.
+		//! \tparam T Component, entity type, or pair type that must not be present.
+		//! \return Self reference.
+		//! \see SystemBuilder::no(const QueryTermOptions&)
+		template <typename T>
+		inline SystemBuilder& SystemBuilder::no() {
+			return no<T>(QueryTermOptions{});
+		}
+
+		//! Adds a typed changed-filter term to the underlying system query.
+		//! \tparam T Component, entity type, or pair type whose changed state is tested.
+		//! \return Self reference.
+		//! \see SystemBuilder::changed(Entity)
+		template <typename T>
+		inline SystemBuilder& SystemBuilder::changed() {
+			return changed(detail::typed_query_raw_entity<T>(m_world));
+		}
+
+		//! Enables typed relation depth ordering for the underlying system query.
+		//! \tparam Rel Fragmenting hierarchy relation used for breadth-first top-down cache ordering.
+		//! \return Self reference.
+		//! \see SystemBuilder::depth_order(Entity)
+		template <typename Rel>
+		inline SystemBuilder& SystemBuilder::depth_order() {
+			return depth_order(detail::typed_query_raw_entity<Rel>(m_world));
+		}
+
+		//! Groups matching archetypes by a typed entity id.
+		//! \tparam T Component or entity type used as the grouping id.
+		//! \param func Grouping callback used to calculate the GroupId for matching archetypes.
+		//! \return Self reference.
+		//! \see SystemBuilder::group_by(Entity, TGroupByFunc)
+		template <typename T>
+		inline SystemBuilder& SystemBuilder::group_by(TGroupByFunc func) {
+			return group_by(detail::typed_query_raw_entity<T>(m_world), func);
+		}
+
+		//! Groups matching archetypes by a typed relation pair.
+		//! \tparam Rel Relation type used as the pair relation.
+		//! \tparam Tgt Target type used as the pair target.
+		//! \param func Grouping callback used to calculate the GroupId for matching archetypes.
+		//! \return Self reference.
+		//! \see SystemBuilder::group_by(Entity, TGroupByFunc)
+		template <typename Rel, typename Tgt>
+		inline SystemBuilder& SystemBuilder::group_by(TGroupByFunc func) {
+			return group_by(detail::typed_query_pair_entity<Rel, Tgt>(m_world), func);
+		}
+
+		//! Declares a typed relation dependency for grouped cache invalidation.
+		//! \tparam Rel Relation type the grouping result depends on.
+		//! \return Self reference.
+		//! \see SystemBuilder::group_dep(Entity)
+		template <typename Rel>
+		inline SystemBuilder& SystemBuilder::group_dep() {
+			return group_dep(detail::typed_query_raw_entity<Rel>(m_world));
+		}
+
+		//! Selects a typed group id for the underlying system query.
+		//! \tparam T Component or entity type treated as the group to iterate.
+		//! \return Self reference.
+		//! \see SystemBuilder::group_id(Entity)
+		template <typename T>
+		inline SystemBuilder& SystemBuilder::group_id() {
+			return group_id(detail::typed_query_raw_entity<T>(m_world));
+		}
+
+		//! Registers a typed component callback and prepares the typed query execution path.
+		//! \tparam Func Callable type accepted by Gaia-ECS typed query dispatch.
+		//! \param func Callback copied into the system runtime payload.
+		//! \return Self reference.
+		//! \note This path does not expose Iter directly. Use the iterator callback overload when the system needs
+		//! Iter::ctx().
+		template <typename Func, std::enable_if_t<!detail::is_query_iter_callback_v<Func>, int>>
+		inline SystemBuilder& SystemBuilder::on_each(Func func) {
+			validate();
+
+			auto& ctx = data();
+			auto& runtime = runtime_data();
+			using InputArgs = decltype(core::func_args(&Func::operator()));
+			auto& queryInfo = ctx.query.fetch();
+			TypedQueryArgMeta metas[MAX_ITEMS_IN_QUERY]{};
+
+			const auto argCount = init_typed_query_arg_metas(metas, m_world, InputArgs{});
+			const auto execState = detail::build_typed_query_exec_state(m_world, queryInfo, metas, argCount);
+		#if GAIA_ASSERT_ENABLED
+			GAIA_ASSERT(typed_query_args_match_query(queryInfo, InputArgs{}));
+		#endif
+			const auto runSparsePlan = detail::typed_run_sparse_plan_ptr<Func>(InputArgs{});
+			const auto runDirectFastChunk = detail::typed_run_direct_fast_chunk_ptr<Func>(InputArgs{});
+			const auto runDirectChunk = detail::typed_run_direct_chunk_ptr<Func>(InputArgs{});
+			const auto runMappedChunk = detail::typed_run_mapped_chunk_ptr<Func>(InputArgs{});
+			const auto invokeInherited = typed_invoke_inherited_ptr<Func>(InputArgs{});
+
+			detail::QueryImpl::TypedQueryErasedOps ops;
+			ops.runSparsePlan = runSparsePlan;
+			ops.runDirectFastChunk = runDirectFastChunk;
+			ops.runDirectChunk = runDirectChunk;
+			ops.runMappedChunk = runMappedChunk;
+			ops.invokeInherited = invokeInherited;
+			ops.needsInheritedArgIds = execState.needsInheritedArgIds;
+
+			const bool needsTypedEntityAccess =
+					execState.hasInheritedTerms || execState.hasFixedSrcTerms || execState.hasSparseArgs;
+			if (needsTypedEntityAccess) {
+				runtime.on_each_func = [func, execState, ops](const SystemRuntimeData::RunArgs& args) mutable {
+					auto& query = *args.pQuery;
+					if (args.mode == SystemRuntimeData::RunMode::DeferredJob)
+						return query.job(func, args.execType, args.pStatus);
+
+					if (args.mode == SystemRuntimeData::RunMode::PrepareWork) {
+						auto& binding = *args.pWorkBinding;
+						const auto status = detail::system_prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
+						if (args.pStatus != nullptr)
+							*args.pStatus = status;
+						binding.pInvokeCtx = static_cast<void*>(&func);
+						binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
+							if constexpr (std::is_copy_constructible_v<Func>) {
+								auto callback = *static_cast<const Func*>(pCtx);
+								detail::system_run_query_work_range<Func>(work, range, workerCtx, callback);
+							} else {
+								detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
+							}
+						};
+						return SchedJob{};
+					}
+
+					query.each_typed_erased(args.execType, &func, execState, ops);
+					return SchedJob{};
+				};
+			} else {
+				runtime.on_each_func = [func, execState, runDirectFastChunk,
+																runMappedChunk](const SystemRuntimeData::RunArgs& args) mutable {
+					auto& query = *args.pQuery;
+					if (args.mode == SystemRuntimeData::RunMode::DeferredJob)
+						return query.job(func, args.execType, args.pStatus);
+
+					if (args.mode == SystemRuntimeData::RunMode::PrepareWork) {
+						auto& binding = *args.pWorkBinding;
+						const auto status = detail::system_prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
+						if (args.pStatus != nullptr)
+							*args.pStatus = status;
+						binding.pInvokeCtx = static_cast<void*>(&func);
+						binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
+							if constexpr (std::is_copy_constructible_v<Func>) {
+								auto callback = *static_cast<const Func*>(pCtx);
+								detail::system_run_query_work_range<Func>(work, range, workerCtx, callback);
+							} else {
+								detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
+							}
+						};
+						return SchedJob{};
+					}
+
+					query.each_iter_erased(args.execType, &func, execState, runDirectFastChunk, runMappedChunk);
+					return SchedJob{};
+				};
+			}
+
+			return *this;
+		}
+	} // namespace ecs
+} // namespace gaia
+	#endif
+#else
+namespace gaia {
+	namespace ecs {
+		struct System_ {};
+	} // namespace ecs
+} // namespace gaia
+#endif
+
+namespace gaia {
+	namespace ecs {
+		inline void World::init() {
+			// Use the default serializer
+			set_serializer(nullptr);
+
+			// Register the root archetype
+			{
+				m_pRootArchetype = create_archetype({});
+				m_pRootArchetype->set_hashes({calc_lookup_hash({})});
+				reg_archetype(m_pRootArchetype);
+			}
+
+			(void)reg_core_entity<Core_>(Core);
+
+			// Entity archetype matches the root archetype for now
+			m_pEntityArchetype = m_pRootArchetype;
+
+			// Register the component archetype (entity + EntityDesc + Component)
+			{
+				Archetype* pCompArchetype{};
+				{
+					const auto id = GAIA_ID(EntityDesc);
+					const auto& ci = reg_core_entity<EntityDesc>(id);
+					EntityBuilder(*this, id).add_inter_init(ci.entity);
+					const auto symbol = ci.symbol_name();
+					sset<EntityDesc>(id) = {symbol.data(), symbol.size(), nullptr, 0};
+					pCompArchetype = m_recs.entities[id.id()].pArchetype;
+				}
+				{
+					const auto id = GAIA_ID(Component);
+					const auto& ci = reg_core_entity<Component>(id, pCompArchetype);
+					EntityBuilder(*this, id).add_inter_init(ci.entity);
+					const auto symbol = ci.symbol_name();
+					acc_mut(id)
+							// Entity descriptor
+							.sset<EntityDesc>({symbol.data(), symbol.size(), nullptr, 0})
+							// Component
+							.sset<Component>(ci.comp);
+					m_pCompArchetype = m_recs.entities[id.id()].pArchetype;
+				}
+			}
+
+			// Core components.
+			// Their order must correspond to the value sequence in id.h.
+			{
+				(void)reg_core_entity<OnDelete_>(OnDelete);
+				(void)reg_core_entity<OnDeleteTarget_>(OnDeleteTarget);
+				(void)reg_core_entity<Remove_>(Remove);
+				(void)reg_core_entity<Delete_>(Delete);
+				(void)reg_core_entity<Error_>(Error);
+				(void)reg_core_entity<Requires_>(Requires);
+				(void)reg_core_entity<CantCombine_>(CantCombine);
+				(void)reg_core_entity<Exclusive_>(Exclusive);
+				(void)reg_core_entity<DontFragment_>(DontFragment);
+				(void)reg_core_entity<Sparse_>(Sparse);
+				(void)reg_core_entity<Acyclic_>(Acyclic);
+				(void)reg_core_entity<Traversable_>(Traversable);
+				(void)reg_core_entity<All_>(All);
+				(void)reg_core_entity<ChildOf_>(ChildOf);
+				(void)reg_core_entity<Parent_>(Parent);
+				(void)reg_core_entity<Is_>(Is);
+				(void)reg_core_entity<Prefab_>(Prefab);
+				(void)reg_core_entity<OnInstantiate_>(OnInstantiate);
+				(void)reg_core_entity<Override_>(Override);
+				(void)reg_core_entity<Inherit_>(Inherit);
+				(void)reg_core_entity<DontInherit_>(DontInherit);
+				(void)reg_core_entity<System_>(System);
+				(void)reg_core_entity<DependsOn_>(DependsOn);
+				(void)reg_core_entity<Observer_>(Observer);
+
+				(void)reg_core_entity<_Var0>(Var0);
+				(void)reg_core_entity<_Var1>(Var1);
+				(void)reg_core_entity<_Var2>(Var2);
+				(void)reg_core_entity<_Var3>(Var3);
+				(void)reg_core_entity<_Var4>(Var4);
+				(void)reg_core_entity<_Var5>(Var5);
+				(void)reg_core_entity<_Var6>(Var6);
+				(void)reg_core_entity<_Var7>(Var7);
+
+				(void)reg_core_primitive_type(S8, "gaia::ecs::S8", 13, 1);
+				(void)reg_core_primitive_type(U8, "gaia::ecs::U8", 13, 1);
+				(void)reg_core_primitive_type(S16, "gaia::ecs::S16", 14, 2);
+				(void)reg_core_primitive_type(U16, "gaia::ecs::U16", 14, 2);
+				(void)reg_core_primitive_type(S32, "gaia::ecs::S32", 14, 4);
+				(void)reg_core_primitive_type(U32, "gaia::ecs::U32", 14, 4);
+				(void)reg_core_primitive_type(S64, "gaia::ecs::S64", 14, 8);
+				(void)reg_core_primitive_type(U64, "gaia::ecs::U64", 14, 8);
+				(void)reg_core_primitive_type(Bool, "gaia::ecs::Bool", 15, 1);
+				(void)reg_core_primitive_type(Char8, "gaia::ecs::Char8", 16, 1);
+				(void)reg_core_primitive_type(Char16, "gaia::ecs::Char16", 17, 2);
+				(void)reg_core_primitive_type(Char32, "gaia::ecs::Char32", 17, 4);
+				(void)reg_core_primitive_type(F8, "gaia::ecs::F8", 13, 1);
+				(void)reg_core_primitive_type(F16, "gaia::ecs::F16", 14, 2);
+				(void)reg_core_primitive_type(F32, "gaia::ecs::F32", 14, 4);
+				(void)reg_core_primitive_type(F64, "gaia::ecs::F64", 14, 8);
+				(void)reg_core_entity<Inheritable_>(Inheritable);
+			}
+
+			// Add special properties for core components.
+			// Their order must correspond to the value sequence in id.h.
+			{
+				EntityBuilder(*this, Core) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, GAIA_ID(EntityDesc)) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, GAIA_ID(Component)) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, OnDelete) //
+						.add(Core)
+						.add(Exclusive)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, OnDeleteTarget) //
+						.add(Core)
+						.add(Exclusive)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Remove) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Delete) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Error) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, All) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Requires) //
+						.add(Core)
+						.add(Acyclic)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, CantCombine) //
+						.add(Core)
+						.add(Acyclic)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Exclusive) //
+						.add(Core)
+						.add(Pair(OnDelete, Error))
+						.add(Acyclic);
+				EntityBuilder(*this, DontFragment) //
+						.add(Core)
+						.add(Requires)
+						.add(Pair(OnDelete, Error))
+						.add(Acyclic);
+				EntityBuilder(*this, Sparse) //
+						.add(Core)
+						.add(Requires)
+						.add(Pair(OnDelete, Error))
+						.add(Acyclic);
+				EntityBuilder(*this, Acyclic) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Traversable) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+
+				EntityBuilder(*this, ChildOf) //
+						.add(Core)
+						.add(Acyclic)
+						.add(Exclusive)
+						.add(Traversable)
+						.add(Pair(OnDelete, Error))
+						.add(Pair(OnDeleteTarget, Delete));
+				EntityBuilder(*this, Parent) //
+						.add(Core)
+						.add(Acyclic)
+						.add(Exclusive)
+						.add(DontFragment)
+						.add(Traversable)
+						.add(Pair(OnDelete, Error))
+						.add(Pair(OnDeleteTarget, Delete));
+				EntityBuilder(*this, Is) //
+						.add(Core)
+						.add(Acyclic)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Prefab) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, OnInstantiate) //
+						.add(Core)
+						.add(Acyclic)
+						.add(Exclusive)
+						.add(DontFragment)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Override) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Inherit) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, DontInherit) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+
+				EntityBuilder(*this, System) //
+						.add(Core)
+						.add(Acyclic)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, DependsOn) //
+						.add(Core)
+						.add(Acyclic)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Observer) //
+						.add(Core)
+						.add(Acyclic)
+						.add(Pair(OnDelete, Error));
+
+				EntityBuilder(*this, Var0) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Var1) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Var2) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Var3) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Var4) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Var5) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Var6) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Var7) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+
+				EntityBuilder(*this, S8) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, U8) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, S16) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, U16) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, S32) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, U32) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, S64) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, U64) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Bool) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Char8) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Char16) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Char32) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, F8) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, F16) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, F32) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, F64) //
+						.add(Core)
+						.add(Pair(OnDelete, Error));
+				EntityBuilder(*this, Inheritable) //
+						.add(Core)
+						.add(Requires)
+						.add(Pair(OnDelete, Error));
+			}
+
+			// Remove all archetypes with no chunks. We don't want any leftovers after
+			// archetype movements.
+			{
+				ArchetypeRowDelScope scope(*this);
+				for (uint32_t i = 1; i < m_archetypes.size(); ++i) {
+					auto* pArchetype = m_archetypes[i];
+					if (!pArchetype->chunks().empty())
+						continue;
+
+					// Request deletion the standard way.
+					// We could simply add archetypes into m_archetypesToDel but this way
+					// we can actually replicate what the system really does on the inside
+					// and it will require more work at the cost of easier maintenance.
+					// The amount of archetypes cleanup is very small after init and the code
+					// only runs after the world is created so this is not a big deal.
+					req_del(*pArchetype);
+				}
+
+				// Cleanup
+				{
+					del_finalize();
+					while (!m_chunksToDel.empty() || !m_archetypesToDel.empty())
+						gc();
+
+					// Make sure everything has been cleared
+					GAIA_ASSERT(m_reqArchetypesToDel.empty());
+					GAIA_ASSERT(m_chunksToDel.empty());
+					GAIA_ASSERT(m_archetypesToDel.empty());
+				}
+
+				sort_archetypes();
+
+				// Make sure archetypes have valid graphs after the cleanup
+				for (const auto* pArchetype: m_archetypes)
+					validate_archetype_edges(pArchetype);
+			}
+
+			// Make sure archetype pointers are up-to-date
+			m_pCompArchetype = m_recs.entities[GAIA_ID(Component).id()].pArchetype;
+
+#if GAIA_SYSTEMS_ENABLED
+			// Initialize the systems query
+			systems_init();
+#endif
+		}
+
+		//! Groups an archetype by the target of its first pair using a requested relation.
+		//! \param world World associated with \p archetype. Unused by the default grouping policy.
+		//! \param archetype Archetype whose ids are inspected.
+		//! \param groupBy Relation entity selecting the pair target used as the group id.
+		//! \return Matching pair target id, or zero when the archetype has no such pair.
+		inline GroupId
+		group_by_func_default([[maybe_unused]] const World& world, const Archetype& archetype, Entity groupBy) {
+			if (archetype.pairs() > 0) {
+				auto ids = archetype.ids_view();
+				for (auto id: ids) {
+					if (!id.pair() || id.id() != groupBy.id())
+						continue;
+
+					// Consider the pair's target the groupId
+					return id.gen();
+				}
+			}
+
+			// No group
+			return 0;
+		}
+
+		//! Computes the deepest live hierarchy target represented by an archetype.
+		inline GroupId group_by_func_depth_order(const World& world, const Archetype& archetype, Entity relation) {
+			GAIA_ASSERT(!relation.pair());
+
+			// Depth ordering only makes sense for fragmenting relations whose target participates in archetype identity.
+			// Non-fragmenting relations such as Parent must stay on per-entity traversal, because their targets vary per
+			// entity and cannot be represented by one cached archetype depth. The level is derived from the cached upward
+			// traversal chain so normal query iteration can stay cheap.
+			if (!world.relation_supports_depth_order(relation) || archetype.pairs() == 0)
+				return 0;
+
+			auto ids = archetype.ids_view();
+			GroupId maxDepth = 0;
+			bool found = false;
+
+			for (auto idsIdx: archetype.pair_rel_indices(relation)) {
+				const auto pair = ids[idsIdx];
+				const auto target = world.pair_target_if_alive(pair);
+				if (target == EntityBad)
+					continue;
+
+				const GroupId depth = GroupId(world.depth_order_cache(relation, target));
+
+				if (!found || depth > maxDepth) {
+					maxDepth = depth;
+					found = true;
+				}
+			}
+
+			return found ? maxDepth : 0;
+		}
+	} // namespace ecs
+} // namespace gaia
+
+#if GAIA_JSON_ENABLED
+
+	#if GAIA_JSON_ENABLED
+
+		#include <cstdio>
+		#include <cstring>
+
+namespace gaia {
+	namespace ecs {
+		//! \cond INTERNAL
+		namespace detail {
+			//! Maximum supported nesting depth for reflected runtime JSON values.
+			static constexpr uint32_t RuntimeJsonMaxDepth = 32;
+
+			//! Resolves the primitive JSON serialization type for registered runtime metadata.
+			//! \param typeItem Registered runtime type metadata.
+			//! \param out Receives the primitive serialization type.
+			//! \return True when the metadata resolves to a supported primitive type.
+			GAIA_NODISCARD inline bool
+			runtime_type_json_type(const ComponentCacheItem& typeItem, ser::serialization_type_id& out) noexcept {
+				const auto primitiveType = typeItem.primitive_type();
+				if (primitiveType != EntityBad)
+					return runtime_primitive_serialization_type(primitiveType, out);
+				out = ser::serialization_type_id::ignore;
+				return false;
+			}
+
+			//! Checks whether reflected metadata represents an 8-bit character value.
+			//! \param pType Optional registered runtime type metadata.
+			//! \param typeEntity Primitive type entity used when \a pType is null.
+			//! \return True when the resolved type is `Char8`.
+			GAIA_NODISCARD inline bool
+			runtime_json_is_char8_type(const ComponentCacheItem* pType, Entity typeEntity) noexcept {
+				ser::serialization_type_id type = ser::serialization_type_id::ignore;
+				if (pType != nullptr)
+					return runtime_type_json_type(*pType, type) && type == ser::serialization_type_id::c8;
+				return runtime_primitive_serialization_type(typeEntity, type) && type == ser::serialization_type_id::c8;
+			}
+
+			//! Finds registered runtime metadata for a reflected type.
+			//! \param pCache Optional component metadata cache.
+			//! \param typeEntity Reflected type entity.
+			//! \return Registered type metadata or null when unavailable.
+			GAIA_NODISCARD inline const ComponentCacheItem*
+			find_runtime_json_type(const ComponentCache* pCache, Entity typeEntity) noexcept {
+				return pCache != nullptr ? pCache->find(typeEntity) : nullptr;
+			}
+
+			//! Resolves the storage size of a registered or primitive runtime type.
+			//! \param pType Optional registered runtime type metadata.
+			//! \param typeEntity Primitive type entity used when \a pType is null.
+			//! \param outSize Receives the storage size in bytes.
+			//! \return True when the type has a known non-zero size.
+			GAIA_NODISCARD inline bool
+			runtime_json_type_size(const ComponentCacheItem* pType, Entity typeEntity, uint32_t& outSize) noexcept {
+				if (pType != nullptr) {
+					outSize = pType->comp.size();
+					return true;
+				}
+				outSize = ComponentCacheItem::primitive_type_size(typeEntity);
+				return outSize != 0;
+			}
+
+			//! Resolved storage layout for one registered runtime field.
+			struct RuntimeJsonFieldLayout final {
+				//! Registered element type metadata when available.
+				const ComponentCacheItem* pType = nullptr;
+				//! Reflected element type entity.
+				Entity type = EntityBad;
+				//! Element size in bytes.
+				uint32_t elemSize = 0;
+				//! Number of elements represented by the field.
+				uint32_t elemCount = 0;
+			};
+
+			//! Resolves the effective element type, size, and count for a runtime field.
+			//! \param pCache Optional component metadata cache.
+			//! \param field Registered field metadata.
+			//! \param out Receives the resolved field layout.
+			//! \return True when the field has a valid non-empty layout.
+			GAIA_NODISCARD inline bool resolve_runtime_json_field_layout(
+					const ComponentCache* pCache, const RuntimeFieldDesc& field, RuntimeJsonFieldLayout& out) noexcept {
+				out = {};
+				const auto* pFieldType = find_runtime_json_type(pCache, field.type);
+				out.type = field.type;
+				out.pType = pFieldType;
+				out.elemCount = ComponentCacheItem::field_element_count(field);
+
+				if (pFieldType != nullptr && pFieldType->typeKind == RuntimeTypeKind::Array) {
+					if (field.count != 0)
+						return false;
+					out.type = pFieldType->element_type();
+					out.elemCount = pFieldType->element_count();
+					out.pType = find_runtime_json_type(pCache, out.type);
+				}
+
+				return out.elemCount != 0 && runtime_json_type_size(out.pType, out.type, out.elemSize);
+			}
+
+			//! Reads an integer runtime value as its width-preserving unsigned bit pattern.
+			//! \param pData Runtime value bytes.
+			//! \param type Reflected integer storage type.
+			//! \param valueSize Size of \a pData in bytes.
+			//! \param out Receives the normalized bit pattern.
+			//! \return True when \a type is a supported integer type and \a valueSize matches it.
+			GAIA_NODISCARD inline bool runtime_json_integer_bits(
+					const uint8_t* pData, ser::serialization_type_id type, uint32_t valueSize, uint64_t& out) noexcept {
+				switch (type) {
+					case ser::serialization_type_id::s8:
+					case ser::serialization_type_id::u8: {
+						if (valueSize != sizeof(uint8_t))
+							return false;
+						uint8_t value = 0;
+						memcpy(&value, pData, sizeof(value));
+						out = value;
+						return true;
+					}
+					case ser::serialization_type_id::s16:
+					case ser::serialization_type_id::u16: {
+						if (valueSize != sizeof(uint16_t))
+							return false;
+						uint16_t value = 0;
+						memcpy(&value, pData, sizeof(value));
+						out = value;
+						return true;
+					}
+					case ser::serialization_type_id::s32:
+					case ser::serialization_type_id::u32: {
+						if (valueSize != sizeof(uint32_t))
+							return false;
+						uint32_t value = 0;
+						memcpy(&value, pData, sizeof(value));
+						out = value;
+						return true;
+					}
+					case ser::serialization_type_id::s64:
+					case ser::serialization_type_id::u64: {
+						if (valueSize != sizeof(uint64_t))
+							return false;
+						memcpy(&out, pData, sizeof(out));
+						return true;
+					}
+					default:
+						return false;
+				}
+			}
+
+			//! Normalizes a registered runtime constant to its underlying integer width.
+			//! \param type Reflected integer storage type.
+			//! \param value Registered constant value.
+			//! \param out Receives the normalized bit pattern.
+			//! \return True when \a type is a supported integer type.
+			GAIA_NODISCARD inline bool
+			runtime_json_constant_bits(ser::serialization_type_id type, int64_t value, uint64_t& out) noexcept {
+				switch (type) {
+					case ser::serialization_type_id::s8:
+						if (value < INT8_MIN || value > INT8_MAX)
+							return false;
+						out = (uint8_t)value;
+						return true;
+					case ser::serialization_type_id::u8:
+						if (value < 0 || value > UINT8_MAX)
+							return false;
+						out = (uint8_t)value;
+						return true;
+					case ser::serialization_type_id::s16:
+						if (value < INT16_MIN || value > INT16_MAX)
+							return false;
+						out = (uint16_t)value;
+						return true;
+					case ser::serialization_type_id::u16:
+						if (value < 0 || value > UINT16_MAX)
+							return false;
+						out = (uint16_t)value;
+						return true;
+					case ser::serialization_type_id::s32:
+						if (value < INT32_MIN || value > INT32_MAX)
+							return false;
+						out = (uint32_t)value;
+						return true;
+					case ser::serialization_type_id::u32:
+						if (value < 0 || (uint64_t)value > UINT32_MAX)
+							return false;
+						out = (uint32_t)value;
+						return true;
+					case ser::serialization_type_id::s64:
+						out = (uint64_t)value;
+						return true;
+					case ser::serialization_type_id::u64:
+						if (value < 0)
+							return false;
+						out = (uint64_t)value;
+						return true;
+					default:
+						return false;
+				}
+			}
+
+			//! Writes a width-preserving integer bit pattern to runtime value bytes.
+			//! \param pData Destination runtime value bytes.
+			//! \param type Reflected integer storage type.
+			//! \param valueSize Size of \a pData in bytes.
+			//! \param value Normalized bit pattern to write.
+			//! \return True when \a type is a supported integer type and \a valueSize matches it.
+			GAIA_NODISCARD inline bool runtime_json_write_integer_bits(
+					uint8_t* pData, ser::serialization_type_id type, uint32_t valueSize, uint64_t value) noexcept {
+				switch (type) {
+					case ser::serialization_type_id::s8:
+					case ser::serialization_type_id::u8: {
+						if (valueSize != sizeof(uint8_t))
+							return false;
+						const auto narrowed = (uint8_t)value;
+						memcpy(pData, &narrowed, sizeof(narrowed));
+						return true;
+					}
+					case ser::serialization_type_id::s16:
+					case ser::serialization_type_id::u16: {
+						if (valueSize != sizeof(uint16_t))
+							return false;
+						const auto narrowed = (uint16_t)value;
+						memcpy(pData, &narrowed, sizeof(narrowed));
+						return true;
+					}
+					case ser::serialization_type_id::s32:
+					case ser::serialization_type_id::u32: {
+						if (valueSize != sizeof(uint32_t))
+							return false;
+						const auto narrowed = (uint32_t)value;
+						memcpy(pData, &narrowed, sizeof(narrowed));
+						return true;
+					}
+					case ser::serialization_type_id::s64:
+					case ser::serialization_type_id::u64:
+						if (valueSize != sizeof(uint64_t))
+							return false;
+						memcpy(pData, &value, sizeof(value));
+						return true;
+					default:
+						return false;
+				}
+			}
+
+			//! Checks whether a registered type is represented by one direct semantic JSON value.
+			//! \param item Registered runtime type metadata.
+			//! \return True when the value is not represented as a keyed field object.
+			GAIA_NODISCARD inline bool runtime_json_is_direct_value(const ComponentCacheItem& item) noexcept {
+				switch (item.typeKind) {
+					case RuntimeTypeKind::Primitive:
+					case RuntimeTypeKind::Enum:
+					case RuntimeTypeKind::Bitmask:
+					case RuntimeTypeKind::Array:
+					case RuntimeTypeKind::Vector:
+						return true;
+					case RuntimeTypeKind::Opaque:
+						return item.opaque_adapter() != nullptr;
+					default:
+						return false;
+				}
+			}
+
+			//! Checks whether a registered type can be edited as one runtime JSON leaf.
+			//! \param item Registered runtime type metadata.
+			//! \return True for supported primitive, enum, and bitmask values.
+			GAIA_NODISCARD inline bool runtime_json_leaf_editable(const ComponentCacheItem& item) noexcept {
+				return item.typeKind == RuntimeTypeKind::Primitive || item.typeKind == RuntimeTypeKind::Enum ||
+							 item.typeKind == RuntimeTypeKind::Bitmask;
+			}
+
+			//! Builds a diagnostic path for a named child field.
+			//! \param parent Parent diagnostic path.
+			//! \param child Child field name.
+			//! \return Dot-separated child path.
+			GAIA_NODISCARD inline ser::json_str
+			make_runtime_json_child_path(ser::json_str_view parent, ser::json_str_view child) {
+				if (parent.empty())
+					return ser::json_str(child);
+				if (child.empty())
+					return ser::json_str(parent);
+
+				ser::json_str path;
+				path.reserve(parent.size() + 1 + child.size());
+				path.append(parent.data(), parent.size());
+				path.append('.');
+				path.append(child.data(), child.size());
+				return path;
+			}
+
+			//! Builds a diagnostic path for a sequence element.
+			//! \param parent Parent diagnostic path.
+			//! \param index Sequence element index.
+			//! \return Parent path with an indexed suffix.
+			GAIA_NODISCARD inline ser::json_str make_runtime_json_element_path(ser::json_str_view parent, uint32_t index) {
+				ser::json_str path(parent);
+				path.append('[');
+				char idx[16]{};
+				const int len = snprintf(idx, sizeof(idx), "%u", index);
+				if (len > 0)
+					path.append(idx, (uint32_t)len);
+				path.append(']');
+				return path;
+			}
+
+			//! Counts elements in the JSON array at the reader's current position without consuming the reader.
+			//! \param reader JSON reader positioned at an array value.
+			//! \param outCount Receives the element count.
+			//! \return True when the current value is a valid JSON array.
+			GAIA_NODISCARD inline bool count_runtime_json_array_elements(ser::ser_json& reader, uint32_t& outCount) {
+				outCount = 0;
+				reader.ws();
+				const auto* start = reader.pos();
+				const auto* end = reader.end();
+				if (start == nullptr || end == nullptr || start > end)
+					return false;
+
+				ser::ser_json counter(start, (uint32_t)(end - start));
+				if (!counter.expect('['))
+					return false;
+				counter.ws();
+				if (counter.consume(']'))
+					return true;
+
+				while (true) {
+					if (!counter.skip_value())
+						return false;
+					++outCount;
+					if (counter.consume(','))
+						continue;
+					return counter.consume(']');
+				}
+			}
+
+			//! Writes one reflected runtime value recursively.
+			//! \param pCache Optional component metadata cache.
+			//! \param pType Optional registered type metadata.
+			//! \param typeEntity Reflected value type.
+			//! \param pData Value storage.
+			//! \param valueSize Size of \a pData in bytes.
+			//! \param writer JSON writer receiving the value.
+			//! \param policy Runtime enum and bitmask presentation policy.
+			//! \param depth Current recursive type depth.
+			//! \return True when the complete value was serialized.
+			inline bool write_runtime_json_value(
+					const ComponentCache* pCache, const ComponentCacheItem* pType, Entity typeEntity, const uint8_t* pData,
+					uint32_t valueSize, ser::ser_json& writer, const ser::RuntimeJsonPolicy& policy, uint32_t depth);
+
+			//! Writes the value of one field whose layout is already resolved and checked.
+			//! \param pCache Optional component metadata cache.
+			//! \param field Registered field metadata.
+			//! \param layout The field's resolved element type, size, and count.
+			//! \param pFieldData Field value storage, `layout.elemSize * layout.elemCount` bytes.
+			//! \param writer JSON writer receiving the field value.
+			//! \param policy Runtime enum and bitmask presentation policy.
+			//! \param depth Current recursive type depth.
+			//! \return True when the field was serialized completely.
+			inline bool write_runtime_json_field_data(
+					const ComponentCache* pCache, const RuntimeFieldDesc& field, const RuntimeJsonFieldLayout& layout,
+					const uint8_t* pFieldData, ser::ser_json& writer, const ser::RuntimeJsonPolicy& policy, uint32_t depth) {
+				if (layout.elemCount == 1 || field.jsonEncoding == RuntimeJsonEncoding::Utf8String ||
+						runtime_json_is_char8_type(layout.pType, layout.type))
+					return write_runtime_json_value(
+							pCache, layout.pType, layout.type, pFieldData, layout.elemSize * layout.elemCount, writer, policy,
+							depth + 1);
+
+				bool ok = true;
+				writer.begin_array();
+				GAIA_FOR(layout.elemCount) {
+					const auto* pElemData = pFieldData + (uintptr_t)layout.elemSize * i;
+					ok = write_runtime_json_value(
+									 pCache, layout.pType, layout.type, pElemData, layout.elemSize, writer, policy, depth + 1) &&
+							 ok;
+				}
+				writer.end_array();
+				return ok;
+			}
+
+			//! Writes one field from a reflected struct value.
+			//! \param pCache Optional component metadata cache.
+			//! \param owner Registered struct metadata.
+			//! \param field Registered field metadata.
+			//! \param pBase Struct value storage.
+			//! \param writer JSON writer receiving the field value.
+			//! \param policy Runtime enum and bitmask presentation policy.
+			//! \param depth Current recursive type depth.
+			//! \return True when the field was serialized completely.
+			inline bool write_runtime_json_field(
+					const ComponentCache* pCache, const ComponentCacheItem& owner, const RuntimeFieldDesc& field,
+					const uint8_t* pBase, ser::ser_json& writer, const ser::RuntimeJsonPolicy& policy, uint32_t depth) {
+				RuntimeJsonFieldLayout layout{};
+				if (!resolve_runtime_json_field_layout(pCache, field, layout)) {
+					writer.value_null();
+					return false;
+				}
+
+				const auto fieldSize64 = (uint64_t)layout.elemSize * (uint64_t)layout.elemCount;
+				const auto end = (uint64_t)field.offset + fieldSize64;
+				if (layout.elemSize == 0 || fieldSize64 > UINT32_MAX || end > owner.comp.size()) {
+					writer.value_null();
+					return false;
+				}
+
+				return write_runtime_json_field_data(pCache, field, layout, pBase + field.offset, writer, policy, depth);
+			}
+
+			//! Writes a reflected struct as a keyed JSON object.
+			//! \param pCache Optional component metadata cache.
+			//! \param item Registered struct metadata.
+			//! \param pData Struct value storage.
+			//! \param writer JSON writer receiving the object.
+			//! \param policy Runtime enum and bitmask presentation policy.
+			//! \param depth Current recursive type depth.
+			//! \return True when every field was serialized completely.
+			inline bool write_runtime_json_struct(
+					const ComponentCache* pCache, const ComponentCacheItem& item, const uint8_t* pData, ser::ser_json& writer,
+					const ser::RuntimeJsonPolicy& policy, uint32_t depth) {
+				if (depth >= RuntimeJsonMaxDepth) {
+					writer.value_null();
+					return false;
+				}
+
+				bool ok = true;
+				writer.begin_object();
+				GAIA_FOR(item.field_count()) {
+					const auto* pField = item.field(i);
+					GAIA_ASSERT(pField != nullptr);
+					const auto& field = *pField;
+					const auto fieldName = item.field_name(field);
+					writer.key(fieldName.data(), fieldName.size());
+					ok = write_runtime_json_field(pCache, item, field, pData, writer, policy, depth + 1) && ok;
+				}
+				writer.end_object();
+				return ok;
+			}
+
+			inline bool write_runtime_json_value(
+					const ComponentCache* pCache, const ComponentCacheItem* pType, Entity typeEntity, const uint8_t* pData,
+					uint32_t valueSize, ser::ser_json& writer, const ser::RuntimeJsonPolicy& policy, uint32_t depth) {
+				if (depth >= RuntimeJsonMaxDepth) {
+					writer.value_null();
+					return false;
+				}
+
+				if (pType != nullptr && pType->typeKind == RuntimeTypeKind::Array) {
+					const auto elemCount = pType->element_count();
+					const auto elementType = pType->element_type();
+					const auto* pElementType = find_runtime_json_type(pCache, elementType);
+					uint32_t elemSize = 0;
+					if (elemCount == 0 || !runtime_json_type_size(pElementType, elementType, elemSize) ||
+							(uint64_t)elemSize * elemCount != valueSize) {
+						writer.value_null();
+						return false;
+					}
+
+					bool ok = true;
+					writer.begin_array();
+					GAIA_FOR(elemCount) {
+						const auto* pElemData = pData + (uintptr_t)elemSize * i;
+						ok = write_runtime_json_value(
+										 pCache, pElementType, elementType, pElemData, elemSize, writer, policy, depth + 1) &&
+								 ok;
+					}
+					writer.end_array();
+					return ok;
+				}
+
+				if (pType != nullptr && pType->typeKind == RuntimeTypeKind::Vector) {
+					const auto* adapter = pType->sequence_adapter();
+					const auto elementType = pType->element_type();
+					const auto* pElementType = find_runtime_json_type(pCache, elementType);
+					if (adapter == nullptr || adapter->count == nullptr || adapter->element == nullptr) {
+						writer.value_null();
+						return false;
+					}
+					RuntimeSequenceScope sequence{typeEntity, pData, nullptr, valueSize};
+					uint32_t elemCount = 0;
+					if (!adapter->count(adapter->ctx, sequence, elemCount)) {
+						writer.value_null();
+						return false;
+					}
+					if (pType->jsonEncoding == RuntimeJsonEncoding::Utf8String) {
+						if (elementType != Char8) {
+							writer.value_null();
+							return false;
+						}
+
+						ser::json_str text;
+						text.reserve(elemCount);
+						GAIA_FOR(elemCount) {
+							RuntimeSequenceElement element{};
+							element.type = elementType;
+							if (!adapter->element(adapter->ctx, sequence, i, element) || element.data == nullptr ||
+									element.size != sizeof(char) || (element.type != EntityBad && element.type != Char8)) {
+								writer.value_null();
+								return false;
+							}
+							text.append(*(const char*)element.data);
+						}
+						writer.value_string(text.empty() ? "" : text.data(), text.size());
+						return true;
+					}
+
+					bool ok = true;
+					writer.begin_array();
+					GAIA_FOR(elemCount) {
+						RuntimeSequenceElement element{};
+						element.type = elementType;
+						if (!adapter->element(adapter->ctx, sequence, i, element)) {
+							writer.value_null();
+							ok = false;
+							continue;
+						}
+						if (element.type == EntityBad)
+							element.type = elementType;
+						ok = write_runtime_json_value(
+										 pCache, pElementType, element.type, (const uint8_t*)element.data, element.size, writer, policy,
+										 depth + 1) &&
+								 ok;
+					}
+					writer.end_array();
+					return ok;
+				}
+
+				if (pType != nullptr && pType->typeKind == RuntimeTypeKind::Opaque) {
+					const auto* adapter = pType->opaque_adapter();
+					const auto semanticType = pType->opaque_as_type();
+					const auto* pSemanticType = find_runtime_json_type(pCache, semanticType);
+					if (adapter == nullptr || adapter->project == nullptr || pSemanticType == nullptr) {
+						writer.value_null();
+						return false;
+					}
+					RuntimeOpaqueScope opaque{typeEntity, pData, nullptr, valueSize};
+					RuntimeOpaqueValue projected{};
+					projected.type = semanticType;
+					if (!adapter->project(adapter->ctx, opaque, projected)) {
+						writer.value_null();
+						return false;
+					}
+					if (projected.type == EntityBad)
+						projected.type = semanticType;
+					if (projected.type != semanticType || projected.data == nullptr) {
+						writer.value_null();
+						return false;
+					}
+					return write_runtime_json_value(
+							pCache, pSemanticType, projected.type, (const uint8_t*)projected.data, projected.size, writer, policy,
+							depth + 1);
+				}
+
+				if (pType != nullptr && pType->typeKind == RuntimeTypeKind::Struct)
+					return write_runtime_json_struct(pCache, *pType, pData, writer, policy, depth + 1);
+
+				ser::serialization_type_id type = ser::serialization_type_id::ignore;
+				if (pType != nullptr) {
+					if (!runtime_type_json_type(*pType, type)) {
+						writer.value_null();
+						return false;
+					}
+				} else if (!runtime_primitive_serialization_type(typeEntity, type)) {
+					writer.value_null();
+					return false;
+				}
+
+				uint64_t valueBits = 0;
+				if (pType != nullptr && policy.symbolicEnums && pType->typeKind == RuntimeTypeKind::Enum &&
+						runtime_json_integer_bits(pData, type, valueSize, valueBits)) {
+					GAIA_FOR(pType->constant_count()) {
+						const auto* pConstant = pType->constant(i);
+						GAIA_ASSERT(pConstant != nullptr);
+						uint64_t constantBits = 0;
+						if (runtime_json_constant_bits(type, pConstant->value, constantBits) && constantBits == valueBits) {
+							const auto constantName = pType->constant_name(*pConstant);
+							writer.value_string(constantName.data(), constantName.size());
+							return true;
+						}
+					}
+				}
+
+				if (pType != nullptr && policy.symbolicBitmasks && pType->typeKind == RuntimeTypeKind::Bitmask &&
+						runtime_json_integer_bits(pData, type, valueSize, valueBits)) {
+					uint64_t remaining = valueBits;
+					GAIA_FOR(pType->constant_count()) {
+						const auto* pConstant = pType->constant(i);
+						GAIA_ASSERT(pConstant != nullptr);
+						uint64_t flagBits = 0;
+						if (runtime_json_constant_bits(type, pConstant->value, flagBits) && flagBits != 0 &&
+								(flagBits & (flagBits - 1)) == 0 && (remaining & flagBits) == flagBits)
+							remaining &= ~flagBits;
+					}
+
+					if (remaining == 0) {
+						writer.begin_array();
+						remaining = valueBits;
+						GAIA_FOR(pType->constant_count()) {
+							const auto* pConstant = pType->constant(i);
+							GAIA_ASSERT(pConstant != nullptr);
+							uint64_t flagBits = 0;
+							if (runtime_json_constant_bits(type, pConstant->value, flagBits) && flagBits != 0 &&
+									(flagBits & (flagBits - 1)) == 0 && (remaining & flagBits) == flagBits) {
+								const auto constantName = pType->constant_name(*pConstant);
+								writer.value_string(constantName.data(), constantName.size());
+								remaining &= ~flagBits;
+							}
+						}
+						writer.end_array();
+						return true;
+					}
+				}
+
+				return ser::detail::write_runtime_field_json(writer, pData, type, valueSize);
+			}
+
+			//! Values shared while reading nested JSON.
+			struct RuntimeJsonReadContext final {
+				//! Component type information, when available.
+				const ComponentCache* pCache;
+				//! JSON reader at the current value.
+				ser::ser_json& reader;
+				//! Warnings reported while values are read.
+				ser::JsonDiagnostics& diagnostics;
+				//! Controls whether enum and bitmask names are accepted.
+				const ser::RuntimeJsonPolicy& policy;
+				//! Becomes false when the JSON is valid but cannot be applied.
+				bool& ok;
+			};
+
+			//! Reads one reflected runtime value recursively.
+			//! \param ctx Shared import state.
+			//! \param pType Optional registered type metadata.
+			//! \param typeEntity Reflected destination type.
+			//! \param pData Destination value storage.
+			//! \param valueSize Size of \a pData in bytes.
+			//! \param path Logical value path used in diagnostics.
+			//! \param depth Current recursive type depth.
+			//! \return False only when the JSON value is malformed for the expected shape.
+			inline bool read_runtime_json_value(
+					RuntimeJsonReadContext& ctx, const ComponentCacheItem* pType, Entity typeEntity, uint8_t* pData,
+					uint32_t valueSize, ser::json_str_view path, uint32_t depth);
+
+			//! Reads a fixed number of contiguous reflected values from a JSON array.
+			//! \param ctx Shared import state.
+			//! \param pType Optional registered type metadata shared by all elements.
+			//! \param typeEntity Reflected element type.
+			//! \param pData Storage for the first element.
+			//! \param elemSize Size of each element in bytes.
+			//! \param elemCount Number of elements required.
+			//! \param path Logical array path used in diagnostics.
+			//! \param depth Current recursive type depth.
+			//! \return False only when the JSON value is malformed for the expected array shape.
+			inline bool read_runtime_json_elements(
+					RuntimeJsonReadContext& ctx, const ComponentCacheItem* pType, Entity typeEntity, uint8_t* pData,
+					uint32_t elemSize, uint32_t elemCount, ser::json_str_view path, uint32_t depth) {
+				auto& reader = ctx.reader;
+				if (!reader.expect('['))
+					return false;
+
+				GAIA_FOR(elemCount) {
+					if (i > 0 && !reader.expect(','))
+						return false;
+
+					const auto elemPath = make_runtime_json_element_path(path, i);
+					auto* pElemData = pData + (uintptr_t)elemSize * i;
+
+					if (!read_runtime_json_value(ctx, pType, typeEntity, pElemData, elemSize, elemPath, depth))
+						return false;
+				}
+
+				return reader.expect(']');
+			}
+
+			//! Reads one numeric value when its reflected type and storage size match \a T.
+			//! \tparam T Numeric storage type.
+			//! \param type Reflected type of the value.
+			//! \param expectedType Reflected type required for \a T.
+			//! \param data Value storage.
+			//! \param size Size of \a data in bytes.
+			//! \param value Receives the value converted to double.
+			//! \return True when the type and storage size match.
+			template <typename T>
+			inline bool
+			runtime_patch_numeric_value_as(Entity type, Entity expectedType, const void* data, uint32_t size, double& value) {
+				if (type != expectedType || data == nullptr || size != sizeof(T))
+					return false;
+
+				T result{};
+				memcpy(&result, data, sizeof(result));
+				value = (double)result;
+				return true;
+			}
+
+			//! Reads a supported primitive, enum, or bitmask value as a double for range validation.
+			//! \param pType Optional registered type metadata.
+			//! \param type Reflected value type.
+			//! \param data Value storage.
+			//! \param size Size of \a data in bytes.
+			//! \param value Receives the converted value.
+			//! \return True when the value uses a supported numeric type.
+			inline bool runtime_patch_numeric_value(
+					const ComponentCacheItem* pType, Entity type, const void* data, uint32_t size, double& value) {
+				if (pType != nullptr &&
+						(pType->typeKind == RuntimeTypeKind::Enum || pType->typeKind == RuntimeTypeKind::Bitmask))
+					type = pType->underlyingType;
+
+				return runtime_patch_numeric_value_as<int8_t>(type, S8, data, size, value) ||
+							 runtime_patch_numeric_value_as<uint8_t>(type, U8, data, size, value) ||
+							 runtime_patch_numeric_value_as<int16_t>(type, S16, data, size, value) ||
+							 runtime_patch_numeric_value_as<uint16_t>(type, U16, data, size, value) ||
+							 runtime_patch_numeric_value_as<int32_t>(type, S32, data, size, value) ||
+							 runtime_patch_numeric_value_as<uint32_t>(type, U32, data, size, value) ||
+							 runtime_patch_numeric_value_as<int64_t>(type, S64, data, size, value) ||
+							 runtime_patch_numeric_value_as<uint64_t>(type, U64, data, size, value) ||
+							 runtime_patch_numeric_value_as<float>(type, F32, data, size, value) ||
+							 runtime_patch_numeric_value_as<double>(type, F64, data, size, value);
+			}
+
+			//! Adds one runtime JSON error to diagnostics.
+			//! \param diagnostics Diagnostic collection receiving the error.
+			//! \param reason Machine-readable error reason.
+			//! \param path Logical value path.
+			//! \param message Human-readable error message.
+			inline void fail_runtime_json(
+					ser::JsonDiagnostics& diagnostics, ser::JsonDiagReason reason, ser::json_str_view path, const char* message) {
+				diagnostics.add(ser::JsonDiagSeverity::Error, reason, path, message);
+			}
+
+			//! Adds one runtime JSON warning to diagnostics.
+			//! \param diagnostics Diagnostic collection receiving the warning.
+			//! \param reason Machine-readable warning reason.
+			//! \param path Logical value path.
+			//! \param message Human-readable warning message.
+			inline void warn_runtime_json(
+					ser::JsonDiagnostics& diagnostics, ser::JsonDiagReason reason, ser::json_str_view path, const char* message) {
+				diagnostics.add(ser::JsonDiagSeverity::Warning, reason, path, message);
+			}
+
+			//! Reads one field into a reflected struct value.
+			//! \param ctx Shared import state.
+			//! \param owner Registered struct metadata.
+			//! \param field Registered field metadata.
+			//! \param pBase Destination struct storage.
+			//! \param path Logical field path used in diagnostics.
+			//! \param depth Current recursive type depth.
+			//! \return False only when the JSON value is malformed for the expected field shape.
+			inline bool read_runtime_json_field(
+					RuntimeJsonReadContext& ctx, const ComponentCacheItem& owner, const RuntimeFieldDesc& field, uint8_t* pBase,
+					ser::json_str_view path, uint32_t depth) {
+				auto& reader = ctx.reader;
+				RuntimeJsonFieldLayout layout{};
+
+				if (!resolve_runtime_json_field_layout(ctx.pCache, field, layout)) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
+							"Runtime field uses an unknown reflected type.");
+					return reader.skip_value();
+				}
+
+				const auto fieldSize64 = (uint64_t)layout.elemSize * (uint64_t)layout.elemCount;
+				const auto end = (uint64_t)field.offset + fieldSize64;
+
+				if (layout.elemSize == 0 || fieldSize64 > UINT32_MAX || end > owner.comp.size()) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
+							"Runtime field points outside component size or uses an unsupported type.");
+					return reader.skip_value();
+				}
+
+				auto* pFieldData = pBase + field.offset;
+				const bool ranged = ctx.policy.enforceRanges &&
+														(field.flags & (RuntimeFieldFlag_HasMinimum | RuntimeFieldFlag_HasMaximum)) != 0;
+				// A ranged field is read into a copy first, so a value out of range never reaches storage.
+				cnt::darray_ext<uint8_t, 64> staged;
+				auto* pTarget = pFieldData;
+				if (ranged) {
+					staged.resize((uint32_t)fieldSize64);
+					memcpy(staged.data(), pFieldData, (size_t)fieldSize64);
+					pTarget = staged.data();
+				}
+
+				const bool parsed =
+						layout.elemCount == 1 || field.jsonEncoding == RuntimeJsonEncoding::Utf8String ||
+										runtime_json_is_char8_type(layout.pType, layout.type)
+								? read_runtime_json_value(
+											ctx, layout.pType, layout.type, pTarget, (uint32_t)fieldSize64, path, depth + 1)
+								: read_runtime_json_elements(
+											ctx, layout.pType, layout.type, pTarget, layout.elemSize, layout.elemCount, path, depth + 1);
+				if (!parsed || !ranged)
+					return parsed;
+
+				GAIA_FOR(layout.elemCount) {
+					double number = 0.0;
+					if (!runtime_patch_numeric_value(
+									layout.pType, layout.type, pTarget + (uintptr_t)layout.elemSize * i, layout.elemSize, number)) {
+						ctx.ok = false;
+						fail_runtime_json(
+								ctx.diagnostics, ser::JsonDiagReason::UnsupportedPatchValue, path,
+								"Runtime field range applies to a non-numeric field.");
+						return true;
+					}
+					if (((field.flags & RuntimeFieldFlag_HasMinimum) != 0 && number < field.minimum) ||
+							((field.flags & RuntimeFieldFlag_HasMaximum) != 0 && number > field.maximum)) {
+						ctx.ok = false;
+						fail_runtime_json(
+								ctx.diagnostics, ser::JsonDiagReason::RangeViolation, path,
+								"Runtime field value is outside the authored field range.");
+						return true;
+					}
+				}
+				memcpy(pFieldData, pTarget, (size_t)fieldSize64);
+				return true;
+			}
+
+			//! Reports every field of \a item that the struct JSON just read left out.
+			//! \param ctx Shared import state.
+			//! \param item Registered struct metadata.
+			//! \param seen One flag per field of \a item, set for the fields the JSON named.
+			//! \param path Logical object path used in diagnostics.
+			inline void report_missing_runtime_json_fields(
+					RuntimeJsonReadContext& ctx, const ComponentCacheItem& item, const cnt::darray_ext<uint8_t, 64>& seen,
+					ser::json_str_view path) {
+				GAIA_FOR(item.field_count()) {
+					if (seen[i] != 0)
+						continue;
+					const auto fieldName = item.field_name(*item.field(i));
+					const auto fieldPath =
+							make_runtime_json_child_path(path, ser::json_str_view(fieldName.data(), fieldName.size()));
+					ctx.ok = false;
+					fail_runtime_json(ctx.diagnostics, ser::JsonDiagReason::MissingField, fieldPath, "Runtime field is missing.");
+				}
+			}
+
+			//! Reads a keyed JSON object into a reflected struct value.
+			//! \param ctx Shared import state.
+			//! \param item Registered struct metadata.
+			//! \param pData Destination struct storage.
+			//! \param path Logical object path used in diagnostics.
+			//! \param depth Current recursive type depth.
+			//! \return False only when the JSON value is malformed for the expected struct shape.
+			inline bool read_runtime_json_struct(
+					RuntimeJsonReadContext& ctx, const ComponentCacheItem& item, uint8_t* pData, ser::json_str_view path,
+					uint32_t depth) {
+				auto& reader = ctx.reader;
+
+				if (depth >= RuntimeJsonMaxDepth) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path, "Runtime JSON nesting is too deep.");
+					return reader.skip_value();
+				}
+
+				if (reader.parse_null()) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::NullComponentPayload, path, "Runtime object payload is null.");
+					return true;
+				}
+
+				if (!reader.expect('{'))
+					return false;
+
+				// Only a strict import pays for tracking which fields the object names.
+				cnt::darray_ext<uint8_t, 64> seen;
+				if (ctx.policy.requireAllFields)
+					seen.resize(item.field_count(), 0);
+
+				reader.ws();
+				if (reader.consume('}')) {
+					if (ctx.policy.requireAllFields)
+						report_missing_runtime_json_fields(ctx, item, seen, path);
+					return true;
+				}
+
+				while (true) {
+					ser::json_str_view key;
+					bool keyFromScratch = false;
+					if (!reader.parse_string_view(key, &keyFromScratch))
+						return false;
+
+					// Escaped names are temporary, so keep a copy while reading the field value.
+					ser::json_str keyStorage;
+					if (keyFromScratch) {
+						keyStorage.assign(key.data(), key.size());
+						key = keyStorage;
+					}
+
+					if (!reader.expect(':'))
+						return false;
+
+					const auto* pField = item.field(util::str_view(key.data(), (uint32_t)key.size()));
+					const auto fieldPath = make_runtime_json_child_path(path, key);
+
+					if (pField == nullptr) {
+						ctx.ok = false;
+						warn_runtime_json(ctx.diagnostics, ser::JsonDiagReason::UnknownField, fieldPath, "Unknown runtime field.");
+						if (!reader.skip_value())
+							return false;
+					} else {
+						if (ctx.policy.requireAllFields)
+							seen[(uint32_t)(pField - item.field(0))] = 1;
+						if (!read_runtime_json_field(ctx, item, *pField, pData, fieldPath, depth + 1))
+							return false;
+					}
+
+					reader.ws();
+					if (reader.consume(','))
+						continue;
+					if (reader.consume('}'))
+						break;
+					return false;
+				}
+
+				if (ctx.policy.requireAllFields)
+					report_missing_runtime_json_fields(ctx, item, seen, path);
+				return true;
+			}
+
+			//! Reads one reflected fixed-size array.
+			//! \param ctx Shared import state.
+			//! \param item Registered array metadata.
+			//! \param pData Destination array storage.
+			//! \param valueSize Size of the destination array in bytes.
+			//! \param path Logical array path used in diagnostics.
+			//! \param depth Current recursive type depth.
+			//! \return False only when the JSON value is malformed for the expected array shape.
+			inline bool read_runtime_json_array(
+					RuntimeJsonReadContext& ctx, const ComponentCacheItem& item, uint8_t* pData, uint32_t valueSize,
+					ser::json_str_view path, uint32_t depth) {
+				const auto elemCount = item.element_count();
+				const auto elementType = item.element_type();
+				const auto* pElementType = find_runtime_json_type(ctx.pCache, elementType);
+				uint32_t elemSize = 0;
+
+				if (elemCount == 0 || !runtime_json_type_size(pElementType, elementType, elemSize) ||
+						(uint64_t)elemSize * elemCount != valueSize) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
+							"Runtime array payload uses an invalid reflected element type.");
+					return ctx.reader.skip_value();
+				}
+
+				return read_runtime_json_elements(ctx, pElementType, elementType, pData, elemSize, elemCount, path, depth + 1);
+			}
+
+			//! Reads a UTF-8 string through a reflected sequence adapter.
+			//! \param ctx Shared import state.
+			//! \param item Registered vector metadata.
+			//! \param typeEntity Reflected vector type.
+			//! \param pData Destination vector storage.
+			//! \param valueSize Size of the destination vector object in bytes.
+			//! \param path Logical value path used in diagnostics.
+			//! \return False when the value is not a JSON string or the required adapter entry points are unavailable.
+			inline bool read_runtime_json_utf8_vector(
+					RuntimeJsonReadContext& ctx, const ComponentCacheItem& item, Entity typeEntity, uint8_t* pData,
+					uint32_t valueSize, ser::json_str_view path) {
+				const auto* adapter = item.sequence_adapter();
+				ser::json_str_view text;
+
+				if (item.element_type() != Char8 || adapter == nullptr || adapter->resize == nullptr ||
+						adapter->element == nullptr || !ctx.reader.parse_string_view(text)) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
+							"Runtime UTF-8 string cannot be resized or traversed.");
+					return false;
+				}
+
+				RuntimeSequenceScope sequence{typeEntity, pData, pData, valueSize};
+
+				if (!adapter->resize(adapter->ctx, sequence, text.size())) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
+							"Runtime UTF-8 string adapter rejected the requested byte count.");
+					return true;
+				}
+
+				// Escaped text is temporary, so copy its bytes before reading anything else.
+				// Each byte is stored as one Char8 element.
+				GAIA_FOR(text.size()) {
+					RuntimeSequenceElement element{};
+					element.type = Char8;
+
+					if (!adapter->element(adapter->ctx, sequence, i, element) || element.mutData == nullptr ||
+							element.size != sizeof(char) || (element.type != EntityBad && element.type != Char8)) {
+						ctx.ok = false;
+						warn_runtime_json(
+								ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
+								"Runtime UTF-8 string adapter rejected an element.");
+						return true;
+					}
+
+					*(char*)element.mutData = text.data()[i];
+
+					if (adapter->commitElement != nullptr && !adapter->commitElement(adapter->ctx, sequence, element)) {
+						ctx.ok = false;
+						warn_runtime_json(
+								ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
+								"Runtime UTF-8 string adapter rejected element commit.");
+						return true;
+					}
+				}
+
+				return true;
+			}
+
+			//! Reads one reflected variable-size sequence.
+			//! \param ctx Shared import state.
+			//! \param item Registered vector metadata.
+			//! \param typeEntity Reflected vector type.
+			//! \param pData Destination vector storage.
+			//! \param valueSize Size of the destination vector object in bytes.
+			//! \param path Logical value path used in diagnostics.
+			//! \param depth Current recursive type depth.
+			//! \return False only when the JSON array or one of its nested values is malformed.
+			inline bool read_runtime_json_vector(
+					RuntimeJsonReadContext& ctx, const ComponentCacheItem& item, Entity typeEntity, uint8_t* pData,
+					uint32_t valueSize, ser::json_str_view path, uint32_t depth) {
+				if (item.jsonEncoding == RuntimeJsonEncoding::Utf8String)
+					return read_runtime_json_utf8_vector(ctx, item, typeEntity, pData, valueSize, path);
+
+				const auto* adapter = item.sequence_adapter();
+				const auto elementType = item.element_type();
+				const auto* pElementType = find_runtime_json_type(ctx.pCache, elementType);
+				uint32_t elemCount = 0;
+
+				ctx.reader.ws();
+				if (ctx.reader.peek() != '[') {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::InvalidJson, path, "Runtime vector payload must be a JSON array.");
+					return false;
+				}
+
+				// Count first because the adapter must resize the sequence before it can return its elements.
+				if (adapter == nullptr || adapter->resize == nullptr || adapter->element == nullptr ||
+						!count_runtime_json_array_elements(ctx.reader, elemCount)) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
+							"Runtime vector payload cannot be resized or traversed.");
+					return ctx.reader.skip_value();
+				}
+
+				RuntimeSequenceScope sequence{typeEntity, pData, pData, valueSize};
+
+				if (!adapter->resize(adapter->ctx, sequence, elemCount)) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
+							"Runtime vector adapter rejected the requested element count.");
+					return ctx.reader.skip_value();
+				}
+
+				if (!ctx.reader.expect('['))
+					return false;
+
+				GAIA_FOR(elemCount) {
+					if (i > 0 && !ctx.reader.expect(','))
+						return false;
+
+					RuntimeSequenceElement element{};
+					element.type = elementType;
+
+					if (!adapter->element(adapter->ctx, sequence, i, element) || element.mutData == nullptr) {
+						ctx.ok = false;
+						warn_runtime_json(
+								ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
+								"Runtime vector adapter rejected an element.");
+						if (!ctx.reader.skip_value())
+							return false;
+						for (uint32_t j = i + 1; j < elemCount; ++j) {
+							if (!ctx.reader.expect(',') || !ctx.reader.skip_value())
+								return false;
+						}
+						return ctx.reader.expect(']');
+					}
+
+					if (element.type == EntityBad)
+						element.type = elementType;
+
+					const auto elemPath = make_runtime_json_element_path(path, i);
+
+					if (!read_runtime_json_value(
+									ctx, pElementType, element.type, (uint8_t*)element.mutData, element.size, elemPath, depth + 1))
+						return false;
+
+					if (adapter->commitElement != nullptr && !adapter->commitElement(adapter->ctx, sequence, element)) {
+						ctx.ok = false;
+						warn_runtime_json(
+								ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, elemPath,
+								"Runtime vector adapter rejected element commit.");
+					}
+				}
+
+				return ctx.reader.expect(']');
+			}
+
+			//! Reads one reflected opaque value through its semantic adapter.
+			//! \param ctx Shared import state.
+			//! \param item Registered opaque type metadata.
+			//! \param typeEntity Reflected opaque type.
+			//! \param pData Destination opaque storage.
+			//! \param valueSize Size of the destination opaque value in bytes.
+			//! \param path Logical value path used in diagnostics.
+			//! \param depth Current recursive type depth.
+			//! \return False only when the projected JSON value is malformed.
+			inline bool read_runtime_json_opaque(
+					RuntimeJsonReadContext& ctx, const ComponentCacheItem& item, Entity typeEntity, uint8_t* pData,
+					uint32_t valueSize, ser::json_str_view path, uint32_t depth) {
+				const auto* adapter = item.opaque_adapter();
+				const auto semanticType = item.opaque_as_type();
+				const auto* pSemanticType = find_runtime_json_type(ctx.pCache, semanticType);
+
+				if (adapter == nullptr || adapter->project == nullptr || pSemanticType == nullptr) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
+							"Runtime opaque payload cannot be projected.");
+					return ctx.reader.skip_value();
+				}
+
+				RuntimeOpaqueScope opaque{typeEntity, pData, pData, valueSize};
+				RuntimeOpaqueValue projected{};
+				projected.type = semanticType;
+
+				if (!adapter->project(adapter->ctx, opaque, projected) || projected.mutData == nullptr) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
+							"Runtime opaque adapter rejected projection.");
+					return ctx.reader.skip_value();
+				}
+
+				// EntityBad means "use the type from the schema."
+				if (projected.type == EntityBad)
+					projected.type = semanticType;
+
+				if (projected.type != semanticType) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
+							"Runtime opaque adapter projected an unexpected semantic type.");
+					return ctx.reader.skip_value();
+				}
+
+				// Isolate ok tracking so unrelated warnings in earlier sibling fields do not suppress committing this field.
+				bool opaqueOk = true;
+				RuntimeJsonReadContext opaqueCtx{ctx.pCache, ctx.reader, ctx.diagnostics, ctx.policy, opaqueOk};
+				const bool parsed = read_runtime_json_value(
+						opaqueCtx, pSemanticType, projected.type, (uint8_t*)projected.mutData, projected.size, path, depth + 1);
+				if (!opaqueOk)
+					ctx.ok = false;
+
+				// The adapter may be using a temporary value. Commit it only if this opaque value decoded without issues.
+				if (parsed && opaqueOk && adapter->commit != nullptr && !adapter->commit(adapter->ctx, opaque, projected)) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path, "Runtime opaque adapter rejected commit.");
+				}
+
+				return parsed;
+			}
+
+			//! Reads one symbolic enum name.
+			//! \param ctx Shared import state.
+			//! \param item Registered enum metadata.
+			//! \param type Underlying integer storage type.
+			//! \param pData Destination enum storage.
+			//! \param valueSize Size of the destination enum in bytes.
+			//! \param path Logical value path used in diagnostics.
+			//! \return False only when the JSON value is not a valid string token.
+			inline bool read_runtime_json_enum_symbol(
+					RuntimeJsonReadContext& ctx, const ComponentCacheItem& item, ser::serialization_type_id type, uint8_t* pData,
+					uint32_t valueSize, ser::json_str_view path) {
+				ser::json_str_view symbol;
+				if (!ctx.reader.parse_string_view(symbol))
+					return false;
+
+				const auto* pConstant = item.constant(util::str_view(symbol.data(), (uint32_t)symbol.size()));
+				uint64_t constantBits = 0;
+
+				if (pConstant == nullptr || !runtime_json_constant_bits(type, pConstant->value, constantBits) ||
+						!runtime_json_write_integer_bits(pData, type, valueSize, constantBits)) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::UnknownRuntimeConstant, path,
+							"Runtime enum symbol is unknown or incompatible with its underlying type.");
+				}
+
+				return true;
+			}
+
+			//! Reads one array of symbolic bitmask flags.
+			//! \param ctx Shared import state.
+			//! \param item Registered bitmask metadata.
+			//! \param type Underlying integer storage type.
+			//! \param pData Destination bitmask storage.
+			//! \param valueSize Size of the destination bitmask in bytes.
+			//! \param path Logical value path used in diagnostics.
+			//! \return False only when the JSON value is not a well-formed array of strings.
+			inline bool read_runtime_json_bitmask_symbols(
+					RuntimeJsonReadContext& ctx, const ComponentCacheItem& item, ser::serialization_type_id type, uint8_t* pData,
+					uint32_t valueSize, ser::json_str_view path) {
+				auto& reader = ctx.reader;
+
+				if (!reader.expect('['))
+					return false;
+
+				uint64_t valueBits = 0;
+				bool symbolsOk = true;
+
+				reader.ws();
+				if (!reader.consume(']')) {
+					while (true) {
+						ser::json_str_view symbol;
+						if (!reader.parse_string_view(symbol))
+							return false;
+
+						// Keep reading after a bad name so the next JSON value starts in the right place.
+						if (symbolsOk) {
+							const auto* pConstant = item.constant(util::str_view(symbol.data(), (uint32_t)symbol.size()));
+							uint64_t flagBits = 0;
+
+							if (pConstant == nullptr) {
+								symbolsOk = false;
+								ctx.ok = false;
+								warn_runtime_json(
+										ctx.diagnostics, ser::JsonDiagReason::UnknownRuntimeConstant, path,
+										"Runtime bitmask symbol is unknown.");
+							} else if (
+									!runtime_json_constant_bits(type, pConstant->value, flagBits) || flagBits == 0 ||
+									(flagBits & (flagBits - 1)) != 0 || (valueBits & flagBits) != 0) {
+								symbolsOk = false;
+								ctx.ok = false;
+								warn_runtime_json(
+										ctx.diagnostics, ser::JsonDiagReason::InvalidRuntimeConstant, path,
+										"Runtime bitmask symbol is not a distinct one-bit flag.");
+							} else {
+								valueBits |= flagBits;
+							}
+						}
+
+						reader.ws();
+						if (reader.consume(','))
+							continue;
+						if (reader.consume(']'))
+							break;
+						return false;
+					}
+				}
+
+				// Leave the old value alone if any name is invalid.
+				if (symbolsOk && !runtime_json_write_integer_bits(pData, type, valueSize, valueBits)) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
+							"Runtime bitmask symbols are incompatible with the underlying field size.");
+				}
+
+				return true;
+			}
+
+			//! Reads one primitive, enum, or bitmask runtime value.
+			//! \param ctx Shared import state.
+			//! \param pType Optional registered type metadata.
+			//! \param typeEntity Reflected destination type.
+			//! \param pData Destination value storage.
+			//! \param valueSize Size of the destination value in bytes.
+			//! \param path Logical value path used in diagnostics.
+			//! \return False only when the JSON value is malformed for the destination type.
+			inline bool read_runtime_json_scalar(
+					RuntimeJsonReadContext& ctx, const ComponentCacheItem* pType, Entity typeEntity, uint8_t* pData,
+					uint32_t valueSize, ser::json_str_view path) {
+				ser::serialization_type_id type = ser::serialization_type_id::ignore;
+
+				if (pType != nullptr) {
+					if (!runtime_type_json_type(*pType, type)) {
+						ctx.ok = false;
+						warn_runtime_json(
+								ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path,
+								"Runtime field uses an unsupported reflected type.");
+						return ctx.reader.skip_value();
+					}
+				} else if (!runtime_primitive_serialization_type(typeEntity, type)) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path, "Runtime field type is unknown.");
+					return ctx.reader.skip_value();
+				}
+
+				ctx.reader.ws();
+				// Names are optional. Numbers still work for enum and bitmask values.
+				if (pType != nullptr && ctx.policy.symbolicEnums && pType->typeKind == RuntimeTypeKind::Enum &&
+						!ctx.reader.eof() && ctx.reader.peek() == '"')
+					return read_runtime_json_enum_symbol(ctx, *pType, type, pData, valueSize, path);
+				if (pType != nullptr && ctx.policy.symbolicBitmasks && pType->typeKind == RuntimeTypeKind::Bitmask &&
+						!ctx.reader.eof() && ctx.reader.peek() == '[')
+					return read_runtime_json_bitmask_symbols(ctx, *pType, type, pData, valueSize, path);
+
+				// Valid JSON can still lose data when it is converted to the field's type.
+				bool fieldOk = true;
+				if (!ser::detail::read_runtime_field_json(ctx.reader, pData, type, valueSize, fieldOk)) {
+					// The import stops here, so name the field the author has to fix.
+					fail_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::InvalidJson, path,
+							"Runtime field value is not the JSON kind its type needs.");
+					return false;
+				}
+
+				if (!fieldOk) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::FieldValueAdjusted, path,
+							"Field value was lossy, truncated, or unsupported for the target runtime field type.");
+				}
+
+				return true;
+			}
+
+			inline bool read_runtime_json_value(
+					RuntimeJsonReadContext& ctx, const ComponentCacheItem* pType, Entity typeEntity, uint8_t* pData,
+					uint32_t valueSize, ser::json_str_view path, uint32_t depth) {
+				if (depth >= RuntimeJsonMaxDepth) {
+					ctx.ok = false;
+					warn_runtime_json(
+							ctx.diagnostics, ser::JsonDiagReason::FieldOutOfBounds, path, "Runtime JSON nesting is too deep.");
+					return ctx.reader.skip_value();
+				}
+
+				if (pType != nullptr) {
+					switch (pType->typeKind) {
+						case RuntimeTypeKind::Array:
+							return read_runtime_json_array(ctx, *pType, pData, valueSize, path, depth);
+						case RuntimeTypeKind::Vector:
+							return read_runtime_json_vector(ctx, *pType, typeEntity, pData, valueSize, path, depth);
+						case RuntimeTypeKind::Opaque:
+							return read_runtime_json_opaque(ctx, *pType, typeEntity, pData, valueSize, path, depth);
+						case RuntimeTypeKind::Struct:
+							return read_runtime_json_struct(ctx, *pType, pData, path, depth + 1);
+						default:
+							break;
+					}
+				}
+
+				return read_runtime_json_scalar(ctx, pType, typeEntity, pData, valueSize, path);
+			}
+		} // namespace detail
+		//! \endcond
+
+		//! Serializes a single component instance into key/value JSON using runtime field metadata in \a item.
+		//! \param item Component metadata and optional runtime fields.
+		//! \param pComponentData Pointer to one component value.
+		//! \param writer Destination JSON writer.
+		//! \param policy Explicit symbolic presentation policy.
+		//! \return False when some field types are unsupported or out of bounds. Those fields are emitted as null.
+		inline bool component_to_json(
+				const ComponentCacheItem& item, const void* pComponentData, ser::ser_json& writer,
+				const ser::RuntimeJsonPolicy& policy = {}) {
+			GAIA_ASSERT(pComponentData != nullptr);
+			if (pComponentData == nullptr)
+				return false;
+
+			return detail::write_runtime_json_value(
+					item.owner_cache(), &item, item.entity, reinterpret_cast<const uint8_t*>(pComponentData), item.comp.size(),
+					writer, policy, 0);
+		}
+
+		//! Convenience overload returning JSON as a string.
+		//! \param item Component metadata and optional runtime fields.
+		//! \param pComponentData Pointer to one component value.
+		//! \param ok Receives whether the component value was serialized completely.
+		//! \return The serialized JSON value.
+		inline ser::json_str component_to_json(const ComponentCacheItem& item, const void* pComponentData, bool& ok) {
+			ser::ser_json writer;
+			ok = component_to_json(item, pComponentData, writer);
+			return writer.str();
+		}
+
+		//! Deserializes a single component instance from a JSON object previously emitted by component_to_json()
+		//! or from a raw payload object in the form {"$raw":[...]}.
+		//! \param item Component metadata and optional runtime fields.
+		//! \param pComponentData Pointer to destination component memory for exactly one component instance.
+		//! \param reader JSON parser positioned at the beginning of the component JSON value.
+		//! \param diagnostics Receives structured warnings/errors for lossy or unsupported payload content.
+		//! \param policy Explicit symbolic import policy.
+		//! \param componentPath Logical component path used in diagnostics.
+		//! \return False only when JSON is malformed for the expected component payload shape.
+		inline bool json_to_component(
+				const ComponentCacheItem& item, void* pComponentData, ser::ser_json& reader, ser::JsonDiagnostics& diagnostics,
+				const ser::RuntimeJsonPolicy& policy = {}, ser::json_str_view componentPath = {}) {
+			GAIA_ASSERT(pComponentData != nullptr);
+			if (pComponentData == nullptr)
+				return false;
+
+			if (reader.parse_null()) {
+				detail::warn_runtime_json(
+						diagnostics, ser::JsonDiagReason::NullComponentPayload, componentPath, "Component payload is null.");
+				return true;
+			}
+
+			if (detail::runtime_json_is_direct_value(item)) {
+				bool ok = true;
+				detail::RuntimeJsonReadContext ctx{item.owner_cache(), reader, diagnostics, policy, ok};
+				return detail::read_runtime_json_value(
+						ctx, &item, item.entity, reinterpret_cast<uint8_t*>(pComponentData), item.comp.size(), componentPath, 0);
+			}
+
+			bool rawFound = false;
+			bool fieldFound = false;
+			bool ok = true;
+
+			detail::RuntimeJsonReadContext ctx{item.owner_cache(), reader, diagnostics, policy, ok};
+			ser::ser_buffer_binary rawPayload;
+			auto* pBase = reinterpret_cast<uint8_t*>(pComponentData);
+
+			if (!reader.expect('{'))
+				return false;
+
+			// Only a strict import pays for tracking which fields the object names.
+			const bool requireAllFields = policy.requireAllFields && item.field_count() != 0 && item.comp.soa() == 0;
+			cnt::darray_ext<uint8_t, 64> seen;
+			if (requireAllFields)
+				seen.resize(item.field_count(), 0);
+
+			reader.ws();
+			if (reader.consume('}')) {
+				detail::warn_runtime_json(
+						diagnostics, ser::JsonDiagReason::MissingRuntimeFieldsOrRawPayload, componentPath,
+						"Component object is empty and contains no runtime fields or $raw payload.");
+				if (requireAllFields)
+					detail::report_missing_runtime_json_fields(ctx, item, seen, componentPath);
+				return true;
+			}
+
+			while (true) {
+				ser::json_str_view key;
+				bool keyFromScratch = false;
+				if (!reader.parse_string_view(key, &keyFromScratch))
+					return false;
+
+				// Escaped names are temporary, so keep a copy while reading the component value.
+				ser::json_str keyStorage;
+				if (keyFromScratch) {
+					keyStorage.assign(key.data(), key.size());
+					key = keyStorage;
+				}
+
+				if (!reader.expect(':'))
+					return false;
+
+				const auto fieldPath = detail::make_runtime_json_child_path(componentPath, key);
+
+				if (key == "$raw") {
+					rawFound = true;
+					if (!ser::detail::parse_json_byte_array(reader, rawPayload))
+						return false;
+				} else if (item.field_count() != 0 && item.comp.soa() == 0) {
+					const auto* pField = item.field(util::str_view(key.data(), (uint32_t)key.size()));
+					if (pField == nullptr) {
+						ok = false;
+						detail::warn_runtime_json(
+								diagnostics, ser::JsonDiagReason::UnknownField, fieldPath, "Unknown runtime field.");
+						if (!reader.skip_value())
+							return false;
+					} else {
+						fieldFound = true;
+						if (requireAllFields)
+							seen[(uint32_t)(pField - item.field(0))] = 1;
+						if (!detail::read_runtime_json_field(ctx, item, *pField, pBase, fieldPath, 0))
+							return false;
+					}
+				} else {
+					ok = false;
+					detail::warn_runtime_json(
+							diagnostics, ser::JsonDiagReason::MissingRuntimeFieldsOrRawPayload, fieldPath,
+							"Runtime field metadata is unavailable for keyed field payloads.");
+					if (!reader.skip_value())
+						return false;
+				}
+
+				reader.ws();
+				if (reader.consume(','))
+					continue;
+				if (reader.consume('}'))
+					break;
+				return false;
+			}
+
+			if (rawFound) {
+				if (item.comp.soa() != 0) {
+					detail::warn_runtime_json(
+							diagnostics, ser::JsonDiagReason::SoaRawUnsupported,
+							detail::make_runtime_json_child_path(componentPath, "$raw"),
+							"$raw payload is not supported for SoA components.");
+					return true;
+				}
+
+				// Apply $raw last. If both forms are present, $raw wins regardless of key order.
+				auto s = ser::make_serializer(rawPayload);
+				s.seek(0);
+				item.load(s, pBase, 0, 1, 1);
+				if (s.failed()) {
+					detail::fail_runtime_json(
+							diagnostics, ser::JsonDiagReason::InvalidJson,
+							detail::make_runtime_json_child_path(componentPath, "$raw"), "$raw payload is truncated or invalid.");
+					return false;
+				}
+			}
+
+			if (!rawFound && !fieldFound)
+				detail::warn_runtime_json(
+						diagnostics, ser::JsonDiagReason::MissingRuntimeFieldsOrRawPayload, componentPath,
+						"Component payload contains neither recognized runtime fields nor $raw data.");
+			// A $raw payload sets every byte, so it leaves no field missing.
+			if (requireAllFields && !rawFound)
+				detail::report_missing_runtime_json_fields(ctx, item, seen, componentPath);
+
+			return true;
+		}
+
+		//! Convenience overload reporting best-effort status as a boolean.
+		//! \param item Component metadata and optional runtime fields.
+		//! \param pComponentData Pointer to destination component memory.
+		//! \param reader JSON parser positioned at the component value.
+		//! \param ok Receives whether import completed without diagnostics.
+		//! \return False only when the JSON shape is malformed.
+		inline bool
+		json_to_component(const ComponentCacheItem& item, void* pComponentData, ser::ser_json& reader, bool& ok) {
+			ser::JsonDiagnostics diagnostics;
+			const bool parsed = json_to_component(item, pComponentData, reader, diagnostics);
+
+			ok = !diagnostics.has_issues();
+			return parsed;
+		}
+
+		inline bool
+		World::save_json(ser::ser_json& writer, ser::JsonSaveFlags flags, const ser::RuntimeJsonPolicy& policy) const {
+			bool ok = true;
+			const bool includeBinarySnapshot = (flags & ser::JsonSaveFlags::BinarySnapshot) != 0;
+			const bool allowRawFallback = (flags & ser::JsonSaveFlags::RawFallback) != 0;
+
+			auto write_component_key = [&](Entity component, const ComponentCacheItem* pItem) {
+				if (!component.pair()) {
+					// A plain entity used as a tag has no component cache item, so it goes by its entity name
+					const auto componentName = pItem != nullptr ? comp_cache().symbol_name(*pItem) : name(component);
+					if (componentName.empty())
+						return false;
+					writer.key(componentName.data(), componentName.size());
+					return true;
+				}
+
+				const auto relation = pair_rel(*this, component);
+				auto relationName = symbol(relation);
+				if (relationName.empty())
+					relationName = name(relation);
+				const auto target = pair_tgt(*this, component);
+				auto targetName = symbol(target);
+				if (targetName.empty())
+					targetName = name(target);
+				if (relationName.empty() || targetName.empty())
+					return false;
+
+				util::str pairName;
+				pairName.append("(");
+				pairName.append(relationName.data(), relationName.size());
+				pairName.append(",");
+				pairName.append(targetName.data(), targetName.size());
+				pairName.append(")");
+				writer.key(pairName.data(), pairName.size());
+				return true;
+			};
+
+			auto write_raw_component = [&](const ComponentCacheItem& item, const uint8_t* pData, uint32_t from, uint32_t to,
+																		 uint32_t cap) {
+				ser::ser_buffer_binary raw;
+				auto s = ser::make_serializer(raw);
+				item.save(s, pData, from, to, cap);
+
+				writer.begin_object();
+				writer.key("$raw");
+				writer.begin_array();
+				const auto* pRaw = raw.data();
+				GAIA_FOR(raw.bytes()) writer.value_int(pRaw[i]);
+				writer.end_array();
+				writer.end_object();
+			};
+
+			auto write_sparse_component_value = [&](Entity owner, Entity component, const ComponentCacheItem& item) {
+				if (item.comp.size() == 0) {
+					writer.value_bool(true);
+					return;
+				}
+
+				const auto* pStore = sparse_component_store_erased(component);
+				const auto* pData = pStore != nullptr ? (const uint8_t*)pStore->func_get(pStore->pStore, owner) : nullptr;
+				GAIA_ASSERT(pData != nullptr);
+				if (pData == nullptr) {
+					writer.value_null();
+					ok = false;
+					return;
+				}
+
+				if (item.field_count() != 0 || detail::runtime_json_is_direct_value(item))
+					ok = ecs::component_to_json(item, pData, writer, policy) && ok;
+				else if (allowRawFallback)
+					write_raw_component(item, pData, 0, 1, 1);
+				else {
+					writer.value_null();
+					ok = false;
+				}
+			};
+
+			// Non-fragmenting ids are absent from archetype component lists. Index their owners once so
+			// each value can still be emitted inside its owner's normal semantic JSON entry.
+			EntityArrayMap nonFragmentingSparseByOwner;
+			for (const auto& [compKey, store]: m_sparseComponentsByComp) {
+				const auto component = compKey.entity();
+				if (!component_is_non_fragmenting(component) || store.func_count(store.pStore) == 0)
+					continue;
+
+				cnt::darray<Entity> owners;
+				store.func_collect_entities(store.pStore, owners);
+				for (auto owner: owners) {
+					if (valid(owner))
+						nonFragmentingSparseByOwner[EntityLookupKey(owner)].push_back(component);
+				}
+			}
+			for (auto& [owner, components]: nonFragmentingSparseByOwner) {
+				(void)owner;
+				core::sort(components, core::is_smaller<Entity>{});
+			}
+
+			ser::bin_stream binarySnapshot;
+			if (includeBinarySnapshot) {
+				auto s = ser::make_serializer(binarySnapshot);
+				s.reset();
+				save_to(s);
+			}
+
+			writer.clear();
+			writer.begin_object();
+			writer.key("format");
+			writer.value_int(WorldSerializerJSONVersion);
+			writer.key("worldVersion");
+			writer.value_int(m_worldVersion);
+			if (includeBinarySnapshot) {
+				writer.key("binary");
+				writer.begin_array();
+				{
+					const auto* pData = (const uint8_t*)binarySnapshot.data();
+					GAIA_FOR(binarySnapshot.bytes()) writer.value_int(pData[i]);
+				}
+				writer.end_array();
+			}
+			writer.key("archetypes");
+			writer.begin_array();
+
+			for (const auto* pArchetype: m_archetypes) {
+				if (pArchetype == nullptr || pArchetype->chunks().empty())
+					continue;
+
+				writer.begin_object();
+				writer.key("id");
+				writer.value_int((uint32_t)pArchetype->id());
+				writer.key("hash");
+				writer.value_int((uint64_t)pArchetype->lookup_hash().hash);
+
+				writer.key("components");
+				writer.begin_array();
+				{
+					for (const auto entity: pArchetype->ids_view()) {
+						const auto itemName = name(entity);
+						if (!itemName.empty())
+							writer.value_string(itemName.data(), itemName.size());
+						else
+							writer.value_string("<unnamed>");
+					}
+				}
+				writer.end_array();
+
+				writer.key("entities");
+				writer.begin_array();
+				{
+					for (const auto* pChunk: pArchetype->chunks()) {
+						if (pChunk == nullptr || pChunk->empty())
+							continue;
+
+						const auto ents = pChunk->entity_view();
+						const auto recs = pChunk->comp_rec_view();
+						GAIA_FOR((uint32_t)ents.size()) {
+							const auto entity = ents[i];
+
+							writer.begin_object();
+							{
+								writer.key("entity");
+								{
+									writer.begin_object();
+									writer.key("id");
+									writer.value_int(entity.id());
+									writer.key("gen");
+									writer.value_int(entity.gen());
+									writer.key("pair");
+									writer.value_bool(entity.pair());
+									const auto entityName = name(entity);
+									if (!entityName.empty()) {
+										writer.key("name");
+										writer.value_string(entityName.data(), entityName.size());
+									}
+									writer.end_object();
+								}
+
+								writer.key("components");
+								writer.begin_object();
+								{
+									GAIA_FOR_((uint32_t)recs.size(), j) {
+										const auto& rec = recs[j];
+										const auto component = pChunk->ids_view()[j];
+										if (!write_component_key(component, rec.pItem)) {
+											writer.key("<unnamed>");
+											if (component.pair() && !includeBinarySnapshot)
+												ok = false;
+										}
+
+										// Tags have no associated payload.
+										if (rec.comp.size() == 0) {
+											writer.value_bool(true);
+											continue;
+										}
+
+										// Components with a payload are always registered in the component cache
+										GAIA_ASSERT(rec.pItem != nullptr);
+										const auto& item = *rec.pItem;
+										if (gaia::ecs::component_uses_sparse_storage(rec.comp)) {
+											write_sparse_component_value(entity, component, item);
+											continue;
+										}
+
+										const auto row = i;
+
+										if ((item.field_count() != 0 || detail::runtime_json_is_direct_value(item)) &&
+												rec.comp.soa() == 0) {
+											const auto* pCompData = pChunk->comp_ptr(j, row);
+											ok = ecs::component_to_json(item, pCompData, writer, policy) && ok;
+										} else {
+											if (allowRawFallback)
+												write_raw_component(item, rec.pData, row, row + 1, pChunk->capacity());
+											else {
+												writer.value_null();
+												ok = false;
+											}
+										}
+									}
+
+									const auto sparseIt = nonFragmentingSparseByOwner.find(EntityLookupKey(entity));
+									if (sparseIt != nonFragmentingSparseByOwner.end()) {
+										for (auto component: sparseIt->second) {
+											// Non-exclusive Sparse + DontFragment pairs also live on the entity's archetype; avoid
+											// duplicates.
+											if (pArchetype->has(component))
+												continue;
+
+											const auto* pItem =
+													component.pair() ? comp_cache().find_pair_payload(component) : comp_cache().find(component);
+											if (!write_component_key(component, pItem)) {
+												writer.key("<unnamed>");
+												ok = false;
+											}
+											if (pItem == nullptr || pItem->comp.size() == 0)
+												writer.value_bool(true);
+											else
+												write_sparse_component_value(entity, component, *pItem);
+										}
+									}
+									writer.end_object();
+								}
+							}
+							writer.end_object();
+						}
+					}
+				}
+
+				writer.end_array();
+				writer.end_object();
+			}
+
+			writer.end_array();
+			writer.end_object();
+			return ok;
+		}
+
+		inline ser::json_str World::save_json(bool& ok, ser::JsonSaveFlags flags) const {
+			ser::ser_json writer;
+			ok = save_json(writer, flags);
+			return writer.str();
+		}
+
+		inline bool World::load_json(
+				const char* json, uint32_t len, ser::JsonDiagnostics& diagnostics, const ser::RuntimeJsonPolicy& policy) {
+			diagnostics.clear();
+			if (json == nullptr)
+				return false;
+			if (len == 0) {
+				diagnostics.add(
+						ser::JsonDiagSeverity::Error, ser::JsonDiagReason::InvalidJson, "$",
+						"Input JSON length must be provided and non-zero.");
+				return false;
+			}
+
+			const auto dataLen = len;
+			auto warn = [&](ser::JsonDiagReason reason, ser::json_str_view path, const char* message) {
+				diagnostics.add(ser::JsonDiagSeverity::Warning, reason, path, message);
+			};
+			auto error = [&](ser::JsonDiagReason reason, ser::json_str_view path, const char* message) {
+				diagnostics.add(ser::JsonDiagSeverity::Error, reason, path, message);
+			};
+
+			ser::bin_stream binarySnapshot;
+			bool hasBinarySnapshot = false;
+
+			// Validate top-level metadata and collect the optional binary snapshot in one pass.
+			{
+				ser::ser_json header(json, dataLen);
+				if (!header.expect('{')) {
+					error(ser::JsonDiagReason::InvalidJson, "$", "Root JSON value must be an object.");
+					return false;
+				}
+
+				bool hasFormat = false;
+				uint32_t formatValue = 0;
+
+				header.ws();
+				if (!header.consume('}')) {
+					while (true) {
+						ser::json_str_view key;
+						if (!header.parse_string_view(key))
+							return false;
+						if (!header.expect(':'))
+							return false;
+
+						if (key == "format") {
+							double d = 0.0;
+							if (!header.parse_number(d))
+								return false;
+							if (d < 0.0 || d > 4294967295.0)
+								return false;
+							const auto v = (uint32_t)d;
+							if ((double)v != d)
+								return false;
+							formatValue = v;
+							hasFormat = true;
+						} else if (key == "binary") {
+							if (hasBinarySnapshot)
+								return false;
+							hasBinarySnapshot = true;
+							if (!ser::detail::parse_json_byte_array(header, binarySnapshot))
+								return false;
+						} else {
+							if (!header.skip_value())
+								return false;
+						}
+
+						header.ws();
+						if (header.consume(','))
+							continue;
+						if (header.consume('}'))
+							break;
+						return false;
+					}
+				}
+
+				header.ws();
+				if (!header.eof())
+					return false;
+
+				if (!hasFormat) {
+					error(ser::JsonDiagReason::MissingFormatField, "$.format", "Missing required 'format' field.");
+					return false;
+				}
+
+				if (formatValue != WorldSerializerJSONVersion) {
+					error(
+							ser::JsonDiagReason::UnsupportedFormatVersion, "$.format",
+							"Unsupported format version. Expected numeric value 1.");
+					return false;
+				}
+			}
+
+			if (hasBinarySnapshot) {
+				if (!load(binarySnapshot)) {
+					error(ser::JsonDiagReason::InvalidJson, "$.binary", "Binary world snapshot is invalid or incompatible.");
+					return false;
+				}
+				return true;
+			}
+
+			// Fallback: semantic world JSON parser.
+			ser::ser_json jp(json, dataLen);
+
+			struct CompDataLoc {
+				uint8_t* pBase = nullptr;
+				uint32_t row = 0;
+			};
+
+			auto locate_component_data = [&](Entity entity, Entity component) {
+				CompDataLoc loc{};
+				const auto* pItem = component.pair() ? comp_cache().find_pair_payload(component) : comp_cache().find(component);
+				if (pItem != nullptr && gaia::ecs::component_uses_sparse_storage(pItem->comp)) {
+					auto& store = sparse_component_store_erased_mut(component, *pItem);
+					loc.pBase = (uint8_t*)store.func_mut(store.pStore, entity);
+					return loc;
+				}
+
+				auto& ec = fetch(entity);
+				const auto compIdx = core::get_index(ec.pChunk->ids_view(), component);
+				if (compIdx == BadIndex)
+					return loc;
+
+				loc.pBase = ec.pChunk->comp_ptr_mut(compIdx, 0);
+				loc.row = ec.row;
+				return loc;
+			};
+
+			struct ComponentApplyInput {
+				Entity entity = EntityBad;
+				Entity component = EntityBad;
+				const ComponentCacheItem& item;
+				ser::json_str_view compPath;
+				ser::ser_json& reader;
+			};
+
+			auto parse_and_apply_component_value = [&](const ComponentApplyInput& in) -> bool {
+				in.reader.ws();
+				if (in.reader.eof())
+					return false;
+
+				if (in.reader.parse_null()) {
+					warn(
+							ser::JsonDiagReason::NullComponentPayload, in.compPath,
+							"Null component payload is ignored in semantic mode.");
+					return true;
+				}
+
+				if (!has_direct(in.entity, in.component)) {
+					if (gaia::ecs::component_uses_sparse_storage(in.item.comp)) {
+						(void)add_sparse_component_inter(in.entity, in.component, sparse_storage_mode(in.component), [&]() {
+							auto& store = sparse_component_store_erased_mut(in.component, in.item);
+							(void)store.func_add(store.pStore, in.entity);
+						});
+					} else if (in.component.pair())
+						add(in.entity, Pair(pair_rel(*this, in.component), pair_tgt(*this, in.component)));
+					else
+						add(in.entity, in.component);
+				}
+
+				const auto loc = locate_component_data(in.entity, in.component);
+				if (loc.pBase == nullptr) {
+					warn(
+							ser::JsonDiagReason::MissingComponentStorage, in.compPath,
+							"Component storage is unavailable on the target entity.");
+					return in.reader.skip_value();
+				}
+
+				auto* pRowData = loc.pBase + (uintptr_t)in.item.comp.size() * loc.row;
+
+				if (!ecs::json_to_component(in.item, pRowData, in.reader, diagnostics, policy, in.compPath))
+					return false;
+
+				return true;
+			};
+
+			struct EntityParseState {
+				bool isPair = false;
+				bool hasEntityMeta = false;
+				ser::json_str entityName;
+				Entity entity = EntityBad;
+				bool created = false;
+			};
+
+			auto parse_entity_meta = [&](EntityParseState& state) -> bool {
+				if (!jp.expect('{'))
+					return false;
+
+				state.hasEntityMeta = true;
+				jp.ws();
+				if (jp.consume('}'))
+					return true;
+
+				while (true) {
+					ser::json_str_view key;
+					if (!jp.parse_string_view(key))
+						return false;
+					if (!jp.expect(':'))
+						return false;
+
+					if (key == "pair") {
+						if (!jp.parse_bool(state.isPair))
+							return false;
+					} else if (key == "name") {
+						if (!jp.parse_string(state.entityName))
+							return false;
+					} else {
+						if (!jp.skip_value())
+							return false;
+					}
+
+					jp.ws();
+					if (jp.consume(','))
+						continue;
+					if (jp.consume('}'))
+						break;
+					return false;
+				}
+
+				return true;
+			};
+
+			auto parse_components_for_entity = [&](ser::ser_json& reader, EntityParseState& state) -> bool {
+				if (!reader.expect('{'))
+					return false;
+
+				reader.ws();
+				if (reader.consume('}'))
+					return true;
+
+				while (true) {
+					ser::json_str_view compName;
+					bool compNameFromScratch = false;
+					if (!reader.parse_string_view(compName, &compNameFromScratch))
+						return false;
+
+					// Escaped names are temporary, so keep a copy while reading the component value.
+					ser::json_str compNameStorage;
+					if (compNameFromScratch) {
+						compNameStorage.assign(compName.data(), compName.size());
+						compName = compNameStorage;
+					}
+
+					if (!reader.expect(':'))
+						return false;
+
+					const auto componentName = util::str_view(compName.data(), compName.size());
+					const bool nameIsInternal = ComponentCache::is_internal_symbol(componentName);
+					const auto componentEntity = nameIsInternal ? EntityBad : name_to_entity({compName.data(), compName.size()});
+					const bool componentEntityUsable =
+							componentEntity != EntityBad && componentEntity != All && !is_wildcard(componentEntity);
+
+					const ComponentCacheItem* pItem = nullptr;
+					if (componentEntityUsable) {
+						if (componentEntity.pair())
+							pItem = comp_cache().find_pair_payload(componentEntity);
+						else
+							pItem = comp_cache().find(componentEntity);
+					}
+
+					const auto itemName = pItem != nullptr ? comp_cache().symbol_name(*pItem) : util::str_view{};
+					const bool itemIsInternal = ComponentCache::is_internal_symbol(itemName);
+					const auto relationName = componentEntityUsable && componentEntity.pair()
+																				? symbol(pair_rel(*this, componentEntity))
+																				: util::str_view{};
+					const bool relationIsInternal = ComponentCache::is_internal_symbol(relationName);
+
+					if (state.isPair || nameIsInternal || itemIsInternal || relationIsInternal) {
+						if (!reader.skip_value())
+							return false;
+					} else {
+						if (pItem == nullptr) {
+							warn(
+									ser::JsonDiagReason::UnknownComponent, compName,
+									"Component is not registered in the component cache.");
+							if (!reader.skip_value())
+								return false;
+						} else if (pItem->comp.size() == 0) {
+							// Ignore tag-only components in semantic mode for now.
+							warn(
+									ser::JsonDiagReason::TagComponentUnsupported, compName,
+									"Tag-only component semantic JSON loading is currently unsupported.");
+							if (!reader.skip_value())
+								return false;
+						} else {
+							if (!state.created) {
+								state.entity = add();
+								state.created = true;
+
+								if (!state.entityName.empty()) {
+									const auto nameLen = (uint32_t)state.entityName.size();
+									bool invalidName = nameLen >= ComponentCacheItem::MaxNameLength;
+									if (!invalidName) {
+										GAIA_FOR(nameLen) {
+											if (state.entityName.data()[i] == '.') {
+												invalidName = true;
+												break;
+											}
+										}
+									}
+									if (invalidName) {
+										warn(
+												ser::JsonDiagReason::InvalidJson, "entity.name",
+												"Entity name is too long or contains '.'; skipping name assignment.");
+									} else {
+										const auto itExisting =
+												m_nameToEntity.find(EntityNameLookupKey(state.entityName.data(), nameLen, 0));
+										if (itExisting == m_nameToEntity.end())
+											name(state.entity, state.entityName.data(), nameLen);
+										else
+											warn(
+													ser::JsonDiagReason::DuplicateEntityName, "entity.name",
+													"Entity name already exists; keeping existing mapping.");
+									}
+								}
+							}
+
+							const ComponentApplyInput applyInput{state.entity, componentEntity, *pItem, compName, reader};
+							if (!parse_and_apply_component_value(applyInput))
+								return false;
+						}
+					}
+
+					reader.ws();
+					if (reader.consume(','))
+						continue;
+					if (reader.consume('}'))
+						break;
+					return false;
+				}
+
+				return true;
+			};
+
+			auto parse_entity_entry = [&]() -> bool {
+				if (!jp.expect('{')) {
+					error(ser::JsonDiagReason::InvalidJson, "entities", "Entity entry must be a JSON object.");
+					return false;
+				}
+
+				EntityParseState state{};
+				ser::json_str_view deferredComponents;
+				bool hasDeferredComponents = false;
+
+				jp.ws();
+				if (jp.consume('}'))
+					return true;
+
+				while (true) {
+					ser::json_str_view key;
+					if (!jp.parse_string_view(key))
+						return false;
+					if (!jp.expect(':'))
+						return false;
+
+					if (key == "entity") {
+						if (!parse_entity_meta(state))
+							return false;
+						if (hasDeferredComponents) {
+							ser::ser_json deferredReader(deferredComponents.data(), deferredComponents.size());
+							if (!parse_components_for_entity(deferredReader, state))
+								return false;
+							deferredReader.ws();
+							if (!deferredReader.eof())
+								return false;
+							hasDeferredComponents = false;
+						}
+					} else if (key == "components") {
+						if (state.hasEntityMeta) {
+							if (!parse_components_for_entity(jp, state))
+								return false;
+						} else {
+							// Defer parsing components until "entity" (name and isPair) has been seen or the entry ends.
+							jp.ws();
+							const char* compsBegin = jp.pos();
+							if (!jp.skip_value())
+								return false;
+							const char* compsEnd = jp.pos();
+							if (compsBegin == nullptr || compsEnd == nullptr || compsEnd < compsBegin)
+								return false;
+							deferredComponents = ser::json_str_view(compsBegin, (uint32_t)(compsEnd - compsBegin));
+							hasDeferredComponents = true;
+						}
+					} else {
+						if (!jp.skip_value())
+							return false;
+					}
+
+					jp.ws();
+					if (jp.consume(','))
+						continue;
+					if (jp.consume('}'))
+						break;
+					return false;
+				}
+
+				if (hasDeferredComponents) {
+					ser::ser_json deferredReader(deferredComponents.data(), deferredComponents.size());
+					if (!parse_components_for_entity(deferredReader, state))
+						return false;
+					deferredReader.ws();
+					if (!deferredReader.eof())
+						return false;
+				}
+
+				return true;
+			};
+
+			auto parse_archetypes = [&]() -> bool {
+				if (!jp.expect('['))
+					return false;
+
+				jp.ws();
+				if (jp.consume(']'))
+					return true;
+
+				while (true) {
+					if (!jp.expect('{'))
+						return false;
+
+					jp.ws();
+					if (!jp.consume('}')) {
+						while (true) {
+							ser::json_str_view key;
+							if (!jp.parse_string_view(key))
+								return false;
+							if (!jp.expect(':'))
+								return false;
+
+							if (key == "entities") {
+								if (!jp.expect('['))
+									return false;
+
+								jp.ws();
+								if (!jp.consume(']')) {
+									while (true) {
+										if (!parse_entity_entry())
+											return false;
+
+										jp.ws();
+										if (jp.consume(','))
+											continue;
+										if (jp.consume(']'))
+											break;
+										return false;
+									}
+								}
+							} else {
+								if (!jp.skip_value())
+									return false;
+							}
+
+							jp.ws();
+							if (jp.consume(','))
+								continue;
+							if (jp.consume('}'))
+								break;
+							return false;
+						}
+					}
+
+					jp.ws();
+					if (jp.consume(','))
+						continue;
+					if (jp.consume(']'))
+						break;
+					return false;
+				}
+
+				return true;
+			};
+
+			if (!jp.expect('{'))
+				return false;
+
+			bool hasArchetypes = false;
+			jp.ws();
+			if (!jp.consume('}')) {
+				while (true) {
+					ser::json_str_view key;
+					if (!jp.parse_string_view(key))
+						return false;
+					if (!jp.expect(':'))
+						return false;
+
+					if (key == "archetypes") {
+						hasArchetypes = true;
+						if (!parse_archetypes())
+							return false;
+					} else {
+						if (!jp.skip_value())
+							return false;
+					}
+
+					jp.ws();
+					if (jp.consume(','))
+						continue;
+					if (jp.consume('}'))
+						break;
+					return false;
+				}
+			}
+
+			jp.ws();
+			if (!jp.eof())
+				return false;
+			if (!hasArchetypes) {
+				error(ser::JsonDiagReason::MissingArchetypesSection, "$.archetypes", "Missing required 'archetypes' section.");
+				return false;
+			}
+
+			return true;
+		}
+
+		inline bool World::load_json(const char* json, uint32_t len) {
+			ser::JsonDiagnostics diagnostics;
+			const bool parsed = load_json(json, len, diagnostics);
+			return parsed && !diagnostics.has_issues();
+		}
+
+		inline bool
+		World::load_json(ser::json_str_view json, ser::JsonDiagnostics& diagnostics, const ser::RuntimeJsonPolicy& policy) {
+			return load_json(json.data(), json.size(), diagnostics, policy);
+		}
+
+		inline bool World::load_json(ser::json_str_view json) {
+			ser::JsonDiagnostics diagnostics;
+			const bool parsed = load_json(json.data(), json.size(), diagnostics);
+			return parsed && !diagnostics.has_issues();
+		}
+	} // namespace ecs
+} // namespace gaia
+
+	#endif
+
+	#if GAIA_JSON_ENABLED
+
+		#include <cstdint>
+		#include <cstring>
+
+namespace gaia {
+	namespace ecs {
+		//! \cond INTERNAL
+		namespace detail {
+			//! Decodes one RFC 6901 JSON Pointer token.
+			//! \param encoded Encoded token text without the leading slash.
+			//! \param token Receives the decoded token.
+			//! \return True when every escape sequence is valid.
+			inline bool runtime_patch_decode_token(ser::json_str_view encoded, util::str& token) {
+				token.clear();
+
+				GAIA_FOR(encoded.size()) {
+					const auto ch = encoded.data()[i];
+					if (ch != '~') {
+						token.append(ch);
+						continue;
+					}
+
+					if (i + 1 >= encoded.size())
+						return false;
+
+					const auto escaped = encoded.data()[++i];
+					if (escaped == '0')
+						token.append('~');
+					else if (escaped == '1')
+						token.append('/');
+					else
+						return false;
+				}
+
+				return true;
+			}
+
+			//! Parses a sequence index from one JSON Pointer token.
+			//! \param token Decimal index text.
+			//! \param index Receives the parsed index.
+			//! \return True when the token is a non-empty unsigned 32-bit integer.
+			inline bool runtime_patch_parse_index(util::str_view token, uint32_t& index) {
+				if (token.empty() || (token.size() > 1 && token.data()[0] == '0'))
+					return false;
+
+				uint64_t value = 0;
+				GAIA_FOR(token.size()) {
+					const auto ch = token.data()[i];
+					if (ch < '0' || ch > '9')
+						return false;
+					value = value * 10 + (uint32_t)(ch - '0');
+					if (value > UINT32_MAX)
+						return false;
+				}
+
+				index = (uint32_t)value;
+				return true;
+			}
+
+			//! The value a JSON Pointer selects inside a component value.
+			struct RuntimeJsonPointerTarget final {
+				//! Registered type of the selected value.
+				const ComponentCacheItem* pType = nullptr;
+				//! The last field the pointer names, or nullptr when it names none.
+				const RuntimeFieldDesc* pField = nullptr;
+				//! True when the last token names \a pField itself rather than an element inside it.
+				bool endsAtField = false;
+				//! Why the pointer selects nothing.
+				ser::JsonDiagReason reason = ser::JsonDiagReason::None;
+				//! Human-readable explanation of \a reason.
+				const char* message = nullptr;
+			};
+
+			//! Moves a cursor along an RFC 6901 JSON Pointer through reflected fields and sequence elements.
+			//! \param cache Component metadata cache.
+			//! \param root Registered type of the value at the cursor.
+			//! \param cursor Cursor at the root value. Left at the selected value.
+			//! \param pointer JSON Pointer relative to the root value. Empty selects the root.
+			//! \param forWrite True to refuse read-only and hidden fields on the way.
+			//! \param target Receives the selected value, or the reason the pointer selects nothing.
+			//! \return True when the pointer selects a value.
+			inline bool walk_runtime_json_pointer(
+					const ComponentCache& cache, const ComponentCacheItem& root, ComponentCursor& cursor,
+					ser::json_str_view pointer, bool forWrite, RuntimeJsonPointerTarget& target) {
+				auto fail = [&](ser::JsonDiagReason reason, const char* message) {
+					target.reason = reason;
+					target.message = message;
+					return false;
+				};
+
+				if (!pointer.empty() && pointer.data()[0] != '/')
+					return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path must be an RFC 6901 JSON Pointer.");
+				if (!pointer.empty() && (pointer.size() == 1 || pointer.data()[pointer.size() - 1] == '/'))
+					return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path contains an empty token.");
+
+				target.pType = &root;
+				uint32_t pos = pointer.empty() ? pointer.size() : 1;
+				while (pos < pointer.size()) {
+					uint32_t end = pos;
+					while (end < pointer.size() && pointer.data()[end] != '/')
+						++end;
+
+					util::str token;
+					if (!runtime_patch_decode_token(ser::json_str_view(pointer.data() + pos, end - pos), token) || token.empty())
+						return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path contains an invalid token.");
+
+					// Inline arrays (elemCount > 1) share their inner struct/primitive type, so resolve sequence indexing first.
+					const auto seqCount = cursor.count();
+					if (seqCount.ok()) {
+						uint32_t index = 0;
+						if (!runtime_patch_parse_index(util::str_view(token.data(), token.size()), index) || !cursor.elem(index))
+							return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path sequence index is invalid.");
+
+						target.endsAtField = false;
+						target.pType = cache.find(cursor.type());
+					} else {
+						const ComponentCacheItem* pFieldOwner = target.pType;
+						if (pFieldOwner != nullptr && pFieldOwner->typeKind == RuntimeTypeKind::Opaque)
+							pFieldOwner = cache.find(pFieldOwner->opaque_as_type());
+
+						if (pFieldOwner != nullptr && pFieldOwner->typeKind == RuntimeTypeKind::Struct) {
+							const auto* pField = pFieldOwner->field(util::str_view(token.data(), token.size()));
+							if (pField == nullptr)
+								return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path field does not exist.");
+							if (forWrite && (pField->flags & RuntimeFieldFlag_ReadOnly) != 0)
+								return fail(ser::JsonDiagReason::ReadOnlyField, "Component path field is read-only.");
+							if (forWrite && (pField->flags & RuntimeFieldFlag_Hidden) != 0)
+								return fail(ser::JsonDiagReason::HiddenField, "Component path field is hidden.");
+							if (!cursor.field(util::str_view(token.data(), token.size())))
+								return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path field cannot be traversed.");
+
+							target.pField = pField;
+							target.endsAtField = true;
+							target.pType = cache.find(cursor.type());
+						} else {
+							return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path sequence index is invalid.");
+						}
+					}
+
+					pos = end + 1;
+				}
+
+				return true;
+			}
+
+		} // namespace detail
+		//! \endcond
+
+		//! Serializes the value an RFC 6901 JSON Pointer selects inside one component value: a field, a nested
+		//! field, or one element of an array or vector. The value is written as component_to_json() writes it
+		//! within the whole component. Read-only and hidden fields can be read.
+		//! \param item Component metadata and runtime fields.
+		//! \param pComponentData Pointer to one component value.
+		//! \param pointer JSON Pointer relative to the component, for example `/nested/value` or `/values/1`.
+		//!                An empty pointer selects the whole component.
+		//! \param writer JSON writer receiving the selected value. Untouched when the pointer selects nothing.
+		//! \param diagnostics Receives the reason when the pointer selects nothing or the value cannot be written.
+		//! \param policy Runtime enum and bitmask presentation policy.
+		//! \return True when the selected value was written completely.
+		inline bool component_to_json_at(
+				const ComponentCacheItem& item, const void* pComponentData, ser::json_str_view pointer, ser::ser_json& writer,
+				ser::JsonDiagnostics& diagnostics, const ser::RuntimeJsonPolicy& policy = {}) {
+			auto error = [&](ser::JsonDiagReason reason, const char* message) {
+				diagnostics.add(ser::JsonDiagSeverity::Error, reason, pointer, message);
+				return false;
+			};
+
+			const auto* pCache = item.owner_cache();
+			if (pComponentData == nullptr || pCache == nullptr || item.comp.size() == 0)
+				return error(ser::JsonDiagReason::MissingComponentStorage, "Component value is unavailable.");
+
+			auto cursor = ComponentCursor::from_raw(
+					*pCache, item.entity, ComponentRawView{pComponentData, item.comp.size(), ComponentRawViewFlag_Valid});
+			detail::RuntimeJsonPointerTarget target;
+			if (!detail::walk_runtime_json_pointer(*pCache, item, cursor, pointer, false, target))
+				return error(target.reason, target.message);
+
+			// The cursor resolves sequence elements and opaque values as a patch sees them.
+			const auto* pData = (const uint8_t*)cursor.ptr();
+			const auto size = cursor.size();
+			if (pData == nullptr || size == 0)
+				return error(ser::JsonDiagReason::UnsupportedPatchValue, "Component path endpoint cannot be read.");
+
+			bool ok = false;
+			if (target.endsAtField) {
+				// A field keeps its own layout: element count and string encoding.
+				detail::RuntimeJsonFieldLayout layout{};
+				if (!detail::resolve_runtime_json_field_layout(pCache, *target.pField, layout) ||
+						(uint64_t)layout.elemSize * layout.elemCount != size)
+					return error(ser::JsonDiagReason::UnsupportedPatchValue, "Component path field layout is invalid.");
+				ok = detail::write_runtime_json_field_data(pCache, *target.pField, layout, pData, writer, policy, 0);
+			} else {
+				ok = detail::write_runtime_json_value(pCache, target.pType, cursor.type(), pData, size, writer, policy, 0);
+			}
+			if (!ok)
+				return error(ser::JsonDiagReason::UnsupportedPatchValue, "Component path endpoint cannot be written as JSON.");
+			return true;
+		}
+
+		inline bool World::patch_comp_json(
+				Entity entity, Entity component, ser::json_str_view pointer, ser::json_str_view value,
+				ser::JsonDiagnostics& diagnostics, const ser::RuntimeJsonPolicy& policy, uint64_t expectedRuntimeSchemaHash) {
+			auto error = [&](ser::JsonDiagReason reason, const char* message) {
+				diagnostics.add(ser::JsonDiagSeverity::Error, reason, pointer, message);
+				return false;
+			};
+
+			if (expectedRuntimeSchemaHash != 0 && expectedRuntimeSchemaHash != runtime_schema_hash())
+				return error(ser::JsonDiagReason::StaleSchema, "Runtime schema hash does not match the current manifest.");
+
+			const auto* pRoot = component.pair() ? m_compCache.find_pair_payload(component) : m_compCache.find(component);
+			if (pRoot == nullptr)
+				return error(ser::JsonDiagReason::UnknownComponent, "Component patch target is not registered.");
+
+			auto cursor = cursor_mut(entity, component);
+			if (!cursor.valid() || cursor.size() == 0)
+				return error(ser::JsonDiagReason::MissingComponentStorage, "Component patch payload is unavailable.");
+
+			detail::RuntimeJsonPointerTarget target;
+			if (!detail::walk_runtime_json_pointer(m_compCache, *pRoot, cursor, pointer, true, target))
+				return error(target.reason, target.message);
+
+			const ComponentCacheItem* pCurrent = target.pType;
+			const RuntimeFieldDesc* pSelectedField = target.pField;
+
+			const auto count = cursor.count();
+			const bool charBuffer = pSelectedField != nullptr && cursor.type() == Char8 && count.ok() && count.value > 1;
+
+			if (pCurrent == nullptr || !detail::runtime_json_leaf_editable(*pCurrent) ||
+					(count.ok() && count.value > 1 && !charBuffer))
+				return error(
+						ser::JsonDiagReason::UnsupportedPatchValue, "Component patch endpoint must be a supported reflected leaf.");
+
+			// Work on a copy so a failed patch does not change the component.
+			cnt::darray<uint8_t> original;
+			original.resize(cursor.size());
+			if (!cursor.get_raw(original.data(), (uint32_t)original.size()))
+				return error(ser::JsonDiagReason::UnsupportedPatchValue, "Component patch endpoint cannot be read.");
+
+			cnt::darray<uint8_t> bytes;
+			bytes.resize(original.size());
+			memcpy(bytes.data(), original.data(), original.size());
+
+			ser::ser_json reader(value.data(), value.size());
+			bool valueOk = true;
+			detail::RuntimeJsonReadContext ctx{&m_compCache, reader, diagnostics, policy, valueOk};
+
+			if (cursor.type() == Char8 && cursor.size() == sizeof(char)) {
+				// One Char8 value is written as a one-character JSON string, or "" for '\0'.
+				ser::json_str_view text;
+				if (!reader.parse_string_view(text) || text.size() > 1)
+					return error(
+							ser::JsonDiagReason::InvalidJson, "Component patch character value must contain at most one character.");
+
+				bytes[0] = text.size() == 1 ? (uint8_t)text.data()[0] : uint8_t(0);
+			} else if (!detail::read_runtime_json_value(
+										 ctx, pCurrent, cursor.type(), bytes.data(), (uint32_t)bytes.size(), pointer, 0)) {
+				return error(
+						ser::JsonDiagReason::InvalidJson, "Component patch value is not valid JSON for the selected field.");
+			}
+
+			reader.ws();
+			if (!reader.eof())
+				return error(ser::JsonDiagReason::InvalidJson, "Component patch value contains trailing JSON.");
+
+			if (!valueOk)
+				return error(
+						ser::JsonDiagReason::UnsupportedPatchValue,
+						"Component patch value is incompatible with the selected field.");
+
+			if (pSelectedField != nullptr &&
+					(pSelectedField->flags & (RuntimeFieldFlag_HasMinimum | RuntimeFieldFlag_HasMaximum)) != 0) {
+				double number = 0.0;
+				if (!detail::runtime_patch_numeric_value(pCurrent, cursor.type(), bytes.data(), cursor.size(), number))
+					return error(
+							ser::JsonDiagReason::UnsupportedPatchValue, "Component patch range applies to a non-numeric field.");
+
+				if (((pSelectedField->flags & RuntimeFieldFlag_HasMinimum) != 0 && number < pSelectedField->minimum) ||
+						((pSelectedField->flags & RuntimeFieldFlag_HasMaximum) != 0 && number > pSelectedField->maximum))
+					return error(
+							ser::JsonDiagReason::RangeViolation, "Component patch value is outside the authored field range.");
+			}
+
+			if (!cursor.set_raw(bytes.data(), (uint32_t)bytes.size())) {
+				// The write may be incomplete, so put the original value back.
+				(void)cursor.set_raw(original.data(), (uint32_t)original.size(), false);
+				return error(
+						ser::JsonDiagReason::UnsupportedPatchValue, "Component patch could not commit the selected field.");
+			}
+
+			return true;
+		}
+
+	} // namespace ecs
+} // namespace gaia
+
+	#endif
+
+	#if GAIA_JSON_ENABLED
+
+		#include <cstdio>
+		#include <cstring>
+
+namespace gaia {
+	namespace ecs {
+		//! \cond INTERNAL
+		namespace detail {
+			//! Returns the stable manifest name for a runtime type kind.
+			//! \param kind Runtime type kind.
+			//! \return Static manifest name.
+			inline const char* runtime_schema_kind_name(RuntimeTypeKind kind) noexcept {
+				switch (kind) {
+					case RuntimeTypeKind::None:
+						return "none";
+					case RuntimeTypeKind::Primitive:
+						return "primitive";
+					case RuntimeTypeKind::Struct:
+						return "struct";
+					case RuntimeTypeKind::Enum:
+						return "enum";
+					case RuntimeTypeKind::Bitmask:
+						return "bitmask";
+					case RuntimeTypeKind::Array:
+						return "array";
+					case RuntimeTypeKind::Vector:
+						return "vector";
+					case RuntimeTypeKind::Opaque:
+						return "opaque";
+				}
+				return "none";
+			}
+
+			//! Returns the stable manifest name for a runtime JSON encoding.
+			//! \param encoding Runtime JSON encoding.
+			//! \return Static manifest name.
+			inline const char* runtime_schema_json_encoding_name(RuntimeJsonEncoding encoding) noexcept {
+				return encoding == RuntimeJsonEncoding::Utf8String ? "utf8-string" : "default";
+			}
+
+			//! Returns the stable manifest name for a component storage type.
+			//! \param storage Component storage type.
+			//! \return Static manifest name.
+			inline const char* runtime_schema_storage_name(DataStorageType storage) noexcept {
+				return storage == DataStorageType::Sparse ? "sparse" : "table";
+			}
+
+			//! Checks whether a registered type exposes at least one editable reflected leaf.
+			//! \param cache Component metadata cache used to resolve referenced types.
+			//! \param item Type metadata to inspect.
+			//! \param depth Current recursive type depth.
+			//! \return True when the type can be edited through the runtime JSON patch API.
+			inline bool
+			runtime_schema_type_editable(const ComponentCache& cache, const ComponentCacheItem& item, uint32_t depth = 0) {
+				if (depth >= RuntimeJsonMaxDepth)
+					return false;
+
+				auto referenced_type_editable = [&](Entity type) {
+					const auto* pType = cache.find(type);
+					return pType != nullptr && runtime_schema_type_editable(cache, *pType, depth + 1);
+				};
+
+				switch (item.typeKind) {
+					case RuntimeTypeKind::Primitive:
+					case RuntimeTypeKind::Enum:
+					case RuntimeTypeKind::Bitmask:
+						return runtime_json_leaf_editable(item);
+					case RuntimeTypeKind::Struct:
+						GAIA_FOR(item.field_count()) {
+							const auto& field = *item.field(i);
+							if ((field.flags & (RuntimeFieldFlag_ReadOnly | RuntimeFieldFlag_Hidden)) == 0 &&
+									referenced_type_editable(field.type))
+								return true;
+						}
+						return false;
+					case RuntimeTypeKind::Array:
+						return item.elementCount > 0 && referenced_type_editable(item.elementType);
+					case RuntimeTypeKind::Vector:
+						return item.sequenceAdapter != nullptr && item.sequenceAdapter->count != nullptr &&
+									 item.sequenceAdapter->element != nullptr && referenced_type_editable(item.elementType);
+					case RuntimeTypeKind::Opaque: {
+						if (item.opaqueAdapter == nullptr || item.opaqueAdapter->project == nullptr)
+							return false;
+						const auto* pProjected = cache.find(item.opaqueAsType);
+						return pProjected != nullptr &&
+									 (pProjected->typeKind == RuntimeTypeKind::Struct || pProjected->typeKind == RuntimeTypeKind::Array ||
+										pProjected->typeKind == RuntimeTypeKind::Vector) &&
+									 runtime_schema_type_editable(cache, *pProjected, depth + 1);
+					}
+					case RuntimeTypeKind::None:
+						return false;
+				}
+				return false;
+			}
+
+			//! Writes a stable manifest reference to a registered type.
+			//! \param writer JSON writer receiving the reference.
+			//! \param cache Component metadata cache used to resolve \a type.
+			//! \param type Reflected type entity.
+			inline void runtime_schema_write_type_ref(ser::ser_json& writer, const ComponentCache& cache, Entity type) {
+				const auto* pType = cache.find(type);
+				if (pType == nullptr) {
+					writer.value_null();
+					return;
+				}
+				writer.begin_object();
+				writer.key("symbol");
+				const auto typeSymbol = pType->symbol_name();
+				writer.value_string(typeSymbol.data(), typeSymbol.size());
+				char stableId[17]{};
+				(void)snprintf(stableId, sizeof(stableId), "%016llx", (unsigned long long)pType->hashLookup.hash);
+				writer.key("stableId");
+				writer.value_string(stableId);
+				writer.end_object();
+			}
+
+			//! Builds the stable named path and hash for a semantic entity.
+			//! \param world World containing the semantic entity hierarchy.
+			//! \param semantic Named semantic entity.
+			//! \param out Receives the dot-separated path.
+			//! \param stableHash Receives the path-derived stable hash.
+			//! \return True when the entity and every parent have valid names.
+			GAIA_NODISCARD inline bool
+			runtime_schema_semantic_path(const World& world, Entity semantic, util::str& out, uint64_t& stableHash) {
+				out.clear();
+				stableHash = 0;
+				if (semantic == EntityBad || semantic.pair())
+					return false;
+
+				cnt::darray_ext<util::str_view, 16> segments;
+				auto current = semantic;
+				while (current != EntityBad) {
+					if (!world.valid(current) || current.pair())
+						return false;
+					const auto name = world.name(current);
+					if (name.empty())
+						return false;
+					segments.push_back(name);
+					current = world.target(current, ChildOf);
+				}
+				if (segments.empty())
+					return false;
+
+				uint32_t size = (uint32_t)segments.size() - 1;
+				for (const auto segment: segments)
+					size += segment.size();
+				out.reserve(size);
+				stableHash = core::calculate_hash64("gaia.ecs.semantic.path.v1");
+				for (uint32_t i = (uint32_t)segments.size(); i > 0; --i) {
+					const auto segment = segments[i - 1];
+					if (!out.empty())
+						out.append('.');
+					out.append(segment);
+					stableHash = core::hash_combine(
+							stableHash, (uint64_t)segment.size(), core::calculate_hash64(segment.data(), segment.size()));
+				}
+				return true;
+			}
+
+			//! Writes a stable manifest reference to a named semantic entity.
+			//! \param writer JSON writer receiving the reference.
+			//! \param world World containing the semantic entity hierarchy.
+			//! \param semantic Semantic entity to reference.
+			inline void runtime_schema_write_semantic_ref(ser::ser_json& writer, const World& world, Entity semantic) {
+				util::str path;
+				uint64_t stableHash = 0;
+				if (!runtime_schema_semantic_path(world, semantic, path, stableHash)) {
+					writer.value_null();
+					return;
+				}
+				const auto name = world.name(semantic);
+				writer.begin_object();
+				writer.key("name");
+				writer.value_string(name.data(), name.size());
+				writer.key("path");
+				writer.value_string(path.data(), path.size());
+				char stableId[17]{};
+				(void)snprintf(stableId, sizeof(stableId), "%016llx", (unsigned long long)stableHash);
+				writer.key("stableId");
+				writer.value_string(stableId);
+				writer.end_object();
+			}
+
+			//! Writes one registered runtime field to the schema manifest.
+			//! \param writer JSON writer receiving the field object.
+			//! \param world World used to resolve semantic paths.
+			//! \param cache Component metadata cache used to resolve field types.
+			//! \param item Registered type that owns \a field.
+			//! \param field Registered field metadata.
+			inline void runtime_schema_write_field(
+					ser::ser_json& writer, const World& world, const ComponentCache& cache, const ComponentCacheItem& item,
+					const RuntimeFieldDesc& field) {
+				writer.begin_object();
+				writer.key("name");
+				const auto fieldName = item.field_name(field);
+				writer.value_string(fieldName.data(), fieldName.size());
+				writer.key("type");
+				runtime_schema_write_type_ref(writer, cache, field.type);
+				const auto* pFieldType = cache.find(field.type);
+				writer.key("editable");
+				writer.value_bool(
+						(field.flags & (RuntimeFieldFlag_ReadOnly | RuntimeFieldFlag_Hidden)) == 0 && pFieldType != nullptr &&
+						runtime_schema_type_editable(cache, *pFieldType));
+				writer.key("offset");
+				writer.value_int(field.offset);
+				writer.key("count");
+				writer.value_int(ComponentCacheItem::field_element_count(field));
+				writer.key("semantic");
+				runtime_schema_write_semantic_ref(writer, world, field.semantic);
+				writer.key("jsonEncoding");
+				writer.value_string(runtime_schema_json_encoding_name(field.jsonEncoding));
+				writer.key("readOnly");
+				writer.value_bool((field.flags & RuntimeFieldFlag_ReadOnly) != 0);
+				writer.key("hidden");
+				writer.value_bool((field.flags & RuntimeFieldFlag_Hidden) != 0);
+				writer.key("multiline");
+				writer.value_bool((field.flags & RuntimeFieldFlag_Multiline) != 0);
+				const auto unit = item.field_unit(field);
+				if (!unit.empty()) {
+					writer.key("unit");
+					writer.value_string(unit.data(), unit.size());
+				}
+				const auto fieldDescription = item.field_description(field);
+				if (!fieldDescription.empty()) {
+					writer.key("description");
+					writer.value_string(fieldDescription.data(), fieldDescription.size());
+				}
+				if ((field.flags & RuntimeFieldFlag_HasMinimum) != 0) {
+					writer.key("minimum");
+					writer.value_float(field.minimum);
+				}
+				if ((field.flags & RuntimeFieldFlag_HasMaximum) != 0) {
+					writer.key("maximum");
+					writer.value_float(field.maximum);
+				}
+				if ((field.flags & RuntimeFieldFlag_HasStep) != 0) {
+					writer.key("step");
+					writer.value_float(field.step);
+				}
+				RuntimeJsonFieldLayout layout{};
+				const bool derivedUtf8 = resolve_runtime_json_field_layout(&cache, field, layout) && layout.elemCount > 1 &&
+																 runtime_json_is_char8_type(layout.pType, layout.type);
+				if (field.jsonEncoding == RuntimeJsonEncoding::Utf8String || derivedUtf8) {
+					writer.key("encoding");
+					writer.value_string("utf-8");
+					writer.key("capacity");
+					writer.value_int(layout.elemCount);
+				}
+				writer.end_object();
+			}
+
+			//! Writes one registered component or reflected type to the schema manifest.
+			//! \param writer JSON writer receiving the type object.
+			//! \param world World used to resolve semantic paths.
+			//! \param cache Component metadata cache used to resolve referenced types.
+			//! \param item Registered component or type metadata.
+			//! \param includeRuntimeEntity Whether to include the world-local entity id and generation.
+			inline void runtime_schema_write_item(
+					ser::ser_json& writer, const World& world, const ComponentCache& cache, const ComponentCacheItem& item,
+					bool includeRuntimeEntity) {
+				writer.begin_object();
+				writer.key("symbol");
+				const auto itemSymbol = item.symbol_name();
+				writer.value_string(itemSymbol.data(), itemSymbol.size());
+				writer.key("path");
+				writer.value_string(item.path.empty() ? "" : item.path.data(), item.path.size());
+				if (includeRuntimeEntity) {
+					writer.key("entity");
+					writer.begin_object();
+					writer.key("id");
+					writer.value_int(item.entity.id());
+					writer.key("generation");
+					writer.value_int(item.entity.gen());
+					writer.end_object();
+				}
+				char stableId[17]{};
+				(void)snprintf(stableId, sizeof(stableId), "%016llx", (unsigned long long)item.hashLookup.hash);
+				writer.key("stableId");
+				writer.value_string(stableId);
+				writer.key("kind");
+				writer.value_string(runtime_schema_kind_name(item.typeKind));
+				const auto typeDescription = item.type_description();
+				if (!typeDescription.empty()) {
+					writer.key("description");
+					writer.value_string(typeDescription.data(), typeDescription.size());
+				}
+				writer.key("semantic");
+				runtime_schema_write_semantic_ref(writer, world, item.semantic);
+				writer.key("jsonEncoding");
+				writer.value_string(runtime_schema_json_encoding_name(item.jsonEncoding));
+				writer.key("size");
+				writer.value_int(item.comp.size());
+				writer.key("alignment");
+				writer.value_int(item.comp.alig());
+				writer.key("storage");
+				writer.value_string(runtime_schema_storage_name(item.comp.storage_type()));
+				writer.key("layout");
+				writer.value_string(item.comp.soa() == 0 ? "aos" : "soa");
+				writer.key("editable");
+				writer.value_bool(runtime_schema_type_editable(cache, item));
+				if (item.jsonEncoding == RuntimeJsonEncoding::Utf8String) {
+					writer.key("encoding");
+					writer.value_string("utf-8");
+				}
+				if (item.underlyingType != EntityBad) {
+					writer.key("underlyingType");
+					runtime_schema_write_type_ref(writer, cache, item.underlyingType);
+				}
+				if (item.elementType != EntityBad) {
+					writer.key("elementType");
+					runtime_schema_write_type_ref(writer, cache, item.elementType);
+					writer.key("elementCount");
+					writer.value_int(item.elementCount);
+				}
+				if (item.opaqueAsType != EntityBad) {
+					writer.key("opaqueAsType");
+					runtime_schema_write_type_ref(writer, cache, item.opaqueAsType);
+				}
+				if (item.typeKind == RuntimeTypeKind::Vector) {
+					writer.key("readable");
+					writer.value_bool(
+							item.sequenceAdapter != nullptr && item.sequenceAdapter->count != nullptr &&
+							item.sequenceAdapter->element != nullptr);
+					writer.key("resizable");
+					writer.value_bool(item.sequenceAdapter != nullptr && item.sequenceAdapter->resize != nullptr);
+				}
+				if (item.typeKind == RuntimeTypeKind::Opaque) {
+					writer.key("readable");
+					writer.value_bool(item.opaqueAdapter != nullptr && item.opaqueAdapter->project != nullptr);
+					writer.key("committable");
+					writer.value_bool(item.opaqueAdapter != nullptr && item.opaqueAdapter->commit != nullptr);
+				}
+				if (item.comp.soa() != 0) {
+					writer.key("soaElementSizes");
+					writer.begin_array();
+					GAIA_FOR(item.comp.soa()) writer.value_int(item.soaSizes[i]);
+					writer.end_array();
+				}
+				writer.key("fields");
+				writer.begin_array();
+				GAIA_FOR(item.field_count()) runtime_schema_write_field(writer, world, cache, item, *item.field(i));
+				writer.end_array();
+				if (item.constant_count() != 0) {
+					writer.key("constants");
+					writer.begin_array();
+					GAIA_FOR(item.constant_count()) {
+						const auto& constant = *item.constant(i);
+						writer.begin_object();
+						writer.key("name");
+						const auto constantName = item.constant_name(constant);
+						writer.value_string(constantName.data(), constantName.size());
+						writer.key("value");
+						writer.value_int(constant.value);
+						const auto constantDescription = item.constant_description(constant);
+						if (!constantDescription.empty()) {
+							writer.key("description");
+							writer.value_string(constantDescription.data(), constantDescription.size());
+						}
+						writer.end_object();
+					}
+					writer.end_array();
+				}
+				writer.end_object();
+			}
+
+		} // namespace detail
+		//! \endcond
+
+		inline bool
+		World::write_runtime_schema_json(ser::ser_json& writer, const char* schemaHash, bool includeRuntimeEntities) const {
+			cnt::darray<const ComponentCacheItem*> items;
+			items.reserve((uint32_t)m_compCache.m_items.size());
+			for (const auto* pItem: m_compCache.m_items)
+				items.push_back(pItem);
+			core::sort(items.begin(), items.end(), [](const ComponentCacheItem* a, const ComponentCacheItem* b) {
+				const auto nameOrder = strcmp(a->symbol_name().data(), b->symbol_name().data());
+				if (nameOrder != 0)
+					return nameOrder < 0;
+				const auto pathSize = a->path.size() < b->path.size() ? a->path.size() : b->path.size();
+				const auto pathOrder = pathSize != 0 ? memcmp(a->path.data(), b->path.data(), pathSize) : 0;
+				return pathOrder != 0 ? pathOrder < 0 : a->path.size() < b->path.size();
+			});
+			writer.clear();
+			writer.begin_object();
+			writer.key("format");
+			writer.value_string("gaia.ecs.schema");
+			writer.key("version");
+			writer.value_int(2);
+			if (schemaHash != nullptr) {
+				writer.key("hash");
+				writer.value_string(schemaHash);
+			}
+			writer.key("types");
+			writer.begin_array();
+			for (const auto* pItem: items)
+				detail::runtime_schema_write_item(writer, *this, m_compCache, *pItem, includeRuntimeEntities);
+			writer.end_array();
+			writer.end_object();
+			return true;
+		}
+
+		inline uint64_t World::runtime_schema_hash() const {
+			ser::ser_json writer;
+			(void)write_runtime_schema_json(writer, nullptr, false);
+			const auto& canonical = writer.str();
+			return core::calculate_hash64(canonical.data(), canonical.size());
+		}
+
+		inline bool World::save_runtime_schema_json(ser::ser_json& writer) const {
+			char hash[17]{};
+			(void)snprintf(hash, sizeof(hash), "%016llx", (unsigned long long)runtime_schema_hash());
+			return write_runtime_schema_json(writer, hash, true);
+		}
+
+		inline ser::json_str World::save_runtime_schema_json() const {
+			ser::ser_json writer;
+			(void)save_runtime_schema_json(writer);
+			return writer.str();
+		}
+
+	} // namespace ecs
+} // namespace gaia
+
+	#endif
+#endif
+
+#if GAIA_SYSTEMS_ENABLED
+namespace gaia {
+	namespace ecs {
+		namespace detail {
+			//! Returns whether \a lhs entity id sorts before \a rhs entity id.
+			//! \param lhs First entity.
+			//! \param rhs Second entity.
+			//! \return True when \a lhs has a smaller id/generation tuple.
+			GAIA_NODISCARD inline bool entity_schedule_less(Entity lhs, Entity rhs) {
+				if (lhs.id() != rhs.id())
+					return lhs.id() < rhs.id();
+				return lhs.gen() < rhs.gen();
+			}
+
+			//! Returns whether \a stack already contains \a entity.
+			//! \param stack Current dependency traversal stack.
+			//! \param entity Entity to find.
+			//! \return True when \a entity is already being visited.
+			GAIA_NODISCARD inline bool system_schedule_stack_contains(const cnt::darray<Entity>& stack, Entity entity) {
+				for (auto item: stack) {
+					if (item == entity)
+						return true;
+				}
+				return false;
+			}
+
+			//! Computes a cycle-safe DependsOn depth for one scheduling key.
+			//! \param world World containing \a entity.
+			//! \param entity Entity whose DependsOn targets are inspected.
+			//! \param skipTarget Target to ignore, usually the phase marker added by SystemBuilder::phase().
+			//! \param stack Current dependency traversal stack.
+			//! \return Longest target chain reachable from \a entity, or zero when a cycle is hit.
+			GAIA_NODISCARD inline uint32_t
+			system_schedule_dep_depth(World& world, Entity entity, Entity skipTarget, cnt::darray<Entity>& stack) {
+				if (entity == EntityBad || system_schedule_stack_contains(stack, entity))
+					return 0;
+
+				stack.push_back(entity);
+				uint32_t depth = 0;
+				world.targets(entity, DependsOn, [&](Entity target) {
+					if (target == skipTarget)
+						return;
+					const auto targetDepth = system_schedule_dep_depth(world, target, skipTarget, stack) + 1;
+					if (targetDepth > depth)
+						depth = targetDepth;
+				});
+				stack.pop_back();
+				return depth;
+			}
+
+			//! Returns the phase assigned to \a systemEntity, if any.
+			//! \param world World containing \a systemEntity.
+			//! \param systemEntity System entity to inspect.
+			//! \return Phase entity or EntityBad when the system has no phase assignment.
+			GAIA_NODISCARD inline Entity system_phase(World& world, Entity systemEntity) {
+				const auto phase = world.target(systemEntity, ChildOf);
+				if (phase == EntityBad)
+					return EntityBad;
+				if (!world.has(systemEntity, Pair(DependsOn, phase)))
+					return EntityBad;
+				return phase;
+			}
+
+			//! Builds the scheduling key for \a systemEntity.
+			//! \param world World containing \a systemEntity.
+			//! \param systemEntity System entity to inspect.
+			//! \return Scheduling key used by World::systems_run().
+			GAIA_NODISCARD inline SystemScheduleItem system_schedule_item(World& world, Entity systemEntity) {
+				SystemScheduleItem item{};
+				item.entity = systemEntity;
+				item.phase = system_phase(world, systemEntity);
+				item.hasPhase = item.phase != EntityBad;
+				return item;
+			}
+
+			//! Submits all pending system jobs.
+			//! \param pending Pending jobs to submit.
+			inline void submit_pending_system_jobs(cnt::darray<PendingSystemJob>& pending) {
+				for (auto& item: pending)
+					item.job.submit();
+			}
+
+			//! Waits for, deletes, and clears all pending system jobs.
+			//! \param pending Pending jobs to finish.
+			inline void finish_pending_system_jobs(cnt::darray<PendingSystemJob>& pending) {
+				for (auto& item: pending)
+					item.job.wait();
+				for (auto& item: pending)
+					item.job.del();
+				pending.clear();
+			}
+
+			//! Submits and finishes all pending system jobs.
+			//! \param pending Pending jobs to flush.
+			inline void flush_pending_system_jobs(cnt::darray<PendingSystemJob>& pending) {
+				submit_pending_system_jobs(pending);
+				finish_pending_system_jobs(pending);
+			}
+
+			//! Returns whether \a sched supports deferred system jobs and dependency edges.
+			//! \param sched Scheduler descriptor to inspect after default-resolution.
+			//! \return True when system_update can add, depend, submit, wait, and delete jobs safely.
+			GAIA_NODISCARD inline bool sched_supports_deferred_system_jobs(const Sched& sched) {
+				const auto& resolved = sched_resolve(sched);
+				return resolved.add != nullptr && resolved.add_par != nullptr && resolved.submit != nullptr &&
+							 resolved.dep != nullptr && resolved.wait != nullptr && resolved.del != nullptr;
+			}
+
+			//! Builds item indices sorted by system entity id.
+			//! \param items All collected scheduling keys.
+			//! \param outIndices Output item indices sorted by entity id.
+			inline void
+			system_schedule_entity_indices(const cnt::darray<SystemScheduleItem>& items, cnt::darray<uint32_t>& outIndices) {
+				outIndices.clear();
+				outIndices.reserve(items.size());
+				for (uint32_t i = 0; i < items.size(); ++i)
+					outIndices.push_back(i);
+				core::sort(outIndices, [&](uint32_t lhs, uint32_t rhs) {
+					return entity_schedule_less(items[lhs].entity, items[rhs].entity);
+				});
+			}
+
+			//! Returns the index of \a entity in \a items using sorted entity indices.
+			//! \param items All collected scheduling keys.
+			//! \param entityIndices Item indices sorted by system entity id.
+			//! \param entity Entity to find.
+			//! \return Item index in \a items or UINT32_MAX when not found.
+			GAIA_NODISCARD inline uint32_t system_schedule_find_item_by_entity(
+					const cnt::darray<SystemScheduleItem>& items, const cnt::darray<uint32_t>& entityIndices, Entity entity) {
+				uint32_t lo = 0;
+				uint32_t hi = entityIndices.size();
+				while (lo < hi) {
+					const uint32_t mid = lo + (hi - lo) / 2;
+					const auto midEntity = items[entityIndices[mid]].entity;
+					if (midEntity == entity)
+						return entityIndices[mid];
+					if (entity_schedule_less(midEntity, entity))
+						lo = mid + 1;
+					else
+						hi = mid;
+				}
+				return UINT32_MAX;
+			}
+
+			//! Returns whether two schedule items belong to the same explicit system-dependency group.
+			//! \param lhs First schedule item.
+			//! \param rhs Second schedule item.
+			//! \return True when explicit system DependsOn edges may order \a lhs and \a rhs.
+			GAIA_NODISCARD inline bool
+			system_schedule_same_group(const SystemScheduleItem& lhs, const SystemScheduleItem& rhs) {
+				if (lhs.hasPhase != rhs.hasPhase)
+					return false;
+				if (!lhs.hasPhase)
+					return true;
+				return lhs.phase == rhs.phase;
+			}
+
+			//! Advances and returns a non-zero target deduplication stamp for \a count entries.
+			//! \param scratch Reusable scheduler scratch storage.
+			//! \param count Number of active schedule entries that can be stamped.
+			//! \return Non-zero stamp value unique for the current node's edge emission pass.
+			GAIA_NODISCARD inline uint32_t system_schedule_next_seen_stamp(SystemScheduleScratch& scratch, uint32_t count) {
+				if (scratch.targetSeenStamp.size() < count)
+					scratch.targetSeenStamp.resize(count, 0);
+				if (++scratch.targetSeenGen == 0) {
+					for (auto& stamp: scratch.targetSeenStamp)
+						stamp = 0;
+					scratch.targetSeenGen = 1;
+				}
+				return scratch.targetSeenGen;
+			}
+
+			//! Assigns deterministic postorder keys inside one system scheduling group.
+			//! \param items All collected scheduling keys.
+			//! \param firstChildren First child item per target item.
+			//! \param nextSiblings Next sibling item per child item.
+			//! \param states Per-item visit state, zero-initialized by the caller.
+			//! \param itemIdx Item index to visit.
+			//! \param order Next order value to assign.
+			inline void system_schedule_visit_primary_children(
+					cnt::darray<SystemScheduleItem>& items, const cnt::darray<uint32_t>& firstChildren,
+					const cnt::darray<uint32_t>& nextSiblings, cnt::darray<uint8_t>& states, uint32_t itemIdx, uint32_t& order) {
+				if (states[itemIdx] != 0)
+					return;
+
+				states[itemIdx] = 1;
+				for (uint32_t childIdx = firstChildren[itemIdx]; childIdx != UINT32_MAX; childIdx = nextSiblings[childIdx])
+					system_schedule_visit_primary_children(items, firstChildren, nextSiblings, states, childIdx, order);
+				items[itemIdx].systemOrder = order++;
+				states[itemIdx] = 2;
+			}
+
+			//! Assigns compact order keys to active systems from prebuilt intra-group dependency edges.
+			//! \param items All collected scheduling keys.
+			//! \param entityIndices Item indices sorted by system entity id.
+			//! \param scratch Reusable scheduler scratch storage holding prebuilt intra-group edges.
+			inline void system_schedule_assign_system_orders(
+					cnt::darray<SystemScheduleItem>& items, const cnt::darray<uint32_t>& entityIndices,
+					SystemScheduleScratch& scratch) {
+				auto& primaryTargets = scratch.primaryTargets;
+				auto& firstChildren = scratch.firstChildren;
+				auto& nextSiblings = scratch.nextSiblings;
+				auto& states = scratch.states;
+
+				primaryTargets.clear();
+				primaryTargets.resize(items.size(), UINT32_MAX);
+				for (const auto& edge: scratch.edges) {
+					auto& bestIdx = primaryTargets[edge.child];
+					const auto targetIdx = edge.target;
+					const auto targetDepth = items[targetIdx].systemDepth;
+					if (bestIdx == UINT32_MAX || targetDepth > items[bestIdx].systemDepth ||
+							(targetDepth == items[bestIdx].systemDepth &&
+							 entity_schedule_less(items[targetIdx].entity, items[bestIdx].entity))) {
+						bestIdx = targetIdx;
+					}
+				}
+
+				firstChildren.clear();
+				nextSiblings.clear();
+				firstChildren.resize(items.size(), UINT32_MAX);
+				nextSiblings.resize(items.size(), UINT32_MAX);
+				for (uint32_t i = entityIndices.size(); i > 0; --i) {
+					const auto itemIdx = entityIndices[i - 1];
+					const auto targetIdx = primaryTargets[itemIdx];
+					if (targetIdx == UINT32_MAX)
+						continue;
+					nextSiblings[itemIdx] = firstChildren[targetIdx];
+					firstChildren[targetIdx] = itemIdx;
+				}
+
+				states.clear();
+				states.resize(items.size(), 0);
+
+				uint32_t order = 0;
+				for (auto itemIdx: entityIndices) {
+					if (states[itemIdx] == 0 && primaryTargets[itemIdx] == UINT32_MAX)
+						system_schedule_visit_primary_children(items, firstChildren, nextSiblings, states, itemIdx, order);
+				}
+
+				// Remaining items are in a DependsOn cycle. The cycle is invalid, but the update stays deterministic.
+				for (auto itemIdx: entityIndices) {
+					if (states[itemIdx] == 0) {
+						items[itemIdx].systemOrder = order++;
+						states[itemIdx] = 2;
+					}
+				}
+			}
+
+			//! Returns the index of \a phase in \a phases.
+			//! \param phases Collected phase keys.
+			//! \param phase Phase entity to find.
+			//! \return Phase index or UINT32_MAX when not found.
+			GAIA_NODISCARD inline uint32_t
+			system_schedule_find_phase(const cnt::darray<SystemPhaseScheduleItem>& phases, Entity phase) {
+				for (uint32_t i = 0; i < phases.size(); ++i) {
+					if (phases[i].phase == phase)
+						return i;
+				}
+				return UINT32_MAX;
+			}
+
+			//! Assigns deterministic postorder keys below one collected phase.
+			//! \param phases Phase keys to update.
+			//! \param firstChildren First child phase per target phase.
+			//! \param nextSiblings Next sibling phase per child phase.
+			//! \param states Per-phase visit state, zero-initialized by the caller.
+			//! \param phaseIdx Phase index to visit.
+			//! \param order Next order value to assign.
+			inline void system_schedule_visit_phase_children(
+					cnt::darray<SystemPhaseScheduleItem>& phases, const cnt::darray<uint32_t>& firstChildren,
+					const cnt::darray<uint32_t>& nextSiblings, cnt::darray<uint8_t>& states, uint32_t phaseIdx, uint32_t& order) {
+				if (states[phaseIdx] != 0)
+					return;
+
+				states[phaseIdx] = 1;
+				for (uint32_t childIdx = firstChildren[phaseIdx]; childIdx != UINT32_MAX; childIdx = nextSiblings[childIdx])
+					system_schedule_visit_phase_children(phases, firstChildren, nextSiblings, states, childIdx, order);
+				phases[phaseIdx].order = order++;
+				states[phaseIdx] = 2;
+			}
+
+			//! Adds one explicit direct dependency edge.
+			//! \param edges Output edge list.
+			//! \param childCounts Direct child count per target item.
+			//! \param childIdx Item index that must run first.
+			//! \param targetIdx Item index that must run after \a childIdx.
+			inline void system_schedule_add_edge(
+					cnt::darray<SystemScheduleEdge>& edges, cnt::darray<uint32_t>& childCounts, uint32_t childIdx,
+					uint32_t targetIdx) {
+				SystemScheduleEdge edge{};
+				edge.child = childIdx;
+				edge.target = targetIdx;
+				edges.push_back(edge);
+				++childCounts[targetIdx];
+			}
+
+			//! Builds direct and transitive phase dependency edges across empty or inactive phases.
+			//! \param world World containing the phase entities.
+			//! \param phases Active phases collected for the current run.
+			//! \param scratch Reusable scheduler scratch receiving \a edges and \a childCounts.
+			inline void system_schedule_build_phase_edges(
+					World& world, const cnt::darray<SystemPhaseScheduleItem>& phases, SystemScheduleScratch& scratch) {
+				auto& edges = scratch.edges;
+				auto& childCounts = scratch.childCounts;
+				auto& inactiveQueue = scratch.inactiveQueue;
+				auto& inactiveVisited = scratch.inactiveVisited;
+
+				edges.clear();
+				childCounts.clear();
+				childCounts.resize(phases.size(), 0);
+				inactiveQueue.clear();
+
+				// Build phase edges from DependsOn pairs, walking through any intermediate phases with no
+				// active systems so transitive phase ordering is preserved.
+				for (uint32_t phaseIdx = 0; phaseIdx < phases.size(); ++phaseIdx) {
+					const uint32_t seenMark = system_schedule_next_seen_stamp(scratch, phases.size());
+					auto try_emit_target = [&](Entity target) -> bool {
+						const auto targetIdx = system_schedule_find_phase(phases, target);
+						if (targetIdx == UINT32_MAX)
+							return false;
+						if (targetIdx != phaseIdx && scratch.targetSeenStamp[targetIdx] != seenMark) {
+							scratch.targetSeenStamp[targetIdx] = seenMark;
+							system_schedule_add_edge(edges, childCounts, phaseIdx, targetIdx);
+						}
+						return true;
+					};
+
+					world.targets(phases[phaseIdx].phase, DependsOn, [&](Entity target) {
+						if (!try_emit_target(target))
+							inactiveQueue.push_back(target);
+					});
+
+					if (inactiveQueue.empty())
+						continue;
+
+					if (!inactiveVisited.empty())
+						inactiveVisited.clear();
+					inactiveVisited.insert(EntityLookupKey(phases[phaseIdx].phase));
+
+					for (uint32_t qIdx = 0; qIdx < inactiveQueue.size(); ++qIdx) {
+						const auto curr = inactiveQueue[qIdx];
+						if (!inactiveVisited.insert(EntityLookupKey(curr)).second)
+							continue;
+
+						world.targets(curr, DependsOn, [&](Entity next) {
+							if (try_emit_target(next))
+								return;
+							if (!inactiveVisited.contains(EntityLookupKey(next)))
+								inactiveQueue.push_back(next);
+						});
+					}
+					inactiveQueue.clear();
+				}
+			}
+
+			//! Assigns deterministic order keys to collected phases.
+			//! \param world World containing the phase entities.
+			//! \param phases Phase keys to update.
+			//! \param scratch Reusable scheduler scratch storage owned by the world.
+			inline void system_schedule_assign_phase_orders(
+					World& world, cnt::darray<SystemPhaseScheduleItem>& phases, SystemScheduleScratch& scratch) {
+				// Phase ordering has two layers:
+				// 1. A cheap DFS postorder over each phase's primary DependsOn target. This gives stable depth/path
+				//    keys and a deterministic fallback for cycles.
+				// 2. A DependsOn topological pass (including transitive edges across empty phases). This preserves
+				//    all explicit phase targets, including multi-target dependencies that the primary-target path
+				//    cannot represent by itself.
+				auto& sortedPhases = scratch.sortedPhases;
+				auto& primaryPhases = scratch.primaryPhases;
+				auto& firstChildren = scratch.firstChildren;
+				auto& nextSiblings = scratch.nextSiblings;
+				auto& states = scratch.states;
+
+				// Work in entity-id order whenever the graph does not force a different order. That keeps
+				// independent phases deterministic and makes cycle fallback stable.
+				sortedPhases.clear();
+				sortedPhases.reserve(phases.size());
+				for (uint32_t i = 0; i < phases.size(); ++i)
+					sortedPhases.push_back(i);
+				core::sort(sortedPhases, [&](uint32_t lhs, uint32_t rhs) {
+					return entity_schedule_less(phases[lhs].phase, phases[rhs].phase);
+				});
+
+				system_schedule_build_phase_edges(world, phases, scratch);
+
+				auto& edges = scratch.edges;
+				auto& childCounts = scratch.childCounts;
+
+				// Collapse each phase's active dependency targets to one primary target for the DFS ordering key.
+				// Multi-target dependencies are handled by the topological pass below.
+				primaryPhases.clear();
+				primaryPhases.resize(phases.size(), UINT32_MAX);
+				for (const auto& edge: edges) {
+					auto& bestIdx = primaryPhases[edge.child];
+					const auto targetIdx = edge.target;
+					const auto targetDepth = phases[targetIdx].depth;
+					if (bestIdx == UINT32_MAX || targetDepth > phases[bestIdx].depth ||
+							(targetDepth == phases[bestIdx].depth &&
+							 entity_schedule_less(phases[targetIdx].phase, phases[bestIdx].phase))) {
+						bestIdx = targetIdx;
+					}
+				}
+
+				// Build primary-target adjacency once, then walk it instead of repeatedly scanning all phases for
+				// children. Reverse insertion preserves sorted child traversal.
+				firstChildren.clear();
+				nextSiblings.clear();
+				firstChildren.resize(phases.size(), UINT32_MAX);
+				nextSiblings.resize(phases.size(), UINT32_MAX);
+				for (uint32_t i = sortedPhases.size(); i > 0; --i) {
+					const auto phaseIdx = sortedPhases[i - 1];
+					const auto targetIdx = primaryPhases[phaseIdx];
+					if (targetIdx == UINT32_MAX)
+						continue;
+					nextSiblings[phaseIdx] = firstChildren[targetIdx];
+					firstChildren[targetIdx] = phaseIdx;
+				}
+
+				states.clear();
+				states.resize(phases.size(), 0);
+
+				// Assign the primary DFS order from roots first. Any phase left unvisited participates in a
+				// primary-target cycle, so it receives a deterministic entity-order fallback below.
+				uint32_t order = 0;
+				for (auto phaseIdx: sortedPhases) {
+					if (states[phaseIdx] == 0 && primaryPhases[phaseIdx] == UINT32_MAX) {
+						system_schedule_visit_phase_children(phases, firstChildren, nextSiblings, states, phaseIdx, order);
+					}
+				}
+
+				// Remaining phases are in a DependsOn cycle. The cycle is invalid, but the update stays deterministic.
+				for (auto phaseIdx: sortedPhases) {
+					if (states[phaseIdx] == 0) {
+						phases[phaseIdx].order = order++;
+						states[phaseIdx] = 2;
+					}
+				}
+
+				auto& firstEdges = scratch.firstEdges;
+				auto& readyNext = scratch.readyNext;
+				auto& ordered = scratch.sortedIndices;
+				auto& visited = scratch.visited;
+
+				if (edges.empty())
+					return;
+
+				// Link outgoing edges per child phase. This lets the ready-list pass touch only edges affected by
+				// the phase it just emitted.
+				firstEdges.clear();
+				firstEdges.resize(phases.size(), UINT32_MAX);
+				for (uint32_t edgeIdx = edges.size(); edgeIdx > 0; --edgeIdx) {
+					auto& edge = edges[edgeIdx - 1];
+					edge.next = firstEdges[edge.child];
+					firstEdges[edge.child] = edgeIdx - 1;
+				}
+
+				auto phase_less = [&](uint32_t lhs, uint32_t rhs) {
+					const auto& lhsPhase = phases[lhs];
+					const auto& rhsPhase = phases[rhs];
+					if (lhsPhase.order != rhsPhase.order)
+						return lhsPhase.order < rhsPhase.order;
+					if (lhsPhase.depth != rhsPhase.depth)
+						return lhsPhase.depth > rhsPhase.depth;
+					return entity_schedule_less(lhsPhase.phase, rhsPhase.phase);
+				};
+				auto ready_insert = [&](uint32_t& readyHead, uint32_t phaseIdx) {
+					uint32_t* ppCurr = &readyHead;
+					while (*ppCurr != UINT32_MAX && phase_less(*ppCurr, phaseIdx))
+						ppCurr = &readyNext[*ppCurr];
+					readyNext[phaseIdx] = *ppCurr;
+					*ppCurr = phaseIdx;
+				};
+
+				readyNext.clear();
+				readyNext.resize(phases.size(), UINT32_MAX);
+
+				// Kahn pass in Gaia's scheduler direction: children run before their DependsOn targets. The
+				// ordered ready list preserves the primary DFS order whenever several phases are unblocked.
+				uint32_t readyHead = UINT32_MAX;
+				for (auto phaseIdx: sortedPhases) {
+					if (childCounts[phaseIdx] == 0)
+						ready_insert(readyHead, phaseIdx);
+				}
+
+				ordered.clear();
+				ordered.reserve(phases.size());
+				while (readyHead != UINT32_MAX) {
+					const auto phaseIdx = readyHead;
+					readyHead = readyNext[readyHead];
+					ordered.push_back(phaseIdx);
+
+					for (uint32_t edgeIdx = firstEdges[phaseIdx]; edgeIdx != UINT32_MAX; edgeIdx = edges[edgeIdx].next) {
+						const auto targetIdx = edges[edgeIdx].target;
+						GAIA_ASSERT(childCounts[targetIdx] > 0);
+						--childCounts[targetIdx];
+						if (childCounts[targetIdx] == 0)
+							ready_insert(readyHead, targetIdx);
+					}
+				}
+
+				if (ordered.size() != phases.size()) {
+					// A direct phase dependency cycle cannot be topologically sorted. Keep the acyclic prefix and
+					// append the remaining phases in entity order so execution is still deterministic.
+					visited.clear();
+					visited.resize(phases.size(), 0);
+					for (auto phaseIdx: ordered)
+						visited[phaseIdx] = 1;
+					for (auto phaseIdx: sortedPhases) {
+						if (visited[phaseIdx] == 0)
+							ordered.push_back(phaseIdx);
+					}
+				}
+
+				for (uint32_t i = 0; i < ordered.size(); ++i)
+					phases[ordered[i]].order = i;
+			}
+
+			//! Assigns depth and phase ordering keys to all collected schedule items.
+			//! \param world World containing the system entities.
+			//! \param items Scheduling keys to update.
+			//! \param scratch Reusable scheduler scratch storage owned by the world.
+			inline void system_schedule_assign_phase_and_depth_keys(
+					World& world, cnt::darray<SystemScheduleItem>& items, SystemScheduleScratch& scratch) {
+				auto& stack = scratch.entityStack;
+				auto& phases = scratch.phases;
+
+				for (auto& item: items) {
+					stack.clear();
+					item.systemDepth = system_schedule_dep_depth(world, item.entity, item.phase, stack);
+				}
+
+				phases.clear();
+				for (auto& item: items) {
+					if (!item.hasPhase || system_schedule_find_phase(phases, item.phase) != UINT32_MAX)
+						continue;
+					SystemPhaseScheduleItem phaseItem{};
+					phaseItem.phase = item.phase;
+					stack.clear();
+					phaseItem.depth = system_schedule_dep_depth(world, phaseItem.phase, EntityBad, stack);
+					phases.push_back(phaseItem);
+				}
+
+				system_schedule_assign_phase_orders(world, phases, scratch);
+				for (auto& item: items) {
+					if (!item.hasPhase)
+						continue;
+					const auto phaseIdx = system_schedule_find_phase(phases, item.phase);
+					if (phaseIdx == UINT32_MAX)
+						continue;
+					item.phaseOrder = phases[phaseIdx].order;
+					item.phaseDepth = phases[phaseIdx].depth;
+				}
+			}
+
+			//! Compares two system scheduling keys.
+			//!
+			//! Phased systems are ordered phase-by-phase using the same child-before-target rule as unphased systems.
+			//! Systems inside one phase are then ordered by explicit system DependsOn keys. Systems without a
+			//! dependency relation are tie-broken by entity id so the order is deterministic, not random.
+			//!
+			//! \param lhs First scheduling key.
+			//! \param rhs Second scheduling key.
+			//! \return True when \a lhs must be visited before \a rhs.
+			GAIA_NODISCARD inline bool system_schedule_less(const SystemScheduleItem& lhs, const SystemScheduleItem& rhs) {
+				if (lhs.hasPhase != rhs.hasPhase)
+					return lhs.hasPhase;
+
+				if (lhs.hasPhase && lhs.phase != rhs.phase) {
+					if (lhs.phaseOrder != rhs.phaseOrder)
+						return lhs.phaseOrder < rhs.phaseOrder;
+					if (lhs.phaseDepth != rhs.phaseDepth)
+						return lhs.phaseDepth > rhs.phaseDepth;
+					return entity_schedule_less(lhs.phase, rhs.phase);
+				}
+
+				if (lhs.systemOrder != rhs.systemOrder)
+					return lhs.systemOrder < rhs.systemOrder;
+				if (lhs.systemDepth != rhs.systemDepth)
+					return lhs.systemDepth > rhs.systemDepth;
+				return entity_schedule_less(lhs.entity, rhs.entity);
+			}
+
+			//! Builds direct and transitive intra-group dependency edges across disabled or inactive entities.
+			//! \param world World containing the system entities.
+			//! \param items Scheduling keys to inspect.
+			//! \param entityIndices Item indices sorted by system entity id.
+			//! \param scratch Reusable scheduler scratch receiving \a edges and \a childCounts.
+			inline void system_schedule_build_edges(
+					World& world, const cnt::darray<SystemScheduleItem>& items, const cnt::darray<uint32_t>& entityIndices,
+					SystemScheduleScratch& scratch) {
+				auto& edges = scratch.edges;
+				auto& childCounts = scratch.childCounts;
+				auto& inactiveQueue = scratch.inactiveQueue;
+				auto& inactiveVisited = scratch.inactiveVisited;
+
+				edges.clear();
+				childCounts.clear();
+				childCounts.resize(items.size(), 0);
+				edges.reserve(items.size());
+				inactiveQueue.clear();
+
+				for (uint32_t childIdx = 0; childIdx < items.size(); ++childIdx) {
+					const auto& child = items[childIdx];
+					const uint32_t seenMark = system_schedule_next_seen_stamp(scratch, items.size());
+
+					auto try_emit_target = [&](Entity target) -> bool {
+						const auto targetIdx = system_schedule_find_item_by_entity(items, entityIndices, target);
+						if (targetIdx == UINT32_MAX)
+							return false;
+						if (targetIdx != childIdx && system_schedule_same_group(child, items[targetIdx]) &&
+								scratch.targetSeenStamp[targetIdx] != seenMark) {
+							scratch.targetSeenStamp[targetIdx] = seenMark;
+							system_schedule_add_edge(edges, childCounts, childIdx, targetIdx);
+						}
+						return true;
+					};
+
+					world.targets(child.entity, DependsOn, [&](Entity target) {
+						if (target == child.phase)
+							return;
+						if (!try_emit_target(target))
+							inactiveQueue.push_back(target);
+					});
+
+					if (inactiveQueue.empty())
+						continue;
+
+					if (!inactiveVisited.empty())
+						inactiveVisited.clear();
+					inactiveVisited.insert(EntityLookupKey(child.entity));
+
+					for (uint32_t qIdx = 0; qIdx < inactiveQueue.size(); ++qIdx) {
+						const auto curr = inactiveQueue[qIdx];
+						if (!inactiveVisited.insert(EntityLookupKey(curr)).second)
+							continue;
+
+						const auto currPhase = system_phase(world, curr);
+						if (currPhase != EntityBad && (!child.hasPhase || currPhase != child.phase))
+							continue;
+
+						world.targets(curr, DependsOn, [&](Entity next) {
+							if (next == child.phase || (currPhase != EntityBad && next == currPhase))
+								return;
+							if (try_emit_target(next))
+								return;
+							if (!inactiveVisited.contains(EntityLookupKey(next)))
+								inactiveQueue.push_back(next);
+						});
+					}
+					inactiveQueue.clear();
+				}
+			}
+
+			//! Inserts an item into the ready list sorted by deterministic schedule order.
+			//! \param items Scheduling keys used for order comparison.
+			//! \param readyNext Next-item links for the ready list.
+			//! \param readyHead Current ready-list head.
+			//! \param itemIdx Item to insert.
+			inline void system_schedule_ready_insert(
+					const cnt::darray<SystemScheduleItem>& items, cnt::darray<uint32_t>& readyNext, uint32_t& readyHead,
+					uint32_t itemIdx) {
+				uint32_t* ppCurr = &readyHead;
+				while (*ppCurr != UINT32_MAX && system_schedule_less(items[*ppCurr], items[itemIdx]))
+					ppCurr = &readyNext[*ppCurr];
+				readyNext[itemIdx] = *ppCurr;
+				*ppCurr = itemIdx;
+			}
+
+			//! Orders system scheduling keys with a deterministic child-before-target pass.
+			//!
+			//! Direct and transitive DependsOn edges are respected first. The compact order keys provide deterministic
+			//! subtree-like tie-breaking. Invalid cycles fall back to the same deterministic order so release updates keep
+			//! running.
+			//!
+			//! \param world World containing the system entities.
+			//! \param items Scheduling keys to reorder.
+			//! \param scratch Reusable scheduler scratch storage owned by the world.
+			inline void order_system_schedule_items(
+					World& world, cnt::darray<SystemScheduleItem>& items, SystemScheduleScratch& scratch) {
+				auto& entityIndices = scratch.entityIndices;
+				auto& edges = scratch.edges;
+				auto& childCounts = scratch.childCounts;
+				auto& sortedIndices = scratch.sortedIndices;
+				auto& firstEdges = scratch.firstEdges;
+				auto& ordered = scratch.ordered;
+				auto& visited = scratch.visited;
+				auto& readyNext = scratch.readyNext;
+
+				system_schedule_entity_indices(items, entityIndices);
+				system_schedule_assign_phase_and_depth_keys(world, items, scratch);
+				system_schedule_build_edges(world, items, entityIndices, scratch);
+				system_schedule_assign_system_orders(items, entityIndices, scratch);
+
+				if (edges.empty()) {
+					core::sort(items, [](const SystemScheduleItem& lhs, const SystemScheduleItem& rhs) {
+						return system_schedule_less(lhs, rhs);
+					});
+					return;
+				}
+
+				sortedIndices.clear();
+				sortedIndices.reserve(items.size());
+				for (uint32_t i = 0; i < items.size(); ++i)
+					sortedIndices.push_back(i);
+				core::sort(sortedIndices, [&](uint32_t lhs, uint32_t rhs) {
+					return system_schedule_less(items[lhs], items[rhs]);
+				});
+
+				firstEdges.clear();
+				firstEdges.resize(items.size(), UINT32_MAX);
+				for (uint32_t i = edges.size(); i > 0; --i) {
+					auto& edge = edges[i - 1];
+					edge.next = firstEdges[edge.child];
+					firstEdges[edge.child] = i - 1;
+				}
+
+				ordered.clear();
+				ordered.reserve(items.size());
+
+				visited.clear();
+				visited.resize(items.size(), 0);
+				readyNext.clear();
+				readyNext.resize(items.size(), UINT32_MAX);
+
+				uint32_t readyHead = UINT32_MAX;
+				for (uint32_t i = sortedIndices.size(); i > 0; --i) {
+					const auto itemIdx = sortedIndices[i - 1];
+					if (childCounts[itemIdx] == 0) {
+						readyNext[itemIdx] = readyHead;
+						readyHead = itemIdx;
+					}
+				}
+
+				while (ordered.size() < items.size()) {
+					uint32_t bestIdx = readyHead;
+					if (bestIdx != UINT32_MAX)
+						readyHead = readyNext[bestIdx];
+					if (bestIdx == UINT32_MAX) {
+						for (auto itemIdx: sortedIndices) {
+							if (visited[itemIdx] == 0) {
+								bestIdx = itemIdx;
+								break;
+							}
+						}
+					}
+
+					GAIA_ASSERT(bestIdx != UINT32_MAX);
+					if (bestIdx == UINT32_MAX)
+						break;
+
+					visited[bestIdx] = 1;
+					ordered.push_back(items[bestIdx]);
+
+					for (uint32_t edgeIdx = firstEdges[bestIdx]; edgeIdx != UINT32_MAX; edgeIdx = edges[edgeIdx].next) {
+						const auto targetIdx = edges[edgeIdx].target;
+						if (visited[targetIdx] != 0)
+							continue;
+						GAIA_ASSERT(childCounts[targetIdx] > 0);
+						if (childCounts[targetIdx] > 0) {
+							--childCounts[targetIdx];
+							if (childCounts[targetIdx] == 0)
+								system_schedule_ready_insert(items, readyNext, readyHead, targetIdx);
+						}
+					}
+				}
+
+				items = ordered;
+			}
+
+			//! Returns whether \a lhs and \a rhs belong to different scheduler batches.
+			//! \param lhs Current batch key.
+			//! \param rhs Candidate system key.
+			//! \return True when pending jobs must be flushed before \a rhs runs.
+			GAIA_NODISCARD inline bool
+			system_schedule_batch_changed(const SystemScheduleItem& lhs, const SystemScheduleItem& rhs) {
+				if (lhs.hasPhase != rhs.hasPhase)
+					return true;
+				if (lhs.hasPhase)
+					return lhs.phase != rhs.phase || lhs.systemDepth != rhs.systemDepth;
+				return lhs.systemDepth != rhs.systemDepth;
+			}
+
+			//! Returns whether \a type asks Gaia-ECS to prepare scheduler work for a system.
+			//! \param type System query execution type.
+			//! \return True for parallel execution modes.
+			GAIA_NODISCARD inline bool system_exec_uses_scheduler(QueryExecType type) {
+				return type == QueryExecType::Parallel || type == QueryExecType::ParallelPerf ||
+							 type == QueryExecType::ParallelEff;
+			}
+
+			//! Prepares one compatible system inside the current query-job completion scope.
+			//! \param ctx World, pending jobs, and current scheduling key.
+			//! \param item Precomputed scheduling key for the system to prepare.
+			//! \return True when consumed, false when a completed batch is required first.
+			inline bool prepare_system_entity(SystemRunCtx& ctx, const SystemScheduleItem& item) {
+				auto& world = *ctx.pWorld;
+				auto& pending = *ctx.pPending;
+				const auto systemEntity = item.entity;
+				if (!world.valid(systemEntity) || !world.has(systemEntity, System))
+					return true;
+				if (!world.enabled_hierarchy(systemEntity, ChildOf))
+					return true;
+
+				if (ctx.hasCurrent && system_schedule_batch_changed(ctx.current, item))
+					return false;
+
+				auto ss = world.acc_mut(systemEntity);
+				auto& sys = ss.smut<ecs::System_>();
+				if (!system_exec_uses_scheduler(sys.execType) || sys.query.main_thread_required())
+					return false;
+
+				// Visibility conflicts (structural mutations, changed() filters, unmatched custom writes) require the
+				// earlier batch to commit before this system prepares. Payload-only conflicts stay in the same ExecScope
+				// and are ordered through sched.dep so independent systems continue to overlap.
+				ctx.depIndices.clear();
+				for (uint32_t i = 0; i < pending.size(); ++i) {
+					auto prevSs = world.acc_mut(pending[i].entity);
+					auto& prevSys = prevSs.smut<ecs::System_>();
+					if (prevSys.query.conflicts_for_visibility(sys.query))
+						return false;
+					if (prevSys.query.conflicts_with(sys.query))
+						ctx.depIndices.push_back(i);
+				}
+
+				ctx.current = item;
+				ctx.hasCurrent = true;
+				QueryJobStatus status = QueryJobStatus::Ready;
+				auto job = sys.job(world, &status);
+				if (job.valid()) {
+					for (const uint32_t depIdx: ctx.depIndices)
+						job.dep(pending[depIdx].job);
+					pending.emplace_back(systemEntity, GAIA_MOV(job));
+				} else {
+					GAIA_ASSERT(status == QueryJobStatus::Empty || status == QueryJobStatus::Ready);
+				}
+
+				return true;
+			}
+
+			//! Collects one system scheduling key from the erased system-query callback path.
+			//! \param pCtx Pointer to SystemCollectCtx.
+			//! \param systemEntity System entity to collect.
+			inline void collect_system_schedule_item_erased(void* pCtx, Entity systemEntity) {
+				auto& ctx = *static_cast<SystemCollectCtx*>(pCtx);
+				GAIA_ASSERT(ctx.pWorld != nullptr);
+				GAIA_ASSERT(ctx.pItems != nullptr);
+				if (ctx.pWorld == nullptr || ctx.pItems == nullptr)
+					return;
+				ctx.pItems->push_back(system_schedule_item(*ctx.pWorld, systemEntity));
+			}
+
+			//! Collects a system entity from the erased system-query callback path.
+			inline void collect_system_entity_erased(void* pCtx, Entity systemEntity) {
+				auto& out = *static_cast<cnt::darray<Entity>*>(pCtx);
+				out.push_back(systemEntity);
+			}
+
+			//! Collects enabled systems assigned to \a phase.
+			//! Direct `(ChildOf, phase)` + `(DependsOn, phase)` matches only. Descendant phases are not included.
+			//! \param world World containing the phase and system entities.
+			//! \param phase Phase entity assigned with SystemBuilder::phase().
+			//! \param items Output array receiving scheduling keys for that phase only.
+			inline void
+			collect_phase_system_schedule_items(World& world, Entity phase, cnt::darray<SystemScheduleItem>& items) {
+				world.sources(ChildOf, phase, [&](Entity source) {
+					if (!world.has(source, System))
+						return;
+					if (!world.has(source, Pair(DependsOn, phase)))
+						return;
+					if (!world.enabled(source))
+						return;
+					items.push_back(system_schedule_item(world, source));
+				});
+			}
+
+			//! Runs already-collected system scheduling keys with the systems_run() scheduler path.
+			//! \param world World that owns the systems.
+			//! \param items Ordered scheduling keys to run.
+			inline void run_system_schedule(World& world, const cnt::darray<SystemScheduleItem>& items) {
+				cnt::darray<PendingSystemJob> pending;
+				SystemRunCtx ctx{};
+				ctx.pWorld = &world;
+				ctx.pPending = &pending;
+				ctx.canScheduleSystems = sched_supports_deferred_system_jobs(world_sched(world));
+
+				uint32_t next = 0;
+				while (next < items.size()) {
+					const auto entity = items[next].entity;
+					if (!world.valid(entity) || !world.has(entity, System) || !world.enabled_hierarchy(entity, ChildOf)) {
+						++next;
+						continue;
+					}
+
+					// Serial callbacks must run outside the scope, with all earlier effects already committed.
+					{
+						auto ss = world.acc_mut(entity);
+						auto& sys = ss.smut<ecs::System_>();
+						if (!ctx.canScheduleSystems || !system_exec_uses_scheduler(sys.execType) ||
+								sys.query.main_thread_required()) {
+							sys.exec(world);
+							++next;
+							continue;
+						}
+					}
+
+					// Compile uncompiled parallel batch queries before sync_queries() so cached callbacks
+					// (including Iter& systems that defer fetch()) are registered before freezing.
+					const auto& batchHead = items[next];
+					bool batchHasSortBy = false;
+					uint32_t probeEnd = next;
+					for (uint32_t probe = next; probe < items.size(); ++probe) {
+						const auto probeEntity = items[probe].entity;
+						if (!world.valid(probeEntity) || !world.has(probeEntity, System) ||
+								!world.enabled_hierarchy(probeEntity, ChildOf))
+							continue;
+						if (probe != next && system_schedule_batch_changed(batchHead, items[probe]))
+							break;
+
+						auto probeSs = world.acc_mut(probeEntity);
+						auto& probeSys = probeSs.smut<ecs::System_>();
+						if (!system_exec_uses_scheduler(probeSys.execType) || probeSys.query.main_thread_required())
+							break;
+
+						const bool probeHasSortBy = probeSys.query.has_sort_by();
+						if (batchHasSortBy || probeHasSortBy) {
+							bool conflicts = false;
+							for (uint32_t prev = next; prev < probe; ++prev) {
+								const auto prevEntity = items[prev].entity;
+								if (!world.valid(prevEntity) || !world.has(prevEntity, System) ||
+										!world.enabled_hierarchy(prevEntity, ChildOf))
+									continue;
+								auto prevSs = world.acc_mut(prevEntity);
+								auto& prevSys = prevSs.smut<ecs::System_>();
+								if (prevSys.query.conflicts_for_visibility(probeSys.query)) {
+									conflicts = true;
+									break;
+								}
+							}
+							if (conflicts)
+								break;
+							batchHasSortBy |= probeHasSortBy;
+						}
+
+						(void)probeSys.query.compile();
+						probeEnd = probe + 1;
+					}
+
+					// Prepare only independent jobs together. No worker runs while another query is being prepared.
+					// Refresh dirty cached queries on the coordinator before freezing so parallel system callbacks
+					// that iterate compiled retained queries stay read-only across workers.
+					world.sync_queries();
+					if GAIA_UNLIKELY (batchHasSortBy) {
+						for (uint32_t probe = next; probe < probeEnd; ++probe) {
+							const auto probeEntity = items[probe].entity;
+							if (!world.valid(probeEntity) || !world.has(probeEntity, System) ||
+									!world.enabled_hierarchy(probeEntity, ChildOf))
+								continue;
+							auto probeSs = world.acc_mut(probeEntity);
+							auto& probeSys = probeSs.smut<ecs::System_>();
+							if (probeSys.query.has_sort_by())
+								probeSys.query.match_all(probeSys.query.fetch());
+						}
+					}
+					QueryJobScope batch(world);
+					ctx.hasCurrent = false;
+					while (next < items.size() && prepare_system_entity(ctx, items[next]))
+						++next;
+
+					flush_pending_system_jobs(pending);
+					[[maybe_unused]] const bool finished = batch.finish();
+					GAIA_ASSERT(finished);
+				}
+			}
+
+			//! Orders collected scheduling keys and runs them.
+			//! \param world World that owns the systems and scheduler scratch.
+			//! \param scratch Reusable scheduler scratch containing the collected items.
+			inline void order_and_run_system_schedule(World& world, SystemScheduleScratch& scratch) {
+				order_system_schedule_items(world, scratch.items, scratch);
+				run_system_schedule(world, scratch.items);
+			}
+
+			//! RAII ownership guard marking a SystemScheduleScratch instance active on the stack.
+			struct SystemScheduleScratchGuard {
+				SystemScheduleScratch& scratch;
+
+				//! Marks \a target as in use for the enclosing systems_run() frame.
+				//! \param target Scratch storage owned by the active run.
+				explicit SystemScheduleScratchGuard(SystemScheduleScratch& target) noexcept: scratch(target) {
+					scratch.inUse = true;
+				}
+
+				SystemScheduleScratchGuard(const SystemScheduleScratchGuard&) = delete;
+				SystemScheduleScratchGuard& operator=(const SystemScheduleScratchGuard&) = delete;
+
+				~SystemScheduleScratchGuard() {
+					scratch.inUse = false;
+				}
+			};
+
+			//! Runs a nested systems_run() invocation with isolated stack-local schedule scratch.
+			//! \tparam CollectFn Callable populating the supplied item array.
+			//! \param world World executing the nested schedule.
+			//! \param collectFn Collector receiving the temporary item array.
+			template <typename CollectFn>
+			GAIA_NOINLINE inline void run_system_schedule_reentrant(World& world, CollectFn&& collectFn) {
+				SystemScheduleScratch reentrantScratch;
+				SystemScheduleScratchGuard guard(reentrantScratch);
+				collectFn(reentrantScratch.items);
+				order_and_run_system_schedule(world, reentrantScratch);
+			}
+
+			//! Executes a systems_run() pass using \a primaryScratch or an isolated fallback when re-entered.
+			//! \tparam CollectFn Callable populating the supplied item array.
+			//! \param world World executing the system schedule.
+			//! \param primaryScratch World-owned reusable scratch storage.
+			//! \param collectFn Collector receiving the active item array.
+			template <typename CollectFn>
+			inline void
+			run_with_system_schedule_scratch(World& world, SystemScheduleScratch& primaryScratch, CollectFn&& collectFn) {
+				if GAIA_UNLIKELY (primaryScratch.inUse) {
+					run_system_schedule_reentrant(world, GAIA_FWD(collectFn));
+					return;
+				}
+
+				SystemScheduleScratchGuard guard(primaryScratch);
+				primaryScratch.items.clear();
+				collectFn(primaryScratch.items);
+				order_and_run_system_schedule(world, primaryScratch);
+			}
+		} // namespace detail
+
+		inline void World::systems_init() {
+			m_systemsQuery = query().all(System);
+		}
+
+		inline void World::systems_run() {
+			if GAIA_UNLIKELY (tearing_down())
+				return;
+
+			detail::run_with_system_schedule_scratch(
+					*this, m_systemScheduleScratch, [&](cnt::darray<detail::SystemScheduleItem>& items) {
+						detail::SystemCollectCtx collectCtx{};
+						collectCtx.pWorld = this;
+						collectCtx.pItems = &items;
+						m_systemsQuery.each_entity_enabled(&collectCtx, detail::collect_system_schedule_item_erased);
+					});
+		}
+
+		inline void World::systems_run(Entity phase) {
+			if GAIA_UNLIKELY (tearing_down())
+				return;
+
+			GAIA_ASSERT(valid(phase));
+			GAIA_ASSERT(!phase.pair());
+			if (!valid(phase) || phase.pair())
+				return;
+			if (!enabled_hierarchy(phase, ChildOf))
+				return;
+
+			detail::run_with_system_schedule_scratch(
+					*this, m_systemScheduleScratch, [&](cnt::darray<detail::SystemScheduleItem>& items) {
+						detail::collect_phase_system_schedule_items(*this, phase, items);
+					});
+		}
+
+		inline void World::systems_done() {
+			cnt::darray<Entity> tmpEntities;
+			m_systemsQuery.each_entity(&tmpEntities, detail::collect_system_entity_erased, Constraints::AcceptAll);
+
+			// Wait for every outstanding system job before mutating any system runtime state.
+			// This keeps dependency chains intact while jobs are still live.
+			for (auto entity: tmpEntities) {
+				if (!valid(entity) || !has(entity, System))
+					continue;
+
+				auto ss = acc(entity);
+				const auto& sys = ss.get<ecs::System_>();
+				if (sys.jobHandle != (mt::JobHandle)mt::JobNull_t{}) {
+					auto& tp = mt::ThreadPool::get();
+					tp.wait_if_submitted(sys.jobHandle);
+				}
+			}
+
+			// With all system jobs complete we can release their runtime state safely.
+			for (auto entity: tmpEntities) {
+				if (!valid(entity) || !has(entity, System))
+					continue;
+
+				auto ss = acc_mut(entity);
+				auto& sys = ss.smut<ecs::System_>();
+				if (sys.jobHandle != (mt::JobHandle)mt::JobNull_t{}) {
+					auto& tp = mt::ThreadPool::get();
+					tp.del(sys.jobHandle);
+					sys.jobHandle = mt::JobNull;
+				}
+				sys.query = {};
+			}
+
+			m_systemsQuery = {};
+			tmpEntities.clear();
+		}
+
+		inline SystemBuilder World::system() {
+			// Create the system
+			auto e = add();
+			EntityBuilder(*this, e) //
+					.add<System_>();
+
+			auto ss = acc_mut(e);
+			auto& sys = ss.smut<System_>();
+			auto& sysRuntime = systems().data_add(e);
+			{
+				sys.entity = e;
+				sys.query = query();
+				sysRuntime.on_each_func = {};
+			}
+			return SystemBuilder(*this, e);
+		}
+	} // namespace ecs
+} // namespace gaia
+#endif
+
+namespace gaia {
+	namespace ecs {
+		//! Returns the world's current structural version.
+		inline uint32_t world_version(const World& world) {
+			return world.m_worldVersion;
+		}
+
+		//! Returns the world's structural chunk/row version.
+		//! Increments whenever entities change chunks/rows or chunks are deleted.
+		inline uint32_t world_structural_version(const World& world) {
+			return world.m_structuralVersion;
+		}
+
+		//! Returns the version of the world's pending archetype-deletion set.
+		inline uint32_t world_archetype_delete_version(const World& world) {
+			return world.m_archetypeDeleteVersion;
+		}
+
+		//! Returns the resolved scheduler bound to \a world.
+		//! \param world World instance.
+		//! \return Bound scheduler or the default scheduler when none was installed.
+		inline const Sched& world_sched(const World& world) {
+			return world.sched();
+		}
+
+		//! Iterates direct targets of \a entity for the given relation.
+		//! \param world World to query.
+		//! \param entity Source entity.
+		//! \param relation Relation to traverse.
+		//! \param ctx Opaque callback context.
+		//! \param func Callback invoked for each target.
+		inline void
+		world_each_target(const World& world, Entity entity, Entity relation, void* ctx, void (*func)(void*, Entity)) {
+			world.targets(entity, relation, [ctx, func](Entity target) {
+				func(ctx, target);
+			});
+		}
+
+		namespace detail {
+			//! Tracks whether the calling thread's ThreadQueryMatchScratch has already been destroyed during teardown.
+			//! Static World instances destroyed during exit() run after main-thread thread_local destructors, so
+			//! query_match_scratch_acquire/release fall back to World-owned storage once this flag is set.
+			inline bool& thread_query_match_scratch_destroyed() {
+				static thread_local bool destroyed = false;
+				return destroyed;
+			}
+
+			//! Thread-local reentrant stack of QueryMatchScratch frames.
+			struct ThreadQueryMatchScratch {
+				cnt::darray<QueryMatchScratch*> stack;
+				uint32_t depth = 0;
+
+				~ThreadQueryMatchScratch() {
+					thread_query_match_scratch_destroyed() = true;
+					for (auto* pScratch: stack) {
+						if (pScratch != nullptr) {
+							pScratch->~QueryMatchScratch();
+							mem::AllocHelper::free(pScratch);
+						}
+					}
+				}
+			};
+
+			//! Returns the calling thread's query-match scratch stack (valid while !thread_query_match_scratch_destroyed()).
+			//! \return Thread-local scratch stack reference.
+			inline ThreadQueryMatchScratch& thread_query_match_scratch() {
+				static thread_local ThreadQueryMatchScratch s;
+				return s;
+			}
+		} // namespace detail
+
+		//! Acquires temporary scratch storage used during query matching.
+		//! Stored thread-locally so concurrent uquery() and disjoint query matching never race on World.
+		//! Allocates via AllocHelper rather than SmallBlockAllocator so thread-local scratch neither holds
+		//! SmallBlockAllocator pages across World lifetimes nor depends on SmallBlockAllocator at thread exit.
+		//! Falls back to World-owned scratch if invoked during process teardown after TLS destruction.
+		//! \param world Owning world (used for post-TLS teardown fallback).
+		//! \return Scratch storage reference.
+		inline QueryMatchScratch& query_match_scratch_acquire(World& world) {
+			if GAIA_UNLIKELY (detail::thread_query_match_scratch_destroyed()) {
+				if (world.m_queryMatchScratchDepth == world.m_queryMatchScratchStack.size()) {
+					auto* pScratch = mem::AllocHelper::alloc<QueryMatchScratch>(1);
+					::new (pScratch) QueryMatchScratch();
+					world.m_queryMatchScratchStack.push_back(pScratch);
+				}
+
+				auto& scratch = *world.m_queryMatchScratchStack[world.m_queryMatchScratchDepth++];
+				scratch.clear_temporary_matches();
+				return scratch;
+			}
+
+			auto& tls = detail::thread_query_match_scratch();
+			if (tls.depth == tls.stack.size()) {
+				auto* pScratch = mem::AllocHelper::alloc<QueryMatchScratch>(1);
+				::new (pScratch) QueryMatchScratch();
+				tls.stack.push_back(pScratch);
+			}
+
+			auto& scratch = *tls.stack[tls.depth++];
+			scratch.clear_temporary_matches();
+			return scratch;
+		}
+
+		//! Releases previously acquired query-match scratch storage.
+		//! \param world Owning world (used for post-TLS teardown fallback).
+		//! \param keepStamps Whether stamp buffers should be preserved.
+		inline void query_match_scratch_release(World& world, bool keepStamps) {
+			if GAIA_UNLIKELY (detail::thread_query_match_scratch_destroyed()) {
+				GAIA_ASSERT(world.m_queryMatchScratchDepth > 0);
+				auto& scratch = *world.m_queryMatchScratchStack[--world.m_queryMatchScratchDepth];
+				if (keepStamps)
+					scratch.clear_temporary_matches_keep_stamps();
+				else
+					scratch.clear_temporary_matches();
+				return;
+			}
+
+			auto& tls = detail::thread_query_match_scratch();
+			GAIA_ASSERT(tls.depth > 0);
+			auto& scratch = *tls.stack[--tls.depth];
+			if (keepStamps)
+				scratch.clear_temporary_matches_keep_stamps();
+			else
+				scratch.clear_temporary_matches();
+		}
+
+		//! Invalidates sorted queries affected by \a entity.
+		//! \param world World owning the queries.
+		//! \param entity Changed entity.
+		GAIA_FORCEINLINE void world_invalidate_sorted_queries_for_entity(World& world, Entity entity) {
+			// Sorting is rarely used; one predictable branch keeps the hot write path free of the
+			// invalidation machinery for both serial and parallel writes.
+			if GAIA_LIKELY (!world.has_sorted_queries())
+				return;
+
+			if (world.deferred_exec_active()) {
+				// Only record entities a sorted query actually depends on, so the defer queue stays
+				// empty for the common case where no component carried a sorted query.
+				if (!world.has_sorted_queries_for_entity(entity))
+					return;
+				if (detail::worker_exec_try_record_sort_inv(world, entity))
+					return;
+			}
+			world.invalidate_sorted_queries_for_entity(entity);
+		}
+
+		//! Invalidates all sorted queries in \a world.
+		//! \param world World owning the queries.
+		inline void world_invalidate_sorted_queries(World& world) {
+			world.invalidate_sorted_queries();
+		}
+
+		//! Invalidates cached sorted queries other than \a skipHandle whose matched archetypes intersect \a archetypes.
+		//! \param world World owning the query cache.
+		//! \param skipHandle Handle of the sorted query that updated chunk row order, or invalid for uncached callers.
+		//! \param archetypes Sorted archetypes whose chunk row order changed.
+		inline void world_invalidate_conflicting_sorted_queries(
+				World& world, QueryHandle skipHandle, std::span<const Archetype* const> archetypes) {
+			world.invalidate_conflicting_sorted_queries(skipHandle, archetypes);
+		}
+
+		//! Checks whether \a entity satisfies \a term using normal semantic matching.
+		//! \param world World to query.
+		//! \param entity Entity to test.
+		//! \param term Term to match.
+		//! \return True if \a entity satisfies \a term.
+		inline bool world_has_entity_term(const World& world, Entity entity, Entity term) {
+			if (term.pair() && term.id() == Is.id() && !is_wildcard(term.gen())) {
+				const auto target = world.get(term.gen());
+				return world.valid(target) && world.is(entity, target);
+			}
+
+			return world.has(entity, term);
+		}
+
+		//! Checks whether \a entity satisfies an inherited `in(...)` semantic term.
+		//! \param world World to query.
+		//! \param entity Entity to test.
+		//! \param term Term to match.
+		//! \return True if \a entity matches \a term through inherited Is traversal.
+		inline bool world_has_entity_term_in(const World& world, Entity entity, Entity term) {
+			if (term.pair() && term.id() == Is.id() && !is_wildcard(term.gen())) {
+				const auto target = world.get(term.gen());
+				return world.valid(target) && world.in(entity, target);
+			}
+
+			return false;
+		}
+
+		//! Returns whether \a term can be inherited through Is sources by the OnInstantiate(Inherit) policy.
+		//! An inheritable base also qualifies when a derived component supplying it uses the policy.
+		//! \param world World to query.
+		//! \param term Term to inspect.
+		//! \return True if \a term may be inherited.
+		inline bool world_term_uses_inherit_policy(const World& world, Entity term) {
+			if (is_wildcard(term))
+				return world.term_wildcard_may_inherit(term);
+			return world.id_may_inherit(term);
+		}
+
+		inline bool query_term_uses_inherited_id_matching(const World& world, const QueryTerm& term) {
+			const auto id = term.id;
+			return term.matchKind == QueryMatchKind::Semantic && term.src == EntityBad && term.entTrav == EntityBad &&
+						 !term_has_variables(term) && !is_variable((EntityId)id.id()) &&
+						 (!id.pair() || !is_variable((EntityId)id.gen())) && world_term_uses_inherit_policy(world, id);
+		}
+
+		inline bool query_term_uses_entity_filter(const World& world, const QueryTerm& term) {
+			if (term.src != EntityBad || term.entTrav != EntityBad || term_has_variables(term))
+				return false;
+
+			const auto id = term.id;
+			const bool isDirectIsTerm = term.matchKind != QueryMatchKind::Direct && id.pair() && id.id() == Is.id() &&
+																	!is_wildcard(id.gen()) && !is_variable((EntityId)id.gen());
+			const bool isInheritedTerm = query_term_uses_inherited_id_matching(world, term);
+			const bool isNonFragmentingTerm =
+					(id.pair() && (world_relation_uses_non_fragmenting_storage(world, pair_rel(world, id)) ||
+												 (id.id() == All.id() && (is_wildcard(id.gen()) ? world.has_any_nonfragmenting_relation()
+																																				: world.has_nonfragmenting_relation_target(
+																																							world.try_get(id.gen())))))) ||
+					(!id.pair() && world_component_is_non_fragmenting(world, id));
+			return isNonFragmentingTerm || isDirectIsTerm || isInheritedTerm;
+		}
+
+		//! Checks whether \a entity directly owns \a term without inheritance.
+		//! \param world World to query.
+		//! \param entity Entity to test.
+		//! \param term Term to match.
+		//! \return True if \a entity directly owns \a term.
+		inline bool world_has_entity_term_direct(const World& world, Entity entity, Entity term) {
+			return world.has_direct(entity, term);
+		}
+
+		//! Returns whether \a relation uses the dedicated non-fragmenting relation store.
+		//! \param world World to query.
+		//! \param relation Relation to inspect.
+		//! \return True if \a relation is exclusive, non-fragmenting, and uses relation storage.
+		inline bool world_relation_uses_non_fragmenting_storage(const World& world, Entity relation) {
+			return world.relation_uses_non_fragmenting_storage(relation);
+		}
+
+		//! Returns whether \a relation is non-fragmenting.
+		//! \param world World to query.
+		//! \param relation Relation to inspect.
+		//! \return True if \a relation is non-fragmenting.
+		inline bool world_relation_is_non_fragmenting(const World& world, Entity relation) {
+			return world.relation_is_non_fragmenting(relation);
+		}
+
+		//! Returns whether \a component uses sparse instance storage.
+		//! \param world World to query.
+		//! \param component Component entity to inspect.
+		//! \return True if \a component stores payload in sparse storage.
+		inline bool world_component_uses_sparse_storage(const World& world, Entity component) {
+			return world.component_uses_sparse_storage(component);
+		}
+
+		//! Returns whether \a component is non-fragmenting.
+		//! \param world World to query.
+		//! \param component Component entity to inspect.
+		//! \return True if \a component is non-fragmenting.
+		inline bool world_component_is_non_fragmenting(const World& world, Entity component) {
+			return world.component_is_non_fragmenting(component);
+		}
+
+		//! Counts direct entities addressable by \a term.
+		//! \param world World to query.
+		//! \param term Term to inspect.
+		//! \return Number of direct entities.
+		inline uint32_t world_count_direct_term_entities(const World& world, Entity term) {
+			return world.count_direct_term_entities(term);
+		}
+
+		//! Counts direct relations reachable by an inherited `in(...)` term.
+		//! \param world World to query.
+		//! \param term Inherited semantic term.
+		//! \return Number of matching direct relations.
+		inline uint32_t world_count_in_term_entities(const World& world, Entity term) {
+			if (!term.pair() || term.id() != Is.id() || is_wildcard(term.gen()))
+				return 0;
+
+			const auto target = world.get(term.gen());
+			return world.valid(target) ? (uint32_t)world.as_relations_trav_cache(target).size() : 0U;
+		}
+
+		//! Counts direct entities addressable by \a term without semantic expansion.
+		//! \param world World to query.
+		//! \param term Term to inspect.
+		//! \return Number of direct entities.
+		inline uint32_t world_count_direct_term_entities_direct(const World& world, Entity term) {
+			return world.count_direct_term_entities_direct(term);
+		}
+
+		//! Collects direct entities addressable by \a term.
+		//! \param world World to query.
+		//! \param term Term to inspect.
+		//! \param out Output array.
+		inline void world_collect_direct_term_entities(const World& world, Entity term, cnt::darray<Entity>& out) {
+			world.collect_direct_term_entities(term, out);
+		}
+
+		//! Collects relations reachable by an inherited `in(...)` term.
+		//! \param world World to query.
+		//! \param term Inherited semantic term.
+		//! \param out Output array.
+		inline void world_collect_in_term_entities(const World& world, Entity term, cnt::darray<Entity>& out) {
+			if (!term.pair() || term.id() != Is.id() || is_wildcard(term.gen()))
+				return;
+
+			const auto target = world.get(term.gen());
+			if (!world.valid(target))
+				return;
+
+			const auto& relations = world.as_relations_trav_cache(target);
+			out.reserve(out.size() + (uint32_t)relations.size());
+			for (auto relation: relations)
+				out.push_back(relation);
+		}
+
+		//! Collects direct entities addressable by \a term without semantic expansion.
+		//! \param world World to query.
+		//! \param term Term to inspect.
+		//! \param out Output array.
+		inline void world_collect_direct_term_entities_direct(const World& world, Entity term, cnt::darray<Entity>& out) {
+			world.collect_direct_term_entities_direct(term, out);
+		}
+
+		//! Iterates direct entities addressable by \a term.
+		//! \param world World to query.
+		//! \param term Term to inspect.
+		//! \param ctx Opaque callback context.
+		//! \param func Callback invoked for each entity.
+		//! \return False if iteration was stopped by \a func.
+		inline bool world_each_direct_term_entity(const World& world, Entity term, void* ctx, bool (*func)(void*, Entity)) {
+			return world.each_direct_term_entity(term, ctx, func);
+		}
+
+		//! Iterates relations reachable by an inherited `in(...)` term.
+		//! \param world World to query.
+		//! \param term Inherited semantic term.
+		//! \param ctx Opaque callback context.
+		//! \param func Callback invoked for each entity.
+		//! \return False if iteration was stopped by \a func.
+		inline bool world_each_in_term_entity(const World& world, Entity term, void* ctx, bool (*func)(void*, Entity)) {
+			if (!term.pair() || term.id() != Is.id() || is_wildcard(term.gen()))
+				return true;
+
+			const auto target = world.get(term.gen());
+			if (!world.valid(target))
+				return true;
+
+			for (auto relation: world.as_relations_trav_cache(target)) {
+				if (!func(ctx, relation))
+					return false;
+			}
+
+			return true;
+		}
+
+		//! Iterates direct entities addressable by \a term without semantic expansion.
+		//! \param world World to query.
+		//! \param term Term to inspect.
+		//! \param ctx Opaque callback context.
+		//! \param func Callback invoked for each entity.
+		//! \return False if iteration was stopped by \a func.
+		inline bool
+		world_each_direct_term_entity_direct(const World& world, Entity term, void* ctx, bool (*func)(void*, Entity)) {
+			return world.each_direct_term_entity_direct(term, ctx, func);
+		}
+
+		//! Returns whether \a entity is enabled.
+		//! \param world World to query.
+		//! \param entity Entity to inspect.
+		//! \return True if \a entity is enabled.
+		inline bool world_entity_enabled(const World& world, Entity entity) {
+			return world.enabled(entity);
+		}
+
+		//! Returns the live target of \a pair, or EntityBad if unavailable.
+		//! \param world World to query.
+		//! \param pair Pair entity.
+		//! \return Live pair target or EntityBad.
+		inline Entity world_pair_target_if_alive(const World& world, Entity pair) {
+			return world.pair_target_if_alive(pair);
+		}
+
+		//! Returns whether \a entity is enabled through the given hierarchy relation.
+		//! \param world World to query.
+		//! \param entity Entity to inspect.
+		//! \param relation Hierarchy relation.
+		//! \return True if \a entity is enabled in the hierarchy.
+		inline bool world_entity_enabled_hierarchy(const World& world, Entity entity, Entity relation) {
+			return world.enabled_hierarchy(entity, relation);
+		}
+
+		//! Returns the version counter for hierarchy-enabled state.
+		//! \param world World to query.
+		//! \return Hierarchy-enabled version.
+		inline uint32_t world_enabled_hierarchy_version(const World& world) {
+			return world.enabled_hierarchy_version();
+		}
+
+		//! Returns whether \a relation is treated as a hierarchy relation.
+		//! \param world World to query.
+		//! \param relation Relation to inspect.
+		//! \return True if \a relation is a hierarchy relation.
+		inline bool world_relation_is_hierarchy(const World& world, Entity relation) {
+			return world.relation_is_hierarchy(relation);
+		}
+
+		//! Returns whether \a relation fragments archetypes.
+		//! \param world World to query.
+		//! \param relation Relation to inspect.
+		//! \return True if \a relation is fragmenting.
+		inline bool world_relation_is_fragmenting(const World& world, Entity relation) {
+			return world.relation_is_fragmenting(relation);
+		}
+
+		//! Returns whether \a relation is both hierarchy-forming and fragmenting.
+		//! \param world World to query.
+		//! \param relation Relation to inspect.
+		//! \return True if \a relation is a fragmenting hierarchy relation.
+		inline bool world_relation_is_fragmenting_hierarchy(const World& world, Entity relation) {
+			return world.relation_is_fragmenting_hierarchy(relation);
+		}
+
+		//! Returns whether \a relation supports cached depth-ordered iteration.
+		//! \param world World to query.
+		//! \param relation Relation to inspect.
+		//! \return True if \a relation supports depth ordering.
+		inline bool world_relation_supports_depth_order(const World& world, Entity relation) {
+			return world.relation_supports_depth_order(relation);
+		}
+
+		//! Returns whether disabled subtrees may be pruned for depth-ordered iteration.
+		//! \param world World to query.
+		//! \param relation Relation to inspect.
+		//! \return True if disabled subtree pruning is valid.
+		inline bool world_relation_depth_order_prunes_disabled_subtrees(const World& world, Entity relation) {
+			return world.relation_depth_order_prunes_disabled_subtrees(relation);
+		}
+
+		//! Returns whether \a entity currently belongs to a prefab archetype.
+		//! \param world World to query.
+		//! \param entity Entity to inspect.
+		//! \return True if \a entity is stored in a prefab archetype.
+		inline bool world_entity_prefab(const World& world, Entity entity) {
+			const auto& ec = world.fetch(entity);
+			return ec.pArchetype != nullptr && ec.pArchetype->has(Prefab);
+		}
+
+		//! Finds the first inherited owner providing \a term for \a archetype.
+		//! \param world World to query.
+		//! \param archetype Archetype to inspect.
+		//! \param term Term to resolve.
+		//! \return First inherited owner providing \a term, or EntityBad.
+		namespace detail {
+			//! Returns the inherited owner of \a id for \a entity using World's full inheritance rules.
+			inline Entity world_inherited_id_owner(const World& world, Entity entity, Entity id) {
+				return world.inherited_id_owner(entity, id);
+			}
+
+			//! Returns whether \a world has any component-inheritance base mappings.
+			inline bool world_has_component_bases(const World& world) {
+				return !world.m_componentBases.empty();
+			}
+
+			//! Returns whether two non-pair component ids alias through component inheritance in \a world.
+			inline bool world_component_ids_alias(const World& world, ComponentIdPair ids) {
+				const auto left = ids.first;
+				const auto right = ids.second;
+				if (left == right)
+					return true;
+				if (left == EntityBad || right == EntityBad || left.pair() || right.pair())
+					return false;
+				if (world.m_componentBases.empty())
+					return false;
+
+				const auto itL = world.m_componentBases.find(EntityLookupKey(left));
+				if (itL != world.m_componentBases.end() && core::has(itL->second, right))
+					return true;
+				const auto itR = world.m_componentBases.find(EntityLookupKey(right));
+				if (itR != world.m_componentBases.end() && core::has(itR->second, left))
+					return true;
+				return false;
+			}
+		} // namespace detail
+
+		//! Returns whether an inherited component \a term changed on the ancestor supplying it to \a chunk.
+		//! \param world World owning the chunk and ancestor entities.
+		//! \param chunk Chunk whose entities inherit \a term.
+		//! \param term Component or pair id tracked by a changed filter.
+		//! \param queryVersion World version captured by the previous query pass.
+		//! \return True when the inherited owner's stored version is newer than \a queryVersion.
+		inline bool
+		world_chunk_inherited_term_changed(const World& world, const Chunk& chunk, Entity term, uint32_t queryVersion) {
+			if (chunk.empty() || world.m_entityToAsTargets.empty())
+				return false;
+
+			const auto firstEntity = chunk.entity_view()[0];
+			if (world.m_entityToAsTargets.find(EntityLookupKey(firstEntity)) == world.m_entityToAsTargets.end())
+				return false;
+
+			const auto owner = world.inherited_id_owner(firstEntity, term);
+			if (owner == EntityBad)
+				return false;
+
+			const auto& ownerEc = world.fetch(owner);
+			if (ownerEc.pChunk == nullptr)
+				return false;
+
+			const auto ownerCompIdx = ownerEc.pChunk->find_comp_idx(term);
+			if (ownerCompIdx != BadIndex)
+				return ownerEc.pChunk->changed(queryVersion, ownerCompIdx);
+
+			return ownerEc.pChunk->entity_order_changed(queryVersion);
+		}
+
+		//! Resolves the concrete owning entity for a traversed or variable source query term.
+		//! \param world World owning entities and relation edges.
+		//! \param data Compiled query metadata describing terms and source bindings.
+		//! \param key Matched self entity and queried term id.
+		//! \return Resolved source entity owning \a key.termId, or EntityBad when absent.
+		inline Entity
+		world_resolve_dynamic_term_src(const World& world, const QueryCtx::Data& data, const DynamicSrcResolveKey& key) {
+			const QueryTerm* pSrcTerm = nullptr;
+			for (const auto& term: data.terms_view()) {
+				if (term.op == QueryOpKind::Not || term.id != key.termId)
+					continue;
+				if (term.src == EntityBad)
+					return key.entity;
+				if (pSrcTerm == nullptr)
+					pSrcTerm = &term;
+			}
+			if (pSrcTerm == nullptr)
+				return EntityBad;
+
+			const auto resolve_from_root = [&](Entity root) -> Entity {
+				if (root == EntityBad || !world.valid(root))
+					return EntityBad;
+				if (pSrcTerm->entTrav == EntityBad)
+					return world.has_inter(root, key.termId, true) ? root : EntityBad;
+
+				if (query_trav_has(pSrcTerm->travKind, QueryTravKind::Self) && world.has_inter(root, key.termId, true))
+					return root;
+
+				const uint8_t maxDepth =
+						pSrcTerm->travDepth == QueryInput::TravDepthUnlimited ? MAX_TRAV_DEPTH : pSrcTerm->travDepth;
+				const auto walk_dir = [&](bool walkUp) -> Entity {
+					cnt::darray_ext<Entity, 16> frontier;
+					cnt::darray_ext<Entity, 16> nextFrontier;
+					cnt::darray_ext<Entity, 32> visited;
+					frontier.push_back(root);
+					visited.push_back(root);
+
+					for (uint8_t depth = 0; depth < maxDepth && !frontier.empty(); ++depth) {
+						nextFrontier.clear();
+						for (const auto curr: frontier) {
+							auto visit_neighbor = [&](Entity neighbor) {
+								if (neighbor == EntityBad || !world.valid(neighbor) || core::has(visited, neighbor))
+									return;
+								visited.push_back(neighbor);
+								nextFrontier.push_back(neighbor);
+							};
+							if (walkUp)
+								world.targets(curr, pSrcTerm->entTrav, visit_neighbor);
+							else
+								world.sources(pSrcTerm->entTrav, curr, visit_neighbor);
+						}
+
+						for (const auto cand: nextFrontier) {
+							if (world.has_inter(cand, key.termId, true))
+								return cand;
+						}
+
+						frontier.clear();
+						for (const auto cand: nextFrontier)
+							frontier.push_back(cand);
+					}
+					return EntityBad;
+				};
+
+				if (query_trav_has(pSrcTerm->travKind, QueryTravKind::Up)) {
+					if (const auto found = walk_dir(true); found != EntityBad)
+						return found;
+				}
+				if (query_trav_has(pSrcTerm->travKind, QueryTravKind::Down)) {
+					if (const auto found = walk_dir(false); found != EntityBad)
+						return found;
+				}
+				return EntityBad;
+			};
+
+			if (!is_variable(pSrcTerm->src))
+				return resolve_from_root(pSrcTerm->src);
+
+			Entity resolved = EntityBad;
+			for (const auto& bindTerm: data.terms_view()) {
+				if (bindTerm.op == QueryOpKind::Not || bindTerm.src != EntityBad || !bindTerm.id.pair())
+					continue;
+				if (is_wildcard(bindTerm.id.id()) || is_variable((EntityId)bindTerm.id.id()))
+					continue;
+				if (bindTerm.id.gen() != pSrcTerm->src.id())
+					continue;
+
+				const auto bindRel = world.try_get(bindTerm.id.id());
+				if (bindRel == EntityBad)
+					continue;
+
+				world.targets(key.entity, bindRel, [&](Entity boundTarget) {
+					if (resolved != EntityBad)
+						return;
+					resolved = resolve_from_root(boundTarget);
+				});
+				if (resolved != EntityBad)
+					return resolved;
+			}
+
+			return EntityBad;
+		}
+
+		inline Entity world_query_first_inherited_owner(const World& world, const Archetype& archetype, Entity term) {
+			const auto& chunks = archetype.chunks();
+			const Chunk* pFirstChunk = nullptr;
+			for (const auto* pChunk: chunks) {
+				if (pChunk == nullptr || pChunk->size() == 0)
+					continue;
+				pFirstChunk = pChunk;
+				break;
+			}
+
+			if (pFirstChunk == nullptr)
+				return EntityBad;
+
+			const auto firstEntity = pFirstChunk->entity_view()[0];
+			return world.inherited_id_owner(firstEntity, term);
+		}
+
+		//! Returns the current archetype of \a entity.
+		//! \param world World to query.
+		//! \param entity Entity to inspect.
+		//! \return Archetype pointer, or nullptr when absent.
+		inline const Archetype* world_entity_archetype(const World& world, Entity entity) {
+			return world.fetch(entity).pArchetype;
+		}
+
+		//! Returns the size of the component-to-archetype bucket for \a term.
+		//! \param world World to query.
+		//! \param term Term to inspect.
+		//! \return Number of indexed archetype entries.
+		inline uint32_t world_component_index_bucket_size(const World& world, Entity term) {
+			const auto it = world.m_entityToArchetypeMap.find(EntityLookupKey(term));
+			if (it == world.m_entityToArchetypeMap.end())
+				return 0;
+
+			return (uint32_t)it->second.size();
+		}
+
+		//! Returns the cached component index of \a term inside \a archetype.
+		//! \param world World to query.
+		//! \param archetype Archetype to inspect.
+		//! \param term Term to inspect.
+		//! \return Component index, or BadIndex if unavailable.
+		inline uint32_t
+		world_component_index_comp_idx([[maybe_unused]] const World& world, const Archetype& archetype, Entity term) {
+			if (is_wildcard(term))
+				return BadIndex;
+
+			const auto ids = archetype.ids_view();
+			const auto idx = core::get_index(ids, term);
+			if (idx != BadIndex)
+				return idx;
+
+			if (const auto* pBases = archetype.base_index(); pBases != nullptr) {
+				const auto baseIdx = pBases->find(term);
+				if (baseIdx != BadIndex)
+					return baseIdx;
+			}
+
+			return BadIndex;
+		}
+
+		//! Returns the cached match count of \a term inside \a archetype.
+		//! \param world World to query.
+		//! \param archetype Archetype to inspect.
+		//! \param term Term to inspect.
+		//! \return Match count, or 0 if unavailable.
+		inline uint32_t world_component_index_match_count(const World& world, const Archetype& archetype, Entity term) {
+			const auto it = world.m_entityToArchetypeMap.find(EntityLookupKey(term));
+			if (it == world.m_entityToArchetypeMap.end())
+				return 0;
+
+			const auto idx = core::get_index_if(it->second, [&](const auto& entry) {
+				return entry.matches(&archetype);
+			});
+			if (idx == BadIndex)
+				return 0;
+
+			return it->second[idx].matchCount;
+		}
+
+		//! Reconstructs the typed pair wrapper for an exact pair entity.
+		//! \param world World containing the pair endpoints.
+		//! \param entity Exact pair entity.
+		//! \return Pair wrapper containing the current endpoint handles.
+		inline Pair world_pair_record(const World& world, Entity entity) {
+			GAIA_ASSERT(entity.pair());
+			return Pair(world.get(entity.id()), world.get(entity.gen()));
+		}
+
+		//! Returns a typed query argument from the cold exact-pair record path.
+		//! \tparam T Component type represented by \a term.
+		//! \param world World containing the pair record.
+		//! \param entity Exact pair entity.
+		//! \param term Component or relationship id selecting the payload.
+		//! \return Read-only component value or proxy.
+		template <typename T>
+		GAIA_NOINLINE decltype(auto) world_query_pair_record_arg_by_id_const(World& world, Entity entity, Entity term) {
+			return world.template get<T>(world_pair_record(world, entity), term);
+		}
+
+		//! Returns typed inherited component data for a resolved owner entity.
+		//! \tparam T Component type.
+		//! \param world World to query.
+		//! \param owner Entity providing the inherited value.
+		//! \param id Component or pair id to fetch.
+		//! \return Pointer to inherited component data.
+		template <typename T>
+		inline const core::rem_cvref_t<T>* world_query_inherited_arg_data_const(World& world, Entity owner, Entity id) {
+			using Arg = core::rem_cvref_t<T>;
+			return &world.template get<Arg>(owner, id);
+		}
+
+		//! Returns raw inherited component data for a resolved owner entity.
+		//! \param world World to query.
+		//! \param owner Entity providing the inherited value.
+		//! \param id Component or pair id to fetch.
+		//! \return Pointer to inherited component data.
+		inline const void* world_query_inherited_arg_data_const_ptr(const World& world, Entity owner, Entity id) {
+			if (owner == EntityBad || !world.valid(owner))
+				return nullptr;
+
+			const auto& ec = world.fetch(owner);
+			if (ec.pChunk == nullptr)
+				return nullptr;
+
+			const auto compIdx = ec.pChunk->find_comp_idx(id);
+			if (compIdx == BadIndex)
+				return nullptr;
+
+			if (ec.pChunk->comp_ptr(compIdx) == nullptr)
+				return nullptr;
+
+			return ec.pChunk->comp_ptr(compIdx, ec.row);
+		}
+
+		//! Returns a direct query argument for \a entity using immediate-write access for mutable references.
+		//! \tparam T Query argument type.
+		//! \param world World to query.
+		//! \param entity Entity or exact pair record to read or mutate.
+		//! \return Query argument bound to \a entity.
+		template <typename T>
+		inline decltype(auto) world_direct_entity_arg(World& world, Entity entity) {
+			using Arg = core::rem_cvref_t<T>;
+			if constexpr (std::is_same_v<Arg, Entity>)
+				return entity;
+			else if constexpr (std::is_lvalue_reference_v<T> && !std::is_const_v<std::remove_reference_t<T>>) {
+				if GAIA_UNLIKELY (entity.pair())
+					return world.template mut<Arg>(world_pair_record(world, entity));
+				return world.template mut_im<Arg>(entity);
+			} else {
+				if GAIA_UNLIKELY (entity.pair())
+					return world.template get<Arg>(world_pair_record(world, entity));
+				return world.template get<Arg>(entity);
+			}
+		}
+
+		//! Returns a direct query argument for \a entity using raw mutable access.
+		//! \tparam T Query argument type.
+		//! \param world World to query.
+		//! \param entity Entity or exact pair record to read or mutate.
+		//! \return Query argument bound to \a entity.
+		template <typename T>
+		inline decltype(auto) world_direct_entity_arg_raw(World& world, Entity entity) {
+			using Arg = core::rem_cvref_t<T>;
+			if constexpr (std::is_same_v<Arg, Entity>)
+				return entity;
+			else if constexpr (std::is_lvalue_reference_v<T> && !std::is_const_v<std::remove_reference_t<T>>) {
+				if GAIA_UNLIKELY (entity.pair())
+					return world.template mut<Arg>(world_pair_record(world, entity));
+				return world.template mut<Arg>(entity);
+			} else {
+				if GAIA_UNLIKELY (entity.pair())
+					return world.template get<Arg>(world_pair_record(world, entity));
+				return world.template get<Arg>(entity);
+			}
+		}
+
+		//! Returns a prebound typed sparse store for prepared query execution.
+		//! \tparam T Sparse component type.
+		//! \param world World owning the sparse store.
+		//! \param component Sparse component entity.
+		//! \return Mutable type-erased sparse-store pointer.
+		template <typename T>
+		inline void* world_typed_sparse_store_ptr(World& world, Entity component) {
+			return &world.template sparse_component_store_mut<T>(component);
+		}
+
+		//! Reads a typed sparse value from a prebound store.
+		//! \tparam T Sparse component type.
+		//! \param pStore Prebound sparse store.
+		//! \param entity Entity whose value is read.
+		//! \return Immutable sparse component value.
+		template <typename T>
+		inline const T& world_typed_sparse_store_get(const void* pStore, Entity entity) {
+			return static_cast<const detail::SparseComponentStore<T>*>(pStore)->get(entity);
+		}
+
+		//! Mutates a typed sparse value in a prebound store.
+		//! \tparam T Sparse component type.
+		//! \param pStore Prebound sparse store.
+		//! \param entity Entity whose value is mutated.
+		//! \return Mutable sparse component value.
+		template <typename T>
+		inline T& world_typed_sparse_store_mut(void* pStore, Entity entity) {
+			return static_cast<detail::SparseComponentStore<T>*>(pStore)->mut(entity);
+		}
+
+		//! Returns whether a prebound typed sparse store contains an entity.
+		//! \tparam T Sparse component type.
+		//! \param pStore Prebound sparse store.
+		//! \param entity Entity to find.
+		//! \return True when the store contains \a entity.
+		template <typename T>
+		inline bool world_typed_sparse_store_has(const void* pStore, Entity entity) {
+			return static_cast<const detail::SparseComponentStore<T>*>(pStore)->has(entity);
+		}
+
+		//! Finds a mutable typed sparse value with a single identity dispatch and lookup.
+		//! \tparam T Sparse component type.
+		//! \param pStore Prebound sparse store.
+		//! \param entity Entity whose value is requested.
+		//! \return Payload pointer, or nullptr when absent.
+		template <typename T>
+		inline T* world_typed_sparse_store_try_mut(void* pStore, Entity entity) {
+			return static_cast<detail::SparseComponentStore<T>*>(pStore)->try_mut(entity);
+		}
+
+		//! Finds a read-only typed sparse value with a single identity dispatch and lookup.
+		//! \tparam T Sparse component type.
+		//! \param pStore Prebound sparse store.
+		//! \param entity Entity whose value is requested.
+		//! \return Payload pointer, or nullptr when absent.
+		template <typename T>
+		inline const T* world_typed_sparse_store_try_get(const void* pStore, Entity entity) {
+			return static_cast<const detail::SparseComponentStore<T>*>(pStore)->try_get(entity);
+		}
+
+		//! Returns the component or pair id represented by query argument type \a T.
+		//! \tparam T Query argument type.
+		//! \param world World providing component metadata.
+		//! \return Component or pair entity id.
+		template <typename T>
+		inline Entity world_query_arg_id(World& world) {
+			using Arg = core::rem_cvref_t<T>;
+			using FT = typename component_type_t<Arg>::TypeFull;
+			if constexpr (is_pair<FT>::value) {
+				const auto rel = comp_cache(world).template get<typename FT::rel>().entity;
+				const auto tgt = comp_cache(world).template get<typename FT::tgt>().entity;
+				return (Entity)Pair(rel, tgt);
+			} else
+				return comp_cache(world).template get<FT>().entity;
+		}
+
+		//! Returns the query argument for \a entity using the id implied by \a T.
+		//! \tparam T Query argument type.
+		//! \param world World to query.
+		//! \param entity Entity to read or mutate.
+		//! \return Query argument bound to \a entity.
+		template <typename T>
+		inline decltype(auto) world_query_entity_arg(World& world, Entity entity) {
+			using Arg = core::rem_cvref_t<T>;
+			if constexpr (std::is_same_v<Arg, Entity>)
+				return entity;
+			else {
+				const auto id = world_query_arg_id<Arg>(world);
+				return world_query_entity_arg_by_id<T>(world, entity, id);
+			}
+		}
+
+		//! Returns the query argument for \a entity using explicit term id \a id.
+		//! Mutable references materialize an override when inherited data must become direct.
+		//! \tparam T Query argument type.
+		//! \param world World to query.
+		//! \param entity Entity to read or mutate.
+		//! \param id Explicit component or pair id, or EntityBad to derive it from \a T.
+		//! \return Query argument bound to \a entity.
+		template <typename T>
+		inline decltype(auto) world_query_entity_arg_by_id(World& world, Entity entity, Entity id) {
+			using Arg = core::rem_cvref_t<T>;
+			if constexpr (std::is_same_v<Arg, Entity>)
+				return entity;
+			else {
+				const auto termId = id != EntityBad ? id : world_query_arg_id<Arg>(world);
+				if constexpr (std::is_lvalue_reference_v<T> && !std::is_const_v<std::remove_reference_t<T>>) {
+					if (!world.has_direct(entity, termId)) {
+						if constexpr (is_pair<Arg>::value)
+							(void)world.override(entity, termId);
+						else
+							(void)world.template override<Arg>(entity, termId);
+					}
+
+					return world.template mut_im<Arg>(entity, termId);
+				} else {
+					if GAIA_UNLIKELY (entity.pair())
+						return world_query_pair_record_arg_by_id_const<Arg>(world, entity, termId);
+					return world.template get<Arg>(entity, termId);
+				}
+			}
+		}
+
+		//! Returns the query argument for \a entity using explicit term id \a id and raw mutable access.
+		//! Mutable references materialize an override when inherited data must become direct.
+		//! \tparam T Query argument type.
+		//! \param world World to query.
+		//! \param entity Entity to read or mutate.
+		//! \param id Explicit component or pair id, or EntityBad to derive it from \a T.
+		//! \return Query argument bound to \a entity.
+		template <typename T>
+		inline decltype(auto) world_query_entity_arg_by_id_raw(World& world, Entity entity, Entity id) {
+			using Arg = core::rem_cvref_t<T>;
+			if constexpr (std::is_same_v<Arg, Entity>)
+				return entity;
+			else {
+				const auto termId = id != EntityBad ? id : world_query_arg_id<Arg>(world);
+				if constexpr (std::is_lvalue_reference_v<T> && !std::is_const_v<std::remove_reference_t<T>>) {
+					if (!world.has_direct(entity, termId)) {
+						if constexpr (is_pair<Arg>::value)
+							(void)world.override(entity, termId);
+						else
+							(void)world.template override<Arg>(entity, termId);
+					}
+
+					return world.template mut<Arg>(entity, termId);
+				} else {
+					return world.template get<Arg>(entity, termId);
+				}
+			}
+		}
+
+		//! Initializes chunk-stable cached lookup state for inherited const query arguments.
+		//! \tparam T Query argument type.
+		//! \param world World to query.
+		//! \param chunk Chunk currently being iterated.
+		//! \param pEntities Entities belonging to \a chunk.
+		//! \param id Explicit component or pair id, or EntityBad to derive it from \a T.
+		//! \param[out] direct True when the argument is stored directly on the chunk archetype.
+		//! \param[out] compIdx Component index inside \a chunk when \a direct is true.
+		//! \param[out] pDataInherited Pointer to inherited data when \a direct is false.
+		template <typename T>
+		inline void world_init_query_entity_arg_by_id_chunk_stable_const(
+				World& world, const Chunk& chunk, const Entity* pEntities, Entity id, bool& direct, uint32_t& compIdx,
+				const core::rem_cvref_t<T>*& pDataInherited) {
+			using Arg = core::rem_cvref_t<T>;
+			if constexpr (std::is_same_v<Arg, Entity>) {
+				direct = false;
+				compIdx = BadIndex;
+				pDataInherited = nullptr;
+				return;
+			}
+
+			const auto termId = id != EntityBad ? id : world_query_arg_id<Arg>(world);
+			compIdx = BadIndex;
+			pDataInherited = nullptr;
+			if (world_component_uses_sparse_storage(world, termId) || world_component_is_non_fragmenting(world, termId)) {
+				direct = false;
+				return;
+			}
+
+			compIdx = chunk.find_comp_idx(termId);
+			direct = compIdx != BadIndex;
+			if (direct)
+				return;
+
+			const auto owner = world.inherited_id_owner(pEntities[0], termId);
+			GAIA_ASSERT(owner != EntityBad);
+			if (owner != EntityBad)
+				pDataInherited = &world.template get<Arg>(owner, termId);
+		}
+
+		//! Returns a cached const query argument while reusing per-archetype direct/inherited state.
+		//! \tparam T Query argument type.
+		//! \param world World to query.
+		//! \param entity Entity to read.
+		//! \param id Explicit component or pair id, or EntityBad to derive it from \a T.
+		//! \param[in,out] pLastArchetype Last archetype used by the caller cache.
+		//! \param[in,out] cachedOwner Cached inherited owner entity.
+		//! \param[in,out] cachedDirect Cached flag telling whether the value is direct.
+		//! \return Query argument bound to \a entity.
+		template <typename T>
+		inline decltype(auto) world_query_entity_arg_by_id_cached_const(
+				World& world, Entity entity, Entity id, const Archetype*& pLastArchetype, Entity& cachedOwner,
+				bool& cachedDirect) {
+			using Arg = core::rem_cvref_t<T>;
+			if constexpr (std::is_same_v<Arg, Entity>)
+				return entity;
+
+			const auto termId = id != EntityBad ? id : world_query_arg_id<Arg>(world);
+			const auto& ec = world.fetch(entity);
+			if (ec.pArchetype != pLastArchetype) {
+				if (world_component_uses_sparse_storage(world, termId) || world_component_is_non_fragmenting(world, termId))
+					return world.template get<Arg>(entity, termId);
+
+				pLastArchetype = ec.pArchetype;
+				cachedDirect = ec.pArchetype->has(termId);
+				cachedOwner = EntityBad;
+
+				if (!cachedDirect) {
+					cachedOwner = world.inherited_id_owner(entity, termId);
+					GAIA_ASSERT(cachedOwner != EntityBad);
+				}
+			}
+
+			if (cachedDirect)
+				return ComponentGetter{world, ec.pChunk, entity, ec.row}.template get<Arg>(termId);
+
+			return world.template get<Arg>(cachedOwner, termId);
+		}
+
+		//! Dispatches OnSet observers for a contiguous row range in \a chunk.
+		//! \param world World owning the chunk.
+		//! \param term Component or pair id that was written.
+		//! \param chunk Chunk containing the written rows.
+		//! \param from First row index, inclusive.
+		//! \param to Last row index, exclusive.
+		inline void world_notify_on_set(World& world, Entity term, Chunk& chunk, uint16_t from, uint16_t to) {
+#if GAIA_OBSERVERS_ENABLED
+			if (world.tearing_down())
+				return;
+			// has_on_set_observers(term) implies has_on_set_observers(), so worlds without OnSet observers pay one check
+			const auto& observers = world.observers();
+			if (!observers.has_on_set_observers())
+				return;
+			if (!observers.has_on_set_observers(term) && !world.on_set_reaches_related(term))
+				return;
+
+			auto entities = chunk.entity_view();
+			if (from >= entities.size())
+				return;
+			if (to > entities.size())
+				to = (uint16_t)entities.size();
+			if (from >= to)
+				return;
+
+			// Observer dispatch mutates world-owned state and runs user code. Neither is safe from a
+			// worker thread, so inside a deferring region the notification is only recorded here and
+			// the coordinator dispatches it after the region joins.
+			if (world.deferred_exec_active() && detail::worker_exec_try_record_on_set_range(
+																							world, term, EntitySpan{entities.data() + from, uint32_t(to - from)}))
+				return;
+
+			world.observers().on_set(world, term, EntitySpan{entities.data() + from, uint32_t(to - from)});
+#else
+			(void)world;
+			(void)term;
+			(void)chunk;
+			(void)from;
+			(void)to;
+#endif
+		}
+
+		//----------------------------------------------------------------------
+
+		inline ComponentRawView ComponentGetter::get_raw(Entity component) const {
+			GAIA_ASSERT(m_pWorld != nullptr);
+			GAIA_ASSERT(m_entity != EntityBad);
+			return m_pWorld->get_raw(m_entity, component);
+		}
+
+		inline ComponentRawView ComponentGetter::get_raw_field(Entity component, uint32_t fieldIdx) const {
+			GAIA_ASSERT(m_pWorld != nullptr);
+			GAIA_ASSERT(m_entity != EntityBad);
+			return m_pWorld->get_raw_field(m_entity, component, fieldIdx);
+		}
+
+		inline ComponentRawMutView ComponentSetter::mut_raw(Entity component) {
+			GAIA_ASSERT(m_pWorld != nullptr);
+			GAIA_ASSERT(m_entity != EntityBad);
+			return const_cast<World*>(m_pWorld)->mut_raw(m_entity, component);
+		}
+
+		inline ComponentRawMutView ComponentSetter::mut_raw_field(Entity component, uint32_t fieldIdx) {
+			GAIA_ASSERT(m_pWorld != nullptr);
+			GAIA_ASSERT(m_entity != EntityBad);
+			return const_cast<World*>(m_pWorld)->mut_raw_field(m_entity, component, fieldIdx);
+		}
+
+		inline ComponentSetter& ComponentSetter::set_raw(Entity component, const void* data, uint32_t size) {
+			GAIA_ASSERT(m_pWorld != nullptr);
+			GAIA_ASSERT(m_entity != EntityBad);
+			const auto ok = const_cast<World*>(m_pWorld)->set_raw(m_entity, component, data, size);
+			GAIA_ASSERT(ok);
+			(void)ok;
+			return *this;
+		}
+
+		inline ComponentSetter& ComponentSetter::modify_raw(Entity component) {
+			GAIA_ASSERT(m_pWorld != nullptr);
+			GAIA_ASSERT(m_entity != EntityBad);
+			const_cast<World*>(m_pWorld)->modify_raw(m_entity, component);
+			return *this;
 		}
 
 		template <typename T>

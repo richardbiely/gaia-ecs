@@ -2592,4 +2592,29 @@ TEST_CASE("Observer - world is locked during parent and add_n observers") {
 	CHECK(parentAddLocked == 2);
 }
 
+TEST_CASE("Observer - EntityBuilder non-fragmenting relation diff snapshot") {
+	TestWorld twld;
+	const auto rel = wld.add();
+	wld.add(rel, ecs::Exclusive);
+	wld.add(rel, ecs::DontFragment);
+	const auto t1 = wld.add();
+	const auto t2 = wld.add();
+
+	uint32_t compoundAddHits = 0;
+	wld.observer()
+			.event(ecs::ObserverEvent::OnAdd)
+			.all(ecs::Pair(rel, ecs::All))
+			.all<Position>()
+			.on_each([&](ecs::Iter&) {
+				++compoundAddHits;
+			});
+
+	const auto e = wld.add();
+	wld.build(e).add(ecs::Pair(rel, t1)).add<Position>().commit();
+	CHECK(compoundAddHits == 1);
+
+	wld.build(e).add(ecs::Pair(rel, t2)).commit();
+	CHECK(compoundAddHits == 2);
+}
+
 #endif
