@@ -5716,3 +5716,51 @@ TEST_CASE("Multithreading - default scheduler startGate orders fan-in parallel d
 	run_case(false);
 	run_case(true);
 }
+
+TEST_CASE("ExecGraph - O(1) edge deduplication upgrades payload to visibility and resets cleanly on clear") {
+	TestWorld twld;
+	ecs::ExecGraph g(wld);
+
+	cnt::darr<uint32_t> order;
+	auto make_task = [&](uint32_t id) {
+		ecs::ExecTaskDesc desc{};
+		desc.pCtx = &order;
+		desc.invokeFn = [](void* pRaw, ecs::WorkerExecCtx*) {
+			(void)pRaw;
+		};
+		(void)id;
+		return g.add_task(desc);
+	};
+
+	const auto a = make_task(0);
+	const auto b = make_task(1);
+	const auto c = make_task(2);
+
+	// Duplicate payload edge is deduplicated and upgraded to visibility on subsequent dep().
+	CHECK(g.dep_payload({a, b}));
+	CHECK(g.dep_payload({a, b}));
+	CHECK(g.compile() == ecs::ExecGraph::Result::Completed);
+	const auto phasesPayload = g.phase_cnt();
+	CHECK(phasesPayload == 1U);
+
+	CHECK(g.dep({a, b, true}));
+	CHECK(g.dep({a, b, false}));
+	CHECK(g.compile() == ecs::ExecGraph::Result::Completed);
+	CHECK(g.phase_cnt() == 2U);
+
+	// Gap in raw phases (a -> b visibility, c in same group, plus barrier) compacts cleanly.
+	CHECK(g.barrier());
+	const auto d = make_task(3);
+	CHECK(g.dep({b, c, true}));
+	CHECK(g.compile() == ecs::ExecGraph::Result::Completed);
+	CHECK(g.phase_cnt() == 4U);
+	(void)d;
+
+	// Clearing resets m_edgeIndex so the same handle indices can be wired with fresh semantics.
+	g.clear();
+	const auto a2 = make_task(10);
+	const auto b2 = make_task(11);
+	CHECK(g.dep_payload({a2, b2}));
+	CHECK(g.compile() == ecs::ExecGraph::Result::Completed);
+	CHECK(g.phase_cnt() == 1U);
+}

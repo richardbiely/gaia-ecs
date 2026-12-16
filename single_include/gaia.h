@@ -103226,6 +103226,7 @@ namespace gaia {
 			World& m_world;
 			cnt::darray<Node> m_nodes;
 			cnt::darray<Edge> m_edges;
+			cnt::map<uint64_t, uint32_t> m_edgeIndex;
 			cnt::darray<Edge> m_compiledEdges;
 
 			// Compilation scratch & cached schedule tables:
@@ -103772,14 +103773,15 @@ namespace gaia {
 			bool dep(EdgeDesc edge) {
 				if (m_running || !valid_handle(edge.first) || !valid_handle(edge.second))
 					return false;
-				for (auto& existing: m_edges) {
-					if (existing.first == edge.first.idx && existing.second == edge.second.idx) {
-						if (edge.visibility && !existing.visibility) {
-							existing.visibility = true;
-							m_dirty = true;
-						}
-						return true;
+				const uint64_t key = ((uint64_t)edge.first.idx << 32) | (uint64_t)edge.second.idx;
+				const auto res = m_edgeIndex.try_emplace(key, (uint32_t)m_edges.size());
+				if (!res.second) {
+					auto& existing = m_edges[res.first->second];
+					if (edge.visibility && !existing.visibility) {
+						existing.visibility = true;
+						m_dirty = true;
 					}
+					return true;
 				}
 				m_edges.push_back({edge.first.idx, edge.second.idx, edge.visibility});
 				m_dirty = true;
@@ -103818,6 +103820,7 @@ namespace gaia {
 				destroy_node_payloads();
 				m_nodes.clear();
 				m_edges.clear();
+				m_edgeIndex.clear();
 				m_compiledEdges.clear();
 				m_phaseNodeOffsets.clear();
 				m_phaseNodes.clear();
@@ -103966,18 +103969,12 @@ namespace gaia {
 				for (const auto a: m_order)
 					++m_indegree[m_phase[a]];
 
-				// Remap raw phase -> compact phase index.
-				cnt::darray<uint32_t> phaseRemap;
-				phaseRemap.resize(rawPhaseCount);
+				// Remap raw phase -> compact phase index in-place inside m_indegree.
 				uint32_t compactPhaseCount = 0;
-				for (uint32_t p = 0; p < rawPhaseCount; ++p) {
-					if (m_indegree[p] != 0)
-						phaseRemap[p] = compactPhaseCount++;
-					else
-						phaseRemap[p] = (uint32_t)-1;
-				}
+				for (uint32_t p = 0; p < rawPhaseCount; ++p)
+					m_indegree[p] = m_indegree[p] != 0 ? compactPhaseCount++ : (uint32_t)-1;
 				for (uint32_t i = 0; i < n; ++i)
-					m_phase[i] = phaseRemap[m_phase[i]];
+					m_phase[i] = m_indegree[m_phase[i]];
 
 				// Build compact per-phase node table.
 				m_phaseNodeOffsets.resize(compactPhaseCount + 1);
@@ -103994,14 +103991,13 @@ namespace gaia {
 
 				m_phaseNodes.resize(n);
 				m_nodeLocalIdx.resize(n);
-				cnt::darray<uint32_t> writeCursor;
-				writeCursor.resize(compactPhaseCount);
+				m_ready.resize(compactPhaseCount);
 				for (uint32_t p = 0; p < compactPhaseCount; ++p)
-					writeCursor[p] = m_phaseNodeOffsets[p];
+					m_ready[p] = m_phaseNodeOffsets[p];
 
 				for (const auto a: m_order) {
 					const auto p = m_phase[a];
-					const auto pos = writeCursor[p]++;
+					const auto pos = m_ready[p]++;
 					m_phaseNodes[pos] = a;
 					m_nodeLocalIdx[a] = pos - m_phaseNodeOffsets[p];
 					if (node_is_main_thread(m_nodes[a]))
