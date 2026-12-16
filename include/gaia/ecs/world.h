@@ -15373,24 +15373,25 @@ namespace gaia {
 					// We release the names first because remove_entity calls component destructors.
 					// If the call was made inside invalidate_entity we would access a memory location
 					// which has already been destructed which is not nice.
-					auto* pPrevArchetype = ec.pArchetype;
 					del_entity_names(ec, entity);
-					remove_entity(*pPrevArchetype, *ec.pChunk, ec.row);
+					remove_entity(*ec.pArchetype, *ec.pChunk, ec.row);
+					remove_src_entity_version(entity);
+				}
+
+				// Invalidate on-demand.
+				// We delete as a separate step in the delayed deletion.
+				if (invalidate) {
+					auto* pPrevArchetype = ec.pArchetype;
 					ec.pArchetype = nullptr;
 					ec.pChunk = nullptr;
 					ec.pEntity = nullptr;
-					remove_src_entity_version(entity);
 					if ((ec.flags & EntityContainerFlags::IsSingleton) != 0 && pPrevArchetype != nullptr &&
 							!pPrevArchetype->is_req_del()) {
 						ArchetypeRowDelScope scope(*this);
 						req_del(*pPrevArchetype);
 					}
-				}
-
-				// Invalidate on-demand.
-				// We delete as a separate step in the delayed deletion.
-				if (invalidate)
 					invalidate_entity(entity);
+				}
 			}
 
 			//! Destroys the chunks of the delete-requested \a archetype along with their rows.
@@ -16148,6 +16149,19 @@ namespace gaia {
 #if GAIA_OBSERVERS_ENABLED
 				m_observers.finish_diff(*this, GAIA_MOV(delDiffCtx));
 #endif
+				// Clear storage pointers after finish_diff so monitor OnDel callbacks can still inspect
+				// the dying entity record, while ensuring no stale archetype pointers survive into cleanup.
+				if (auto* pEcPost = try_fetch_record(entity); pEcPost != nullptr) {
+					auto* pPrevArchetype = pEcPost->pArchetype;
+					pEcPost->pArchetype = nullptr;
+					pEcPost->pChunk = nullptr;
+					pEcPost->pEntity = nullptr;
+					if ((pEcPost->flags & EntityContainerFlags::IsSingleton) != 0 && pPrevArchetype != nullptr &&
+							!pPrevArchetype->is_req_del()) {
+						ArchetypeRowDelScope scope(*this);
+						req_del(*pPrevArchetype);
+					}
+				}
 			}
 
 			//! Requests deletion and owns the active deletion transaction for the request.

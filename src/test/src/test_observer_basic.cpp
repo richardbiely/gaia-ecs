@@ -2655,4 +2655,35 @@ TEST_CASE("Observer - direct negative Pair(Is, Base) uses diff dispatch") {
 	CHECK(gainedHits == 1);
 }
 
+TEST_CASE("Observer - monitor OnDel fires before deleted entity storage pointers clear for archetype cleanup") {
+	TestWorld twld;
+
+	uint32_t addHits = 0;
+	uint32_t delHits = 0;
+	ecs::Entity deletedEnt = ecs::EntityBad;
+	wld.observer().monitor().all<Position>().on_each([&](ecs::Iter& it) {
+		if (it.event() == ecs::ObserverEvent::OnAdd)
+			++addHits;
+		else if (it.event() == ecs::ObserverEvent::OnDel) {
+			++delHits;
+			deletedEnt = it.view<ecs::Entity>()[0];
+		}
+	});
+
+	const auto e = wld.add();
+	wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+	CHECK(addHits == 1);
+	CHECK(delHits == 0);
+
+	wld.del(e);
+	CHECK(delHits == 1);
+	CHECK(deletedEnt == e);
+
+	// Advance enough updates to reclaim the now-empty archetype.
+	GAIA_FOR(20U) {
+		wld.update();
+	}
+	CHECK(delHits == 1);
+}
+
 #endif
