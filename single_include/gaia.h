@@ -83370,6 +83370,17 @@ namespace gaia {
 			void cleanup_inter() {
 				GAIA_PROF_SCOPE(World::cleanup_inter);
 
+#if GAIA_SYSTEMS_ENABLED
+				if (!m_teardownActive)
+					systems_done();
+				m_systems.teardown();
+				m_systemsQuery = {};
+				m_systemScheduleScratch = {};
+#endif
+#if GAIA_OBSERVERS_ENABLED
+				m_observers.teardown();
+#endif
+
 				// Shutdown bypasses the regular GC path, so clear raw-pointer tracking first.
 				// Chunk/component dtors that run while archetypes are freed can still drop cached queries,
 				// but after this point they must not touch stale archetype/chunk reverse indices.
