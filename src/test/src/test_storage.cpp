@@ -3102,3 +3102,70 @@ TEST_CASE("ComponentCacheItem::cmp rejects raw memcmp for runtime SoA") {
 	CHECK_FALSE(soaItem.cmp(bufA, bufB));
 #endif
 }
+
+TEST_CASE("Runtime SoA preserves field values across move, swap, and binary save/load") {
+	TestWorld twld;
+	const uint8_t soaSizes[4] = {sizeof(uint32_t), sizeof(uint16_t), sizeof(uint8_t), sizeof(double)};
+	ecs::ComponentDesc desc{};
+	desc.name = util::str_view("Runtime_SoA_LinearOps");
+	desc.size = sizeof(uint32_t) + sizeof(uint16_t) + sizeof(uint8_t) + sizeof(double);
+	desc.alig = 16;
+	desc.soa = 4;
+	desc.pSoaSizes = soaSizes;
+	const auto& item = wld.add(desc);
+
+	const uint32_t cap = 4;
+	const uint32_t bytes = item.calc_new_mem_offset(0, cap);
+	CHECK(bytes % item.comp.alig() == 0U);
+	cnt::darray<uint8_t> bufA(bytes + 16U);
+	cnt::darray<uint8_t> bufB(bytes + 16U);
+	memset(bufA.data(), 0, bufA.size());
+	memset(bufB.data(), 0, bufB.size());
+	auto* pA = (uint8_t*)mem::align<16>((uintptr_t)bufA.data());
+	auto* pB = (uint8_t*)mem::align<16>((uintptr_t)bufB.data());
+	const std::span<const uint8_t> fieldSpan{soaSizes, 4};
+
+	auto writeRow = [&](uint8_t* base, uint32_t row, uint32_t a, uint16_t b, uint8_t c, double d) {
+		memcpy(mem::data_view_policy_soa_erased::set(base, 16, fieldSpan, 0, row, cap), &a, sizeof(a));
+		memcpy(mem::data_view_policy_soa_erased::set(base, 16, fieldSpan, 1, row, cap), &b, sizeof(b));
+		memcpy(mem::data_view_policy_soa_erased::set(base, 16, fieldSpan, 2, row, cap), &c, sizeof(c));
+		memcpy(mem::data_view_policy_soa_erased::set(base, 16, fieldSpan, 3, row, cap), &d, sizeof(d));
+	};
+	auto checkRow = [&](const uint8_t* base, uint32_t row, uint32_t ea, uint16_t eb, uint8_t ec, double ed) {
+		uint32_t a = 0;
+		uint16_t b = 0;
+		uint8_t c = 0;
+		double d = 0.0;
+		memcpy(&a, mem::data_view_policy_soa_erased::get(base, 16, fieldSpan, 0, row, cap), sizeof(a));
+		memcpy(&b, mem::data_view_policy_soa_erased::get(base, 16, fieldSpan, 1, row, cap), sizeof(b));
+		memcpy(&c, mem::data_view_policy_soa_erased::get(base, 16, fieldSpan, 2, row, cap), sizeof(c));
+		memcpy(&d, mem::data_view_policy_soa_erased::get(base, 16, fieldSpan, 3, row, cap), sizeof(d));
+		CHECK(a == ea);
+		CHECK(b == eb);
+		CHECK(c == ec);
+		CHECK(d == ed);
+	};
+
+	writeRow(pA, 0, 101U, 202U, 7U, 3.25);
+	writeRow(pA, 1, 303U, 404U, 9U, -6.5);
+
+	// Test O(K) move & swap via copy/move/swap
+	item.copy(pB, pA, 2, 0, cap, cap);
+	item.move(pB, pA, 3, 1, cap, cap);
+	checkRow(pB, 2, 101U, 202U, 7U, 3.25);
+	checkRow(pB, 3, 303U, 404U, 9U, -6.5);
+
+	item.swap(pB, pB, 2, 3, cap, cap);
+	checkRow(pB, 2, 303U, 404U, 9U, -6.5);
+	checkRow(pB, 3, 101U, 202U, 7U, 3.25);
+
+	// Test O(K + N*K) save/load round-trip
+	ser::bin_stream s;
+	auto serObj = ser::make_serializer(s);
+	item.save(serObj, pB, 2, 4, cap);
+	serObj.seek(0);
+	memset(pA, 0, bytes);
+	item.load(serObj, pA, 0, 2, cap);
+	checkRow(pA, 0, 303U, 404U, 9U, -6.5);
+	checkRow(pA, 1, 101U, 202U, 7U, 3.25);
+}

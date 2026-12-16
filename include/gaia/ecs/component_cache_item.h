@@ -233,11 +233,19 @@ namespace gaia {
 			void move_soa_element(
 					void* pDst, const void* pSrc, uint32_t idxDst, uint32_t idxSrc, uint32_t capDst,
 					uint32_t capSrc) const noexcept {
-				const std::span<const uint8_t> fieldSizes{soaSizes, comp.soa()};
-				GAIA_FOR(comp.soa()) {
-					auto* pD = mem::data_view_policy_soa_erased::set(pDst, comp.alig(), fieldSizes, i, idxDst, capDst);
-					const auto* pS = mem::data_view_policy_soa_erased::get(pSrc, comp.alig(), fieldSizes, i, idxSrc, capSrc);
-					memmove(pD, pS, soaSizes[i]);
+				const uint32_t alig = comp.alig();
+				const uint32_t fieldCnt = comp.soa();
+				auto dstAddr = (uintptr_t)pDst;
+				auto srcAddr = (uintptr_t)pSrc;
+				GAIA_FOR(fieldCnt) {
+					const uint32_t fieldSz = soaSizes[i];
+					dstAddr += mem::padding(dstAddr, alig);
+					srcAddr += mem::padding(srcAddr, alig);
+					auto* pD = (uint8_t*)dstAddr + ((uintptr_t)fieldSz * idxDst);
+					const auto* pS = (const uint8_t*)srcAddr + ((uintptr_t)fieldSz * idxSrc);
+					memmove(pD, pS, fieldSz);
+					dstAddr += (uintptr_t)fieldSz * capDst;
+					srcAddr += (uintptr_t)fieldSz * capSrc;
 				}
 			}
 
@@ -251,15 +259,23 @@ namespace gaia {
 			void swap_soa_elements(
 					void* pLeft, void* pRight, uint32_t idxLeft, uint32_t idxRight, uint32_t capLeft,
 					uint32_t capRight) const noexcept {
-				const std::span<const uint8_t> fieldSizes{soaSizes, comp.soa()};
-				GAIA_FOR(comp.soa()) {
-					auto* pL = mem::data_view_policy_soa_erased::set(pLeft, comp.alig(), fieldSizes, i, idxLeft, capLeft);
-					auto* pR = mem::data_view_policy_soa_erased::set(pRight, comp.alig(), fieldSizes, i, idxRight, capRight);
-					GAIA_FOR_(soaSizes[i], j) {
+				const uint32_t alig = comp.alig();
+				const uint32_t fieldCnt = comp.soa();
+				auto leftAddr = (uintptr_t)pLeft;
+				auto rightAddr = (uintptr_t)pRight;
+				GAIA_FOR(fieldCnt) {
+					const uint32_t fieldSz = soaSizes[i];
+					leftAddr += mem::padding(leftAddr, alig);
+					rightAddr += mem::padding(rightAddr, alig);
+					auto* pL = (uint8_t*)leftAddr + ((uintptr_t)fieldSz * idxLeft);
+					auto* pR = (uint8_t*)rightAddr + ((uintptr_t)fieldSz * idxRight);
+					GAIA_FOR_(fieldSz, j) {
 						const auto value = pL[j];
 						pL[j] = pR[j];
 						pR[j] = value;
 					}
+					leftAddr += (uintptr_t)fieldSz * capLeft;
+					rightAddr += (uintptr_t)fieldSz * capRight;
 				}
 			}
 
@@ -468,11 +484,20 @@ namespace gaia {
 					return;
 
 				if (comp.soa() != 0) {
-					const std::span<const uint8_t> fieldSizes{soaSizes, comp.soa()};
+					const uint32_t alig = comp.alig();
+					const uint32_t fieldCnt = comp.soa();
+					const uint8_t* fieldBases[meta::StructToTupleMaxTypes];
+					auto addr = (uintptr_t)pSrc;
+					GAIA_FOR(fieldCnt) {
+						addr += mem::padding(addr, alig);
+						fieldBases[i] = (const uint8_t*)addr;
+						addr += (uintptr_t)soaSizes[i] * cap;
+					}
 					GAIA_FOR2(from, to) {
-						GAIA_FOR_(comp.soa(), fieldIdx) {
-							const auto* p = mem::data_view_policy_soa_erased::get(pSrc, comp.alig(), fieldSizes, fieldIdx, i, cap);
-							serializer.save_raw((const void*)p, soaSizes[fieldIdx], ser::serialization_type_id::trivial_wrapper);
+						GAIA_FOR_(fieldCnt, fieldIdx) {
+							const auto fieldSz = soaSizes[fieldIdx];
+							const auto* p = fieldBases[fieldIdx] + ((uintptr_t)fieldSz * i);
+							serializer.save_raw((const void*)p, fieldSz, ser::serialization_type_id::trivial_wrapper);
 						}
 					}
 					return;
@@ -502,11 +527,20 @@ namespace gaia {
 					return;
 
 				if (comp.soa() != 0) {
-					const std::span<const uint8_t> fieldSizes{soaSizes, comp.soa()};
+					const uint32_t alig = comp.alig();
+					const uint32_t fieldCnt = comp.soa();
+					uint8_t* fieldBases[meta::StructToTupleMaxTypes];
+					auto addr = (uintptr_t)pDst;
+					GAIA_FOR(fieldCnt) {
+						addr += mem::padding(addr, alig);
+						fieldBases[i] = (uint8_t*)addr;
+						addr += (uintptr_t)soaSizes[i] * cap;
+					}
 					GAIA_FOR2(from, to) {
-						GAIA_FOR_(comp.soa(), fieldIdx) {
-							auto* p = mem::data_view_policy_soa_erased::set(pDst, comp.alig(), fieldSizes, fieldIdx, i, cap);
-							serializer.load_raw((void*)p, soaSizes[fieldIdx], ser::serialization_type_id::trivial_wrapper);
+						GAIA_FOR_(fieldCnt, fieldIdx) {
+							const auto fieldSz = soaSizes[fieldIdx];
+							auto* p = fieldBases[fieldIdx] + ((uintptr_t)fieldSz * i);
+							serializer.load_raw((void*)p, fieldSz, ser::serialization_type_id::trivial_wrapper);
 						}
 					}
 					return;
@@ -722,10 +756,7 @@ namespace gaia {
 					GAIA_FOR(comp.soa()) {
 						addr = (uint32_t)mem::detail::get_aligned_byte_offset(addr, comp.alig(), soaSizes[i], cnt);
 					}
-					// TODO: Magic offset. Otherwise, SoA data might leak past the chunk boundary when accessing
-					//       the last element. By faking the memory offset we can bypass this is issue for now.
-					//       Obviously, this needs fixing at some point.
-					addr += comp.soa() * 12;
+					addr += (uint32_t)mem::padding(addr, comp.alig());
 				}
 				return addr;
 			}
