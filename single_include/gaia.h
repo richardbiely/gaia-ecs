@@ -44308,8 +44308,9 @@ namespace gaia {
 				GAIA_ASSERT(readCnt < MAX_ITEMS_IN_QUERY);
 				if (readCnt < MAX_ITEMS_IN_QUERY) {
 					reads[readCnt++] = entity;
-					hasPairPatterns |= entity.pair() && (is_wildcard(entity) || is_variable((EntityId)entity.id()) ||
-																							 is_variable((EntityId)entity.gen()));
+					hasPairPatterns |=
+							entity == All || (entity.pair() && (is_wildcard(entity) || is_variable((EntityId)entity.id()) ||
+																									is_variable((EntityId)entity.gen())));
 				}
 			}
 
@@ -44322,8 +44323,9 @@ namespace gaia {
 				GAIA_ASSERT(writeCnt < MAX_ITEMS_IN_QUERY);
 				if (writeCnt < MAX_ITEMS_IN_QUERY) {
 					writes[writeCnt++] = entity;
-					hasPairPatterns |= entity.pair() && (is_wildcard(entity) || is_variable((EntityId)entity.id()) ||
-																							 is_variable((EntityId)entity.gen()));
+					hasPairPatterns |=
+							entity == All || (entity.pair() && (is_wildcard(entity) || is_variable((EntityId)entity.id()) ||
+																									is_variable((EntityId)entity.gen())));
 				}
 			}
 
@@ -44331,9 +44333,9 @@ namespace gaia {
 			//! \param entity Component/entity id to look up.
 			//! \return Write if explicitly written, Read if explicitly read, None otherwise.
 			GAIA_NODISCARD QueryAccess access(Entity entity) const {
-				if (core::has(writes_view(), entity))
+				if (core::has(writes_view(), entity) || (hasPairPatterns && core::has(writes_view(), All)))
 					return QueryAccess::Write;
-				if (core::has(reads_view(), entity))
+				if (core::has(reads_view(), entity) || (hasPairPatterns && core::has(reads_view(), All)))
 					return QueryAccess::Read;
 				return QueryAccess::None;
 			}
@@ -59641,7 +59643,7 @@ namespace gaia {
 				GAIA_NODISCARD static bool access_ids_overlap(const World* pWorld, ComponentIdPair ids) {
 					const auto left = ids.first;
 					const auto right = ids.second;
-					if (left == right)
+					if (left == right || left == All || right == All)
 						return true;
 					if constexpr (MatchBases) {
 						if (!left.pair() && !right.pair() && pWorld != nullptr && world_component_ids_alias(*pWorld, {left, right}))
@@ -59680,7 +59682,7 @@ namespace gaia {
 						if constexpr (MatchPairs || MatchBases)
 							matches = access_ids_overlap<MatchPairs, MatchBases>(pWorld, {term.id, entity});
 						else
-							matches = (term.id == entity);
+							matches = (term.id == entity || term.id == All || entity == All);
 						if (!matches ||
 								(term.op != QueryOpKind::All && term.op != QueryOpKind::Or && term.op != QueryOpKind::Any) ||
 								term.access == QueryAccess::Match)
@@ -59689,6 +59691,11 @@ namespace gaia {
 						if (term.access == QueryAccess::Write)
 							return QueryAccess::Write;
 						access = QueryAccess::Read;
+					}
+
+					if (access == QueryAccess::None && data.sortBy != EntityBad && data.sortByFunc != nullptr) {
+						if (access_ids_overlap<MatchPairs, MatchBases>(pWorld, {data.sortBy, entity}))
+							return QueryAccess::Read;
 					}
 
 					return access;
@@ -59706,11 +59713,18 @@ namespace gaia {
 				GAIA_NODISCARD GAIA_FORCEINLINE static QueryAccess effective_access(
 						const World* pWorld, const QueryCtx::Data& data, const QueryAccessSet& accessSet, Entity entity) {
 					const auto access = term_access<MatchPairs, MatchBases>(pWorld, data, entity);
-					if constexpr (!MatchPairs && !MatchBases)
+					if constexpr (!MatchPairs && !MatchBases) {
+						if GAIA_UNLIKELY (entity == All) {
+							if (access == QueryAccess::Write || !accessSet.writes_view().empty())
+								return QueryAccess::Write;
+							if (access == QueryAccess::Read || !accessSet.reads_view().empty())
+								return QueryAccess::Read;
+							return QueryAccess::None;
+						}
 						return merge_access(access, accessSet.access(entity));
-					else {
+					} else {
 						if constexpr (!MatchBases) {
-							if (!entity.pair())
+							if (!entity.pair() && entity != All && !accessSet.hasPairPatterns)
 								return merge_access(access, accessSet.access(entity));
 						}
 						if (access == QueryAccess::Write)
@@ -59775,6 +59789,12 @@ namespace gaia {
 						if (access_conflicts(
 										QueryAccess::Write,
 										effective_access<MatchPairs, MatchBases>(ctx.pWorld, rightData, rightAccess, id)))
+							return true;
+					}
+					if (leftData.sortBy != EntityBad && leftData.sortByFunc != nullptr) {
+						if (access_conflicts(
+										QueryAccess::Read,
+										effective_access<MatchPairs, MatchBases>(ctx.pWorld, rightData, rightAccess, leftData.sortBy)))
 							return true;
 					}
 
@@ -60135,12 +60155,13 @@ namespace gaia {
 					const auto& data = fetch().ctx().data;
 					const auto* pWorld = m_storage.world();
 					const bool matchBases = world_has_component_bases(*pWorld);
+					const bool matchPairs = entity.pair() || entity == All;
 					if GAIA_UNLIKELY (matchBases) {
-						return entity.pair() ? effective_access<true, true>(pWorld, data, m_access, entity)
-																 : effective_access<false, true>(pWorld, data, m_access, entity);
+						return matchPairs ? effective_access<true, true>(pWorld, data, m_access, entity)
+															: effective_access<false, true>(pWorld, data, m_access, entity);
 					}
-					return entity.pair() ? effective_access<true, false>(pWorld, data, m_access, entity)
-															 : effective_access<false, false>(pWorld, data, m_access, entity);
+					return matchPairs ? effective_access<true, false>(pWorld, data, m_access, entity)
+														: effective_access<false, false>(pWorld, data, m_access, entity);
 				}
 
 				//! Returns whether this query conflicts with another query's effective access declarations.

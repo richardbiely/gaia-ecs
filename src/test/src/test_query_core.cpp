@@ -8773,3 +8773,26 @@ TEST_CASE("Query - frozen world cache sync") {
 		CHECK(q.count() == 1);
 	}
 }
+
+TEST_CASE("Query - access handles wildcard All and sort_by") {
+	TestWorld twld;
+	auto qReadPos = wld.query().all<Position>().no<Acceleration>();
+	auto qWritePos = wld.query().all<Position&>().no<Acceleration>();
+	auto qSortedByPos = wld.query().all<Acceleration>().sort_by<Position>(
+			[](const ecs::World&, const void* lhs, const void* rhs) {
+				const auto& p0 = *static_cast<const Position*>(lhs);
+				const auto& p1 = *static_cast<const Position*>(rhs);
+				return p0.x < p1.x ? -1 : (p0.x > p1.x ? 1 : 0);
+			});
+
+	CHECK(qReadPos.access(ecs::All) == ecs::QueryAccess::Read);
+	CHECK(qWritePos.access(ecs::All) == ecs::QueryAccess::Write);
+	CHECK(qSortedByPos.access(wld.get<Position>()) == ecs::QueryAccess::Read);
+	CHECK(qSortedByPos.conflicts_with(qWritePos));
+	CHECK(qWritePos.conflicts_with(qSortedByPos));
+	CHECK_FALSE(qSortedByPos.conflicts_with(qReadPos));
+
+	auto qWriteAll = wld.query().all<Scale>().writes(ecs::All);
+	CHECK(qWriteAll.conflicts_with(qReadPos));
+	CHECK(qReadPos.conflicts_with(qWriteAll));
+}

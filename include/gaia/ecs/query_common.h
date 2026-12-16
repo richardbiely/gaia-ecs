@@ -738,8 +738,8 @@ namespace gaia {
 				GAIA_ASSERT(readCnt < MAX_ITEMS_IN_QUERY);
 				if (readCnt < MAX_ITEMS_IN_QUERY) {
 					reads[readCnt++] = entity;
-					hasPairPatterns |= entity.pair() && (is_wildcard(entity) || is_variable((EntityId)entity.id()) ||
-																							 is_variable((EntityId)entity.gen()));
+					hasPairPatterns |= entity == All || (entity.pair() && (is_wildcard(entity) || is_variable((EntityId)entity.id()) ||
+																							 is_variable((EntityId)entity.gen())));
 				}
 			}
 
@@ -752,8 +752,8 @@ namespace gaia {
 				GAIA_ASSERT(writeCnt < MAX_ITEMS_IN_QUERY);
 				if (writeCnt < MAX_ITEMS_IN_QUERY) {
 					writes[writeCnt++] = entity;
-					hasPairPatterns |= entity.pair() && (is_wildcard(entity) || is_variable((EntityId)entity.id()) ||
-																							 is_variable((EntityId)entity.gen()));
+					hasPairPatterns |= entity == All || (entity.pair() && (is_wildcard(entity) || is_variable((EntityId)entity.id()) ||
+																							 is_variable((EntityId)entity.gen())));
 				}
 			}
 
@@ -761,9 +761,9 @@ namespace gaia {
 			//! \param entity Component/entity id to look up.
 			//! \return Write if explicitly written, Read if explicitly read, None otherwise.
 			GAIA_NODISCARD QueryAccess access(Entity entity) const {
-				if (core::has(writes_view(), entity))
+				if (core::has(writes_view(), entity) || (hasPairPatterns && core::has(writes_view(), All)))
 					return QueryAccess::Write;
-				if (core::has(reads_view(), entity))
+				if (core::has(reads_view(), entity) || (hasPairPatterns && core::has(reads_view(), All)))
 					return QueryAccess::Read;
 				return QueryAccess::None;
 			}
