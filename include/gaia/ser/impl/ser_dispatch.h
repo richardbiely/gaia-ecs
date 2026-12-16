@@ -220,13 +220,21 @@ namespace gaia {
 						// for (auto&& e: arg)
 						// 	load_dispatch(s, e, loadTrivial);
 
-						uint32_t i = 0;
-						for (auto e: arg) {
-							load_dispatch(s, e, loadTrivial);
-							if (serializer_failed(s))
-								return;
-							arg[i] = GAIA_MOV(e);
-							++i;
+						if constexpr (std::is_lvalue_reference_v<decltype(*std::declval<U&>().begin())>) {
+							for (auto& e: arg) {
+								load_dispatch(s, e, loadTrivial);
+								if (serializer_failed(s))
+									return;
+							}
+						} else {
+							uint32_t i = 0;
+							for (auto e: arg) {
+								load_dispatch(s, e, loadTrivial);
+								if (serializer_failed(s))
+									return;
+								arg[i] = GAIA_MOV(e);
+								++i;
+							}
 						}
 					} else {
 						if (requestedSize > (uint64_t)arg.size()) {
