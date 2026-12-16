@@ -93190,6 +93190,9 @@ namespace gaia {
 
 			const auto argCount = init_typed_query_arg_metas(metas, m_world, InputArgs{});
 			const auto execState = detail::build_typed_query_exec_state(m_world, queryInfo, metas, argCount);
+		#if GAIA_ASSERT_ENABLED
+			GAIA_ASSERT(typed_query_args_match_query(queryInfo, InputArgs{}));
+		#endif
 			const auto runSparsePlan = detail::typed_run_sparse_plan_ptr<Func>(InputArgs{});
 			const auto runDirectFastChunk = detail::typed_run_direct_fast_chunk_ptr<Func>(InputArgs{});
 			const auto runDirectChunk = detail::typed_run_direct_chunk_ptr<Func>(InputArgs{});
