@@ -143,6 +143,11 @@ Public Member Functions</h2></td></tr>
 <tr class="memitem:ab28c2e56bcc9283b3187ffb48daf315b" id="r_ab28c2e56bcc9283b3187ffb48daf315b"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab28c2e56bcc9283b3187ffb48daf315b">drain_to_world</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;<a class="el" href="#a8649bfdd00cf28f09d765be14030019b">world</a>)</td></tr>
 <tr class="memdesc:ab28c2e56bcc9283b3187ffb48daf315b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Deterministically drains all recorded deferred effects from all worker slots into <em class="arg">world</em>.  <br /></td></tr>
 </table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 id="header-pub-static-methods" class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
+Static Public Member Functions</h2></td></tr>
+<tr class="memitem:acf6449dd7e77fa1846060508a6c4a608" id="r_acf6449dd7e77fa1846060508a6c4a608"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#acf6449dd7e77fa1846060508a6c4a608">drain_pending_cmd_slices</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;<a class="el" href="#a8649bfdd00cf28f09d765be14030019b">world</a>, <a class="el" href="#a1d486cd59c088a81f6a5fe16625c63ac">ExecPool</a> *pRecyclePool)</td></tr>
+<tr class="memdesc:acf6449dd7e77fa1846060508a6c4a608"><td class="mdescLeft">&#160;</td><td class="mdescRight">Replays and recycles deferred command slices stored on <em class="arg">world</em> without requiring a pool.  <br /></td></tr>
+</table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-friends" class="groupheader"><a id="friends" name="friends"></a>
 Friends</h2></td></tr>
 <tr class="memitem:a7b11ad3c33ab7ea8406c15eee846497a" id="r_a7b11ad3c33ab7ea8406c15eee846497a"><td class="memItemLeft" align="right" valign="top"><a id="a7b11ad3c33ab7ea8406c15eee846497a" name="a7b11ad3c33ab7ea8406c15eee846497a"></a>
@@ -195,6 +200,44 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>detail::exec_worker_r
 </div>
 </div>
 <a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Member Function Documentation</h2>
+<a id="acf6449dd7e77fa1846060508a6c4a608" name="acf6449dd7e77fa1846060508a6c4a608"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#acf6449dd7e77fa1846060508a6c4a608">&#9670;&#160;</a></span>drain_pending_cmd_slices()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::ExecPool::drain_pending_cmd_slices </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>world</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="#a1d486cd59c088a81f6a5fe16625c63ac">ExecPool</a> *</td>          <td class="paramname"><span class="paramname"><em>pRecyclePool</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Replays and recycles deferred command slices stored on <em class="arg">world</em> without requiring a pool. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> receiving the committed command slices. </td></tr>
+    <tr><td class="paramname">pRecyclePool</td><td>Optional pool whose empty worker slots may reuse detached command buffers. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
 <a id="ab28c2e56bcc9283b3187ffb48daf315b" name="ab28c2e56bcc9283b3187ffb48daf315b"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ab28c2e56bcc9283b3187ffb48daf315b">&#9670;&#160;</a></span>drain_to_world()</h2>
 

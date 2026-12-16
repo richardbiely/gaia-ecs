@@ -1,5 +1,9 @@
 var NAVTREEINDEX31 =
 {
+"structgaia_1_1mem_1_1DefaultAllocatorAdaptor.html":[9,0,0,4,32],
+"structgaia_1_1mem_1_1DefaultAllocatorAdaptor.html":[10,0,0,4,32],
+"structgaia_1_1mem_1_1DefaultAllocatorAdaptor.html#a49ea80611a628842cdf586bf85516448":[9,0,0,4,32,0],
+"structgaia_1_1mem_1_1DefaultAllocatorAdaptor.html#a49ea80611a628842cdf586bf85516448":[10,0,0,4,32,0],
 "structgaia_1_1mem_1_1MemoryPage.html":[9,0,0,4,36],
 "structgaia_1_1mem_1_1MemoryPage.html":[10,0,0,4,36],
 "structgaia_1_1mem_1_1MemoryPage.html#a0c270638d0fe2eff419341ce1ff63146":[9,0,0,4,36,10],
@@ -245,9 +249,5 @@ var NAVTREEINDEX31 =
 "structgaia_1_1mem_1_1data__view__policy__get_3_01DataLayout_1_1SoA_00_01ValueType_01_4.html":[9,0,0,4,24],
 "structgaia_1_1mem_1_1data__view__policy__get_3_01DataLayout_1_1SoA_00_01ValueType_01_4.html":[10,0,0,4,24],
 "structgaia_1_1mem_1_1data__view__policy__get__idx.html":[9,0,0,4,8],
-"structgaia_1_1mem_1_1data__view__policy__get__idx.html":[10,0,0,4,8],
-"structgaia_1_1mem_1_1data__view__policy__set.html":[9,0,0,4,7],
-"structgaia_1_1mem_1_1data__view__policy__set.html":[10,0,0,4,7],
-"structgaia_1_1mem_1_1data__view__policy__set_3_01DataLayout_1_1AoS_00_01ValueType_01_4.html":[9,0,0,4,17],
-"structgaia_1_1mem_1_1data__view__policy__set_3_01DataLayout_1_1AoS_00_01ValueType_01_4.html":[10,0,0,4,17]
+"structgaia_1_1mem_1_1data__view__policy__get__idx.html":[10,0,0,4,8]
 };

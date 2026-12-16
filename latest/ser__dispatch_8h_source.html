@@ -232,130 +232,160 @@ $(function(){initNavTree('ser__dispatch_8h_source.html','',''); });
 <div class="line"><a id="l00121" name="l00121"></a><span class="lineno">  121</span>      }</div>
 <div class="line"><a id="l00122" name="l00122"></a><span class="lineno">  122</span> </div>
 <div class="line"><a id="l00123" name="l00123"></a><span class="lineno">  123</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Serializer, <span class="keyword">typename</span> T&gt;</div>
-<div class="line"><a id="l00124" name="l00124"></a><span class="lineno">  124</span>      <span class="keyword">constexpr</span> uint32_t min_serialized_size() {</div>
-<div class="line"><a id="l00125" name="l00125"></a><span class="lineno">  125</span>        <span class="keyword">using </span>U = dispatch_t&lt;T&gt;;</div>
-<div class="line"><a id="l00126" name="l00126"></a><span class="lineno">  126</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (has_func_load&lt;U, Serializer&amp;&gt;::value || has_tag_load&lt;Serializer, U&gt;::value)</div>
-<div class="line"><a id="l00127" name="l00127"></a><span class="lineno">  127</span>          <span class="keywordflow">return</span> 0U;</div>
-<div class="line"><a id="l00128" name="l00128"></a><span class="lineno">  128</span>        <span class="keywordflow">else</span> <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (std::is_array_v&lt;U&gt;) {</div>
-<div class="line"><a id="l00129" name="l00129"></a><span class="lineno">  129</span>          <span class="keyword">constexpr</span> uint64_t elemMin = min_serialized_size&lt;Serializer, std::remove_extent_t&lt;U&gt;&gt;();</div>
-<div class="line"><a id="l00130" name="l00130"></a><span class="lineno">  130</span>          <span class="keyword">constexpr</span> uint64_t totalMin = (uint64_t)std::extent_v&lt;U&gt; * elemMin;</div>
-<div class="line"><a id="l00131" name="l00131"></a><span class="lineno">  131</span>          <span class="keywordflow">return</span> totalMin &gt; (uint64_t)uint32_t(-1) ? uint32_t(-1) : (uint32_t)totalMin;</div>
-<div class="line"><a id="l00132" name="l00132"></a><span class="lineno">  132</span>        } <span class="keywordflow">else</span> <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (<a class="code hl_variable" href="structgaia_1_1ser_1_1is__trivially__serializable.html#add4b8b604dcd29b70941528334abefb6">is_trivially_serializable&lt;U&gt;::value</a>)</div>
-<div class="line"><a id="l00133" name="l00133"></a><span class="lineno">  133</span>          <span class="keywordflow">return</span> std::is_empty_v&lt;U&gt; ? 0U : (uint32_t)<span class="keyword">sizeof</span>(U);</div>
-<div class="line"><a id="l00134" name="l00134"></a><span class="lineno">  134</span>        <span class="keywordflow">else</span> <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (<a class="code hl_struct" href="structgaia_1_1core_1_1has__size__begin__end.html">core::has_size_begin_end&lt;U&gt;::value</a>)</div>
-<div class="line"><a id="l00135" name="l00135"></a><span class="lineno">  135</span>          <span class="keywordflow">return</span> (uint32_t)<span class="keyword">sizeof</span>(<span class="keyword">decltype</span>(std::declval&lt;const U&amp;&gt;().size()));</div>
-<div class="line"><a id="l00136" name="l00136"></a><span class="lineno">  136</span>        <span class="keywordflow">else</span></div>
-<div class="line"><a id="l00137" name="l00137"></a><span class="lineno">  137</span>          <span class="keywordflow">return</span> 0U;</div>
-<div class="line"><a id="l00138" name="l00138"></a><span class="lineno">  138</span>      }</div>
-<div class="line"><a id="l00139" name="l00139"></a><span class="lineno">  139</span> </div>
-<div class="line"><a id="l00140" name="l00140"></a><span class="lineno">  140</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Serializer, <span class="keyword">typename</span> T, <span class="keyword">typename</span> LoadTrivial&gt;</div>
-<div class="line"><a id="l00141" name="l00141"></a><span class="lineno">  141</span>      <span class="keywordtype">void</span> load_dispatch(Serializer&amp; s, T&amp; arg, LoadTrivial&amp;&amp; loadTrivial) {</div>
-<div class="line"><a id="l00142" name="l00142"></a><span class="lineno">  142</span>        <span class="keywordflow">if</span> (serializer_failed(s))</div>
-<div class="line"><a id="l00143" name="l00143"></a><span class="lineno">  143</span>          <span class="keywordflow">return</span>;</div>
-<div class="line"><a id="l00144" name="l00144"></a><span class="lineno">  144</span> </div>
-<div class="line"><a id="l00145" name="l00145"></a><span class="lineno">  145</span>        <span class="keyword">using </span>U = dispatch_t&lt;T&gt;;</div>
-<div class="line"><a id="l00146" name="l00146"></a><span class="lineno">  146</span> </div>
-<div class="line"><a id="l00147" name="l00147"></a><span class="lineno">  147</span>        <span class="comment">// Custom load() has precedence</span></div>
-<div class="line"><a id="l00148" name="l00148"></a><span class="lineno">  148</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (has_func_load&lt;U, Serializer&amp;&gt;::value) {</div>
-<div class="line"><a id="l00149" name="l00149"></a><span class="lineno">  149</span>          arg.load(s);</div>
-<div class="line"><a id="l00150" name="l00150"></a><span class="lineno">  150</span>        } <span class="keywordflow">else</span> <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (has_tag_load&lt;Serializer, U&gt;::value) {</div>
-<div class="line"><a id="l00151" name="l00151"></a><span class="lineno">  151</span>          tag_invoke(load_v, s, <span class="keyword">static_cast&lt;</span>U&amp;<span class="keyword">&gt;</span>(arg));</div>
-<div class="line"><a id="l00152" name="l00152"></a><span class="lineno">  152</span>        }</div>
-<div class="line"><a id="l00153" name="l00153"></a><span class="lineno">  153</span>        <span class="comment">// Fixed-size C-arrays</span></div>
-<div class="line"><a id="l00154" name="l00154"></a><span class="lineno">  154</span>        <span class="keywordflow">else</span> <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (std::is_array_v&lt;U&gt;) {</div>
-<div class="line"><a id="l00155" name="l00155"></a><span class="lineno">  155</span>          <span class="keywordflow">for</span> (<span class="keyword">auto</span>&amp; e: arg) {</div>
-<div class="line"><a id="l00156" name="l00156"></a><span class="lineno">  156</span>            load_dispatch(s, e, loadTrivial);</div>
-<div class="line"><a id="l00157" name="l00157"></a><span class="lineno">  157</span>            <span class="keywordflow">if</span> (serializer_failed(s))</div>
-<div class="line"><a id="l00158" name="l00158"></a><span class="lineno">  158</span>              <span class="keywordflow">return</span>;</div>
-<div class="line"><a id="l00159" name="l00159"></a><span class="lineno">  159</span>          }</div>
-<div class="line"><a id="l00160" name="l00160"></a><span class="lineno">  160</span>        }</div>
-<div class="line"><a id="l00161" name="l00161"></a><span class="lineno">  161</span>        <span class="comment">// Trivially serializable types</span></div>
-<div class="line"><a id="l00162" name="l00162"></a><span class="lineno">  162</span>        <span class="keywordflow">else</span> <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (<a class="code hl_variable" href="structgaia_1_1ser_1_1is__trivially__serializable.html#add4b8b604dcd29b70941528334abefb6">is_trivially_serializable&lt;U&gt;::value</a>) {</div>
-<div class="line"><a id="l00163" name="l00163"></a><span class="lineno">  163</span>          loadTrivial(s, arg);</div>
-<div class="line"><a id="l00164" name="l00164"></a><span class="lineno">  164</span>        }</div>
-<div class="line"><a id="l00165" name="l00165"></a><span class="lineno">  165</span>        <span class="comment">// Types which have size(), begin() and end() member functions</span></div>
-<div class="line"><a id="l00166" name="l00166"></a><span class="lineno">  166</span>        <span class="keywordflow">else</span> <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (<a class="code hl_struct" href="structgaia_1_1core_1_1has__size__begin__end.html">core::has_size_begin_end&lt;U&gt;::value</a>) {</div>
-<div class="line"><a id="l00167" name="l00167"></a><span class="lineno">  167</span>          <span class="keyword">auto</span> size = arg.size();</div>
-<div class="line"><a id="l00168" name="l00168"></a><span class="lineno">  168</span>          <span class="keyword">using </span>SizeType = <span class="keyword">decltype</span>(size);</div>
-<div class="line"><a id="l00169" name="l00169"></a><span class="lineno">  169</span>          size = SizeType{};</div>
-<div class="line"><a id="l00170" name="l00170"></a><span class="lineno">  170</span>          loadTrivial(s, size);</div>
-<div class="line"><a id="l00171" name="l00171"></a><span class="lineno">  171</span>          <span class="keywordflow">if</span> (serializer_failed(s))</div>
-<div class="line"><a id="l00172" name="l00172"></a><span class="lineno">  172</span>            <span class="keywordflow">return</span>;</div>
-<div class="line"><a id="l00173" name="l00173"></a><span class="lineno">  173</span> </div>
-<div class="line"><a id="l00174" name="l00174"></a><span class="lineno">  174</span>          <span class="keyword">const</span> <span class="keyword">auto</span> requestedSize = (uint64_t)size;</div>
-<div class="line"><a id="l00175" name="l00175"></a><span class="lineno">  175</span>          <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (has_func_max_size&lt;U&gt;::value) {</div>
-<div class="line"><a id="l00176" name="l00176"></a><span class="lineno">  176</span>            <span class="keywordflow">if</span> (requestedSize &gt; (uint64_t)arg.max_size()) {</div>
-<div class="line"><a id="l00177" name="l00177"></a><span class="lineno">  177</span>              serializer_fail(s);</div>
-<div class="line"><a id="l00178" name="l00178"></a><span class="lineno">  178</span>              <span class="keywordflow">return</span>;</div>
-<div class="line"><a id="l00179" name="l00179"></a><span class="lineno">  179</span>            }</div>
+<div class="line"><a id="l00124" name="l00124"></a><span class="lineno">  124</span>      <span class="keyword">constexpr</span> uint32_t min_serialized_size();</div>
+<div class="line"><a id="l00125" name="l00125"></a><span class="lineno">  125</span> </div>
+<div class="line"><a id="l00126" name="l00126"></a><span class="lineno">  126</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Serializer, <span class="keyword">typename</span> Tuple&gt;</div>
+<div class="line"><a id="l00127" name="l00127"></a><span class="lineno">  127</span>      <span class="keyword">struct </span>min_serialized_tuple_size {</div>
+<div class="line"><a id="l00128" name="l00128"></a><span class="lineno">  128</span>        <span class="keyword">static</span> <span class="keyword">constexpr</span> uint32_t value = 0U;</div>
+<div class="line"><a id="l00129" name="l00129"></a><span class="lineno">  129</span>      };</div>
+<div class="line"><a id="l00130" name="l00130"></a><span class="lineno">  130</span> </div>
+<div class="line"><a id="l00131" name="l00131"></a><span class="lineno">  131</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Serializer, <span class="keyword">typename</span>... Members&gt;</div>
+<div class="line"><a id="l00132" name="l00132"></a><span class="lineno">  132</span>      <span class="keyword">struct </span>min_serialized_tuple_size&lt;Serializer, std::tuple&lt;Members...&gt;&gt; {</div>
+<div class="line"><a id="l00133" name="l00133"></a><span class="lineno">  133</span>        <span class="keyword">static</span> <span class="keyword">constexpr</span> uint32_t compute() {</div>
+<div class="line"><a id="l00134" name="l00134"></a><span class="lineno">  134</span>          uint64_t total = 0;</div>
+<div class="line"><a id="l00135" name="l00135"></a><span class="lineno">  135</span>          ((total += min_serialized_size&lt;Serializer, Members&gt;()), ...);</div>
+<div class="line"><a id="l00136" name="l00136"></a><span class="lineno">  136</span>          <span class="keywordflow">return</span> total &gt; (uint64_t)uint32_t(-1) ? uint32_t(-1) : (uint32_t)total;</div>
+<div class="line"><a id="l00137" name="l00137"></a><span class="lineno">  137</span>        }</div>
+<div class="line"><a id="l00138" name="l00138"></a><span class="lineno">  138</span>        <span class="keyword">static</span> <span class="keyword">constexpr</span> uint32_t value = compute();</div>
+<div class="line"><a id="l00139" name="l00139"></a><span class="lineno">  139</span>      };</div>
+<div class="line"><a id="l00140" name="l00140"></a><span class="lineno">  140</span> </div>
+<div class="line"><a id="l00141" name="l00141"></a><span class="lineno">  141</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Serializer, <span class="keyword">typename</span> T&gt;</div>
+<div class="line"><a id="l00142" name="l00142"></a><span class="lineno">  142</span>      <span class="keyword">constexpr</span> uint32_t min_serialized_size() {</div>
+<div class="line"><a id="l00143" name="l00143"></a><span class="lineno">  143</span>        <span class="keyword">using </span>U = dispatch_t&lt;T&gt;;</div>
+<div class="line"><a id="l00144" name="l00144"></a><span class="lineno">  144</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (has_func_load&lt;U, Serializer&amp;&gt;::value || has_tag_load&lt;Serializer, U&gt;::value)</div>
+<div class="line"><a id="l00145" name="l00145"></a><span class="lineno">  145</span>          <span class="keywordflow">return</span> 0U;</div>
+<div class="line"><a id="l00146" name="l00146"></a><span class="lineno">  146</span>        <span class="keywordflow">else</span> <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (std::is_array_v&lt;U&gt;) {</div>
+<div class="line"><a id="l00147" name="l00147"></a><span class="lineno">  147</span>          <span class="keyword">constexpr</span> uint64_t elemMin = min_serialized_size&lt;Serializer, std::remove_extent_t&lt;U&gt;&gt;();</div>
+<div class="line"><a id="l00148" name="l00148"></a><span class="lineno">  148</span>          <span class="keyword">constexpr</span> uint64_t totalMin = (uint64_t)std::extent_v&lt;U&gt; * elemMin;</div>
+<div class="line"><a id="l00149" name="l00149"></a><span class="lineno">  149</span>          <span class="keywordflow">return</span> totalMin &gt; (uint64_t)uint32_t(-1) ? uint32_t(-1) : (uint32_t)totalMin;</div>
+<div class="line"><a id="l00150" name="l00150"></a><span class="lineno">  150</span>        } <span class="keywordflow">else</span> <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (<a class="code hl_variable" href="structgaia_1_1ser_1_1is__trivially__serializable.html#add4b8b604dcd29b70941528334abefb6">is_trivially_serializable&lt;U&gt;::value</a>)</div>
+<div class="line"><a id="l00151" name="l00151"></a><span class="lineno">  151</span>          <span class="keywordflow">return</span> std::is_empty_v&lt;U&gt; ? 0U : (uint32_t)<span class="keyword">sizeof</span>(U);</div>
+<div class="line"><a id="l00152" name="l00152"></a><span class="lineno">  152</span>        <span class="keywordflow">else</span> <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (<a class="code hl_struct" href="structgaia_1_1core_1_1has__size__begin__end.html">core::has_size_begin_end&lt;U&gt;::value</a>)</div>
+<div class="line"><a id="l00153" name="l00153"></a><span class="lineno">  153</span>          <span class="keywordflow">return</span> (uint32_t)<span class="keyword">sizeof</span>(<span class="keyword">decltype</span>(std::declval&lt;const U&amp;&gt;().size()));</div>
+<div class="line"><a id="l00154" name="l00154"></a><span class="lineno">  154</span>        <span class="keywordflow">else</span> <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (std::is_class_v&lt;U&gt; &amp;&amp; meta::detail::struct_member_count_v&lt;U&gt; &gt; 0) {</div>
+<div class="line"><a id="l00155" name="l00155"></a><span class="lineno">  155</span>          <span class="keyword">using </span>TupleType = <span class="keyword">decltype</span>(<a class="code hl_function" href="namespacegaia_1_1meta.html#afd81124993e432d57131e3c1ecd51aa4">meta::struct_to_tuple</a>(std::declval&lt;const U&amp;&gt;()));</div>
+<div class="line"><a id="l00156" name="l00156"></a><span class="lineno">  156</span>          <span class="keywordflow">return</span> min_serialized_tuple_size&lt;Serializer, TupleType&gt;::value;</div>
+<div class="line"><a id="l00157" name="l00157"></a><span class="lineno">  157</span>        } <span class="keywordflow">else</span></div>
+<div class="line"><a id="l00158" name="l00158"></a><span class="lineno">  158</span>          <span class="keywordflow">return</span> 0U;</div>
+<div class="line"><a id="l00159" name="l00159"></a><span class="lineno">  159</span>      }</div>
+<div class="line"><a id="l00160" name="l00160"></a><span class="lineno">  160</span> </div>
+<div class="line"><a id="l00161" name="l00161"></a><span class="lineno">  161</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Serializer, <span class="keyword">typename</span> T, <span class="keyword">typename</span> LoadTrivial&gt;</div>
+<div class="line"><a id="l00162" name="l00162"></a><span class="lineno">  162</span>      <span class="keywordtype">void</span> load_dispatch(Serializer&amp; s, T&amp; arg, LoadTrivial&amp;&amp; loadTrivial) {</div>
+<div class="line"><a id="l00163" name="l00163"></a><span class="lineno">  163</span>        <span class="keywordflow">if</span> (serializer_failed(s))</div>
+<div class="line"><a id="l00164" name="l00164"></a><span class="lineno">  164</span>          <span class="keywordflow">return</span>;</div>
+<div class="line"><a id="l00165" name="l00165"></a><span class="lineno">  165</span> </div>
+<div class="line"><a id="l00166" name="l00166"></a><span class="lineno">  166</span>        <span class="keyword">using </span>U = dispatch_t&lt;T&gt;;</div>
+<div class="line"><a id="l00167" name="l00167"></a><span class="lineno">  167</span> </div>
+<div class="line"><a id="l00168" name="l00168"></a><span class="lineno">  168</span>        <span class="comment">// Custom load() has precedence</span></div>
+<div class="line"><a id="l00169" name="l00169"></a><span class="lineno">  169</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (has_func_load&lt;U, Serializer&amp;&gt;::value) {</div>
+<div class="line"><a id="l00170" name="l00170"></a><span class="lineno">  170</span>          arg.load(s);</div>
+<div class="line"><a id="l00171" name="l00171"></a><span class="lineno">  171</span>        } <span class="keywordflow">else</span> <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (has_tag_load&lt;Serializer, U&gt;::value) {</div>
+<div class="line"><a id="l00172" name="l00172"></a><span class="lineno">  172</span>          tag_invoke(load_v, s, <span class="keyword">static_cast&lt;</span>U&amp;<span class="keyword">&gt;</span>(arg));</div>
+<div class="line"><a id="l00173" name="l00173"></a><span class="lineno">  173</span>        }</div>
+<div class="line"><a id="l00174" name="l00174"></a><span class="lineno">  174</span>        <span class="comment">// Fixed-size C-arrays</span></div>
+<div class="line"><a id="l00175" name="l00175"></a><span class="lineno">  175</span>        <span class="keywordflow">else</span> <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (std::is_array_v&lt;U&gt;) {</div>
+<div class="line"><a id="l00176" name="l00176"></a><span class="lineno">  176</span>          <span class="keywordflow">for</span> (<span class="keyword">auto</span>&amp; e: arg) {</div>
+<div class="line"><a id="l00177" name="l00177"></a><span class="lineno">  177</span>            load_dispatch(s, e, loadTrivial);</div>
+<div class="line"><a id="l00178" name="l00178"></a><span class="lineno">  178</span>            <span class="keywordflow">if</span> (serializer_failed(s))</div>
+<div class="line"><a id="l00179" name="l00179"></a><span class="lineno">  179</span>              <span class="keywordflow">return</span>;</div>
 <div class="line"><a id="l00180" name="l00180"></a><span class="lineno">  180</span>          }</div>
-<div class="line"><a id="l00181" name="l00181"></a><span class="lineno">  181</span> </div>
-<div class="line"><a id="l00182" name="l00182"></a><span class="lineno">  182</span>          <span class="keyword">using </span>elem_type = <a class="code hl_typedef" href="namespacegaia_1_1core.html#a5c0216981d43b757f2c443b710bea625">core::raw_t&lt;decltype(*std::declval&lt;U&amp;&gt;</a>().begin())&gt;;</div>
-<div class="line"><a id="l00183" name="l00183"></a><span class="lineno">  183</span>          <span class="keyword">constexpr</span> uint32_t minElemBytes = min_serialized_size&lt;Serializer, elem_type&gt;();</div>
-<div class="line"><a id="l00184" name="l00184"></a><span class="lineno">  184</span>          <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (minElemBytes &gt; 0) {</div>
-<div class="line"><a id="l00185" name="l00185"></a><span class="lineno">  185</span>            uint64_t remaining = 0;</div>
-<div class="line"><a id="l00186" name="l00186"></a><span class="lineno">  186</span>            <span class="keywordflow">if</span> (serializer_has_remaining(s, remaining) &amp;&amp; requestedSize &gt; remaining / minElemBytes) {</div>
-<div class="line"><a id="l00187" name="l00187"></a><span class="lineno">  187</span>              serializer_fail(s);</div>
-<div class="line"><a id="l00188" name="l00188"></a><span class="lineno">  188</span>              <span class="keywordflow">return</span>;</div>
-<div class="line"><a id="l00189" name="l00189"></a><span class="lineno">  189</span>            }</div>
-<div class="line"><a id="l00190" name="l00190"></a><span class="lineno">  190</span>          }</div>
-<div class="line"><a id="l00191" name="l00191"></a><span class="lineno">  191</span> </div>
-<div class="line"><a id="l00192" name="l00192"></a><span class="lineno">  192</span>          <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (has_func_resize&lt;U, size_t&gt;::value) {</div>
-<div class="line"><a id="l00193" name="l00193"></a><span class="lineno">  193</span>            <span class="comment">// If resize is present, use it</span></div>
-<div class="line"><a id="l00194" name="l00194"></a><span class="lineno">  194</span>            arg.resize(size);</div>
-<div class="line"><a id="l00195" name="l00195"></a><span class="lineno">  195</span> </div>
-<div class="line"><a id="l00196" name="l00196"></a><span class="lineno">  196</span>            <span class="comment">// NOTE: We can&#39;t do it this way. If there are containers with the overloaded</span></div>
-<div class="line"><a id="l00197" name="l00197"></a><span class="lineno">  197</span>            <span class="comment">//       operator=, the result might not be what one would expect.</span></div>
-<div class="line"><a id="l00198" name="l00198"></a><span class="lineno">  198</span>            <span class="comment">//       E.g., in our case, SoA containers need specific handling.</span></div>
-<div class="line"><a id="l00199" name="l00199"></a><span class="lineno">  199</span>            <span class="comment">// for (auto&amp;&amp; e: arg)</span></div>
-<div class="line"><a id="l00200" name="l00200"></a><span class="lineno">  200</span>            <span class="comment">//  load_dispatch(s, e, loadTrivial);</span></div>
-<div class="line"><a id="l00201" name="l00201"></a><span class="lineno">  201</span> </div>
-<div class="line"><a id="l00202" name="l00202"></a><span class="lineno">  202</span>            uint32_t i = 0;</div>
-<div class="line"><a id="l00203" name="l00203"></a><span class="lineno">  203</span>            <span class="keywordflow">for</span> (<span class="keyword">auto</span> e: arg) {</div>
-<div class="line"><a id="l00204" name="l00204"></a><span class="lineno">  204</span>              load_dispatch(s, e, loadTrivial);</div>
-<div class="line"><a id="l00205" name="l00205"></a><span class="lineno">  205</span>              <span class="keywordflow">if</span> (serializer_failed(s))</div>
-<div class="line"><a id="l00206" name="l00206"></a><span class="lineno">  206</span>                <span class="keywordflow">return</span>;</div>
-<div class="line"><a id="l00207" name="l00207"></a><span class="lineno">  207</span>              arg[i] = GAIA_MOV(e);</div>
-<div class="line"><a id="l00208" name="l00208"></a><span class="lineno">  208</span>              ++i;</div>
-<div class="line"><a id="l00209" name="l00209"></a><span class="lineno">  209</span>            }</div>
-<div class="line"><a id="l00210" name="l00210"></a><span class="lineno">  210</span>          } <span class="keywordflow">else</span> {</div>
-<div class="line"><a id="l00211" name="l00211"></a><span class="lineno">  211</span>            <span class="keywordflow">if</span> (requestedSize &gt; (uint64_t)arg.size()) {</div>
-<div class="line"><a id="l00212" name="l00212"></a><span class="lineno">  212</span>              serializer_fail(s);</div>
-<div class="line"><a id="l00213" name="l00213"></a><span class="lineno">  213</span>              <span class="keywordflow">return</span>;</div>
-<div class="line"><a id="l00214" name="l00214"></a><span class="lineno">  214</span>            }</div>
-<div class="line"><a id="l00215" name="l00215"></a><span class="lineno">  215</span> </div>
-<div class="line"><a id="l00216" name="l00216"></a><span class="lineno">  216</span>            <span class="comment">// With no resize present, write directly into memory</span></div>
-<div class="line"><a id="l00217" name="l00217"></a><span class="lineno">  217</span>            GAIA_FOR(size) {</div>
-<div class="line"><a id="l00218" name="l00218"></a><span class="lineno">  218</span>              <span class="keyword">using </span>arg_type = <span class="keyword">typename</span> std::remove_pointer&lt;<span class="keyword">decltype</span>(arg.data())&gt;::type;</div>
-<div class="line"><a id="l00219" name="l00219"></a><span class="lineno">  219</span>              arg_type val{};</div>
-<div class="line"><a id="l00220" name="l00220"></a><span class="lineno">  220</span>              load_dispatch(s, val, loadTrivial);</div>
-<div class="line"><a id="l00221" name="l00221"></a><span class="lineno">  221</span>              <span class="keywordflow">if</span> (serializer_failed(s))</div>
-<div class="line"><a id="l00222" name="l00222"></a><span class="lineno">  222</span>                <span class="keywordflow">return</span>;</div>
-<div class="line"><a id="l00223" name="l00223"></a><span class="lineno">  223</span>              arg[i] = val;</div>
-<div class="line"><a id="l00224" name="l00224"></a><span class="lineno">  224</span>            }</div>
-<div class="line"><a id="l00225" name="l00225"></a><span class="lineno">  225</span>          }</div>
-<div class="line"><a id="l00226" name="l00226"></a><span class="lineno">  226</span>        }</div>
-<div class="line"><a id="l00227" name="l00227"></a><span class="lineno">  227</span>        <span class="comment">// Classes</span></div>
-<div class="line"><a id="l00228" name="l00228"></a><span class="lineno">  228</span>        <span class="keywordflow">else</span> <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (std::is_class_v&lt;U&gt;) {</div>
-<div class="line"><a id="l00229" name="l00229"></a><span class="lineno">  229</span>          <a class="code hl_function" href="namespacegaia_1_1meta.html#a6dea772822096f083ca128e448aabfc3">meta::each_member</a>(GAIA_FWD(arg), [&amp;s, &amp;loadTrivial](<span class="keyword">auto</span>&amp;&amp;... items) {</div>
-<div class="line"><a id="l00230" name="l00230"></a><span class="lineno">  230</span>            <span class="comment">// TODO: Handle contiguous blocks of trivially copyable types</span></div>
-<div class="line"><a id="l00231" name="l00231"></a><span class="lineno">  231</span>            (load_dispatch(s, items, loadTrivial), ...);</div>
-<div class="line"><a id="l00232" name="l00232"></a><span class="lineno">  232</span>          });</div>
-<div class="line"><a id="l00233" name="l00233"></a><span class="lineno">  233</span>        } <span class="keywordflow">else</span></div>
-<div class="line"><a id="l00234" name="l00234"></a><span class="lineno">  234</span>          <span class="keyword">static_assert</span>(!<span class="keyword">sizeof</span>(U), <span class="stringliteral">&quot;Type is not supported for serialization, yet&quot;</span>);</div>
-<div class="line"><a id="l00235" name="l00235"></a><span class="lineno">  235</span>      }</div>
-<div class="line"><a id="l00237" name="l00237"></a><span class="lineno">  237</span>    } <span class="comment">// namespace detail</span></div>
+<div class="line"><a id="l00181" name="l00181"></a><span class="lineno">  181</span>        }</div>
+<div class="line"><a id="l00182" name="l00182"></a><span class="lineno">  182</span>        <span class="comment">// Trivially serializable types</span></div>
+<div class="line"><a id="l00183" name="l00183"></a><span class="lineno">  183</span>        <span class="keywordflow">else</span> <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (<a class="code hl_variable" href="structgaia_1_1ser_1_1is__trivially__serializable.html#add4b8b604dcd29b70941528334abefb6">is_trivially_serializable&lt;U&gt;::value</a>) {</div>
+<div class="line"><a id="l00184" name="l00184"></a><span class="lineno">  184</span>          loadTrivial(s, arg);</div>
+<div class="line"><a id="l00185" name="l00185"></a><span class="lineno">  185</span>        }</div>
+<div class="line"><a id="l00186" name="l00186"></a><span class="lineno">  186</span>        <span class="comment">// Types which have size(), begin() and end() member functions</span></div>
+<div class="line"><a id="l00187" name="l00187"></a><span class="lineno">  187</span>        <span class="keywordflow">else</span> <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (<a class="code hl_struct" href="structgaia_1_1core_1_1has__size__begin__end.html">core::has_size_begin_end&lt;U&gt;::value</a>) {</div>
+<div class="line"><a id="l00188" name="l00188"></a><span class="lineno">  188</span>          <span class="keyword">auto</span> size = arg.size();</div>
+<div class="line"><a id="l00189" name="l00189"></a><span class="lineno">  189</span>          <span class="keyword">using </span>SizeType = <span class="keyword">decltype</span>(size);</div>
+<div class="line"><a id="l00190" name="l00190"></a><span class="lineno">  190</span>          size = SizeType{};</div>
+<div class="line"><a id="l00191" name="l00191"></a><span class="lineno">  191</span>          loadTrivial(s, size);</div>
+<div class="line"><a id="l00192" name="l00192"></a><span class="lineno">  192</span>          <span class="keywordflow">if</span> (serializer_failed(s))</div>
+<div class="line"><a id="l00193" name="l00193"></a><span class="lineno">  193</span>            <span class="keywordflow">return</span>;</div>
+<div class="line"><a id="l00194" name="l00194"></a><span class="lineno">  194</span> </div>
+<div class="line"><a id="l00195" name="l00195"></a><span class="lineno">  195</span>          <span class="keyword">const</span> <span class="keyword">auto</span> requestedSize = (uint64_t)size;</div>
+<div class="line"><a id="l00196" name="l00196"></a><span class="lineno">  196</span>          <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (has_func_max_size&lt;U&gt;::value) {</div>
+<div class="line"><a id="l00197" name="l00197"></a><span class="lineno">  197</span>            <span class="keywordflow">if</span> (requestedSize &gt; (uint64_t)arg.max_size()) {</div>
+<div class="line"><a id="l00198" name="l00198"></a><span class="lineno">  198</span>              serializer_fail(s);</div>
+<div class="line"><a id="l00199" name="l00199"></a><span class="lineno">  199</span>              <span class="keywordflow">return</span>;</div>
+<div class="line"><a id="l00200" name="l00200"></a><span class="lineno">  200</span>            }</div>
+<div class="line"><a id="l00201" name="l00201"></a><span class="lineno">  201</span>          }</div>
+<div class="line"><a id="l00202" name="l00202"></a><span class="lineno">  202</span> </div>
+<div class="line"><a id="l00203" name="l00203"></a><span class="lineno">  203</span>          <span class="keyword">using </span>elem_type = <a class="code hl_typedef" href="namespacegaia_1_1core.html#a5c0216981d43b757f2c443b710bea625">core::raw_t&lt;decltype(*std::declval&lt;U&amp;&gt;</a>().begin())&gt;;</div>
+<div class="line"><a id="l00204" name="l00204"></a><span class="lineno">  204</span>          <span class="keyword">constexpr</span> uint32_t minElemBytes = min_serialized_size&lt;Serializer, elem_type&gt;();</div>
+<div class="line"><a id="l00205" name="l00205"></a><span class="lineno">  205</span>          <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (minElemBytes &gt; 0) {</div>
+<div class="line"><a id="l00206" name="l00206"></a><span class="lineno">  206</span>            uint64_t remaining = 0;</div>
+<div class="line"><a id="l00207" name="l00207"></a><span class="lineno">  207</span>            <span class="keywordflow">if</span> (serializer_has_remaining(s, remaining) &amp;&amp; requestedSize &gt; remaining / minElemBytes) {</div>
+<div class="line"><a id="l00208" name="l00208"></a><span class="lineno">  208</span>              serializer_fail(s);</div>
+<div class="line"><a id="l00209" name="l00209"></a><span class="lineno">  209</span>              <span class="keywordflow">return</span>;</div>
+<div class="line"><a id="l00210" name="l00210"></a><span class="lineno">  210</span>            }</div>
+<div class="line"><a id="l00211" name="l00211"></a><span class="lineno">  211</span>          }</div>
+<div class="line"><a id="l00212" name="l00212"></a><span class="lineno">  212</span> </div>
+<div class="line"><a id="l00213" name="l00213"></a><span class="lineno">  213</span>          <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (has_func_resize&lt;U, size_t&gt;::value) {</div>
+<div class="line"><a id="l00214" name="l00214"></a><span class="lineno">  214</span>            <span class="comment">// If resize is present, use it</span></div>
+<div class="line"><a id="l00215" name="l00215"></a><span class="lineno">  215</span>            arg.resize(size);</div>
+<div class="line"><a id="l00216" name="l00216"></a><span class="lineno">  216</span> </div>
+<div class="line"><a id="l00217" name="l00217"></a><span class="lineno">  217</span>            <span class="comment">// NOTE: We can&#39;t do it this way. If there are containers with the overloaded</span></div>
+<div class="line"><a id="l00218" name="l00218"></a><span class="lineno">  218</span>            <span class="comment">//       operator=, the result might not be what one would expect.</span></div>
+<div class="line"><a id="l00219" name="l00219"></a><span class="lineno">  219</span>            <span class="comment">//       E.g., in our case, SoA containers need specific handling.</span></div>
+<div class="line"><a id="l00220" name="l00220"></a><span class="lineno">  220</span>            <span class="comment">// for (auto&amp;&amp; e: arg)</span></div>
+<div class="line"><a id="l00221" name="l00221"></a><span class="lineno">  221</span>            <span class="comment">//  load_dispatch(s, e, loadTrivial);</span></div>
+<div class="line"><a id="l00222" name="l00222"></a><span class="lineno">  222</span> </div>
+<div class="line"><a id="l00223" name="l00223"></a><span class="lineno">  223</span>            <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (std::is_lvalue_reference_v&lt;decltype(*std::declval&lt;U&amp;&gt;().begin())&gt;) {</div>
+<div class="line"><a id="l00224" name="l00224"></a><span class="lineno">  224</span>              <span class="keywordflow">for</span> (<span class="keyword">auto</span>&amp; e: arg) {</div>
+<div class="line"><a id="l00225" name="l00225"></a><span class="lineno">  225</span>                load_dispatch(s, e, loadTrivial);</div>
+<div class="line"><a id="l00226" name="l00226"></a><span class="lineno">  226</span>                <span class="keywordflow">if</span> (serializer_failed(s))</div>
+<div class="line"><a id="l00227" name="l00227"></a><span class="lineno">  227</span>                  <span class="keywordflow">return</span>;</div>
+<div class="line"><a id="l00228" name="l00228"></a><span class="lineno">  228</span>              }</div>
+<div class="line"><a id="l00229" name="l00229"></a><span class="lineno">  229</span>            } <span class="keywordflow">else</span> {</div>
+<div class="line"><a id="l00230" name="l00230"></a><span class="lineno">  230</span>              uint32_t i = 0;</div>
+<div class="line"><a id="l00231" name="l00231"></a><span class="lineno">  231</span>              <span class="keywordflow">for</span> (<span class="keyword">auto</span> e: arg) {</div>
+<div class="line"><a id="l00232" name="l00232"></a><span class="lineno">  232</span>                load_dispatch(s, e, loadTrivial);</div>
+<div class="line"><a id="l00233" name="l00233"></a><span class="lineno">  233</span>                <span class="keywordflow">if</span> (serializer_failed(s))</div>
+<div class="line"><a id="l00234" name="l00234"></a><span class="lineno">  234</span>                  <span class="keywordflow">return</span>;</div>
+<div class="line"><a id="l00235" name="l00235"></a><span class="lineno">  235</span>                arg[i] = GAIA_MOV(e);</div>
+<div class="line"><a id="l00236" name="l00236"></a><span class="lineno">  236</span>                ++i;</div>
+<div class="line"><a id="l00237" name="l00237"></a><span class="lineno">  237</span>              }</div>
+<div class="line"><a id="l00238" name="l00238"></a><span class="lineno">  238</span>            }</div>
+<div class="line"><a id="l00239" name="l00239"></a><span class="lineno">  239</span>          } <span class="keywordflow">else</span> {</div>
+<div class="line"><a id="l00240" name="l00240"></a><span class="lineno">  240</span>            <span class="keywordflow">if</span> (requestedSize &gt; (uint64_t)arg.size()) {</div>
+<div class="line"><a id="l00241" name="l00241"></a><span class="lineno">  241</span>              serializer_fail(s);</div>
+<div class="line"><a id="l00242" name="l00242"></a><span class="lineno">  242</span>              <span class="keywordflow">return</span>;</div>
+<div class="line"><a id="l00243" name="l00243"></a><span class="lineno">  243</span>            }</div>
+<div class="line"><a id="l00244" name="l00244"></a><span class="lineno">  244</span> </div>
+<div class="line"><a id="l00245" name="l00245"></a><span class="lineno">  245</span>            <span class="comment">// With no resize present, write directly into memory</span></div>
+<div class="line"><a id="l00246" name="l00246"></a><span class="lineno">  246</span>            GAIA_FOR(size) {</div>
+<div class="line"><a id="l00247" name="l00247"></a><span class="lineno">  247</span>              <span class="keyword">using </span>arg_type = <span class="keyword">typename</span> std::remove_pointer&lt;<span class="keyword">decltype</span>(arg.data())&gt;::type;</div>
+<div class="line"><a id="l00248" name="l00248"></a><span class="lineno">  248</span>              arg_type val{};</div>
+<div class="line"><a id="l00249" name="l00249"></a><span class="lineno">  249</span>              load_dispatch(s, val, loadTrivial);</div>
+<div class="line"><a id="l00250" name="l00250"></a><span class="lineno">  250</span>              <span class="keywordflow">if</span> (serializer_failed(s))</div>
+<div class="line"><a id="l00251" name="l00251"></a><span class="lineno">  251</span>                <span class="keywordflow">return</span>;</div>
+<div class="line"><a id="l00252" name="l00252"></a><span class="lineno">  252</span>              arg[i] = val;</div>
+<div class="line"><a id="l00253" name="l00253"></a><span class="lineno">  253</span>            }</div>
+<div class="line"><a id="l00254" name="l00254"></a><span class="lineno">  254</span>          }</div>
+<div class="line"><a id="l00255" name="l00255"></a><span class="lineno">  255</span>        }</div>
+<div class="line"><a id="l00256" name="l00256"></a><span class="lineno">  256</span>        <span class="comment">// Classes</span></div>
+<div class="line"><a id="l00257" name="l00257"></a><span class="lineno">  257</span>        <span class="keywordflow">else</span> <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (std::is_class_v&lt;U&gt;) {</div>
+<div class="line"><a id="l00258" name="l00258"></a><span class="lineno">  258</span>          <a class="code hl_function" href="namespacegaia_1_1meta.html#a6dea772822096f083ca128e448aabfc3">meta::each_member</a>(GAIA_FWD(arg), [&amp;s, &amp;loadTrivial](<span class="keyword">auto</span>&amp;&amp;... items) {</div>
+<div class="line"><a id="l00259" name="l00259"></a><span class="lineno">  259</span>            <span class="comment">// TODO: Handle contiguous blocks of trivially copyable types</span></div>
+<div class="line"><a id="l00260" name="l00260"></a><span class="lineno">  260</span>            (load_dispatch(s, items, loadTrivial), ...);</div>
+<div class="line"><a id="l00261" name="l00261"></a><span class="lineno">  261</span>          });</div>
+<div class="line"><a id="l00262" name="l00262"></a><span class="lineno">  262</span>        } <span class="keywordflow">else</span></div>
+<div class="line"><a id="l00263" name="l00263"></a><span class="lineno">  263</span>          <span class="keyword">static_assert</span>(!<span class="keyword">sizeof</span>(U), <span class="stringliteral">&quot;Type is not supported for serialization, yet&quot;</span>);</div>
+<div class="line"><a id="l00264" name="l00264"></a><span class="lineno">  264</span>      }</div>
+<div class="line"><a id="l00266" name="l00266"></a><span class="lineno">  266</span>    } <span class="comment">// namespace detail</span></div>
 </div>
-<div class="line"><a id="l00238" name="l00238"></a><span class="lineno">  238</span>  } <span class="comment">// namespace ser</span></div>
-<div class="line"><a id="l00239" name="l00239"></a><span class="lineno">  239</span>} <span class="comment">// namespace gaia</span></div>
+<div class="line"><a id="l00267" name="l00267"></a><span class="lineno">  267</span>  } <span class="comment">// namespace ser</span></div>
+<div class="line"><a id="l00268" name="l00268"></a><span class="lineno">  268</span>} <span class="comment">// namespace gaia</span></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_a5c0216981d43b757f2c443b710bea625"><div class="ttname"><a href="namespacegaia_1_1core.html#a5c0216981d43b757f2c443b710bea625">gaia::core::raw_t</a></div><div class="ttdeci">typename std::decay_t&lt; std::remove_pointer_t&lt; T &gt; &gt; raw_t</div><div class="ttdoc">Decayed value type after removing an optional pointer qualifier from T.</div><div class="ttdef"><b>Definition</b> type_traits.h:119</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_a9d7999bead449429da0a3ed46c19dde3"><div class="ttname"><a href="namespacegaia_1_1core.html#a9d7999bead449429da0a3ed46c19dde3">gaia::core::rem_cvref_t</a></div><div class="ttdeci">std::remove_cv_t&lt; std::remove_reference_t&lt; T &gt; &gt; rem_cvref_t</div><div class="ttdoc">Removes cv-qualifiers and reference qualifiers from T without decaying arrays or stripping pointers.</div><div class="ttdef"><b>Definition</b> type_traits.h:109</div></div>
-<div class="ttc" id="anamespacegaia_1_1meta_html_a6dea772822096f083ca128e448aabfc3"><div class="ttname"><a href="namespacegaia_1_1meta.html#a6dea772822096f083ca128e448aabfc3">gaia::meta::each_member</a></div><div class="ttdeci">auto each_member(T &amp;&amp;object, Func &amp;&amp;visitor)</div><div class="ttdoc">Invokes a visitor with every aggregate member as an argument.</div><div class="ttdef"><b>Definition</b> reflection.h:311</div></div>
+<div class="ttc" id="anamespacegaia_1_1meta_html_a6dea772822096f083ca128e448aabfc3"><div class="ttname"><a href="namespacegaia_1_1meta.html#a6dea772822096f083ca128e448aabfc3">gaia::meta::each_member</a></div><div class="ttdeci">auto each_member(T &amp;&amp;object, Func &amp;&amp;visitor)</div><div class="ttdoc">Invokes a visitor with every aggregate member as an argument.</div><div class="ttdef"><b>Definition</b> reflection.h:316</div></div>
+<div class="ttc" id="anamespacegaia_1_1meta_html_afd81124993e432d57131e3c1ecd51aa4"><div class="ttname"><a href="namespacegaia_1_1meta.html#afd81124993e432d57131e3c1ecd51aa4">gaia::meta::struct_to_tuple</a></div><div class="ttdeci">auto struct_to_tuple(T &amp;&amp;object)</div><div class="ttdoc">Converts a struct to a tuple. The struct must support brace-initialization.</div><div class="ttdef"><b>Definition</b> reflection.h:237</div></div>
 <div class="ttc" id="anamespacegaia_1_1ser_1_1detail_html"><div class="ttname"><a href="namespacegaia_1_1ser_1_1detail.html">gaia::ser::detail</a></div><div class="ttdef"><b>Definition</b> ser_dispatch.h:14</div></div>
 <div class="ttc" id="anamespacegaia_1_1ser_html"><div class="ttname"><a href="namespacegaia_1_1ser.html">gaia::ser</a></div><div class="ttdef"><b>Definition</b> query_fwd.h:5</div></div>
 <div class="ttc" id="anamespacegaia_html"><div class="ttname"><a href="namespacegaia.html">gaia</a></div><div class="ttdef"><b>Definition</b> bitset.h:9</div></div>
 <div class="ttc" id="astructgaia_1_1core_1_1has__size__begin__end_html"><div class="ttname"><a href="structgaia_1_1core_1_1has__size__begin__end.html">gaia::core::has_size_begin_end</a></div><div class="ttdoc">Detects containers exposing begin(), end(), and size().</div><div class="ttdef"><b>Definition</b> type_traits.h:154</div></div>
-<div class="ttc" id="astructgaia_1_1ser_1_1is__trivially__serializable_html_add4b8b604dcd29b70941528334abefb6"><div class="ttname"><a href="structgaia_1_1ser_1_1is__trivially__serializable.html#add4b8b604dcd29b70941528334abefb6">gaia::ser::is_trivially_serializable::value</a></div><div class="ttdeci">static constexpr bool value</div><div class="ttdoc">True when the type can be serialized trivially.</div><div class="ttdef"><b>Definition</b> ser_common.h:117</div></div>
+<div class="ttc" id="astructgaia_1_1ser_1_1is__trivially__serializable_html_add4b8b604dcd29b70941528334abefb6"><div class="ttname"><a href="structgaia_1_1ser_1_1is__trivially__serializable.html#add4b8b604dcd29b70941528334abefb6">gaia::ser::is_trivially_serializable::value</a></div><div class="ttdeci">static constexpr bool value</div><div class="ttdoc">True when the type can be serialized trivially.</div><div class="ttdef"><b>Definition</b> ser_common.h:127</div></div>
 </div><!-- fragment --></div><!-- contents -->
 </div><!-- doc-content -->
 </div><!-- container -->

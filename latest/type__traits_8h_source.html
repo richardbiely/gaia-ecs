@@ -256,7 +256,7 @@ $(function(){initNavTree('type__traits_8h_source.html','',''); });
 <div class="foldopen" id="foldopen00223" data-start="{" data-end="}">
 <div class="line"><a id="l00223" name="l00223"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#a94f83dd7f8dba5a0274c24206274b43e">  223</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">unsigned</span> <a class="code hl_function" href="namespacegaia_1_1core.html#a94f83dd7f8dba5a0274c24206274b43e">get_args_size</a>(std::tuple&lt;Args...&gt; <span class="keyword">const</span>&amp; tuple) {</div>
 <div class="line"><a id="l00224" name="l00224"></a><span class="lineno">  224</span>      (void)tuple;</div>
-<div class="line"><a id="l00225" name="l00225"></a><span class="lineno">  225</span>      <span class="keywordflow">return</span> (<span class="keyword">sizeof</span>(Args) + ...);</div>
+<div class="line"><a id="l00225" name="l00225"></a><span class="lineno">  225</span>      <span class="keywordflow">return</span> (0U + ... + (<span class="keywordtype">unsigned</span>)<span class="keyword">sizeof</span>(Args));</div>
 <div class="line"><a id="l00226" name="l00226"></a><span class="lineno">  226</span>    }</div>
 </div>
 <div class="line"><a id="l00227" name="l00227"></a><span class="lineno">  227</span> </div>

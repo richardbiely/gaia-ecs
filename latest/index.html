@@ -3287,7 +3287,7 @@ Compile-time serialization</h3>
 <div class="line"><span class="keyword">delete</span> in.ptr;</div>
 <div class="line"><span class="keyword">delete</span> out.ptr;</div>
 <div class="ttc" id="anamespacegaia_1_1ser_html"><div class="ttname"><a href="namespacegaia_1_1ser.html">gaia::ser</a></div><div class="ttdef"><b>Definition</b> query_fwd.h:5</div></div>
-<div class="ttc" id="anamespacegaia_1_1ser_html_ad9a349ae048bd13594a316b91f0fe4cfa7cd1d2b54911b95b06b1c423bd551f2f"><div class="ttname"><a href="namespacegaia_1_1ser.html#ad9a349ae048bd13594a316b91f0fe4cfa7cd1d2b54911b95b06b1c423bd551f2f">gaia::ser::serialization_type_id::c8</a></div><div class="ttdeci">@ c8</div><div class="ttdoc">8-bit character.</div><div class="ttdef"><b>Definition</b> ser_common.h:37</div></div>
+<div class="ttc" id="anamespacegaia_1_1ser_html_ad9a349ae048bd13594a316b91f0fe4cfa7cd1d2b54911b95b06b1c423bd551f2f"><div class="ttname"><a href="namespacegaia_1_1ser.html#ad9a349ae048bd13594a316b91f0fe4cfa7cd1d2b54911b95b06b1c423bd551f2f">gaia::ser::serialization_type_id::c8</a></div><div class="ttdeci">@ c8</div><div class="ttdoc">8-bit character.</div><div class="ttdef"><b>Definition</b> ser_common.h:43</div></div>
 </div><!-- fragment --><p>You will usually use internal specialization when you have the access to your data container and at the same time do not want to expose its internal structure. Or if you simply like intrusive coding style better. In order to use it the following 3 member functions need to be provided:</p>
 <div class="fragment"><div class="line"><span class="keyword">struct </span>CustomStruct {</div>
 <div class="line">  std::string str;</div>
@@ -3361,7 +3361,7 @@ Runtime serialization</h3>
 <div class="line">    <span class="keywordflow">return</span> m_writtenBytes;</div>
 <div class="line">  }</div>
 <div class="line">};</div>
-<div class="ttc" id="anamespacegaia_1_1ser_html_a0079e1ecf080d80bf1b71ede15340659"><div class="ttname"><a href="namespacegaia_1_1ser.html#a0079e1ecf080d80bf1b71ede15340659">gaia::ser::bytes</a></div><div class="ttdeci">GAIA_NODISCARD uint32_t bytes(const T &amp;data)</div><div class="ttdoc">Calculates how many bytes data would need when serialized via ser::save. Useful when a destination st...</div><div class="ttdef"><b>Definition</b> ser_ct.h:111</div></div>
+<div class="ttc" id="anamespacegaia_1_1ser_html_a0079e1ecf080d80bf1b71ede15340659"><div class="ttname"><a href="namespacegaia_1_1ser.html#a0079e1ecf080d80bf1b71ede15340659">gaia::ser::bytes</a></div><div class="ttdeci">GAIA_NODISCARD uint32_t bytes(const T &amp;data)</div><div class="ttdoc">Calculates how many bytes data would need when serialized via ser::save. Useful when a destination st...</div><div class="ttdef"><b>Definition</b> ser_ct.h:113</div></div>
 </div><!-- fragment --><p>This way you can create your own runtime format and behavior (alignment policy, versioning, metadata handling, etc.).</p>
 <p>Runtime serialization is tied to ECS world. You can hook it up via <span class="tt">World::set_serializer</span>.</p>
 <div class="fragment"><div class="line">ecs::World world;</div>
@@ -4400,7 +4400,7 @@ Examples</h2>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><a href="https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example1">Standalone</a>  </td><td class="markdownTableBodyNone">A dummy example showing how to use the framework in a standalone project.  </td></tr>
 <tr class="markdownTableRowOdd">
-<td class="markdownTableBodyNone"><a href="src/examples/example_dll">DLL</a> and <a href="src/examples/example_app">app</a>  </td><td class="markdownTableBodyNone">The DLL exports the World wrapper’s constructor, cleanup and destructor so allocation and release stay in the same module.  </td></tr>
+<td class="markdownTableBodyNone"><a href="https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example_dll">DLL</a> and <a href="https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example_app">app</a>  </td><td class="markdownTableBodyNone">The DLL exports the World wrapper’s constructor, cleanup and destructor so allocation and release stay in the same module.  </td></tr>
 <tr class="markdownTableRowEven">
 <td class="markdownTableBodyNone"><a href="https://github.com/richardbiely/gaia-ecs/tree/main/src/examples/example2">Basic</a>  </td><td class="markdownTableBodyNone">Simple example using some basic features of the framework.  </td></tr>
 <tr class="markdownTableRowOdd">

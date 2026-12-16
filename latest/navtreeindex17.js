@@ -1,5 +1,7 @@
 var NAVTREEINDEX17 =
 {
+"index.html#grouping":[2,2,14],
+"index.html#hierarchies":[2,3,10],
 "index.html#implementation":[1,1],
 "index.html#installation":[4],
 "index.html#introduction":[1],
@@ -247,7 +249,5 @@ var NAVTREEINDEX17 =
 "namespacegaia_1_1ecs.html#a000ee8a4f5bff38504a3aba8916846b9":[9,0,0,2,190],
 "namespacegaia_1_1ecs.html#a02771fda2b5a519f96590744da0f63aa":[9,0,0,2,329],
 "namespacegaia_1_1ecs.html#a038b9b3647bc12089dfafd49819380cd":[9,0,0,2,231],
-"namespacegaia_1_1ecs.html#a044029a40bbcb9ffa3ec2b869526c61b":[9,0,0,2,241],
-"namespacegaia_1_1ecs.html#a08a752ae30de7540a688e040bf106a9f":[9,0,0,2,318],
-"namespacegaia_1_1ecs.html#a0ac299b4afbd0a8e7da409110d791e64":[9,0,0,2,334]
+"namespacegaia_1_1ecs.html#a044029a40bbcb9ffa3ec2b869526c61b":[9,0,0,2,241]
 };

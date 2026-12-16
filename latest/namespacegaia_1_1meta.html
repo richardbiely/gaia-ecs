@@ -123,9 +123,9 @@ Functions</h2></td></tr>
 <tr class="memitem:a162e4fb1da314e6f569ada89620cb174" id="r_a162e4fb1da314e6f569ada89620cb174"><td class="memTemplParams" colspan="2">template&lt;typename S, typename Tuple&gt; </td></tr>
 <tr class="memitem:a162e4fb1da314e6f569ada89620cb174 template"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD S&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a162e4fb1da314e6f569ada89620cb174">tuple_to_struct</a> (Tuple &amp;&amp;tup)</td></tr>
 <tr class="memdesc:a162e4fb1da314e6f569ada89620cb174"><td class="mdescLeft">&#160;</td><td class="mdescRight">Constructs an aggregate from every element of a tuple.  <br /></td></tr>
-<tr class="memitem:a778bcbc45a6dde4a88fcba9cfd3e372a" id="r_a778bcbc45a6dde4a88fcba9cfd3e372a"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
-<tr class="memitem:a778bcbc45a6dde4a88fcba9cfd3e372a template"><td class="memItemLeft" align="right" valign="top">auto&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a778bcbc45a6dde4a88fcba9cfd3e372a">struct_to_tuple</a> (T &amp;&amp;object) noexcept</td></tr>
-<tr class="memdesc:a778bcbc45a6dde4a88fcba9cfd3e372a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Converts a struct to a tuple. The struct must support brace-initialization.  <br /></td></tr>
+<tr class="memitem:afd81124993e432d57131e3c1ecd51aa4" id="r_afd81124993e432d57131e3c1ecd51aa4"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
+<tr class="memitem:afd81124993e432d57131e3c1ecd51aa4 template"><td class="memItemLeft" align="right" valign="top">auto&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#afd81124993e432d57131e3c1ecd51aa4">struct_to_tuple</a> (T &amp;&amp;object)</td></tr>
+<tr class="memdesc:afd81124993e432d57131e3c1ecd51aa4"><td class="mdescLeft">&#160;</td><td class="mdescRight">Converts a struct to a tuple. The struct must support brace-initialization.  <br /></td></tr>
 <tr class="memitem:aa0ffe5c2475343da81a65b3e01d4c709" id="r_aa0ffe5c2475343da81a65b3e01d4c709"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
 <tr class="memitem:aa0ffe5c2475343da81a65b3e01d4c709 template"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa0ffe5c2475343da81a65b3e01d4c709">struct_member_count</a> () noexcept</td></tr>
 <tr class="memdesc:aa0ffe5c2475343da81a65b3e01d4c709"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the supported aggregate member count.  <br /></td></tr>
@@ -219,16 +219,13 @@ template&lt;typename T&gt; </div>
 
 </div>
 </div>
-<a id="a778bcbc45a6dde4a88fcba9cfd3e372a" name="a778bcbc45a6dde4a88fcba9cfd3e372a"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a778bcbc45a6dde4a88fcba9cfd3e372a">&#9670;&#160;</a></span>struct_to_tuple()</h2>
+<a id="afd81124993e432d57131e3c1ecd51aa4" name="afd81124993e432d57131e3c1ecd51aa4"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#afd81124993e432d57131e3c1ecd51aa4">&#9670;&#160;</a></span>struct_to_tuple()</h2>
 
 <div class="memitem">
 <div class="memproto">
 <div class="memtemplate">
 template&lt;typename T&gt; </div>
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
       <table class="memname">
         <tr>
           <td class="memname">auto gaia::meta::struct_to_tuple </td>
@@ -237,11 +234,6 @@ template&lt;typename T&gt; </div>
           <td></td>
         </tr>
       </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel noexcept">noexcept</span></span>  </td>
-  </tr>
-</table>
 </div><div class="memdoc">
 
 <p>Converts a struct to a tuple. The struct must support brace-initialization. </p>

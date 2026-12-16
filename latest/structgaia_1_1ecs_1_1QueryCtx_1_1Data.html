@@ -170,6 +170,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>refresh_lookup_keys</
 <tr class="memdesc:a6c9dfb2d992ef8a655b463c3edb5d357"><td class="mdescLeft">&#160;</td><td class="mdescRight">Refreshes canonical lookup arrays used by shared query deduplication. <br /></td></tr>
 <tr class="memitem:ad500bc2699fd7124c4074e9d10d930b9" id="r_ad500bc2699fd7124c4074e9d10d930b9"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad500bc2699fd7124c4074e9d10d930b9">lookup_keys_equal</a> (const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data.html">Data</a> &amp;other) const</td></tr>
 <tr class="memdesc:ad500bc2699fd7124c4074e9d10d930b9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns true when canonical lookup arrays match another query context payload.  <br /></td></tr>
+<tr class="memitem:a87e06678ad49aa494d6d1c1fecbcb971" id="r_a87e06678ad49aa494d6d1c1fecbcb971"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint16_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a87e06678ad49aa494d6d1c1fecbcb971">canonical_read_write_mask</a> () const</td></tr>
+<tr class="memdesc:a87e06678ad49aa494d6d1c1fecbcb971"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the read-write bitmask aligned with canonical <span class="tt"><a class="el" href="#a6ecb5e19b3d226717f28d40e4c53c4fd" title="Returns canonicalized lookup terms used by shared query deduplication.">lookup_terms_view()</a></span> order.  <br /></td></tr>
 <tr class="memitem:a4482a08870c69aaa26b6542c69645070" id="r_a4482a08870c69aaa26b6542c69645070"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="structgaia_1_1core_1_1direct__hash__key.html#a204343e7281518bd514c2c6b6066484a">QueryLookupHash::Type</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4482a08870c69aaa26b6542c69645070">hash_lookup_key_payload</a> () const</td></tr>
 <tr class="memdesc:a4482a08870c69aaa26b6542c69645070"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the hash contribution from canonical lookup-key payload arrays.  <br /></td></tr>
 <tr class="memitem:ad2af6b97aafb6416ac719b0b5f0f0d8e" id="r_ad2af6b97aafb6416ac719b0b5f0f0d8e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad2af6b97aafb6416ac719b0b5f0f0d8e">grouping_payload_equal</a> (const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data.html">Data</a> &amp;other) const</td></tr>
@@ -414,6 +416,34 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>canReuseDynamicCache<
 
 <p>Returns the finalized lookup hash for shared query identity. </p>
 <dl class="section return"><dt>Returns</dt><dd>Direct-hash key calculated from the complete identity payload. </dd></dl>
+
+</div>
+</div>
+<a id="a87e06678ad49aa494d6d1c1fecbcb971" name="a87e06678ad49aa494d6d1c1fecbcb971"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a87e06678ad49aa494d6d1c1fecbcb971">&#9670;&#160;</a></span>canonical_read_write_mask()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD uint16_t gaia::ecs::QueryCtx::Data::canonical_read_write_mask </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns the read-write bitmask aligned with canonical <span class="tt"><a class="el" href="#a6ecb5e19b3d226717f28d40e4c53c4fd" title="Returns canonicalized lookup terms used by shared query deduplication.">lookup_terms_view()</a></span> order. </p>
+<dl class="section return"><dt>Returns</dt><dd>Bitmask where bit <span class="tt">i</span> is set when <span class="tt"><a class="el" href="#a6ecb5e19b3d226717f28d40e4c53c4fd" title="Returns canonicalized lookup terms used by shared query deduplication.">lookup_terms_view()</a>[i].access == <a class="el" href="namespacegaia_1_1ecs.html#afd0dc696ebdfac3e6d99b1880eb92102a1129c0e4d43f2d121652a7302712cff6" title="Mutable component access.">QueryAccess::Write</a></span>. </dd></dl>
 
 </div>
 </div>

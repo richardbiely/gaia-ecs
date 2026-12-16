@@ -1,5 +1,7 @@
 var NAVTREEINDEX20 =
 {
+"namespacemembers_func_n.html":[9,1,1,11],
+"namespacemembers_func_o.html":[9,1,1,12],
 "namespacemembers_func_p.html":[9,1,1,13],
 "namespacemembers_func_q.html":[9,1,1,14],
 "namespacemembers_func_s.html":[9,1,1,15],
@@ -247,7 +249,5 @@ var NAVTREEINDEX20 =
 "structgaia_1_1cnt_1_1const__sparse__iterator_3_01T_00_01PageCapacity_00_01Allocator_00_01std_1_1ac6071468172e14d5e0cd6a6d6bb0e21.html#ad657fec2887c97b978592270c267109e":[9,0,0,0,34,22],
 "structgaia_1_1cnt_1_1const__sparse__iterator_3_01T_00_01PageCapacity_00_01Allocator_00_01std_1_1ac6071468172e14d5e0cd6a6d6bb0e21.html#ad657fec2887c97b978592270c267109e":[10,0,0,0,33,22],
 "structgaia_1_1cnt_1_1const__sparse__iterator_3_01T_00_01PageCapacity_00_01Allocator_00_01std_1_1ac6071468172e14d5e0cd6a6d6bb0e21.html#adf20032b835ab06fa096f62a7b69c154":[9,0,0,0,34,19],
-"structgaia_1_1cnt_1_1const__sparse__iterator_3_01T_00_01PageCapacity_00_01Allocator_00_01std_1_1ac6071468172e14d5e0cd6a6d6bb0e21.html#adf20032b835ab06fa096f62a7b69c154":[10,0,0,0,33,19],
-"structgaia_1_1cnt_1_1const__sparse__iterator_3_01T_00_01PageCapacity_00_01Allocator_00_01std_1_1ac6071468172e14d5e0cd6a6d6bb0e21.html#af1b551130bfad4a40d5dd5ea2ee8683e":[9,0,0,0,34,11],
-"structgaia_1_1cnt_1_1const__sparse__iterator_3_01T_00_01PageCapacity_00_01Allocator_00_01std_1_1ac6071468172e14d5e0cd6a6d6bb0e21.html#af1b551130bfad4a40d5dd5ea2ee8683e":[10,0,0,0,33,11]
+"structgaia_1_1cnt_1_1const__sparse__iterator_3_01T_00_01PageCapacity_00_01Allocator_00_01std_1_1ac6071468172e14d5e0cd6a6d6bb0e21.html#adf20032b835ab06fa096f62a7b69c154":[10,0,0,0,33,19]
 };

@@ -237,6 +237,9 @@ var hierarchy =
       [ "gaia::ser::is_int_kind_id< T >", "structgaia_1_1ser_1_1is__int__kind__id.html", null ]
     ] ],
     [ "gaia::ser::is_trivially_serializable&lt; T &gt;", "structgaia_1_1ser_1_1is__trivially__serializable.html", null ],
+    [ "gaia::ser::is_trivially_serializable&lt; std::basic_string_view&lt; CharT, Traits &gt; &gt;", "structgaia_1_1ser_1_1is__trivially__serializable_3_01std_1_1basic__string__view_3_01CharT_00_01Traits_01_4_01_4.html", null ],
+    [ "gaia::ser::is_trivially_serializable&lt; std::span&lt; T, Extent &gt; &gt;", "structgaia_1_1ser_1_1is__trivially__serializable_3_01std_1_1span_3_01T_00_01Extent_01_4_01_4.html", null ],
+    [ "gaia::ser::is_trivially_serializable&lt; util::str_view &gt;", "structgaia_1_1ser_1_1is__trivially__serializable_3_01util_1_1str__view_01_4.html", null ],
     [ "gaia::cnt::ilist_item::ItemData", "structgaia_1_1cnt_1_1ilist__item_1_1ItemData.html", null ],
     [ "gaia::ecs::detail::QueryImpl::IterModeAcceptAll", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeAcceptAll.html", null ],
     [ "gaia::ecs::detail::QueryImpl::IterModeDisabledOnly", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeDisabledOnly.html", null ],

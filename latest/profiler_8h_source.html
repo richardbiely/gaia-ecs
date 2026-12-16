@@ -257,7 +257,7 @@ $(function(){initNavTree('profiler_8h_source.html','',''); });
 <div class="line"><a id="l00156" name="l00156"></a><span class="lineno">  156</span><span class="preprocessor">  #endif</span></div>
 <div class="line"><a id="l00158" name="l00158"></a><span class="lineno">  158</span><span class="preprocessor">  #if !defined(GAIA_PROF_MUTEX_BASE)</span></div>
 <div class="line"><a id="l00159" name="l00159"></a><span class="lineno">  159</span><span class="preprocessor">    #define GAIA_PROF_EXTRACT_MUTEX(name) (name).get_lock()</span></div>
-<div class="line"><a id="l00160" name="l00160"></a><span class="lineno">  160</span><span class="preprocessor">    #define GAIA_PROF_MUTEX_BASE(type) LockableBaseExt&lt;type&gt;</span></div>
+<div class="line"><a id="l00160" name="l00160"></a><span class="lineno">  160</span><span class="preprocessor">    #define GAIA_PROF_MUTEX_BASE(type) LockableBaseExt(type)</span></div>
 <div class="line"><a id="l00161" name="l00161"></a><span class="lineno">  161</span><span class="preprocessor">    #define GAIA_PROF_LOCK_MARK(name) LockMark(name)</span></div>
 <div class="line"><a id="l00162" name="l00162"></a><span class="lineno">  162</span><span class="preprocessor">  #endif</span></div>
 <div class="line"><a id="l00163" name="l00163"></a><span class="lineno">  163</span><span class="preprocessor">  #if !defined(GAIA_PROF_MUTEX)</span></div>

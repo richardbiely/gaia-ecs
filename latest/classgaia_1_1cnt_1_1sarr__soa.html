@@ -129,9 +129,9 @@ using&#160;</td><td class="memItemRight" valign="bottom"><b>const_reference</b> 
 <tr class="memitem:a87bc82f9fa795bc7bcbb85329eb99a80" id="r_a87bc82f9fa795bc7bcbb85329eb99a80"><td class="memItemLeft" align="right" valign="top"><a id="a87bc82f9fa795bc7bcbb85329eb99a80" name="a87bc82f9fa795bc7bcbb85329eb99a80"></a>
 using&#160;</td><td class="memItemRight" valign="bottom"><b>pointer</b> = T*</td></tr>
 <tr class="memdesc:a87bc82f9fa795bc7bcbb85329eb99a80"><td class="mdescLeft">&#160;</td><td class="mdescRight">Mutable element pointer type. <br /></td></tr>
-<tr class="memitem:a8b813ed16e99e6541f1885ded9d0adb0" id="r_a8b813ed16e99e6541f1885ded9d0adb0"><td class="memItemLeft" align="right" valign="top"><a id="a8b813ed16e99e6541f1885ded9d0adb0" name="a8b813ed16e99e6541f1885ded9d0adb0"></a>
-using&#160;</td><td class="memItemRight" valign="bottom"><b>const_pointer</b> = T*</td></tr>
-<tr class="memdesc:a8b813ed16e99e6541f1885ded9d0adb0"><td class="mdescLeft">&#160;</td><td class="mdescRight">Read-only element pointer type. <br /></td></tr>
+<tr class="memitem:ac4537796b1c71224bab218a9d70d872b" id="r_ac4537796b1c71224bab218a9d70d872b"><td class="memItemLeft" align="right" valign="top"><a id="ac4537796b1c71224bab218a9d70d872b" name="ac4537796b1c71224bab218a9d70d872b"></a>
+using&#160;</td><td class="memItemRight" valign="bottom"><b>const_pointer</b> = const T*</td></tr>
+<tr class="memdesc:ac4537796b1c71224bab218a9d70d872b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Read-only element pointer type. <br /></td></tr>
 <tr class="memitem:a594198f10bfa10e67b67a67db82f4c09" id="r_a594198f10bfa10e67b67a67db82f4c09"><td class="memItemLeft" align="right" valign="top"><a id="a594198f10bfa10e67b67a67db82f4c09" name="a594198f10bfa10e67b67a67db82f4c09"></a>
 using&#160;</td><td class="memItemRight" valign="bottom"><b>view_policy</b> = <a class="el" href="structgaia_1_1mem_1_1data__view__policy__soa.html">mem::data_view_policy_soa</a>&lt;T::gaia_Data_Layout, T&gt;</td></tr>
 <tr class="memdesc:a594198f10bfa10e67b67a67db82f4c09"><td class="mdescLeft">&#160;</td><td class="mdescRight">Data-layout access policy used by the container. <br /></td></tr>
@@ -179,7 +179,7 @@ Public Member Functions</h2></td></tr>
 <tr class="memdesc:ae1af4560d198ed2ceae45e50c89a76f3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Move-assigns the container.  <br /></td></tr>
 <tr class="memitem:ab99746296b704a7f43d2b5d7af98be87" id="r_ab99746296b704a7f43d2b5d7af98be87"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="#a87bc82f9fa795bc7bcbb85329eb99a80">pointer</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab99746296b704a7f43d2b5d7af98be87">data</a> () noexcept</td></tr>
 <tr class="memdesc:ab99746296b704a7f43d2b5d7af98be87"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns a pointer to the element storage.  <br /></td></tr>
-<tr class="memitem:a5832b5804b1adc9c9df4321ef022eee3" id="r_a5832b5804b1adc9c9df4321ef022eee3"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="#a8b813ed16e99e6541f1885ded9d0adb0">const_pointer</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5832b5804b1adc9c9df4321ef022eee3">data</a> () const noexcept</td></tr>
+<tr class="memitem:a5832b5804b1adc9c9df4321ef022eee3" id="r_a5832b5804b1adc9c9df4321ef022eee3"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="#ac4537796b1c71224bab218a9d70d872b">const_pointer</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5832b5804b1adc9c9df4321ef022eee3">data</a> () const noexcept</td></tr>
 <tr class="memdesc:a5832b5804b1adc9c9df4321ef022eee3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns a pointer to the element storage.  <br /></td></tr>
 <tr class="memitem:a241a5c39f91bfa19a87e9ace15bda802" id="r_a241a5c39f91bfa19a87e9ace15bda802"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD decltype(auto)&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a241a5c39f91bfa19a87e9ace15bda802">operator[]</a> (<a class="el" href="#ae0d4da8e8904ee0a1803171f79d647bf">size_type</a> pos) noexcept</td></tr>
 <tr class="memdesc:a241a5c39f91bfa19a87e9ace15bda802"><td class="mdescLeft">&#160;</td><td class="mdescRight">Accesses an element without bounds checking in optimized builds.  <br /></td></tr>
@@ -698,7 +698,7 @@ template&lt;typename T, sarr_soa_detail::size_type N&gt; </div>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">GAIA_NODISCARD <a class="el" href="#a8b813ed16e99e6541f1885ded9d0adb0">const_pointer</a> <a class="el" href="classgaia_1_1cnt_1_1sarr__soa.html">gaia::cnt::sarr_soa</a>&lt; T, N &gt;::data </td>
+          <td class="memname">GAIA_NODISCARD <a class="el" href="#ac4537796b1c71224bab218a9d70d872b">const_pointer</a> <a class="el" href="classgaia_1_1cnt_1_1sarr__soa.html">gaia::cnt::sarr_soa</a>&lt; T, N &gt;::data </td>
           <td>(</td>
           <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
           <td> const</td>

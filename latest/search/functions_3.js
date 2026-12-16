@@ -65,6 +65,7 @@ var searchData=
   ['done_62',['done',['../classgaia_1_1ecs_1_1SchedJob.html#aade1b9061bec550baf900dc2a11c16bc',1,'gaia::ecs::SchedJob::done()'],['../classgaia_1_1mt_1_1ThreadPool.html#ad9024adc7e01356464b3111a549261b8',1,'gaia::mt::ThreadPool::done()']]],
   ['dont_5ffragment_63',['dont_fragment',['../structgaia_1_1ecs_1_1EntityIdOptions.html#aad930b2125329798e12a926504d369e3',1,'gaia::ecs::EntityIdOptions']]],
   ['dont_5foptimize_64',['dont_optimize',['../namespacegaia.html#ae7b011da0c7a1247ede3d9cba90422de',1,'gaia::dont_optimize(T const &amp;value)'],['../namespacegaia.html#a16f68759960297a9b307d57d0c1ef9ef',1,'gaia::dont_optimize(T &amp;value)']]],
-  ['drain_5fto_5fworld_65',['drain_to_world',['../classgaia_1_1ecs_1_1ExecPool.html#ab28c2e56bcc9283b3187ffb48daf315b',1,'gaia::ecs::ExecPool']]],
-  ['dying_66',['dying',['../classgaia_1_1ecs_1_1Archetype.html#aaab1a34284bd02774a88db4ac20c5f15',1,'gaia::ecs::Archetype::dying()'],['../classgaia_1_1ecs_1_1Chunk.html#aa4c4ad0d7c2b58350dfec6347384cff9',1,'gaia::ecs::Chunk::dying()']]]
+  ['drain_5fpending_5fcmd_5fslices_65',['drain_pending_cmd_slices',['../classgaia_1_1ecs_1_1ExecPool.html#acf6449dd7e77fa1846060508a6c4a608',1,'gaia::ecs::ExecPool']]],
+  ['drain_5fto_5fworld_66',['drain_to_world',['../classgaia_1_1ecs_1_1ExecPool.html#ab28c2e56bcc9283b3187ffb48daf315b',1,'gaia::ecs::ExecPool']]],
+  ['dying_67',['dying',['../classgaia_1_1ecs_1_1Archetype.html#aaab1a34284bd02774a88db4ac20c5f15',1,'gaia::ecs::Archetype::dying()'],['../classgaia_1_1ecs_1_1Chunk.html#aa4c4ad0d7c2b58350dfec6347384cff9',1,'gaia::ecs::Chunk::dying()']]]
 ];

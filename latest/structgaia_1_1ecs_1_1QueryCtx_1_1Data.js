@@ -7,6 +7,7 @@ var structgaia_1_1ecs_1_1QueryCtx_1_1Data =
     [ "calc_can_reuse_dynamic_cache", "structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#acebac4c691c7cabde80b660199b1ba63", null ],
     [ "calc_dynamic_cache_kind", "structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#a1b7e10d64bc136246eae27fe1044d76e", null ],
     [ "calc_lookup_hash", "structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#a8859b041a20d04841a9baff98e9b918c", null ],
+    [ "canonical_read_write_mask", "structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#a87e06678ad49aa494d6d1c1fecbcb971", null ],
     [ "changed_fields_view", "structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#a848e549e84f6b39c88dc02da3855eb19", null ],
     [ "changed_lookup_view", "structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#a66fa371a055d9d2ada63ad2552b76515", null ],
     [ "changed_lookup_view_mut", "structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#ab589331d49878253c40999c668a3376b", null ],

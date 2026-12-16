@@ -236,82 +236,73 @@ $(function(){initNavTree('observer_8h_source.html','',''); });
 <div class="line"><a id="l00148" name="l00148"></a><span class="lineno">  148</span>        ++termCount;</div>
 <div class="line"><a id="l00149" name="l00149"></a><span class="lineno">  149</span>        hasNegativeTerm |= op == QueryOpKind::Not;</div>
 <div class="line"><a id="l00150" name="l00150"></a><span class="lineno">  150</span> </div>
-<div class="line"><a id="l00151" name="l00151"></a><span class="lineno">  151</span>        <span class="keywordflow">if</span> (!allowFastPath) {</div>
+<div class="line"><a id="l00151" name="l00151"></a><span class="lineno">  151</span>        <span class="keywordflow">if</span> (!allowFastPath || fastPath == FastPath::Disabled || termCount != 1) {</div>
 <div class="line"><a id="l00152" name="l00152"></a><span class="lineno">  152</span>          fastPath = FastPath::Disabled;</div>
-<div class="line"><a id="l00153" name="l00153"></a><span class="lineno">  153</span>          <span class="keywordflow">return</span>;</div>
-<div class="line"><a id="l00154" name="l00154"></a><span class="lineno">  154</span>        }</div>
-<div class="line"><a id="l00155" name="l00155"></a><span class="lineno">  155</span> </div>
-<div class="line"><a id="l00156" name="l00156"></a><span class="lineno">  156</span>        <span class="keywordflow">if</span> (fastPath == FastPath::Disabled)</div>
-<div class="line"><a id="l00157" name="l00157"></a><span class="lineno">  157</span>          <span class="keywordflow">return</span>;</div>
-<div class="line"><a id="l00158" name="l00158"></a><span class="lineno">  158</span> </div>
-<div class="line"><a id="l00159" name="l00159"></a><span class="lineno">  159</span>        <span class="keywordflow">if</span> (termCount != 1) {</div>
-<div class="line"><a id="l00160" name="l00160"></a><span class="lineno">  160</span>          fastPath = FastPath::Disabled;</div>
-<div class="line"><a id="l00161" name="l00161"></a><span class="lineno">  161</span>          <span class="keywordflow">return</span>;</div>
-<div class="line"><a id="l00162" name="l00162"></a><span class="lineno">  162</span>        }</div>
-<div class="line"><a id="l00163" name="l00163"></a><span class="lineno">  163</span> </div>
-<div class="line"><a id="l00164" name="l00164"></a><span class="lineno">  164</span>        <span class="keywordflow">switch</span> (op) {</div>
-<div class="line"><a id="l00165" name="l00165"></a><span class="lineno">  165</span>          <span class="keywordflow">case</span> QueryOpKind::All:</div>
-<div class="line"><a id="l00166" name="l00166"></a><span class="lineno">  166</span>          <span class="keywordflow">case</span> QueryOpKind::Any:</div>
-<div class="line"><a id="l00167" name="l00167"></a><span class="lineno">  167</span>          <span class="keywordflow">case</span> QueryOpKind::Or:</div>
-<div class="line"><a id="l00168" name="l00168"></a><span class="lineno">  168</span>            fastPath = FastPath::SinglePositiveTerm;</div>
-<div class="line"><a id="l00169" name="l00169"></a><span class="lineno">  169</span>            <span class="keywordflow">break</span>;</div>
-<div class="line"><a id="l00170" name="l00170"></a><span class="lineno">  170</span>          <span class="keywordflow">case</span> QueryOpKind::Not:</div>
-<div class="line"><a id="l00171" name="l00171"></a><span class="lineno">  171</span>            fastPath = FastPath::SingleNegativeTerm;</div>
-<div class="line"><a id="l00172" name="l00172"></a><span class="lineno">  172</span>            <span class="keywordflow">break</span>;</div>
-<div class="line"><a id="l00173" name="l00173"></a><span class="lineno">  173</span>          <span class="keywordflow">default</span>:</div>
-<div class="line"><a id="l00174" name="l00174"></a><span class="lineno">  174</span>            fastPath = FastPath::Disabled;</div>
-<div class="line"><a id="l00175" name="l00175"></a><span class="lineno">  175</span>            <span class="keywordflow">break</span>;</div>
-<div class="line"><a id="l00176" name="l00176"></a><span class="lineno">  176</span>        }</div>
-<div class="line"><a id="l00177" name="l00177"></a><span class="lineno">  177</span> </div>
-<div class="line"><a id="l00178" name="l00178"></a><span class="lineno">  178</span>        refresh_exec_kind();</div>
-<div class="line"><a id="l00179" name="l00179"></a><span class="lineno">  179</span>      }</div>
-<div class="line"><a id="l00180" name="l00180"></a><span class="lineno">  180</span>    };</div>
-<div class="line"><a id="l00181" name="l00181"></a><span class="lineno">  181</span></div>
-<div class="line"><a id="l00183" name="l00183"></a><span class="lineno">  183</span>    <span class="keyword">struct </span>ObserverRuntimeData {</div>
-<div class="line"><a id="l00184" name="l00184"></a><span class="lineno">  184</span>      <span class="keyword">using </span>TObserverIterFunc = util::MoveFunc&lt;void(Iter&amp;)&gt;;</div>
-<div class="line"><a id="l00185" name="l00185"></a><span class="lineno">  185</span> </div>
-<div class="line"><a id="l00186" name="l00186"></a><span class="lineno">  186</span>      ObserverRuntimeData() {</div>
-<div class="line"><a id="l00187" name="l00187"></a><span class="lineno">  187</span>        GAIA_FOR(MAX_ITEMS_IN_QUERY) {</div>
-<div class="line"><a id="l00188" name="l00188"></a><span class="lineno">  188</span>          queryTermIds[i] = EntityBad;</div>
-<div class="line"><a id="l00189" name="l00189"></a><span class="lineno">  189</span>        }</div>
-<div class="line"><a id="l00190" name="l00190"></a><span class="lineno">  190</span>      }</div>
-<div class="line"><a id="l00191" name="l00191"></a><span class="lineno">  191</span></div>
-<div class="line"><a id="l00193" name="l00193"></a><span class="lineno">  193</span>      Entity entity = EntityBad;</div>
-<div class="line"><a id="l00195" name="l00195"></a><span class="lineno">  195</span>      TObserverIterFunc on_each_func;</div>
-<div class="line"><a id="l00197" name="l00197"></a><span class="lineno">  197</span>      <a class="code hl_typedef" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607">Query</a> query;</div>
-<div class="line"><a id="l00199" name="l00199"></a><span class="lineno">  199</span>      ObserverPlan plan;</div>
-<div class="line"><a id="l00201" name="l00201"></a><span class="lineno">  201</span>      <a class="code hl_typedef" href="namespacegaia_1_1ecs.html#a29e6d1e524896ef2ec980931758bc4b6">QueryEntityArray</a> queryTermIds{};</div>
-<div class="line"><a id="l00203" name="l00203"></a><span class="lineno">  203</span>      <a class="code hl_enumeration" href="namespacegaia_1_1ecs.html#a7d57f54e249a6ee80d63845a9a3e7a5e">QueryOpKind</a> queryTermOps[MAX_ITEMS_IN_QUERY]{};</div>
-<div class="line"><a id="l00205" name="l00205"></a><span class="lineno">  205</span>      <a class="code hl_enumeration" href="namespacegaia_1_1ecs.html#ad78b1c69caebe56e06968b14c4ee04ab">QueryMatchKind</a> queryTermMatchKinds[MAX_ITEMS_IN_QUERY]{};</div>
-<div class="line"><a id="l00207" name="l00207"></a><span class="lineno">  207</span>      uint64_t lastMatchStamp = 0;</div>
-<div class="line"><a id="l00208" name="l00208"></a><span class="lineno">  208</span></div>
-<div class="line"><a id="l00213" name="l00213"></a><span class="lineno">  213</span>      <span class="keywordtype">void</span> exec(Iter&amp; iter, EntitySpan targets, ObserverEvent reportedEvent);</div>
-<div class="line"><a id="l00214" name="l00214"></a><span class="lineno">  214</span>    };</div>
+<div class="line"><a id="l00153" name="l00153"></a><span class="lineno">  153</span>        } <span class="keywordflow">else</span> {</div>
+<div class="line"><a id="l00154" name="l00154"></a><span class="lineno">  154</span>          <span class="keywordflow">switch</span> (op) {</div>
+<div class="line"><a id="l00155" name="l00155"></a><span class="lineno">  155</span>            <span class="keywordflow">case</span> QueryOpKind::All:</div>
+<div class="line"><a id="l00156" name="l00156"></a><span class="lineno">  156</span>            <span class="keywordflow">case</span> QueryOpKind::Any:</div>
+<div class="line"><a id="l00157" name="l00157"></a><span class="lineno">  157</span>            <span class="keywordflow">case</span> QueryOpKind::Or:</div>
+<div class="line"><a id="l00158" name="l00158"></a><span class="lineno">  158</span>              fastPath = FastPath::SinglePositiveTerm;</div>
+<div class="line"><a id="l00159" name="l00159"></a><span class="lineno">  159</span>              <span class="keywordflow">break</span>;</div>
+<div class="line"><a id="l00160" name="l00160"></a><span class="lineno">  160</span>            <span class="keywordflow">case</span> QueryOpKind::Not:</div>
+<div class="line"><a id="l00161" name="l00161"></a><span class="lineno">  161</span>              fastPath = FastPath::SingleNegativeTerm;</div>
+<div class="line"><a id="l00162" name="l00162"></a><span class="lineno">  162</span>              <span class="keywordflow">break</span>;</div>
+<div class="line"><a id="l00163" name="l00163"></a><span class="lineno">  163</span>            <span class="keywordflow">default</span>:</div>
+<div class="line"><a id="l00164" name="l00164"></a><span class="lineno">  164</span>              fastPath = FastPath::Disabled;</div>
+<div class="line"><a id="l00165" name="l00165"></a><span class="lineno">  165</span>              <span class="keywordflow">break</span>;</div>
+<div class="line"><a id="l00166" name="l00166"></a><span class="lineno">  166</span>          }</div>
+<div class="line"><a id="l00167" name="l00167"></a><span class="lineno">  167</span>        }</div>
+<div class="line"><a id="l00168" name="l00168"></a><span class="lineno">  168</span> </div>
+<div class="line"><a id="l00169" name="l00169"></a><span class="lineno">  169</span>        refresh_exec_kind();</div>
+<div class="line"><a id="l00170" name="l00170"></a><span class="lineno">  170</span>      }</div>
+<div class="line"><a id="l00171" name="l00171"></a><span class="lineno">  171</span>    };</div>
+<div class="line"><a id="l00172" name="l00172"></a><span class="lineno">  172</span></div>
+<div class="line"><a id="l00174" name="l00174"></a><span class="lineno">  174</span>    <span class="keyword">struct </span>ObserverRuntimeData {</div>
+<div class="line"><a id="l00175" name="l00175"></a><span class="lineno">  175</span>      <span class="keyword">using </span>TObserverIterFunc = util::MoveFunc&lt;void(Iter&amp;)&gt;;</div>
+<div class="line"><a id="l00176" name="l00176"></a><span class="lineno">  176</span> </div>
+<div class="line"><a id="l00177" name="l00177"></a><span class="lineno">  177</span>      ObserverRuntimeData() {</div>
+<div class="line"><a id="l00178" name="l00178"></a><span class="lineno">  178</span>        GAIA_FOR(MAX_ITEMS_IN_QUERY) {</div>
+<div class="line"><a id="l00179" name="l00179"></a><span class="lineno">  179</span>          queryTermIds[i] = EntityBad;</div>
+<div class="line"><a id="l00180" name="l00180"></a><span class="lineno">  180</span>        }</div>
+<div class="line"><a id="l00181" name="l00181"></a><span class="lineno">  181</span>      }</div>
+<div class="line"><a id="l00182" name="l00182"></a><span class="lineno">  182</span></div>
+<div class="line"><a id="l00184" name="l00184"></a><span class="lineno">  184</span>      Entity entity = EntityBad;</div>
+<div class="line"><a id="l00186" name="l00186"></a><span class="lineno">  186</span>      TObserverIterFunc on_each_func;</div>
+<div class="line"><a id="l00188" name="l00188"></a><span class="lineno">  188</span>      <a class="code hl_typedef" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607">Query</a> query;</div>
+<div class="line"><a id="l00190" name="l00190"></a><span class="lineno">  190</span>      ObserverPlan plan;</div>
+<div class="line"><a id="l00192" name="l00192"></a><span class="lineno">  192</span>      <a class="code hl_typedef" href="namespacegaia_1_1ecs.html#a29e6d1e524896ef2ec980931758bc4b6">QueryEntityArray</a> queryTermIds{};</div>
+<div class="line"><a id="l00194" name="l00194"></a><span class="lineno">  194</span>      <a class="code hl_enumeration" href="namespacegaia_1_1ecs.html#a7d57f54e249a6ee80d63845a9a3e7a5e">QueryOpKind</a> queryTermOps[MAX_ITEMS_IN_QUERY]{};</div>
+<div class="line"><a id="l00196" name="l00196"></a><span class="lineno">  196</span>      <a class="code hl_enumeration" href="namespacegaia_1_1ecs.html#ad78b1c69caebe56e06968b14c4ee04ab">QueryMatchKind</a> queryTermMatchKinds[MAX_ITEMS_IN_QUERY]{};</div>
+<div class="line"><a id="l00198" name="l00198"></a><span class="lineno">  198</span>      uint64_t lastMatchStamp = 0;</div>
+<div class="line"><a id="l00199" name="l00199"></a><span class="lineno">  199</span></div>
+<div class="line"><a id="l00204" name="l00204"></a><span class="lineno">  204</span>      <span class="keywordtype">void</span> exec(Iter&amp; iter, EntitySpan targets, ObserverEvent reportedEvent);</div>
+<div class="line"><a id="l00205" name="l00205"></a><span class="lineno">  205</span>    };</div>
+<div class="line"><a id="l00206" name="l00206"></a><span class="lineno">  206</span></div>
+<div class="line"><a id="l00208" name="l00208"></a><span class="lineno">  208</span>    <span class="keyword">struct </span><a class="code hl_struct" href="structgaia_1_1ecs_1_1Observer__.html">Observer_</a> {</div>
+<div class="line"><a id="l00210" name="l00210"></a><span class="lineno">  210</span>      Entity entity = EntityBad;</div>
+<div class="line"><a id="l00212" name="l00212"></a><span class="lineno">  212</span>      ObserverEvent <span class="keyword">event</span> = ObserverEvent::OnAdd;</div>
+<div class="line"><a id="l00214" name="l00214"></a><span class="lineno">  214</span>      <span class="keywordtype">bool</span> monitorsQuery = <span class="keyword">false</span>;</div>
 <div class="line"><a id="l00215" name="l00215"></a><span class="lineno">  215</span></div>
-<div class="line"><a id="l00217" name="l00217"></a><span class="lineno">  217</span>    <span class="keyword">struct </span><a class="code hl_struct" href="structgaia_1_1ecs_1_1Observer__.html">Observer_</a> {</div>
-<div class="line"><a id="l00219" name="l00219"></a><span class="lineno">  219</span>      Entity entity = EntityBad;</div>
-<div class="line"><a id="l00221" name="l00221"></a><span class="lineno">  221</span>      ObserverEvent <span class="keyword">event</span> = ObserverEvent::OnAdd;</div>
-<div class="line"><a id="l00223" name="l00223"></a><span class="lineno">  223</span>      <span class="keywordtype">bool</span> monitorsQuery = <span class="keyword">false</span>;</div>
-<div class="line"><a id="l00224" name="l00224"></a><span class="lineno">  224</span></div>
-<div class="line"><a id="l00226" name="l00226"></a><span class="lineno">  226</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Serializer&gt;</div>
-<div class="line"><a id="l00227" name="l00227"></a><span class="lineno">  227</span>      <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1ser.html#afea4e9db5adcb2f65534c527ff9ac204">save</a>(Serializer&amp; s)<span class="keyword"> const </span>{</div>
-<div class="line"><a id="l00228" name="l00228"></a><span class="lineno">  228</span>        (void)s;</div>
-<div class="line"><a id="l00229" name="l00229"></a><span class="lineno">  229</span>      }</div>
-<div class="line"><a id="l00231" name="l00231"></a><span class="lineno">  231</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Serializer&gt;</div>
-<div class="line"><a id="l00232" name="l00232"></a><span class="lineno">  232</span>      <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1mt.html#a2f0d1f5499f6c75eb686394389575a95">load</a>(Serializer&amp; s) {</div>
-<div class="line"><a id="l00233" name="l00233"></a><span class="lineno">  233</span>        (void)s;</div>
-<div class="line"><a id="l00234" name="l00234"></a><span class="lineno">  234</span>      }</div>
-<div class="line"><a id="l00235" name="l00235"></a><span class="lineno">  235</span>    };</div>
-<div class="line"><a id="l00236" name="l00236"></a><span class="lineno">  236</span> </div>
-<div class="line"><a id="l00237" name="l00237"></a><span class="lineno">  237</span>  } <span class="comment">// namespace ecs</span></div>
-<div class="line"><a id="l00238" name="l00238"></a><span class="lineno">  238</span>} <span class="comment">// namespace gaia</span></div>
-<div class="line"><a id="l00239" name="l00239"></a><span class="lineno">  239</span><span class="preprocessor">#else</span></div>
-<div class="line"><a id="l00240" name="l00240"></a><span class="lineno">  240</span><span class="keyword">namespace </span><a class="code hl_namespace" href="namespacegaia.html">gaia</a> {</div>
-<div class="line"><a id="l00241" name="l00241"></a><span class="lineno">  241</span>  <span class="keyword">namespace </span><a class="code hl_namespace" href="namespacegaia_1_1ecs.html">ecs</a> {</div>
-<div class="line"><a id="l00242" name="l00242"></a><span class="lineno"><a class="line" href="structgaia_1_1ecs_1_1Observer__.html">  242</a></span>    <span class="keyword">struct </span><a class="code hl_struct" href="structgaia_1_1ecs_1_1Observer__.html">Observer_</a> {};</div>
-<div class="line"><a id="l00243" name="l00243"></a><span class="lineno">  243</span>  } <span class="comment">// namespace ecs</span></div>
-<div class="line"><a id="l00244" name="l00244"></a><span class="lineno">  244</span>} <span class="comment">// namespace gaia</span></div>
-<div class="line"><a id="l00245" name="l00245"></a><span class="lineno">  245</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00217" name="l00217"></a><span class="lineno">  217</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Serializer&gt;</div>
+<div class="line"><a id="l00218" name="l00218"></a><span class="lineno">  218</span>      <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1ser.html#afea4e9db5adcb2f65534c527ff9ac204">save</a>(Serializer&amp; s)<span class="keyword"> const </span>{</div>
+<div class="line"><a id="l00219" name="l00219"></a><span class="lineno">  219</span>        (void)s;</div>
+<div class="line"><a id="l00220" name="l00220"></a><span class="lineno">  220</span>      }</div>
+<div class="line"><a id="l00222" name="l00222"></a><span class="lineno">  222</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Serializer&gt;</div>
+<div class="line"><a id="l00223" name="l00223"></a><span class="lineno">  223</span>      <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1mt.html#a2f0d1f5499f6c75eb686394389575a95">load</a>(Serializer&amp; s) {</div>
+<div class="line"><a id="l00224" name="l00224"></a><span class="lineno">  224</span>        (void)s;</div>
+<div class="line"><a id="l00225" name="l00225"></a><span class="lineno">  225</span>      }</div>
+<div class="line"><a id="l00226" name="l00226"></a><span class="lineno">  226</span>    };</div>
+<div class="line"><a id="l00227" name="l00227"></a><span class="lineno">  227</span> </div>
+<div class="line"><a id="l00228" name="l00228"></a><span class="lineno">  228</span>  } <span class="comment">// namespace ecs</span></div>
+<div class="line"><a id="l00229" name="l00229"></a><span class="lineno">  229</span>} <span class="comment">// namespace gaia</span></div>
+<div class="line"><a id="l00230" name="l00230"></a><span class="lineno">  230</span><span class="preprocessor">#else</span></div>
+<div class="line"><a id="l00231" name="l00231"></a><span class="lineno">  231</span><span class="keyword">namespace </span><a class="code hl_namespace" href="namespacegaia.html">gaia</a> {</div>
+<div class="line"><a id="l00232" name="l00232"></a><span class="lineno">  232</span>  <span class="keyword">namespace </span><a class="code hl_namespace" href="namespacegaia_1_1ecs.html">ecs</a> {</div>
+<div class="line"><a id="l00233" name="l00233"></a><span class="lineno"><a class="line" href="structgaia_1_1ecs_1_1Observer__.html">  233</a></span>    <span class="keyword">struct </span><a class="code hl_struct" href="structgaia_1_1ecs_1_1Observer__.html">Observer_</a> {};</div>
+<div class="line"><a id="l00234" name="l00234"></a><span class="lineno">  234</span>  } <span class="comment">// namespace ecs</span></div>
+<div class="line"><a id="l00235" name="l00235"></a><span class="lineno">  235</span>} <span class="comment">// namespace gaia</span></div>
+<div class="line"><a id="l00236" name="l00236"></a><span class="lineno">  236</span><span class="preprocessor">#endif</span></div>
 <div class="ttc" id="aclassgaia_1_1ecs_1_1Archetype_html"><div class="ttname"><a href="classgaia_1_1ecs_1_1Archetype.html">gaia::ecs::Archetype</a></div><div class="ttdoc">Fixed-shape group of chunks storing entities that share the same component layout....</div><div class="ttdef"><b>Definition</b> archetype.h:100</div></div>
 <div class="ttc" id="aclassgaia_1_1ecs_1_1World_html"><div class="ttname"><a href="classgaia_1_1ecs_1_1World.html">gaia::ecs::World</a></div><div class="ttdoc">Owns entities, components, archetypes, queries, observers, and systems.</div><div class="ttdef"><b>Definition</b> world.h:88</div></div>
 <div class="ttc" id="anamespacegaia_1_1ecs_html"><div class="ttname"><a href="namespacegaia_1_1ecs.html">gaia::ecs</a></div><div class="ttdef"><b>Definition</b> api.h:14</div></div>
@@ -321,12 +312,12 @@ $(function(){initNavTree('observer_8h_source.html','',''); });
 <div class="ttc" id="anamespacegaia_1_1ecs_html_aa9c9cdd5cb4e32248105d33c8512a976a15f752f90268a1a39fe449871b75267c"><div class="ttname"><a href="namespacegaia_1_1ecs.html#aa9c9cdd5cb4e32248105d33c8512a976a15f752f90268a1a39fe449871b75267c">gaia::ecs::EntityIdStorage::Archetype</a></div><div class="ttdeci">@ Archetype</div><div class="ttdoc">Archetype-resident ids, matching Archetype::ids_view().</div><div class="ttdef"><b>Definition</b> id.h:834</div></div>
 <div class="ttc" id="anamespacegaia_1_1ecs_html_ac452eeb9b45d2cef9ac61e11fbb57eaaa6adf97f83acf6453d4a6a4b1070f3754"><div class="ttname"><a href="namespacegaia_1_1ecs.html#ac452eeb9b45d2cef9ac61e11fbb57eaaa6adf97f83acf6453d4a6a4b1070f3754">gaia::ecs::RuntimeTypeKind::None</a></div><div class="ttdeci">@ None</div><div class="ttdoc">No runtime reflection metadata is associated with the entity.</div><div class="ttdef"><b>Definition</b> component_desc.h:26</div></div>
 <div class="ttc" id="anamespacegaia_1_1ecs_html_ad78b1c69caebe56e06968b14c4ee04ab"><div class="ttname"><a href="namespacegaia_1_1ecs.html#ad78b1c69caebe56e06968b14c4ee04ab">gaia::ecs::QueryMatchKind</a></div><div class="ttdeci">QueryMatchKind</div><div class="ttdoc">Match semantics for entity ids. Used by query terms and by World::ids / World::ids_if.</div><div class="ttdef"><b>Definition</b> id.h:889</div></div>
-<div class="ttc" id="anamespacegaia_1_1ecs_html_ae7066dbb568cb64a6347db4f0a923607"><div class="ttname"><a href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607">gaia::ecs::Query</a></div><div class="ttdeci">detail::QueryImpl Query</div><div class="ttdoc">Public query builder and execution type.</div><div class="ttdef"><b>Definition</b> query.h:7964</div></div>
+<div class="ttc" id="anamespacegaia_1_1ecs_html_ae7066dbb568cb64a6347db4f0a923607"><div class="ttname"><a href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607">gaia::ecs::Query</a></div><div class="ttdeci">detail::QueryImpl Query</div><div class="ttdoc">Public query builder and execution type.</div><div class="ttdef"><b>Definition</b> query.h:8086</div></div>
 <div class="ttc" id="anamespacegaia_1_1mt_html_a2f0d1f5499f6c75eb686394389575a95"><div class="ttname"><a href="namespacegaia_1_1mt.html#a2f0d1f5499f6c75eb686394389575a95">gaia::mt::load</a></div><div class="ttdeci">sequence load(std::memory_order_acquire)</div><div class="ttdoc">Lock-less job stealing queue. FIFO, fixed size. Inspired heavily by: http://www.dre....</div></div>
-<div class="ttc" id="anamespacegaia_1_1ser_html_afea4e9db5adcb2f65534c527ff9ac204"><div class="ttname"><a href="namespacegaia_1_1ser.html#afea4e9db5adcb2f65534c527ff9ac204">gaia::ser::save</a></div><div class="ttdeci">void save(Writer &amp;writer, const T &amp;data)</div><div class="ttdoc">Write data using Writer at compile-time.</div><div class="ttdef"><b>Definition</b> ser_ct.h:124</div></div>
+<div class="ttc" id="anamespacegaia_1_1ser_html_afea4e9db5adcb2f65534c527ff9ac204"><div class="ttname"><a href="namespacegaia_1_1ser.html#afea4e9db5adcb2f65534c527ff9ac204">gaia::ser::save</a></div><div class="ttdeci">void save(Writer &amp;writer, const T &amp;data)</div><div class="ttdoc">Write data using Writer at compile-time.</div><div class="ttdef"><b>Definition</b> ser_ct.h:126</div></div>
 <div class="ttc" id="anamespacegaia_html"><div class="ttname"><a href="namespacegaia.html">gaia</a></div><div class="ttdef"><b>Definition</b> bitset.h:9</div></div>
 <div class="ttc" id="astructgaia_1_1ecs_1_1Entity_html"><div class="ttname"><a href="structgaia_1_1ecs_1_1Entity.html">gaia::ecs::Entity</a></div><div class="ttdoc">Identifier of an entity or component instance in the world. Packs the entity index,...</div><div class="ttdef"><b>Definition</b> id.h:240</div></div>
-<div class="ttc" id="astructgaia_1_1ecs_1_1Observer___html"><div class="ttname"><a href="structgaia_1_1ecs_1_1Observer__.html">gaia::ecs::Observer_</a></div><div class="ttdef"><b>Definition</b> observer.h:242</div></div>
+<div class="ttc" id="astructgaia_1_1ecs_1_1Observer___html"><div class="ttname"><a href="structgaia_1_1ecs_1_1Observer__.html">gaia::ecs::Observer_</a></div><div class="ttdef"><b>Definition</b> observer.h:233</div></div>
 </div><!-- fragment --></div><!-- contents -->
 </div><!-- doc-content -->
 </div><!-- container -->

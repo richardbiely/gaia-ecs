@@ -1,5 +1,7 @@
 var NAVTREEINDEX16 =
 {
+"classgaia_1_1util_1_1delegate_3_01Ret_07Args_8_8_8_08_4.html#a40461181fae4a240e5fdf8add5455c42":[10,0,0,7,5,5],
+"classgaia_1_1util_1_1delegate_3_01Ret_07Args_8_8_8_08_4.html#a41f5736cc836a5482332466c59f27009":[9,0,0,7,5,9],
 "classgaia_1_1util_1_1delegate_3_01Ret_07Args_8_8_8_08_4.html#a41f5736cc836a5482332466c59f27009":[10,0,0,7,5,9],
 "classgaia_1_1util_1_1delegate_3_01Ret_07Args_8_8_8_08_4.html#a5eb32ad60dcf8af070d68625a162e30c":[9,0,0,7,5,11],
 "classgaia_1_1util_1_1delegate_3_01Ret_07Args_8_8_8_08_4.html#a5eb32ad60dcf8af070d68625a162e30c":[10,0,0,7,5,11],
@@ -247,7 +249,5 @@ var NAVTREEINDEX16 =
 "index.html#examples":[5,0],
 "index.html#exclusivity":[2,3,5],
 "index.html#field-metadata":[2,9,1],
-"index.html#future":[6],
-"index.html#grouping":[2,2,14],
-"index.html#hierarchies":[2,3,10]
+"index.html#future":[6]
 };
