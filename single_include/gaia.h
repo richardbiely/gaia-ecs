@@ -101966,11 +101966,13 @@ namespace gaia {
 			//! \return QueryJobStatus::Ready on success, or an error status recorded in failure().
 			QueryJobStatus prepare_phase(uint32_t phaseIdx, ExecScope& scope, PreparedPhase& outPhase) {
 				outPhase = {};
+				GAIA_ASSERT(!m_running && "ExecGraph::prepare_phase() cannot re-enter while running");
 				GAIA_ASSERT(!m_dirty && "Call ExecGraph::compile() before prepare_phase()");
 				GAIA_ASSERT(phaseIdx < phase_cnt());
 				GAIA_ASSERT(!phase_is_main_thread(phaseIdx));
 				GAIA_ASSERT(scope.world() == &m_world);
-				if (m_dirty || phaseIdx >= phase_cnt() || phase_is_main_thread(phaseIdx) || scope.world() != &m_world)
+				if (m_running || m_dirty || phaseIdx >= phase_cnt() || phase_is_main_thread(phaseIdx) ||
+						scope.world() != &m_world)
 					return QueryJobStatus::InvalidMode;
 
 				m_failure = {};
