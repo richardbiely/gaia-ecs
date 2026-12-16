@@ -91642,11 +91642,22 @@ namespace gaia {
 			const auto erasedOnSet = m_observer_map_set.erase(termKey);
 			if (erasedOnSet != 0)
 				m_hasOnSetObservers = !m_observer_map_set.empty();
+			m_observer_map_add_is.erase(termKey);
+			m_observer_map_del_is.erase(termKey);
 			if (is_semantic_is_term(term)) {
 				const auto isKey = EntityLookupKey(world.get(term.gen()));
 				m_observer_map_add_is.erase(isKey);
 				m_observer_map_del_is.erase(isKey);
 			}
+			auto erase_term_from_diff_index = [&](DiffObserverIndex& index) {
+				index.direct.erase(termKey);
+				index.sourceTerm.erase(termKey);
+				index.traversalRelation.erase(termKey);
+				index.pairRelation.erase(termKey);
+				index.pairTarget.erase(termKey);
+			};
+			erase_term_from_diff_index(m_diff_index_add);
+			erase_term_from_diff_index(m_diff_index_del);
 			if ((erasedOnAdd != 0 || erasedOnDel != 0 || erasedOnSet != 0) && can_mark_term_observed(world, term))
 				mark_term_observed(world, term, false);
 
