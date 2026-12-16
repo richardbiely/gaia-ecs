@@ -59912,6 +59912,8 @@ namespace gaia {
 					cnt::darray<uint32_t> scratchWriteCursor;
 					//! Scratch adjacency edges (CSR) for each_walk computation.
 					cnt::darray<uint32_t> scratchEdges;
+					//! Scratch packed (dependencyIdx << 32 | dependentIdx) edge pairs for single-pass CSR build.
+					cnt::darray<uint64_t> scratchEdgePairs;
 					//! Scratch level queue for current walk layer.
 					cnt::darray<uint32_t> scratchCurrLevel;
 					//! Scratch level queue for next walk layer.
@@ -66890,9 +66892,7 @@ namespace gaia {
 						uint32_t dependentIdx = 0;
 						cnt::darray<uint32_t>* pIndegree = nullptr;
 						cnt::darray<uint32_t>* pOutdegree = nullptr;
-						cnt::darray<uint32_t>* pWriteCursor = nullptr;
-						cnt::darray<uint32_t>* pEdges = nullptr;
-						uint32_t* pEdgeCnt = nullptr;
+						cnt::darray<uint64_t>* pEdgePairs = nullptr;
 
 						GAIA_NODISCARD static uint32_t
 						find_entity_idx(const cnt::darray<Entity>& entities, uint32_t cnt, Entity entity) {
@@ -66912,7 +66912,7 @@ namespace gaia {
 							return cnt;
 						}
 
-						static void count_edge(void* rawCtx, Entity dependency) {
+						static void collect_edge(void* rawCtx, Entity dependency) {
 							auto& ctx = *static_cast<OrderedWalkTargetCtx*>(rawCtx);
 							const auto dependencyIdx = find_entity_idx(*ctx.pEntities, ctx.cnt, dependency);
 							if (dependencyIdx == ctx.cnt || dependencyIdx == ctx.dependentIdx)
@@ -66920,16 +66920,7 @@ namespace gaia {
 
 							++(*ctx.pOutdegree)[dependencyIdx];
 							++(*ctx.pIndegree)[ctx.dependentIdx];
-							++*ctx.pEdgeCnt;
-						}
-
-						static void write_edge(void* rawCtx, Entity dependency) {
-							auto& ctx = *static_cast<OrderedWalkTargetCtx*>(rawCtx);
-							const auto dependencyIdx = find_entity_idx(*ctx.pEntities, ctx.cnt, dependency);
-							if (dependencyIdx == ctx.cnt || dependencyIdx == ctx.dependentIdx)
-								return;
-
-							(*ctx.pEdges)[(*ctx.pWriteCursor)[dependencyIdx]++] = ctx.dependentIdx;
+							ctx.pEdgePairs->push_back(((uint64_t)dependencyIdx << 32) | (uint64_t)ctx.dependentIdx);
 						}
 					};
 
@@ -66965,12 +66956,14 @@ namespace gaia {
 						return std::span<const Entity>(walkData.cachedOutput.data(), walkData.cachedOutput.size());
 					}
 
+					bool collectedScratchChunks = false;
 					if (walkData.cacheValid && walkData.cachedRelation == relation && walkData.cachedOrder == order &&
 							walkData.cachedConstraints == constraints && walkData.cachedRelationVersion == relationVersion &&
 							(!needsTraversalBarrierState || walkData.cachedEntityVersion == worldVersion) &&
 							!queryInfo.has_filters()) {
 						auto& chunks = walkData.scratchChunks;
 						chunks.clear();
+						collectedScratchChunks = true;
 
 						bool chunkChanged = false;
 						for (auto* pArchetype: queryInfo) {
@@ -67004,7 +66997,12 @@ namespace gaia {
 
 					auto& entities = walkData.scratchEntities;
 					entities.clear();
-					arr(entities, constraints);
+					if (queryInfo.has_filters()) {
+						arr_inter<true>(queryInfo, entities, constraints);
+						m_changedWorldVersion = *m_worldVersion;
+					} else {
+						arr_inter<false>(queryInfo, entities, constraints);
+					}
 					if (entities.empty()) {
 						walkData.cachedInput.clear();
 						walkData.cachedOutput.clear();
@@ -67071,17 +67069,18 @@ namespace gaia {
 							outdegree[i] = 0;
 						}
 
-						uint32_t edgeCnt = 0;
+						auto& edgePairs = walkData.scratchEdgePairs;
+						edgePairs.clear();
 						OrderedWalkTargetCtx edgeCtx;
 						edgeCtx.pEntities = &entities;
 						edgeCtx.cnt = cnt;
 						edgeCtx.pIndegree = &indegree;
 						edgeCtx.pOutdegree = &outdegree;
-						edgeCtx.pEdgeCnt = &edgeCnt;
+						edgeCtx.pEdgePairs = &edgePairs;
 						for (uint32_t dependentIdx = 0; dependentIdx < cnt; ++dependentIdx) {
 							const auto dependent = entities[dependentIdx];
 							edgeCtx.dependentIdx = dependentIdx;
-							world_each_target(world, dependent, relation, &edgeCtx, &OrderedWalkTargetCtx::count_edge);
+							world_each_target(world, dependent, relation, &edgeCtx, &OrderedWalkTargetCtx::collect_edge);
 						}
 
 						auto& offsets = walkData.scratchOffsets;
@@ -67096,13 +67095,11 @@ namespace gaia {
 							writeCursor[i] = offsets[i];
 
 						auto& edges = walkData.scratchEdges;
-						edges.resize(edgeCnt);
-						edgeCtx.pWriteCursor = &writeCursor;
-						edgeCtx.pEdges = &edges;
-						for (uint32_t dependentIdx = 0; dependentIdx < cnt; ++dependentIdx) {
-							const auto dependent = entities[dependentIdx];
-							edgeCtx.dependentIdx = dependentIdx;
-							world_each_target(world, dependent, relation, &edgeCtx, &OrderedWalkTargetCtx::write_edge);
+						edges.resize((uint32_t)edgePairs.size());
+						for (const uint64_t packedEdge: edgePairs) {
+							const auto dependencyIdx = (uint32_t)(packedEdge >> 32);
+							const auto dependentIdx = (uint32_t)packedEdge;
+							edges[writeCursor[dependencyIdx]++] = dependentIdx;
 						}
 
 						ordered.reserve(cnt);
@@ -67205,15 +67202,17 @@ namespace gaia {
 
 					if (!queryInfo.has_filters()) {
 						auto& chunks = walkData.scratchChunks;
-						chunks.clear();
-						for (auto* pArchetype: queryInfo) {
-							if (pArchetype == nullptr || !can_process_archetype(queryInfo, *pArchetype))
-								continue;
-
-							for (const auto* pChunk: pArchetype->chunks()) {
-								if (pChunk == nullptr)
+						if (!collectedScratchChunks) {
+							chunks.clear();
+							for (auto* pArchetype: queryInfo) {
+								if (pArchetype == nullptr || !can_process_archetype(queryInfo, *pArchetype))
 									continue;
-								chunks.push_back(pChunk);
+
+								for (const auto* pChunk: pArchetype->chunks()) {
+									if (pChunk == nullptr)
+										continue;
+									chunks.push_back(pChunk);
+								}
 							}
 						}
 						walkData.cachedChunks = chunks;
@@ -69933,6 +69932,52 @@ namespace gaia {
 				const auto idxFrom = cacheRange.idxFrom;
 				const auto idxTo = cacheRange.idxTo;
 
+				if constexpr (!UseFilters) {
+					if (!queryInfo.has_entity_filter_terms()) {
+						uint32_t addCnt = 0;
+						if (!sortView.empty()) {
+							for (const auto& view: sortView) {
+								if (view.archetypeIdx < idxFrom || view.archetypeIdx >= idxTo)
+									continue;
+
+								const bool barrierPasses = !needsBarrierCache || queryInfo.barrier_passes(view.archetypeIdx);
+								if GAIA_UNLIKELY (!can_process_archetype_inter(
+																			queryInfo, *cacheView[view.archetypeIdx], constraints, barrierPasses))
+									continue;
+
+								SortSliceRangeDesc sliceDesc{};
+								sliceDesc.pChunk = view.pChunk;
+								sliceDesc.startRow = view.startRow;
+								sliceDesc.count = view.count;
+								sliceDesc.constraints = constraints;
+								sliceDesc.needsBarrierCache = needsBarrierCache;
+								sliceDesc.barrierPasses = barrierPasses;
+								const auto sliceRange = sort_slice_effective_range(sliceDesc);
+								if (sliceRange.valid)
+									addCnt += (uint32_t)(sliceRange.to - sliceRange.from);
+							}
+						} else {
+							for (uint32_t i = idxFrom; i < idxTo; ++i) {
+								auto* pArchetype = cacheView[i];
+								const bool barrierPasses = !needsBarrierCache || queryInfo.barrier_passes(i);
+								if GAIA_UNLIKELY (!can_process_archetype_inter(queryInfo, *pArchetype, constraints, barrierPasses))
+									continue;
+
+								for (auto* pChunk: pArchetype->chunks()) {
+									uint16_t from = 0;
+									uint16_t to = 0;
+									chunk_effective_range(pChunk, constraints, needsBarrierCache, barrierPasses, from, to);
+									addCnt += (uint32_t)(to - from);
+								}
+							}
+						}
+
+						if (addCnt == 0)
+							return;
+						outArray.reserve(outArray.size() + addCnt);
+					}
+				}
+
 				if (!sortView.empty()) {
 					for (const auto& view: sortView) {
 						if (view.archetypeIdx < idxFrom || view.archetypeIdx >= idxTo)
@@ -69983,24 +70028,14 @@ namespace gaia {
 			inline void QueryImpl::arr(Container& outArray, Constraints constraints) {
 #if GAIA_ASSERT_ENABLED
 				const QueryExecScope execScope(m_execTracker);
-				{
-					auto& queryInfo = fetch();
-					GAIA_ASSERT(
-							ChunkIterImpl::allows_term_access(
-									queryInfo.ctx().data, typed_query_arg_meta<typename Container::value_type>(*queryInfo.world()).termId,
-									false));
-				}
 #endif
-				const auto entCnt = count(constraints);
-				if (entCnt == 0) {
-					auto& queryInfo = fetch();
-					if (queryInfo.has_filters())
-						m_changedWorldVersion = *m_worldVersion;
-					return;
-				}
-
-				outArray.reserve(entCnt);
 				auto& queryInfo = fetch();
+#if GAIA_ASSERT_ENABLED
+				GAIA_ASSERT(
+						ChunkIterImpl::allows_term_access(
+								queryInfo.ctx().data, typed_query_arg_meta<typename Container::value_type>(*queryInfo.world()).termId,
+								false));
+#endif
 				match_all(queryInfo);
 
 				const bool hasFilters = queryInfo.has_filters();

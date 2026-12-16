@@ -9057,3 +9057,76 @@ TEST_CASE("Query - indexed match_filters works across batch runners, count, empt
 	});
 	CHECK(seen == 2U);
 }
+
+TEST_CASE("Query - arr appends cleanly across plain, filtered, and direct-seed queries and each_walk orders deterministically") {
+	TestWorld twld;
+
+	const auto rel = wld.add();
+	wld.add(rel, ecs::DontFragment);
+	wld.add(rel, ecs::Exclusive);
+	const auto tgt = wld.add();
+
+	const auto root = wld.add();
+	const auto childA = wld.add();
+	const auto childB = wld.add();
+	const auto grandChild = wld.add();
+	wld.add<Position>(root, {1.0f, 0.0f, 0.0f});
+	wld.add<Position>(childA, {2.0f, 0.0f, 0.0f});
+	wld.add<Position>(childB, {3.0f, 0.0f, 0.0f});
+	wld.add<Position>(grandChild, {4.0f, 0.0f, 0.0f});
+	wld.child(childA, root);
+	wld.child(childB, root);
+	wld.child(grandChild, childA);
+	wld.add(childA, ecs::Pair(rel, tgt));
+	wld.add(grandChild, ecs::Pair(rel, tgt));
+
+	// Appending to a non-empty container preserves existing elements and reserves size() + addCnt.
+	cnt::darray<ecs::Entity> out;
+	out.push_back(ecs::EntityBad);
+	auto qPlain = wld.query().all<Position>();
+	qPlain.arr(out);
+	CHECK(out.size() == 5U);
+	CHECK(out[0] == ecs::EntityBad);
+
+	// Direct-seed non-fragmenting query via arr().
+	cnt::darray<ecs::Entity> seeded;
+	auto qSeeded = wld.query().all<Position>().all(ecs::Pair(rel, tgt));
+	qSeeded.arr(seeded);
+	CHECK(seeded.size() == 2U);
+	CHECK(core::has(seeded, childA));
+	CHECK(core::has(seeded, grandChild));
+
+	// Filtered arr() consumes changed version even on empty second call.
+	auto qChanged = wld.query().all<Position>().changed<Position>();
+	cnt::darray<ecs::Entity> changedOut;
+	qChanged.arr(changedOut);
+	CHECK(changedOut.size() == 4U);
+	changedOut.clear();
+	qChanged.arr(changedOut);
+	CHECK(changedOut.empty());
+
+	// Single-pass CSR ordered_entities_walk produces exact Down and Up traversal order.
+	cnt::darray<ecs::Entity> downOrder;
+	qPlain.each_walk(
+			[&](ecs::Entity e) {
+				downOrder.push_back(e);
+			},
+			ecs::ChildOf, ecs::TravOrder::Down);
+	CHECK(downOrder.size() == 4U);
+	CHECK(downOrder[0] == root);
+	CHECK(downOrder[1] == childA);
+	CHECK(downOrder[2] == grandChild);
+	CHECK(downOrder[3] == childB);
+
+	cnt::darray<ecs::Entity> upOrder;
+	qPlain.each_walk(
+			[&](ecs::Entity e) {
+				upOrder.push_back(e);
+			},
+			ecs::ChildOf, ecs::TravOrder::Up);
+	CHECK(upOrder.size() == 4U);
+	CHECK(upOrder[0] == grandChild);
+	CHECK(upOrder[1] == childA);
+	CHECK(upOrder[2] == childB);
+	CHECK(upOrder[3] == root);
+}

@@ -2279,6 +2279,52 @@ namespace gaia {
 				const auto idxFrom = cacheRange.idxFrom;
 				const auto idxTo = cacheRange.idxTo;
 
+				if constexpr (!UseFilters) {
+					if (!queryInfo.has_entity_filter_terms()) {
+						uint32_t addCnt = 0;
+						if (!sortView.empty()) {
+							for (const auto& view: sortView) {
+								if (view.archetypeIdx < idxFrom || view.archetypeIdx >= idxTo)
+									continue;
+
+								const bool barrierPasses = !needsBarrierCache || queryInfo.barrier_passes(view.archetypeIdx);
+								if GAIA_UNLIKELY (!can_process_archetype_inter(
+																			queryInfo, *cacheView[view.archetypeIdx], constraints, barrierPasses))
+									continue;
+
+								SortSliceRangeDesc sliceDesc{};
+								sliceDesc.pChunk = view.pChunk;
+								sliceDesc.startRow = view.startRow;
+								sliceDesc.count = view.count;
+								sliceDesc.constraints = constraints;
+								sliceDesc.needsBarrierCache = needsBarrierCache;
+								sliceDesc.barrierPasses = barrierPasses;
+								const auto sliceRange = sort_slice_effective_range(sliceDesc);
+								if (sliceRange.valid)
+									addCnt += (uint32_t)(sliceRange.to - sliceRange.from);
+							}
+						} else {
+							for (uint32_t i = idxFrom; i < idxTo; ++i) {
+								auto* pArchetype = cacheView[i];
+								const bool barrierPasses = !needsBarrierCache || queryInfo.barrier_passes(i);
+								if GAIA_UNLIKELY (!can_process_archetype_inter(queryInfo, *pArchetype, constraints, barrierPasses))
+									continue;
+
+								for (auto* pChunk: pArchetype->chunks()) {
+									uint16_t from = 0;
+									uint16_t to = 0;
+									chunk_effective_range(pChunk, constraints, needsBarrierCache, barrierPasses, from, to);
+									addCnt += (uint32_t)(to - from);
+								}
+							}
+						}
+
+						if (addCnt == 0)
+							return;
+						outArray.reserve(outArray.size() + addCnt);
+					}
+				}
+
 				if (!sortView.empty()) {
 					for (const auto& view: sortView) {
 						if (view.archetypeIdx < idxFrom || view.archetypeIdx >= idxTo)
@@ -2329,24 +2375,14 @@ namespace gaia {
 			inline void QueryImpl::arr(Container& outArray, Constraints constraints) {
 #if GAIA_ASSERT_ENABLED
 				const QueryExecScope execScope(m_execTracker);
-				{
-					auto& queryInfo = fetch();
-					GAIA_ASSERT(
-							ChunkIterImpl::allows_term_access(
-									queryInfo.ctx().data, typed_query_arg_meta<typename Container::value_type>(*queryInfo.world()).termId,
-									false));
-				}
 #endif
-				const auto entCnt = count(constraints);
-				if (entCnt == 0) {
-					auto& queryInfo = fetch();
-					if (queryInfo.has_filters())
-						m_changedWorldVersion = *m_worldVersion;
-					return;
-				}
-
-				outArray.reserve(entCnt);
 				auto& queryInfo = fetch();
+#if GAIA_ASSERT_ENABLED
+				GAIA_ASSERT(
+						ChunkIterImpl::allows_term_access(
+								queryInfo.ctx().data, typed_query_arg_meta<typename Container::value_type>(*queryInfo.world()).termId,
+								false));
+#endif
 				match_all(queryInfo);
 
 				const bool hasFilters = queryInfo.has_filters();
