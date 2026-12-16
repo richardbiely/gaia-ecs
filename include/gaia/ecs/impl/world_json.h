@@ -1598,10 +1598,7 @@ namespace gaia {
 
 				writer.begin_object();
 				writer.key("$raw");
-				writer.begin_array();
-				const auto* pRaw = raw.data();
-				GAIA_FOR(raw.bytes()) writer.value_int(pRaw[i]);
-				writer.end_array();
+				writer.value_byte_array(raw.data(), raw.bytes());
 				writer.end_object();
 			};
 
@@ -1665,12 +1662,7 @@ namespace gaia {
 			writer.value_int(m_worldVersion);
 			if (includeBinarySnapshot) {
 				writer.key("binary");
-				writer.begin_array();
-				{
-					const auto* pData = (const uint8_t*)binarySnapshot.data();
-					GAIA_FOR(binarySnapshot.bytes()) writer.value_int(pData[i]);
-				}
-				writer.end_array();
+				writer.value_byte_array((const uint8_t*)binarySnapshot.data(), binarySnapshot.bytes());
 			}
 			writer.key("archetypes");
 			writer.begin_array();

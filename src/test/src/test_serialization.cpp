@@ -7532,3 +7532,87 @@ TEST_CASE("Serialization - runtime_schema_hash cache invalidates on metadata and
 	const auto h5 = wld.runtime_schema_hash();
 	CHECK(h5 != h4);
 }
+
+TEST_CASE("Serialization - ser_json fast byte arrays, integer formatting, escaping, and skip_number") {
+	// 1. value_int boundary values.
+	{
+		ser::ser_json w;
+		w.begin_array();
+		w.value_int((int64_t)0);
+		w.value_int((int64_t)-1);
+		w.value_int(std::numeric_limits<int64_t>::min());
+		w.value_int(std::numeric_limits<int64_t>::max());
+		w.value_int(std::numeric_limits<uint64_t>::max());
+		w.end_array();
+		CHECK(w.str() == "[0,-1,-9223372036854775808,9223372036854775807,18446744073709551615]");
+	}
+
+	// 2. value_byte_array + parse_json_byte_array round-trip across >256 bytes (staging boundary).
+	{
+		cnt::darray<uint8_t> src;
+		src.reserve(515U);
+		GAIA_FOR(515U) src.push_back((uint8_t)(i & 0xffU));
+
+		ser::ser_json w;
+		w.value_byte_array(src.data(), (uint32_t)src.size());
+
+		ser::ser_buffer_binary parsed;
+		ser::ser_json r(w.str().data(), w.str().size());
+		CHECK(ser::detail::parse_json_byte_array(r, parsed));
+		CHECK(parsed.bytes() == src.size());
+		CHECK(memcmp(parsed.data(), src.data(), src.size()) == 0);
+
+		// Empty byte array
+		ser::ser_json wEmpty;
+		wEmpty.value_byte_array(nullptr, 0U);
+		CHECK(wEmpty.str() == "[]");
+		ser::ser_buffer_binary parsedEmpty;
+		ser::ser_json rEmpty(wEmpty.str().data(), wEmpty.str().size());
+		CHECK(ser::detail::parse_json_byte_array(rEmpty, parsedEmpty));
+		CHECK(parsedEmpty.bytes() == 0U);
+
+		// Fallback forms & invalid forms
+		ser::ser_buffer_binary parsedFallback;
+		ser::ser_json rFallback("[0, 1.0, 2e2, 255]");
+		CHECK(ser::detail::parse_json_byte_array(rFallback, parsedFallback));
+		CHECK(parsedFallback.bytes() == 4U);
+		CHECK(parsedFallback.data()[0] == 0U);
+		CHECK(parsedFallback.data()[1] == 1U);
+		CHECK(parsedFallback.data()[2] == 200U);
+		CHECK(parsedFallback.data()[3] == 255U);
+
+		const char* badInputs[] = {"[01]", "[256]", "[-1]", "[1.5]", "[1a]"};
+		for (const char* bad: badInputs) {
+			ser::ser_buffer_binary outBad;
+			ser::ser_json rBad(bad, (uint32_t)strlen(bad));
+			CHECK_FALSE(ser::detail::parse_json_byte_array(rBad, outBad));
+		}
+	}
+
+	// 3. Chunked string escaping preserves all control and special characters.
+	{
+		const char raw[] = "plain_prefix\"quote\\slash\b\f\n\r\t\x01\x1fplain_suffix";
+		ser::ser_json w;
+		w.value_string(raw, (uint32_t)(sizeof(raw) - 1U));
+		ser::ser_json r(w.str().data(), w.str().size());
+		ser::json_str decoded;
+		CHECK(r.parse_string(decoded));
+		CHECK(decoded.size() == (uint32_t)(sizeof(raw) - 1U));
+		CHECK(memcmp(decoded.data(), raw, decoded.size()) == 0);
+	}
+
+	// 4. skip_number enforces RFC 8259 syntax without strtod.
+	{
+		const char* validNums[] = {"0", "-0", "42", "-123.456", "1e10", "-2.5E-3"};
+		for (const char* num: validNums) {
+			ser::ser_json r(num, (uint32_t)strlen(num));
+			CHECK(r.skip_value());
+			CHECK(r.eof());
+		}
+		const char* invalidNums[] = {"01", "+1", ".5", "1.", "1e", "1e+", "NaN"};
+		for (const char* num: invalidNums) {
+			ser::ser_json r(num, (uint32_t)strlen(num));
+			CHECK_FALSE(r.skip_value());
+		}
+	}
+}

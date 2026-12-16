@@ -27607,40 +27607,48 @@ namespace gaia {
 
 			static void add_escaped(json_str& out, const char* str, uint32_t len) {
 				constexpr char HexDigits[] = "0123456789abcdef";
+				out.reserve(out.size() + len);
+				uint32_t runStart = 0;
 				GAIA_FOR(len) {
 					const unsigned char uch = (unsigned char)str[i];
+					if (uch >= 0x20U && uch != '"' && uch != '\\')
+						continue;
+
+					if (i > runStart)
+						out.append(str + runStart, i - runStart);
+
 					switch (uch) {
 						case '"':
-							out.append("\\\"");
+							out.append("\\\"", 2U);
 							break;
 						case '\\':
-							out.append("\\\\");
+							out.append("\\\\", 2U);
 							break;
 						case '\b':
-							out.append("\\b");
+							out.append("\\b", 2U);
 							break;
 						case '\f':
-							out.append("\\f");
+							out.append("\\f", 2U);
 							break;
 						case '\n':
-							out.append("\\n");
+							out.append("\\n", 2U);
 							break;
 						case '\r':
-							out.append("\\r");
+							out.append("\\r", 2U);
 							break;
 						case '\t':
-							out.append("\\t");
+							out.append("\\t", 2U);
 							break;
-						default:
-							if (uch < 0x20U) {
-								const char esc[6] = {'\\', 'u', '0', '0', HexDigits[(uch >> 4U) & 0x0fU], HexDigits[uch & 0x0fU]};
-								out.append(esc, 6U);
-							} else {
-								out.append((char)uch);
-							}
+						default: {
+							const char esc[6] = {'\\', 'u', '0', '0', HexDigits[(uch >> 4U) & 0x0fU], HexDigits[uch & 0x0fU]};
+							out.append(esc, 6U);
 							break;
+						}
 					}
+					runStart = i + 1U;
 				}
+				if (len > runStart)
+					out.append(str + runStart, len - runStart);
 			}
 
 			void before_value() {
@@ -27813,13 +27821,72 @@ namespace gaia {
 			void value_int(TInt v) {
 				before_value();
 
-				char buff[64];
+				char buff[32];
+				char* pEnd = buff + sizeof(buff);
+				char* pCur = pEnd;
+
+				uint64_t mag = 0;
+				bool neg = false;
 				if constexpr (std::is_signed_v<TInt>) {
-					(void)GAIA_STRFMT(buff, sizeof(buff), "%lld", (long long)v);
+					const int64_t sv = (int64_t)v;
+					if (sv < 0) {
+						neg = true;
+						mag = (uint64_t)0 - (uint64_t)sv;
+					} else {
+						mag = (uint64_t)sv;
+					}
 				} else {
-					(void)GAIA_STRFMT(buff, sizeof(buff), "%llu", (unsigned long long)v);
+					mag = (uint64_t)v;
 				}
-				m_out.append(buff, (uint32_t)GAIA_STRLEN(buff, (size_t)sizeof(buff)));
+
+				do {
+					*--pCur = (char)('0' + (mag % 10U));
+					mag /= 10U;
+				} while (mag != 0U);
+
+				if (neg)
+					*--pCur = '-';
+
+				m_out.append(pCur, (uint32_t)(pEnd - pCur));
+			}
+
+			//! Writes a JSON array of unsigned byte values `[b0,b1,...]` without per-byte formatting overhead.
+			//! \param pData Byte buffer to serialize. May be nullptr when \a len is zero.
+			//! \param len Number of bytes to serialize.
+			void value_byte_array(const uint8_t* pData, uint32_t len) {
+				GAIA_ASSERT(pData != nullptr || len == 0);
+				before_value();
+
+				if (len == 0) {
+					m_out.append("[]", 2U);
+					return;
+				}
+
+				m_out.reserve(m_out.size() + 2U + len * 4U);
+				char chunk[512];
+				uint32_t pos = 0;
+				chunk[pos++] = '[';
+				GAIA_FOR(len) {
+					if (pos > (uint32_t)(sizeof(chunk) - 5U)) {
+						m_out.append(chunk, pos);
+						pos = 0;
+					}
+					if (i != 0U)
+						chunk[pos++] = ',';
+					const uint32_t b = pData[i];
+					if (b >= 100U) {
+						chunk[pos++] = (char)('0' + (b / 100U));
+						chunk[pos++] = (char)('0' + ((b / 10U) % 10U));
+						chunk[pos++] = (char)('0' + (b % 10U));
+					} else if (b >= 10U) {
+						chunk[pos++] = (char)('0' + (b / 10U));
+						chunk[pos++] = (char)('0' + (b % 10U));
+					} else {
+						chunk[pos++] = (char)('0' + b);
+					}
+				}
+				chunk[pos++] = ']';
+				m_out.append(chunk, pos);
 			}
 
 			void value_float(float v) {
@@ -28192,6 +28259,107 @@ namespace gaia {
 				return true;
 			}
 
+			//! Validates and skips a JSON number token without invoking floating-point conversion.
+			//! \return True when a syntactically valid RFC 8259 number was consumed.
+			bool skip_number() {
+				ws();
+				if (m_it == nullptr || m_end == nullptr || m_it >= m_end)
+					return false;
+
+				uint32_t len = 0;
+				while (m_it + len < m_end) {
+					const char ch = m_it[len];
+					if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == ',' || ch == ']' || ch == '}')
+						break;
+					if (++len >= MaxNumberLength)
+						return false;
+				}
+				if (len == 0)
+					return false;
+
+				uint32_t pos = 0;
+				if (m_it[pos] == '-')
+					++pos;
+				if (pos >= len)
+					return false;
+				if (m_it[pos] == '0') {
+					++pos;
+					if (pos < len && m_it[pos] >= '0' && m_it[pos] <= '9')
+						return false;
+				} else if (m_it[pos] >= '1' && m_it[pos] <= '9') {
+					while (pos < len && m_it[pos] >= '0' && m_it[pos] <= '9')
+						++pos;
+				} else {
+					return false;
+				}
+				if (pos < len && m_it[pos] == '.') {
+					++pos;
+					if (pos >= len || m_it[pos] < '0' || m_it[pos] > '9')
+						return false;
+					while (pos < len && m_it[pos] >= '0' && m_it[pos] <= '9')
+						++pos;
+				}
+				if (pos < len && (m_it[pos] == 'e' || m_it[pos] == 'E')) {
+					++pos;
+					if (pos < len && (m_it[pos] == '+' || m_it[pos] == '-'))
+						++pos;
+					if (pos >= len || m_it[pos] < '0' || m_it[pos] > '9')
+						return false;
+					while (pos < len && m_it[pos] >= '0' && m_it[pos] <= '9')
+						++pos;
+				}
+				if (pos != len)
+					return false;
+
+				m_it += len;
+				return true;
+			}
+
+			//! Parses a JSON integer byte in `[0, 255]`, using a direct decimal fast path and falling back to
+			//! `parse_number()` for fractional or exponential representations.
+			//! \param value Receives the parsed byte value.
+			//! \return True when a valid integer value in `[0, 255]` was consumed.
+			bool parse_byte(uint8_t& value) {
+				ws();
+				if (m_it == nullptr || m_end == nullptr || m_it >= m_end)
+					return false;
+
+				const char first = *m_it;
+				if (first >= '0' && first <= '9') {
+					const char* p = m_it;
+					uint32_t v = (uint32_t)(*p++ - '0');
+					if (first == '0') {
+						if (p < m_end && *p >= '0' && *p <= '9')
+							return false;
+					} else {
+						while (p < m_end && *p >= '0' && *p <= '9') {
+							v = v * 10U + (uint32_t)(*p++ - '0');
+							if (v > 255U)
+								return false;
+						}
+					}
+					if (p == m_end || *p == ',' || *p == ']' || *p == '}' || *p == ' ' || *p == '\t' || *p == '\n' ||
+							*p == '\r') {
+						value = (uint8_t)v;
+						m_it = p;
+						return true;
+					}
+					if (*p != '.' && *p != 'e' && *p != 'E')
+						return false;
+				}
+
+				double d = 0.0;
+				if (!parse_number(d))
+					return false;
+				if (!std::isfinite(d) || d < 0.0 || d > 255.0)
+					return false;
+				const auto v = (uint32_t)d;
+				if ((double)v != d)
+					return false;
+				value = (uint8_t)v;
+				return true;
+			}
+
 			bool parse_bool(bool& value) {
 				if (parse_literal("true")) {
 					value = true;
@@ -28271,8 +28439,7 @@ namespace gaia {
 				if (*m_it == 'n')
 					return parse_null();
 
-				double v = 0.0;
-				return parse_number(v);
+				return skip_number();
 			}
 		};
 
@@ -28554,25 +28721,27 @@ namespace gaia {
 				if (reader.consume(']'))
 					return true;
 
+				uint8_t buf[256];
+				uint32_t buffered = 0;
 				while (true) {
-					double d = 0.0;
-					if (!reader.parse_number(d))
-						return false;
-					if (!std::isfinite(d) || d < 0.0 || d > 255.0)
+					uint8_t byte = 0;
+					if (!reader.parse_byte(byte))
 						return false;
 
-					const auto v = (uint32_t)d;
-					if ((double)v != d)
-						return false;
-
-					const uint8_t byte = (uint8_t)v;
-					out.save_raw(&byte, 1, serialization_type_id::u8);
+					buf[buffered++] = byte;
+					if (buffered == (uint32_t)sizeof(buf)) {
+						out.save_raw(buf, buffered, serialization_type_id::u8);
+						buffered = 0;
+					}
 
 					reader.ws();
 					if (reader.consume(','))
 						continue;
-					if (reader.consume(']'))
+					if (reader.consume(']')) {
+						if (buffered != 0U)
+							out.save_raw(buf, buffered, serialization_type_id::u8);
 						return true;
+					}
 					return false;
 				}
 			}
@@ -96430,10 +96599,7 @@ namespace gaia {
 
 				writer.begin_object();
 				writer.key("$raw");
-				writer.begin_array();
-				const auto* pRaw = raw.data();
-				GAIA_FOR(raw.bytes()) writer.value_int(pRaw[i]);
-				writer.end_array();
+				writer.value_byte_array(raw.data(), raw.bytes());
 				writer.end_object();
 			};
 
@@ -96497,12 +96663,7 @@ namespace gaia {
 			writer.value_int(m_worldVersion);
 			if (includeBinarySnapshot) {
 				writer.key("binary");
-				writer.begin_array();
-				{
-					const auto* pData = (const uint8_t*)binarySnapshot.data();
-					GAIA_FOR(binarySnapshot.bytes()) writer.value_int(pData[i]);
-				}
-				writer.end_array();
+				writer.value_byte_array((const uint8_t*)binarySnapshot.data(), binarySnapshot.bytes());
 			}
 			writer.key("archetypes");
 			writer.begin_array();
