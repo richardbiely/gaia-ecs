@@ -75419,9 +75419,9 @@ namespace gaia {
 
 #if GAIA_OBSERVERS_ENABLED
 					if constexpr (!IsBootstrap) {
-						auto addDiffCtx = m_world.m_observers.prepare_diff(
-								m_world, ObserverEvent::OnAdd, EntitySpan{&entity, 1}, EntitySpan{&m_entity, 1});
-						if (addDiffCtx.active)
+						auto addDiffCtx = m_world.m_observers.prepare_diff_add_new(m_world, EntitySpan{&entity, 1});
+						m_world.m_observers.add_diff_targets(m_world, addDiffCtx, EntitySpan{&m_entity, 1});
+						if (addDiffCtx.active && !addDiffCtx.targetsAddedAfterPrepare)
 							tl_add_relation_diff_contexts.push_back(GAIA_MOV(addDiffCtx));
 					}
 #endif
