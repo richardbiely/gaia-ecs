@@ -4980,3 +4980,37 @@ TEST_CASE("World - deleting empty archetypes clears singleton and deferred entit
 	CHECK(wld.valid(tgt));
 	CHECK(wld.query().all<Position>().count() == 1U);
 }
+
+namespace {
+	struct CopySparsePresent {
+		GAIA_STORAGE(Sparse);
+		int value = 0;
+	};
+	struct CopySparseAbsent {
+		GAIA_STORAGE(Sparse);
+		int value = 0;
+	};
+} // namespace
+
+TEST_CASE("World - copy_n copies only owned sparse components and has checks sparse directly") {
+	TestWorld twld;
+	const auto other = wld.add();
+	wld.add<CopySparseAbsent>(other, {77});
+
+	const auto proto = wld.add();
+	wld.add<Position>(proto, {1, 2, 3});
+	wld.add<CopySparsePresent>(proto, {42});
+
+	cnt::darray<ecs::Entity> clones;
+	wld.copy_n(proto, 8U, [&](ecs::Entity e) {
+		clones.push_back(e);
+	});
+
+	CHECK(clones.size() == 8U);
+	for (const auto e: clones) {
+		CHECK(wld.has<Position>(e));
+		CHECK(wld.has<CopySparsePresent>(e));
+		CHECK_FALSE(wld.has<CopySparseAbsent>(e));
+		CHECK(wld.get<CopySparsePresent>(e).value == 42);
+	}
+}

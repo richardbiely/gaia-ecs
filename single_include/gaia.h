@@ -78622,6 +78622,14 @@ namespace gaia {
 				// of our source entity.
 				const auto srcRow = ec.row;
 
+				// Collect eligible sparse stores for the source entity once so copy_n_inter does not
+				// scan every sparse store in the world for each created copy.
+				cnt::darray_ext<const SparseComponentStoreErased*, 8> srcSparseStores;
+				for (const auto& [compKey, store]: m_sparseComponentsByComp) {
+					if (copies_sparse_payload_inter(compKey.entity(), entity, store))
+						srcSparseStores.push_back(&store);
+				}
+
 				EntityContainerCtx ctx{true, false};
 
 				uint32_t left = count;
@@ -78646,7 +78654,10 @@ namespace gaia {
 							Chunk::copy_foreign_entity_data(pSrcChunk, srcRow, pDstChunk, ecNew.row);
 						}
 
-						copy_all_sparse_entity_data(entity, entityNew);
+						for (const auto* pStore: srcSparseStores) {
+							GAIA_ASSERT(pStore->func_copy_entity != nullptr);
+							(void)pStore->func_copy_entity(pStore->pStore, entityNew, entity);
+						}
 						copy_nonfragmenting_relation_pairs(entityNew, nonfragmentingPairs);
 					}
 
@@ -81391,7 +81402,7 @@ namespace gaia {
 				if (!object.pair()) {
 					const auto itSparseStore = m_sparseComponentsByComp.find(EntityLookupKey(object));
 					if (itSparseStore != m_sparseComponentsByComp.end())
-						return has_direct_sparse_component_inter(entity, object) ||
+						return itSparseStore->second.func_has(itSparseStore->second.pStore, entity) ||
 									 (allowSemanticIs && inherited_id_owner(entity, object) != EntityBad);
 				}
 
