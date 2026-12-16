@@ -10123,14 +10123,24 @@ namespace gaia {
 				if (itCache != m_targetsTravCache.end())
 					return itCache->second;
 
+				if (try_live_record(relation) == nullptr || try_live_record(source) == nullptr) {
+					static const cnt::darray<Entity> Empty;
+					return Empty;
+				}
+
+				const auto first = target(source, relation);
+				if (first == EntityBad || first == source) {
+					static const cnt::darray<Entity> Empty;
+					return Empty;
+				}
+
 				auto& cache = m_frozen ? frozen_rel_scratch(2) : m_targetsTravCache[key];
 				if (!m_frozen)
 					m_relationCachesPopulated = true;
-				if (try_live_record(relation) == nullptr || try_live_record(source) == nullptr)
-					return cache;
 
-				auto curr = source;
-				GAIA_FOR(MAX_TRAV_DEPTH) {
+				cache.push_back(first);
+				auto curr = first;
+				GAIA_FOR(MAX_TRAV_DEPTH - 1) {
 					const auto next = target(curr, relation);
 					if (next == EntityBad || next == curr)
 						break;
@@ -10152,34 +10162,50 @@ namespace gaia {
 				if (itCache != m_targetsAllCache.end())
 					return itCache->second;
 
-				auto& cache = m_frozen ? frozen_rel_scratch(3) : m_targetsAllCache[key];
-				if (!m_frozen)
-					m_relationCachesPopulated = true;
 				const auto* pEc = try_live_record(source);
-				if (pEc == nullptr)
-					return cache;
+				if (pEc == nullptr) {
+					static const cnt::darray<Entity> Empty;
+					return Empty;
+				}
 
+				const auto* pArchetype = pEc->pArchetype;
+				if (m_nonFragmentingRelationsByRel.empty() && pArchetype->pairs() == 0) {
+					static const cnt::darray<Entity> Empty;
+					return Empty;
+				}
+
+				cnt::darray_ext<Entity, 8> collected;
 				const auto visitStamp = next_entity_visit_stamp();
 
 				for (const auto& it: m_nonFragmentingRelationsByRel) {
 					const auto target = it.second.target(source);
 					if (target != EntityBad && try_mark_entity_visited(target, visitStamp))
-						cache.push_back(target);
+						collected.push_back(target);
 				}
 
-				const auto* pArchetype = pEc->pArchetype;
-				if (pArchetype->pairs() == 0)
-					return cache;
-
-				const auto ids = pArchetype->ids_view();
-				for (auto idsIdx: pArchetype->pair_indices()) {
-					const auto id = ids[idsIdx];
-					const auto target = pair_target_if_alive(id);
-					if (target == EntityBad)
-						continue;
-					if (try_mark_entity_visited(target, visitStamp))
-						cache.push_back(target);
+				if (pArchetype->pairs() != 0) {
+					const auto ids = pArchetype->ids_view();
+					for (auto idsIdx: pArchetype->pair_indices()) {
+						const auto id = ids[idsIdx];
+						const auto target = pair_target_if_alive(id);
+						if (target == EntityBad)
+							continue;
+						if (try_mark_entity_visited(target, visitStamp))
+							collected.push_back(target);
+					}
 				}
+
+				if (collected.empty()) {
+					static const cnt::darray<Entity> Empty;
+					return Empty;
+				}
+
+				auto& cache = m_frozen ? frozen_rel_scratch(3) : m_targetsAllCache[key];
+				if (!m_frozen)
+					m_relationCachesPopulated = true;
+				cache.reserve(collected.size());
+				for (auto e: collected)
+					cache.push_back(e);
 
 				return cache;
 			}
@@ -10194,12 +10220,19 @@ namespace gaia {
 				if (itCache != m_sourcesAllCache.end())
 					return itCache->second;
 
-				auto& cache = m_frozen ? frozen_rel_scratch(4) : m_sourcesAllCache[key];
-				if (!m_frozen)
-					m_relationCachesPopulated = true;
-				if (try_live_record(target) == nullptr)
-					return cache;
+				if (try_live_record(target) == nullptr) {
+					static const cnt::darray<Entity> Empty;
+					return Empty;
+				}
 
+				const auto pair = Pair(All, target);
+				const auto it = m_entityToArchetypeMap.find(EntityLookupKey(pair));
+				if (m_nonFragmentingRelationsByRel.empty() && it == m_entityToArchetypeMap.end()) {
+					static const cnt::darray<Entity> Empty;
+					return Empty;
+				}
+
+				cnt::darray_ext<Entity, 16> collected;
 				const auto visitStamp = next_entity_visit_stamp();
 				cnt::darray_ext<Entity, 8> visitedPairs;
 				auto try_mark_source = [&](Entity source) {
@@ -10219,31 +10252,40 @@ namespace gaia {
 
 					for (auto source: *pSources) {
 						if (valid(source) && try_mark_source(source))
-							cache.push_back(source);
+							collected.push_back(source);
 					}
 				}
 
-				const auto pair = Pair(All, target);
-				const auto it = m_entityToArchetypeMap.find(EntityLookupKey(pair));
-				if (it == m_entityToArchetypeMap.end())
-					return cache;
+				if (it != m_entityToArchetypeMap.end()) {
+					for (const auto& record: it->second) {
+						const auto* pArchetype = record.pArchetype;
+						if (pArchetype->is_req_del())
+							continue;
 
-				for (const auto& record: it->second) {
-					const auto* pArchetype = record.pArchetype;
-					if (pArchetype->is_req_del())
-						continue;
-
-					for (const auto* pChunk: pArchetype->chunks()) {
-						const auto entities = pChunk->entity_view();
-						GAIA_EACH(entities) {
-							const auto source = entities[i];
-							if (!valid(source))
-								continue;
-							if (try_mark_source(source))
-								cache.push_back(source);
+						for (const auto* pChunk: pArchetype->chunks()) {
+							const auto entities = pChunk->entity_view();
+							GAIA_EACH(entities) {
+								const auto source = entities[i];
+								if (!valid(source))
+									continue;
+								if (try_mark_source(source))
+									collected.push_back(source);
+							}
 						}
 					}
 				}
+
+				if (collected.empty()) {
+					static const cnt::darray<Entity> Empty;
+					return Empty;
+				}
+
+				auto& cache = m_frozen ? frozen_rel_scratch(4) : m_sourcesAllCache[key];
+				if (!m_frozen)
+					m_relationCachesPopulated = true;
+				cache.reserve(collected.size());
+				for (auto e: collected)
+					cache.push_back(e);
 
 				return cache;
 			}
@@ -21469,8 +21511,35 @@ namespace gaia {
 			if GAIA_UNLIKELY (!world.m_srcEntityVersions.empty() && !world.frozen()) {
 				const auto entities = chunk.entity_view();
 				const auto endRow = core::get_min(range.to, (uint16_t)entities.size());
-				for (uint16_t row = range.from; row < endRow; ++row)
-					world.bump_src_entity_versions_for_mutation(entities[row]);
+				const uint32_t rowCnt = endRow > range.from ? (uint32_t)(endRow - range.from) : 0U;
+				if (world.m_srcEntityVersions.size() < rowCnt) {
+					const auto in_written_range = [&](Entity candidate) {
+						const auto* pEc = world.try_live_record(candidate);
+						return pEc != nullptr && pEc->pChunk == &chunk && pEc->row >= range.from && pEc->row < endRow;
+					};
+					bool anyBumped = false;
+					for (auto& [srcKey, version]: world.m_srcEntityVersions) {
+						const auto srcEntity = srcKey.entity();
+						bool hit = in_written_range(srcEntity);
+						if (!hit && !world.m_entityToAsRelations.empty()) {
+							for (const auto base: world.as_targets_trav_cache(srcEntity)) {
+								if (in_written_range(base)) {
+									hit = true;
+									break;
+								}
+							}
+						}
+						if (hit) {
+							::gaia::ecs::update_version(version);
+							anyBumped = true;
+						}
+					}
+					if (anyBumped)
+						world.m_queryCache.mark_sync_dirty();
+				} else {
+					for (uint16_t row = range.from; row < endRow; ++row)
+						world.bump_src_entity_versions_for_mutation(entities[row]);
+				}
 			}
 
 			world_notify_on_set(world, term, chunk, range.from, range.to);

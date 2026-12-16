@@ -8844,3 +8844,73 @@ TEST_CASE("Query - archetype match count covers direct, pair wildcard, and base 
 	auto qBase = wld.query().all<MatchCountBaseComp>().all(ecs::Pair(relA, ecs::All)).no(absentId);
 	CHECK(qBase.count() == 1U);
 }
+
+namespace {
+	struct SparseSrcTag {
+		GAIA_STORAGE(Sparse);
+		int value = 0;
+	};
+} // namespace
+
+TEST_CASE("Query - sparse chunk write updates tracked src entity and Is-ancestor versions") {
+	TestWorld twld;
+	(void)wld.add<SparseSrcTag>();
+
+	const auto base = wld.add();
+	const auto derived = wld.add();
+	wld.as(derived, base);
+	wld.add<Position>(base, {1, 2, 3});
+	wld.add<SparseSrcTag>(base, {10});
+
+	const auto directSrc = wld.add();
+	wld.add<Position>(directSrc, {4, 5, 6});
+	wld.add<SparseSrcTag>(directSrc, {20});
+
+	// Add extra unrelated entities in the same chunk so m_srcEntityVersions.size() < chunk row count.
+	GAIA_FOR(16) {
+		const auto filler = wld.add();
+		wld.add<Position>(filler, {(float)i, 0.0f, 0.0f});
+		wld.add<SparseSrcTag>(filler, {(int)i});
+	}
+
+	const auto watcher = wld.add();
+	wld.add<Acceleration>(watcher, {1, 1, 1});
+
+	auto qDirect = wld.query().all<Acceleration>().all<SparseSrcTag>(ecs::QueryTermOptions{}.src(directSrc));
+	auto qDerived = wld.query().all<Acceleration>().all<SparseSrcTag>(ecs::QueryTermOptions{}.src(derived).trav(ecs::Is));
+	CHECK(qDirect.count() == 1U);
+	CHECK(qDerived.count() == 1U);
+
+	const auto verDirectBefore = ecs::world_entity_archetype_version(wld, directSrc);
+	const auto verDerivedBefore = ecs::world_entity_archetype_version(wld, derived);
+
+	auto qWrite = wld.query().all<Position>().all<SparseSrcTag&>();
+	qWrite.each([](const Position&, SparseSrcTag& s) {
+		s.value += 1;
+	});
+
+	CHECK(ecs::world_entity_archetype_version(wld, directSrc) != verDirectBefore);
+	CHECK(ecs::world_entity_archetype_version(wld, derived) != verDerivedBefore);
+
+	// Also verify relation caches on relationless entities return empty and reflect later edges.
+	const auto rel = wld.add();
+	const auto lone = wld.add();
+	const auto peer = wld.add();
+	uint32_t cnt = 0;
+	wld.targets_trav(rel, lone, [&](ecs::Entity) {
+		++cnt;
+	});
+	wld.targets(lone, ecs::All, [&](ecs::Entity) {
+		++cnt;
+	});
+	wld.sources(ecs::All, lone, [&](ecs::Entity) {
+		++cnt;
+	});
+	CHECK(cnt == 0U);
+	wld.add(lone, ecs::Pair(rel, peer));
+	wld.targets_trav(rel, lone, [&](ecs::Entity tgt) {
+		CHECK(tgt == peer);
+		++cnt;
+	});
+	CHECK(cnt == 1U);
+}
