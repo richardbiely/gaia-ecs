@@ -1624,41 +1624,54 @@ namespace gaia {
 				return true;
 			};
 
+			ser::ser_buffer_binary rawScratch;
 			auto write_raw_component = [&](const ComponentCacheItem& item, const uint8_t* pData, uint32_t from, uint32_t to,
 																		 uint32_t cap) {
-				ser::ser_buffer_binary raw;
-				auto s = ser::make_serializer(raw);
+				rawScratch.reset();
+				auto s = ser::make_serializer(rawScratch);
 				item.save(s, pData, from, to, cap);
 
 				writer.begin_object();
 				writer.key("$raw");
-				writer.value_byte_array(raw.data(), raw.bytes());
+				writer.value_byte_array(rawScratch.data(), rawScratch.bytes());
 				writer.end_object();
 			};
 
-			auto write_sparse_component_value = [&](Entity owner, Entity component, const ComponentCacheItem& item) {
-				if (item.comp.size() == 0) {
-					writer.value_bool(true);
-					return;
-				}
+			auto write_sparse_component_value =
+					[&](Entity owner, const SparseComponentStoreErased* pStore, const ComponentCacheItem& item) {
+						if (item.comp.size() == 0) {
+							writer.value_bool(true);
+							return;
+						}
 
-				const auto* pStore = sparse_component_store_erased(component);
-				const auto* pData = pStore != nullptr ? (const uint8_t*)pStore->func_get(pStore->pStore, owner) : nullptr;
-				GAIA_ASSERT(pData != nullptr);
-				if (pData == nullptr) {
-					writer.value_null();
-					ok = false;
-					return;
-				}
+						const auto* pData = pStore != nullptr ? (const uint8_t*)pStore->func_get(pStore->pStore, owner) : nullptr;
+						GAIA_ASSERT(pData != nullptr);
+						if (pData == nullptr) {
+							writer.value_null();
+							ok = false;
+							return;
+						}
 
-				if (item.field_count() != 0 || detail::runtime_json_is_direct_value(item))
-					ok = ecs::component_to_json(item, pData, writer, policy) && ok;
-				else if (allowRawFallback)
-					write_raw_component(item, pData, 0, 1, 1);
-				else {
-					writer.value_null();
-					ok = false;
-				}
+						if (item.field_count() != 0 || detail::runtime_json_is_direct_value(item))
+							ok = ecs::component_to_json(item, pData, writer, policy) && ok;
+						else if (allowRawFallback)
+							write_raw_component(item, pData, 0, 1, 1);
+						else {
+							writer.value_null();
+							ok = false;
+						}
+					};
+
+			struct ArchColJsonMeta {
+				const ComponentCacheItem* pItem = nullptr;
+				const SparseComponentStoreErased* pSparseStore = nullptr;
+				util::str_view keyView{};
+				util::str ownedPairKey;
+				bool keyMissing = false;
+				bool isPair = false;
+				bool isTag = false;
+				bool isSparse = false;
+				bool isSemantic = false;
 			};
 
 			// Non-fragmenting ids are absent from archetype component lists. Index their owners once so
@@ -1727,12 +1740,77 @@ namespace gaia {
 				writer.key("entities");
 				writer.begin_array();
 				{
+					const Chunk* pFirstChunk = nullptr;
+					for (const auto* pChunk: pArchetype->chunks()) {
+						if (pChunk != nullptr && !pChunk->empty()) {
+							pFirstChunk = pChunk;
+							break;
+						}
+					}
+
+					cnt::darray_ext<ArchColJsonMeta, ChunkHeader::MAX_COMPONENTS> colMeta;
+					if (pFirstChunk != nullptr) {
+						const auto firstRecs = pFirstChunk->comp_rec_view();
+						const auto firstIds = pFirstChunk->ids_view();
+						colMeta.resize((uint32_t)firstRecs.size());
+						GAIA_FOR_((uint32_t)firstRecs.size(), j) {
+							auto& col = colMeta[j];
+							const auto& rec = firstRecs[j];
+							const auto component = firstIds[j];
+							col.pItem = rec.pItem;
+							col.isPair = component.pair();
+							col.isTag = rec.comp.size() == 0;
+
+							if (!col.isPair) {
+								const auto componentName =
+										rec.pItem != nullptr ? comp_cache().symbol_name(*rec.pItem) : name(component);
+								if (componentName.empty())
+									col.keyMissing = true;
+								else
+									col.keyView = componentName;
+							} else {
+								const auto relation = pair_rel(*this, component);
+								auto relationName = symbol(relation);
+								if (relationName.empty())
+									relationName = name(relation);
+								const auto target = pair_tgt(*this, component);
+								auto targetName = symbol(target);
+								if (targetName.empty())
+									targetName = name(target);
+								if (relationName.empty() || targetName.empty()) {
+									col.keyMissing = true;
+								} else {
+									col.ownedPairKey.reserve(relationName.size() + targetName.size() + 3U);
+									col.ownedPairKey.append("(");
+									col.ownedPairKey.append(relationName.data(), relationName.size());
+									col.ownedPairKey.append(",");
+									col.ownedPairKey.append(targetName.data(), targetName.size());
+									col.ownedPairKey.append(")");
+									col.keyView = util::str_view(col.ownedPairKey.data(), col.ownedPairKey.size());
+								}
+							}
+
+							if (!col.isTag) {
+								GAIA_ASSERT(rec.pItem != nullptr);
+								col.isSparse = gaia::ecs::component_uses_sparse_storage(rec.comp);
+								if (col.isSparse)
+									col.pSparseStore = sparse_component_store_erased(component);
+								else
+									col.isSemantic =
+											(rec.pItem->field_count() != 0 || detail::runtime_json_is_direct_value(*rec.pItem)) &&
+											rec.comp.soa() == 0;
+							}
+						}
+					}
+
+					const bool hasNonFragSparse = !nonFragmentingSparseByOwner.empty();
 					for (const auto* pChunk: pArchetype->chunks()) {
 						if (pChunk == nullptr || pChunk->empty())
 							continue;
 
 						const auto ents = pChunk->entity_view();
 						const auto recs = pChunk->comp_rec_view();
+						GAIA_ASSERT(recs.size() == colMeta.size());
 						GAIA_FOR((uint32_t)ents.size()) {
 							const auto entity = ents[i];
 
@@ -1759,37 +1837,37 @@ namespace gaia {
 								writer.begin_object();
 								{
 									GAIA_FOR_((uint32_t)recs.size(), j) {
-										const auto& rec = recs[j];
-										const auto component = pChunk->ids_view()[j];
-										if (!write_component_key(component, rec.pItem)) {
+										const auto& col = colMeta[j];
+										if (col.keyMissing) {
 											writer.key("<unnamed>");
-											if (component.pair() && !includeBinarySnapshot)
+											if (col.isPair && !includeBinarySnapshot)
 												ok = false;
+										} else {
+											writer.key(col.keyView.data(), col.keyView.size());
 										}
 
 										// Tags have no associated payload.
-										if (rec.comp.size() == 0) {
+										if (col.isTag) {
 											writer.value_bool(true);
 											continue;
 										}
 
-										// Components with a payload are always registered in the component cache
-										GAIA_ASSERT(rec.pItem != nullptr);
-										const auto& item = *rec.pItem;
-										if (gaia::ecs::component_uses_sparse_storage(rec.comp)) {
-											write_sparse_component_value(entity, component, item);
+										// Components with a payload are always registered in the component cache.
+										GAIA_ASSERT(col.pItem != nullptr);
+										const auto& item = *col.pItem;
+										if (col.isSparse) {
+											write_sparse_component_value(entity, col.pSparseStore, item);
 											continue;
 										}
 
 										const auto row = i;
 
-										if ((item.field_count() != 0 || detail::runtime_json_is_direct_value(item)) &&
-												rec.comp.soa() == 0) {
+										if (col.isSemantic) {
 											const auto* pCompData = pChunk->comp_ptr(j, row);
 											ok = ecs::component_to_json(item, pCompData, writer, policy) && ok;
 										} else {
 											if (allowRawFallback)
-												write_raw_component(item, rec.pData, row, row + 1, pChunk->capacity());
+												write_raw_component(item, recs[j].pData, row, row + 1, pChunk->capacity());
 											else {
 												writer.value_null();
 												ok = false;
@@ -1797,24 +1875,26 @@ namespace gaia {
 										}
 									}
 
-									const auto sparseIt = nonFragmentingSparseByOwner.find(EntityLookupKey(entity));
-									if (sparseIt != nonFragmentingSparseByOwner.end()) {
-										for (auto component: sparseIt->second) {
-											// Non-exclusive Sparse + DontFragment pairs also live on the entity's archetype; avoid duplicates.
-											if (pArchetype->has(component))
-												continue;
+									if (hasNonFragSparse) {
+										const auto sparseIt = nonFragmentingSparseByOwner.find(EntityLookupKey(entity));
+										if (sparseIt != nonFragmentingSparseByOwner.end()) {
+											for (auto component: sparseIt->second) {
+												// Non-exclusive Sparse + DontFragment pairs also live on the entity's archetype, so avoid duplicates.
+												if (pArchetype->has(component))
+													continue;
 
-											const auto* pItem =
-													component.pair() ? comp_cache().find_pair_payload(component) : comp_cache().find(component);
-											if (!write_component_key(component, pItem)) {
-												writer.key("<unnamed>");
-												if (component.pair() && !includeBinarySnapshot)
-													ok = false;
+												const auto* pItem =
+														component.pair() ? comp_cache().find_pair_payload(component) : comp_cache().find(component);
+												if (!write_component_key(component, pItem)) {
+													writer.key("<unnamed>");
+													if (component.pair() && !includeBinarySnapshot)
+														ok = false;
+												}
+												if (pItem == nullptr || pItem->comp.size() == 0)
+													writer.value_bool(true);
+												else
+													write_sparse_component_value(entity, sparse_component_store_erased(component), *pItem);
 											}
-											if (pItem == nullptr || pItem->comp.size() == 0)
-												writer.value_bool(true);
-											else
-												write_sparse_component_value(entity, component, *pItem);
 										}
 									}
 									writer.end_object();
@@ -1957,34 +2037,63 @@ namespace gaia {
 			// Fallback: semantic world JSON parser over the located archetype slices.
 			ser::ser_json jp;
 
-			struct CompDataLoc {
-				uint8_t* pBase = nullptr;
-				uint32_t row = 0;
+			struct ResolvedJsonComp {
+				Entity component = EntityBad;
+				const ComponentCacheItem* pItem = nullptr;
+				bool isInternal = false;
+				bool isSparse = false;
+				bool isTag = false;
 			};
 
-			auto locate_component_data = [&](Entity entity, Entity component) {
-				CompDataLoc loc{};
-				const auto* pItem = component.pair() ? comp_cache().find_pair_payload(component) : comp_cache().find(component);
-				if (pItem != nullptr && gaia::ecs::component_uses_sparse_storage(pItem->comp)) {
-					auto& store = sparse_component_store_erased_mut(component, *pItem);
-					loc.pBase = (uint8_t*)store.func_mut(store.pStore, entity);
-					return loc;
+			// Component names from unescaped JSON keys point into the immutable input buffer for the entire load.
+			cnt::map<core::StringLookupKey, ResolvedJsonComp> resolvedCompCache;
+
+			auto resolve_component_entry = [&](ser::json_str_view compName, bool compNameFromScratch) -> ResolvedJsonComp {
+				const core::StringLookupKey lookupKey(compName.data(), compName.size(), 0);
+				const auto it = resolvedCompCache.find(lookupKey);
+				if (it != resolvedCompCache.end())
+					return it->second;
+
+				ResolvedJsonComp entry{};
+				const auto componentName = util::str_view(compName.data(), compName.size());
+				const bool nameIsInternal = ComponentCache::is_internal_symbol(componentName);
+				const auto componentEntity = nameIsInternal ? EntityBad : name_to_entity({compName.data(), compName.size()});
+				const bool componentEntityUsable =
+						componentEntity != EntityBad && componentEntity != All && !is_wildcard(componentEntity);
+
+				const ComponentCacheItem* pItem = nullptr;
+				if (componentEntityUsable) {
+					if (componentEntity.pair())
+						pItem = comp_cache().find_pair_payload(componentEntity);
+					else
+						pItem = comp_cache().find(componentEntity);
 				}
 
-				auto& ec = fetch(entity);
-				const auto compIdx = core::get_index(ec.pChunk->ids_view(), component);
-				if (compIdx == BadIndex)
-					return loc;
+				const auto itemName = pItem != nullptr ? comp_cache().symbol_name(*pItem) : util::str_view{};
+				const bool itemIsInternal = ComponentCache::is_internal_symbol(itemName);
+				const auto relationName =
+						componentEntityUsable && componentEntity.pair() ? symbol(pair_rel(*this, componentEntity)) : util::str_view{};
+				const bool relationIsInternal = ComponentCache::is_internal_symbol(relationName);
 
-				loc.pBase = ec.pChunk->comp_ptr_mut(compIdx, 0);
-				loc.row = ec.row;
-				return loc;
+				entry.component = componentEntity;
+				entry.pItem = pItem;
+				entry.isInternal = nameIsInternal || itemIsInternal || relationIsInternal;
+				if (pItem != nullptr) {
+					entry.isTag = pItem->comp.size() == 0;
+					entry.isSparse = !entry.isTag && gaia::ecs::component_uses_sparse_storage(pItem->comp);
+				}
+
+				// Only cache resolved registered components or internal symbols backed by the immutable input buffer.
+				if (!compNameFromScratch && (entry.isInternal || entry.pItem != nullptr))
+					resolvedCompCache.emplace(lookupKey, entry);
+				return entry;
 			};
 
 			struct ComponentApplyInput {
 				Entity entity = EntityBad;
 				Entity component = EntityBad;
 				const ComponentCacheItem& item;
+				bool isSparse = false;
 				ser::json_str_view compPath;
 				ser::ser_json& reader;
 			};
@@ -2001,27 +2110,38 @@ namespace gaia {
 					return true;
 				}
 
-				if (!has_direct(in.entity, in.component)) {
-					if (gaia::ecs::component_uses_sparse_storage(in.item.comp)) {
+				uint8_t* pRowData = nullptr;
+				if (in.isSparse) {
+					if (!has_direct(in.entity, in.component)) {
 						(void)add_sparse_component_inter(in.entity, in.component, sparse_storage_mode(in.component), [&]() {
 							auto& store = sparse_component_store_erased_mut(in.component, in.item);
-							(void)store.func_add(store.pStore, in.entity);
+							pRowData = (uint8_t*)store.func_add(store.pStore, in.entity);
 						});
-					} else if (in.component.pair())
-						add(in.entity, Pair(pair_rel(*this, in.component), pair_tgt(*this, in.component)));
-					else
-						add(in.entity, in.component);
+					}
+					if (pRowData == nullptr) {
+						auto& store = sparse_component_store_erased_mut(in.component, in.item);
+						pRowData = (uint8_t*)store.func_mut(store.pStore, in.entity);
+					}
+				} else {
+					if (!has_direct(in.entity, in.component)) {
+						if (in.component.pair())
+							add(in.entity, Pair(pair_rel(*this, in.component), pair_tgt(*this, in.component)));
+						else
+							add(in.entity, in.component);
+					}
+
+					auto& ec = fetch(in.entity);
+					const auto compIdx = core::get_index(ec.pChunk->ids_view(), in.component);
+					if (compIdx != BadIndex)
+						pRowData = ec.pChunk->comp_ptr_mut(compIdx, ec.row);
 				}
 
-				const auto loc = locate_component_data(in.entity, in.component);
-				if (loc.pBase == nullptr) {
+				if (pRowData == nullptr) {
 					warn(
 							ser::JsonDiagReason::MissingComponentStorage, in.compPath,
 							"Component storage is unavailable on the target entity.");
 					return in.reader.skip_value();
 				}
-
-				auto* pRowData = loc.pBase + (uintptr_t)in.item.comp.size() * loc.row;
 
 				if (!ecs::json_to_component(in.item, pRowData, in.reader, diagnostics, policy, in.compPath))
 					return false;
@@ -2099,37 +2219,21 @@ namespace gaia {
 					if (!reader.expect(':'))
 						return false;
 
-					const auto componentName = util::str_view(compName.data(), compName.size());
-					const bool nameIsInternal = ComponentCache::is_internal_symbol(componentName);
-					const auto componentEntity = nameIsInternal ? EntityBad : name_to_entity({compName.data(), compName.size()});
-					const bool componentEntityUsable =
-							componentEntity != EntityBad && componentEntity != All && !is_wildcard(componentEntity);
-
-					const ComponentCacheItem* pItem = nullptr;
-					if (componentEntityUsable) {
-						if (componentEntity.pair())
-							pItem = comp_cache().find_pair_payload(componentEntity);
-						else
-							pItem = comp_cache().find(componentEntity);
-					}
-
-					const auto itemName = pItem != nullptr ? comp_cache().symbol_name(*pItem) : util::str_view{};
-					const bool itemIsInternal = ComponentCache::is_internal_symbol(itemName);
-					const auto relationName =
-							componentEntityUsable && componentEntity.pair() ? symbol(pair_rel(*this, componentEntity)) : util::str_view{};
-					const bool relationIsInternal = ComponentCache::is_internal_symbol(relationName);
-
-					if (state.isPair || nameIsInternal || itemIsInternal || relationIsInternal) {
+					if (state.isPair) {
 						if (!reader.skip_value())
 							return false;
 					} else {
-						if (pItem == nullptr) {
+						const auto resolved = resolve_component_entry(compName, compNameFromScratch);
+						if (resolved.isInternal) {
+							if (!reader.skip_value())
+								return false;
+						} else if (resolved.pItem == nullptr) {
 							warn(
 									ser::JsonDiagReason::UnknownComponent, compName,
 									"Component is not registered in the component cache.");
 							if (!reader.skip_value())
 								return false;
-						} else if (pItem->comp.size() == 0) {
+						} else if (resolved.isTag) {
 							// Ignore tag-only components in semantic mode for now.
 							warn(
 									ser::JsonDiagReason::TagComponentUnsupported, compName,
@@ -2169,7 +2273,8 @@ namespace gaia {
 								}
 							}
 
-							const ComponentApplyInput applyInput{state.entity, componentEntity, *pItem, compName, reader};
+							const ComponentApplyInput applyInput{
+									state.entity, resolved.component, *resolved.pItem, resolved.isSparse, compName, reader};
 							if (!parse_and_apply_component_value(applyInput))
 								return false;
 						}

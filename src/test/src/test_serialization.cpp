@@ -7820,4 +7820,160 @@ TEST_CASE("Serialization - JSON lazy diagnostic paths, root archetype slices, an
 		}
 	}
 }
+
+TEST_CASE("Serialization - save_json archetype column cache and load_json component resolution cache") {
+	struct RawBlob {
+		uint32_t a;
+		uint32_t b;
+	};
+	struct SparseVal {
+		float v;
+	};
+	struct StructVal {
+		int32_t k;
+	};
+
+	auto register_types = [](ecs::World& w) {
+		struct Ids {
+			ecs::Entity rawId;
+			ecs::Entity sparseId;
+			ecs::Entity structId;
+			ecs::Entity relId;
+			ecs::Entity tgtId;
+		};
+		Ids ids{};
+
+		ecs::ComponentDesc rawDesc{};
+		rawDesc.name = "RawBlobCacheTest";
+		rawDesc.size = sizeof(RawBlob);
+		rawDesc.alig = alignof(RawBlob);
+		ids.rawId = w.add(rawDesc).entity;
+
+		static const ecs::RuntimeFieldInit sparseFields[] = {
+				{"v", ecs::F32, (uint32_t)offsetof(SparseVal, v), 0},
+		};
+		ecs::ComponentDesc sparseDesc{};
+		sparseDesc.name = "SparseValCacheTest";
+		sparseDesc.size = sizeof(SparseVal);
+		sparseDesc.alig = alignof(SparseVal);
+		sparseDesc.storageType = ecs::DataStorageType::Sparse;
+		sparseDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Struct;
+		sparseDesc.runtimeType.fields = sparseFields;
+		sparseDesc.runtimeType.fieldCount = 1;
+		ids.sparseId = w.add(sparseDesc).entity;
+
+		static const ecs::RuntimeFieldInit structFields[] = {
+				{"k", ecs::S32, (uint32_t)offsetof(StructVal, k), 0},
+		};
+		ecs::ComponentDesc structDesc{};
+		structDesc.name = "StructValCacheTest";
+		structDesc.size = sizeof(StructVal);
+		structDesc.alig = alignof(StructVal);
+		structDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Struct;
+		structDesc.runtimeType.fields = structFields;
+		structDesc.runtimeType.fieldCount = 1;
+		ids.structId = w.add(structDesc).entity;
+
+		ids.relId = w.add();
+		w.name(ids.relId, "RelCacheTest");
+		ids.tgtId = w.add();
+		w.name(ids.tgtId, "TgtCacheTest");
+		return ids;
+	};
+
+	// 1. Multi-chunk save_json round-trip with raw fallback, sparse, struct, and named pair columns.
+	ser::json_str savedJson;
+	{
+		TestWorld twld;
+		const auto ids = register_types(wld);
+		constexpr uint32_t EntityCount = 128;
+		GAIA_FOR(EntityCount) {
+			const auto e = wld.add();
+			char ename[32]{};
+			snprintf(ename, sizeof(ename), "Ent_%u", i);
+			wld.name(e, ename);
+			const RawBlob rb{i + 10U, i * 3U};
+			const SparseVal sv{(float)i + 0.5f};
+			const StructVal st{(int32_t)i - 50};
+			wld.add(e, ids.rawId);
+			wld.add(e, ids.sparseId, sv);
+			wld.add(e, ids.structId);
+			wld.add(e, ecs::Pair(ids.relId, ids.tgtId));
+
+			CHECK(wld.cursor_mut(e, ids.rawId).set_raw(&rb, sizeof(rb)));
+			CHECK(wld.cursor_mut(e, ids.structId).set_raw(&st, sizeof(st)));
+		}
+
+		ser::ser_json writer;
+		CHECK(wld.save_json(writer, ser::JsonSaveFlags::RawFallback));
+		savedJson = writer.str();
+		CHECK(strstr(savedJson.data(), "\"(RelCacheTest,TgtCacheTest)\":true") != nullptr);
+	}
+
+	{
+		TestWorld twld;
+		const auto ids = register_types(wld);
+		ser::JsonDiagnostics diag;
+		CHECK(wld.load_json(savedJson.data(), savedJson.size(), diag, ser::RuntimeJsonPolicy{}));
+		for (const auto& item: diag.items)
+			CHECK(item.severity != ser::JsonDiagSeverity::Error);
+
+		constexpr uint32_t EntityCount = 128;
+		GAIA_FOR(EntityCount) {
+			char ename[32]{};
+			snprintf(ename, sizeof(ename), "Ent_%u", i);
+			const auto e = wld.get(ename);
+			CHECK(wld.valid(e));
+
+			const auto cRaw = wld.cursor(e, ids.rawId);
+			const auto cSparse = wld.cursor(e, ids.sparseId);
+			const auto cStruct = wld.cursor(e, ids.structId);
+			CHECK(cRaw.valid());
+			CHECK(cSparse.valid());
+			CHECK(cStruct.valid());
+			if (cRaw.valid() && cSparse.valid() && cStruct.valid()) {
+				const auto* pRaw = (const RawBlob*)cRaw.ptr();
+				const auto* pSparse = (const SparseVal*)cSparse.ptr();
+				const auto* pStruct = (const StructVal*)cStruct.ptr();
+				CHECK(pRaw->a == i + 10U);
+				CHECK(pRaw->b == i * 3U);
+				CHECK(pSparse->v == doctest::Approx((float)i + 0.5f));
+				CHECK(pStruct->k == (int32_t)i - 50);
+			}
+		}
+	}
+
+	// 2. load_json handles escaped component names, duplicate sparse keys, and uncached unknown names.
+	{
+		TestWorld twld;
+		const auto ids = register_types(wld);
+		const char* json =
+				R"({"format":1,"archetypes":[{"entities":[{"entity":{"name":"EscEnt"},"components":{"\u0053tructValCacheTest":{"k":77},"SparseValCacheTest":{"v":1.25},"SparseValCacheTest":{"v":9.75},"UnknownOnce":{"a":1}}},{"entity":{"name":"SecondEnt"},"components":{"StructValCacheTest":{"k":88},"UnknownOnce":{"a":2}}}]}]})";
+		ser::JsonDiagnostics diag;
+		CHECK(wld.load_json(json, (uint32_t)strlen(json), diag, ser::RuntimeJsonPolicy{}));
+
+		uint32_t unknownWarnings = 0;
+		for (const auto& item: diag.items) {
+			if (item.reason == ser::JsonDiagReason::UnknownComponent)
+				++unknownWarnings;
+		}
+		CHECK(unknownWarnings == 2U);
+
+		const auto e1 = wld.get("EscEnt");
+		const auto e2 = wld.get("SecondEnt");
+		CHECK(wld.valid(e1));
+		CHECK(wld.valid(e2));
+		const auto c1 = wld.cursor(e1, ids.structId);
+		const auto cs1 = wld.cursor(e1, ids.sparseId);
+		const auto c2 = wld.cursor(e2, ids.structId);
+		CHECK(c1.valid());
+		CHECK(cs1.valid());
+		CHECK(c2.valid());
+		if (c1.valid() && cs1.valid() && c2.valid()) {
+			CHECK(((const StructVal*)c1.ptr())->k == 77);
+			CHECK(((const SparseVal*)cs1.ptr())->v == doctest::Approx(9.75f));
+			CHECK(((const StructVal*)c2.ptr())->k == 88);
+		}
+	}
+}
 #endif
