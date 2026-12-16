@@ -3826,10 +3826,11 @@ Serialization is available in two modes:
 - runtime mode (`gaia/ser/ser_rt.h`) for type-erased serializers selected at runtime
 
 Both modes share the same traversal behavior and customization points (`save/load` members or `tag_invoke`).
+Contiguous containers with pointer iterators (`cnt::darray`, `cnt::darray_ext`, `cnt::sarray`, `cnt::sarray_ext`) and fixed-size C-arrays of trivially serializable elements are copied in bulk through `save_raw`/`load_raw` while keeping `bin_stream` element alignment, unless the element type defines custom `save`/`load` or `tag_invoke` hooks.
 These APIs are for binary serialization traversal, not for JSON document authoring/parsing.
 
 Quick overview of serializer types:
-- `ser::ser_buffer_binary` / `ser::ser_buffer_binary_dyn`: in-memory raw byte streams (no schema/version/type metadata). Their capacity grows by half again once outgrown, so writing N bytes relocates the buffer O(log N) times
+- `ser::ser_buffer_binary` / `ser::ser_buffer_binary_dyn`: in-memory raw byte streams (no schema/version/type metadata). Their `save`/`load` methods handle both trivial and non-trivial types through generic serialization traversal, and capacity grows by half again once outgrown so writing N bytes relocates the buffer O(log N) times
 - `ser::serializer`: non-owning runtime serializer reference (type-erased)
 - `ser::bin_stream`: default owning in-memory binary backend for `ecs::World`
 
@@ -4223,7 +4224,7 @@ Most applications do not need to export schemas or apply JSON patches. These API
 
 Use `World::save_runtime_schema_json(...)` to export the world-level runtime schema manifest. The result includes all registered schemas with the names, types, constraints, and presentation metadata needed by a tool.
 
-Call `World::runtime_schema_hash()` when sending the manifest to another process or retaining edits for later. Pass that hash to `World::patch_comp_json(...)` so an edit is rejected if the registered runtime schema has changed.
+Call `World::runtime_schema_hash()` when sending the manifest to another process or retaining edits for later. The hash is cached and invalidated automatically when runtime schemas, scopes, or referenced names change, so repeated validation checks stay O(1). Pass that hash to `World::patch_comp_json(...)` so an edit is rejected if the registered runtime schema has changed.
 
 `patch_comp_json(...)` updates one scalar field or one array or vector element. Select the value with an RFC 6901 JSON Pointer relative to the component. For example, `/x` selects a field, `/nested/value` selects a nested field, and `/values/1` selects an element. Pass the replacement as a complete JSON value.
 
@@ -4654,7 +4655,7 @@ Do not mutate the same World from two threads at once. That includes calling `Qu
 
 `QueryExecType::Parallel` splits one query across workers under a coordinator-held World lock. Use `ecs::QueryJobBatch` to register multiple queries and dependencies, then call `run()` on the coordinator. It owns job preparation, submission and completion, and applies deferred effects before preparing the next visibility phase. Concurrent callbacks must have compatible component access.
 
-For manual scheduler integration, `Query::job()` prepares work eagerly on the coordinator and `ecs::QueryJobScope` groups its completion effects. Neither API makes arbitrary concurrent `each()` calls or concurrent job preparation safe. See [scheduler adapters](#scheduler-adapters) for both workflows.
+For manual scheduler integration, `Query::job()` prepares work up front on the coordinator and `ecs::QueryJobScope` groups its completion effects. Neither API makes arbitrary concurrent `each()` calls or concurrent job preparation safe. See [scheduler adapters](#scheduler-adapters) for both workflows.
 
 `mem::SmallBlockAllocator`, `ecs::ChunkAllocator`, and `mem::PagedAllocator` are shared by every World in the process and are not locked by default.
 
@@ -4996,7 +4997,7 @@ for (uint32_t p = 0; p < graph.phase_cnt(); ++p) {
 
 If you already have your own task scheduler or are integrating Gaia-ECS into a larger engine, ECS parallel execution can be routed through a custom scheduler instead of the built-in Gaia thread pool.
 
-In addition to the core callbacks (`sched`, `sched_par`, `add`, `add_par`, `submit`, `dep`, `wait`, `del`), `ecs::Sched` provides optional callbacks (`done`, `worker_cnt`, `worker_idx`, `submit_n`, `wait_n`). Leaving any of them null falls back safely, while implementing `worker_cnt` and `worker_idx` lets Gaia-ECS index directly into per-worker `ExecPool` slots with zero synchronization.
+In addition to the core callbacks (`sched`, `sched_par`, `add`, `add_par`, `submit`, `dep`, `wait`, `del`), `ecs::Sched` provides optional callbacks (`done`, `worker_cnt`, `worker_idx`, `submit_n`, `wait_n`). Leaving any of them null falls back safely, while implementing `worker_cnt` and `worker_idx` lets Gaia-ECS index directly into per-worker `ExecPool` slots with zero synchronization. If a wrapper copies `ecs::sched_def()` and overrides `submit` or `wait` without replacing `submit_n` or `wait_n`, `ecs::sched_submit_n` and `ecs::sched_wait_n` automatically fall back to the overridden per-token callbacks instead of bypassing them.
 
 Scheduler task descriptors carry `SchedFlags`. When `SchedFlags::Background` is present, the adapter should route the task to a scheduler lane that is allowed to outlive the current frame. The default Gaia-ECS scheduler maps this flag to `ThreadPool::sched_background`. External adapters need to preserve it for both `SchedTaskDesc` and `SchedParDesc` so background work does not silently fall back to a frame-bound queue.
 
@@ -5085,7 +5086,7 @@ The query-job changes below are **behaviorally breaking compared with 1.0.0**, e
 - **Matching happens at preparation time.** In 1.0.0, `Default` jobs entered `each()` when executed. Some parallel query paths also used that fallback. All query jobs now select their rows and evaluate changed filters when `job()` is called on the coordinator. Component values remain live, not copied. A dependency between already-created `SchedJob` objects only orders execution. It does not refresh the successor's matches.
 - **Default jobs protect World structure earlier.** Nonempty jobs now hold structural protection from preparation through cleanup, including `Default` jobs. Finish setup before creating jobs. Prepare overlapping jobs before submitting any, then submit, wait and delete them on the coordinator. Do not change World structure or execute nested queries from their callbacks. The 1.0.0 API already warned against structural changes that invalidate a pending query.
 - **Empty Default jobs no longer create a deferred task.** A query with no matching rows returns an invalid job at preparation time. Use the optional `QueryJobStatus*` argument to distinguish `Empty` from `InvalidMode`, `UnsupportedScheduler` or `MissingOverride`.
-- **Deferred jobs require deferred scheduler support.** The 1.0.0 eager fallback through `sched` or `sched_par` is no longer used by `Query::job()`. Custom adapters need `add` for Default jobs or `add_par` for parallel jobs, plus `submit`, `wait` and `del`. Eager-only adapters can still serve blocking parallel `each()`.
+- **Deferred jobs require deferred scheduler support.** The 1.0.0 immediate fallback through `sched` or `sched_par` is no longer used by `Query::job()`. Custom adapters need `add` for Default jobs or `add_par` for parallel jobs, plus `submit`, `wait` and `del`. Immediate-only adapters can still serve blocking parallel `each()`.
 - **Waiting for one job may not publish its effects yet.** Chunk change versions, observer notifications and structural commands remain deferred while sibling jobs or enclosing locks protect the World. Do not rely on an individual wait to make these effects visible while other jobs are pending.
 - **Iterator command buffers are work-item local inside prepared jobs.** `it.cmd_buffer_st()` no longer selects the shared World buffer there. Record commands in it and let coordinator completion replay them. Preregister component types used by worker commands, and keep temporary entity IDs within the buffer that created them. Outside prepared jobs, this API still selects the World's buffer. `it.cmd_buffer_mt()` remains shared.
 - **Inherited writable arguments need local overrides.** Prepared typed jobs reject missing local overrides with `MissingOverride` rather than creating them during worker execution. Create the overrides before preparation, or stage them through a predecessor's command buffer and prepare the writable query after those commands have been applied.
@@ -5100,7 +5101,7 @@ Start with [running several queries](#running-several-queries). The following de
 
 - `dep(first, second)` completes the first job and applies its deferred effects before matching the second query. Use this when structural commands, observer reactions or changed filters must be visible to the successor.
 - `barrier()` separates all earlier registrations from subsequent registrations. Later queries are prepared after earlier groups complete and apply their effects.
-- `run()` synchronously prepares each phase, wires dependencies, submits work, waits and deletes its jobs. No work survives the call. The batch can be run again.
+- `run()` synchronously prepares each phase, wires dependencies, submits and waits on phase work in batches via `submit_n` and `wait_n`, and deletes its jobs. Its compiled phase plan is cached across runs and automatically rebuilt whenever a registered query's `sched_version()` or `Is` relations change. No work survives the call. The batch can be run again.
 
 Declared query access conflicts add payload-order dependencies automatically. Explicit dependencies take precedence over registration order. Unordered conflicting registrations follow registration order. Access through captured objects or undeclared World lookups remains the application's responsibility. A query marked `main_thread()` runs synchronously on the calling coordinator in its own phase, with completion boundaries before and after it, regardless of the requested execution mode.
 
@@ -5145,7 +5146,7 @@ GAIA_ASSERT(finished);
 // Check status if positionJob is invalid to distinguish empty work from failure.
 ```
 
-`SchedJob` is move-only and owns its scheduler token and prepared callback state. `Query::job(callback, execType = QueryExecType::Default, status = nullptr)` eagerly prepares matching, enabled rows, sorting and changed filters on the coordinator. This snapshots row membership and callback metadata, not component values. For manual dependencies, call `successor.dep(prerequisite)` before submission. Such an edge orders execution but cannot make an already prepared query match newly added rows or newly changed chunks. Unlike the owning batch's `dep()`, it does not create a new matching phase.
+`SchedJob` is move-only and owns its scheduler token and prepared callback state. When coordinating multiple `SchedJob` objects manually, `ecs::sched_submit_jobs(sched, jobs)` and `ecs::sched_wait_jobs(sched, jobs)` submit or wait on a span of `SchedJob*` in one batch through `submit_n` and `wait_n`. `Query::job(callback, execType = QueryExecType::Default, status = nullptr)` prepares matching, enabled rows, sorting, and changed filters right away on the coordinator. This snapshots row membership and callback metadata, not component values. For manual dependencies, call `successor.dep(prerequisite)` before submission. Such an edge orders execution but cannot make an already prepared query match newly added rows or newly changed chunks. Unlike the owning batch's `dep()`, it does not create a new matching phase.
 
 The optional third argument is an `ecs::QueryJobStatus*`. `Ready` means a job was prepared. `Empty` returns an invalid job because there are no matching rows. `InvalidMode`, `UnsupportedScheduler` and `MissingOverride` also return invalid jobs, but indicate failure rather than empty work. An unavailable or incomplete deferred scheduler is rejected without consuming changed-filter state.
 
