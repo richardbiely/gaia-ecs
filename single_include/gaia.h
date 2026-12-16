@@ -16034,6 +16034,8 @@ namespace gaia {
 						const auto pos1 = s.tell();
 						s.seek(pos0);
 						load_one(s, tmp);
+						if constexpr (has_serializer_failed<Writer>::value)
+							GAIA_ASSERT(!s.failed());
 						GAIA_ASSERT(s.tell() == pos1);
 
 						// Return back to the original cursor and byte count so check bytes do not leak.
