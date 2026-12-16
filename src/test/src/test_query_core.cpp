@@ -9130,3 +9130,37 @@ TEST_CASE("Query - arr appends cleanly across plain, filtered, and direct-seed q
 	CHECK(upOrder[2] == childB);
 	CHECK(upOrder[3] == root);
 }
+
+TEST_CASE("Query - unfiltered empty and count avoid eager component index rebuilds while filtered paths still match") {
+	TestWorld twld;
+
+	const auto e0 = wld.add();
+	wld.add<Position>(e0, {1.0f, 2.0f, 3.0f});
+	wld.add<Scale>(e0, {1.0f, 1.0f, 1.0f});
+
+	auto qUnfiltered = wld.query().all<Position>().all<Scale>();
+	auto qFiltered = wld.query().all<Position>().all<Scale>().changed<Scale>();
+
+	CHECK_FALSE(qUnfiltered.empty());
+	CHECK(qUnfiltered.count() == 1U);
+	CHECK_FALSE(qFiltered.empty());
+	CHECK(qFiltered.count() == 1U);
+
+	// Consume changed state on filtered query.
+	cnt::darray<ecs::Entity> out;
+	qFiltered.arr(out);
+	CHECK(out.size() == 1U);
+	CHECK(qFiltered.empty());
+	CHECK(qFiltered.count() == 0U);
+
+	// Add a new archetype directly via EntityBuilder so e0's chunk is untouched.
+	const auto tag = wld.add();
+	const auto e1 = wld.add();
+	wld.build(e1).add<Position>().add<Scale>().add(tag);
+	wld.set<Scale>(e1) = {2.0f, 2.0f, 2.0f};
+
+	CHECK_FALSE(qUnfiltered.empty());
+	CHECK(qUnfiltered.count() == 2U);
+	CHECK_FALSE(qFiltered.empty());
+	CHECK(qFiltered.count() == 1U);
+}

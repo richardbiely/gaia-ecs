@@ -5844,7 +5844,7 @@ namespace gaia {
 						it.init_query_state(queryInfo.world(), constraints, false);
 						it.set_query_access(&queryInfo.ctx().data);
 						it.set_archetype(pArchetype);
-						const auto indicesView = queryInfo.indices_mapping_view(qi);
+						const auto indicesView = UseFilters ? queryInfo.indices_mapping_view(qi) : std::span<const uint8_t>{};
 
 						if (!hasEntityFilters) {
 							for (auto* pChunk: chunks) {
@@ -6171,7 +6171,7 @@ namespace gaia {
 						it.init_query_state(queryInfo.world(), constraints, false);
 						it.set_query_access(&queryInfo.ctx().data);
 						it.set_archetype(pArchetype);
-						const auto indicesView = queryInfo.indices_mapping_view(qi);
+						const auto indicesView = UseFilters ? queryInfo.indices_mapping_view(qi) : std::span<const uint8_t>{};
 
 						if (!hasEntityFilters) {
 							for (auto* pChunk: chunks) {
@@ -7689,7 +7689,7 @@ namespace gaia {
 							continue;
 
 						const auto& chunks = pArchetype->chunks();
-						const auto indicesView = queryInfo.indices_mapping_view(qi);
+						const auto indicesView = hasFilters ? queryInfo.indices_mapping_view(qi) : std::span<const uint8_t>{};
 						if (!hasEntityFilters) {
 							for (auto* pChunk: chunks) {
 								uint16_t from = 0;
@@ -7790,7 +7790,7 @@ namespace gaia {
 							continue;
 
 						const auto& chunks = pArchetype->chunks();
-						const auto indicesView = queryInfo.indices_mapping_view(qi);
+						const auto indicesView = hasFilters ? queryInfo.indices_mapping_view(qi) : std::span<const uint8_t>{};
 						if (!hasEntityFilters) {
 							for (auto* pChunk: chunks) {
 								const auto from = Iter::start_index(pChunk);
