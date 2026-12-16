@@ -74935,8 +74935,8 @@ namespace gaia {
 				//! \param entity Candidate singleton trait.
 				//! \param enable True for attachment, false for detachment.
 				void try_set_IsSingleton(EntityContainer& ec, Entity entity, bool enable) {
-					const bool isSingleton = enable && m_entity == entity;
-					set_flag(ec.flags, EntityContainerFlags::IsSingleton, isSingleton);
+					if (m_entity == entity)
+						set_flag(ec.flags, EntityContainerFlags::IsSingleton, enable);
 				}
 
 				//! Handles dependency-depth bookkeeping for a DependsOn mutation.
