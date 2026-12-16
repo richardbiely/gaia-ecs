@@ -79503,20 +79503,31 @@ namespace gaia {
 			void modify(Entity entity) {
 				GAIA_ASSERT(valid(entity));
 
-				if constexpr (uses_ct_sparse_storage<T>()) {
-					const auto* pItem = comp_cache().template find<T>();
-					if (pItem != nullptr) {
+				using FT = typename component_type_t<T>::TypeFull;
+				if constexpr (uses_ct_sparse_storage<FT>()) {
+					Entity term = EntityBad;
+					if constexpr (is_pair<T>::value) {
+						const auto* pRel = comp_cache().template find<typename T::rel>();
+						const auto* pTgt = comp_cache().template find<typename T::tgt>();
+						if (pRel != nullptr && pTgt != nullptr)
+							term = (Entity)Pair(pRel->entity, pTgt->entity);
+					} else {
+						const auto* pItem = comp_cache().template find<T>();
+						if (pItem != nullptr)
+							term = pItem->entity;
+					}
+					if (term != EntityBad) {
 #if GAIA_ASSERT_ENABLED
-						auto* pStore = sparse_component_store_erased(pItem->entity);
+						auto* pStore = sparse_component_store_erased(term);
 						GAIA_ASSERT(pStore != nullptr);
-						GAIA_ASSERT(has_direct_sparse_component_inter(entity, pItem->entity));
+						GAIA_ASSERT(has_direct_sparse_component_inter(entity, term));
 #endif
 
 						if constexpr (TriggerSetEffects)
-							finish_write(entity, pItem->entity);
+							finish_write(entity, term);
 						else {
 							::gaia::ecs::update_version(m_worldVersion);
-							mark_sparse_component_write(entity, pItem->entity);
+							mark_sparse_component_write(entity, term);
 						}
 						return;
 					}
