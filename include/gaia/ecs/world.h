@@ -876,6 +876,8 @@ namespace gaia {
 			cnt::map<EntityLookupKey, SparseComponentStoreErased> m_sparseComponentsByComp;
 			//! Relation-local structural version used for dependency ordering caches.
 			cnt::map<EntityLookupKey, uint32_t> m_relationVersions;
+			//! Monotonic version bumped whenever any relation changes, backing wildcard relation dependencies.
+			uint32_t m_allRelationVersion = 1;
 			//! Last relation version entry touched by pair add/remove hot paths.
 			Entity m_lastRelationVersionRelation = EntityBad;
 			//! Cached value pointer for m_lastRelationVersionRelation.
@@ -12066,6 +12068,8 @@ namespace gaia {
 			//! \param relation Relation whose structural version is requested.
 			//! \return Current relation version, or zero when the relation has not changed.
 			GAIA_NODISCARD uint32_t rel_version(Entity relation) const {
+				if (relation == All)
+					return m_allRelationVersion;
 				const auto it = m_relationVersions.find(EntityLookupKey(relation));
 				return it != m_relationVersions.end() ? it->second : 0;
 			}
@@ -12419,6 +12423,7 @@ namespace gaia {
 					}
 					m_sparseComponentsByComp = {};
 					m_relationVersions = {};
+					m_allRelationVersion = 1;
 					m_lastRelationVersionRelation = EntityBad;
 					m_pLastRelationVersion = nullptr;
 					m_srcEntityVersions = {};
@@ -12922,6 +12927,7 @@ namespace gaia {
 				m_targetsAllCache.clear();
 				m_relationCachesPopulated = false;
 				m_relationVersions.clear();
+				m_allRelationVersion = 1;
 				m_lastRelationVersionRelation = EntityBad;
 				m_pLastRelationVersion = nullptr;
 				m_srcEntityVersions.clear();
@@ -17528,6 +17534,10 @@ namespace gaia {
 			//! Advances the structural version of a relation.
 			//! \param relation Relation whose version changes.
 			void touch_rel_version(Entity relation) {
+				++m_allRelationVersion;
+				if (m_allRelationVersion == 0)
+					m_allRelationVersion = 1;
+
 				if (m_pLastRelationVersion != nullptr && m_lastRelationVersionRelation == relation) {
 					++*m_pLastRelationVersion;
 					if (*m_pLastRelationVersion == 0)

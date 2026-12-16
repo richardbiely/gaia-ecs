@@ -453,15 +453,46 @@ namespace gaia {
 			//! \param changeKind Type of change that invalidated the cached queries.
 			void invalidate_queries_for_rel(Entity relation, ChangeKind changeKind) {
 				auto it = m_relationToQuery.find(EntityLookupKey(relation));
-				if (it == m_relationToQuery.end())
+				if (it != m_relationToQuery.end()) {
+					if (!it->second.empty())
+						m_syncDirty = true;
+					for (const auto handle: it->second) {
+						auto& info = get(handle);
+						// Relation changes affect dynamic freshness, not the query definition itself.
+						info.invalidate(select_invalidation_kind(info, changeKind));
+					}
+				}
+
+				if (relation == All)
 					return;
 
-				if (!it->second.empty())
-					m_syncDirty = true;
-				for (const auto handle: it->second) {
-					auto& info = get(handle);
-					// Relation changes affect dynamic freshness, not the query definition itself.
-					info.invalidate(select_invalidation_kind(info, changeKind));
+				auto itWild = m_relationToQuery.find(EntityLookupKey(All));
+				if (itWild == m_relationToQuery.end() || itWild->second.empty())
+					return;
+
+				m_syncDirty = true;
+				cnt::darray_ext<QueryHandle, 16> wildHandles;
+				wildHandles.reserve((uint32_t)itWild->second.size());
+				for (const auto handle: itWild->second)
+					wildHandles.push_back(handle);
+
+				for (const auto handle: wildHandles) {
+					auto* pInfo = try_get(handle);
+					if (pInfo == nullptr || pInfo->refs() == 0)
+						continue;
+
+					const auto currMask = pInfo->ctx().compute_entity_filter_term_mask();
+					if (currMask != pInfo->ctx().data.entityFilterTermMask) {
+						del_create_to_query_pairs(pInfo->ctx(), handle);
+						del_rel_to_query_pairs(pInfo->ctx(), handle);
+						pInfo->ctx().refresh();
+						pInfo->ctx().data.flags |= QueryCtx::QueryFlags::Recompile;
+						add_create_to_query_pairs(pInfo->ctx(), handle);
+						add_rel_to_query_pairs(pInfo->ctx(), handle);
+						pInfo->invalidate(QueryInfo::InvalidationKind::All);
+					} else {
+						pInfo->invalidate(select_invalidation_kind(*pInfo, changeKind));
+					}
 				}
 			}
 

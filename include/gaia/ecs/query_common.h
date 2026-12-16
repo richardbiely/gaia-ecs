@@ -1219,6 +1219,8 @@ namespace gaia {
 				uint16_t flags;
 				//! Maximum allowed size of an explicitly cached traversed-source lookup closure.
 				uint16_t cacheSrcTrav = 0;
+				//! Bitmask of compiled terms that require per-entity filter evaluation.
+				uint16_t entityFilterTermMask = 0;
 				//! Specialized direct-target evaluation shape for single-term queries.
 				DirectTargetEvalKind directTargetEvalKind = DirectTargetEvalKind::Generic;
 				//! Term id used by the specialized direct-target evaluation shape.
@@ -1632,6 +1634,20 @@ namespace gaia {
 			}
 
 			//! Rebuilds derived masks, dependency metadata, and cache policy after authored terms change.
+			//! Computes the current bitmask of compiled terms that require per-entity filter evaluation.
+			//! \return Bitmask where bit \a i is set when compiled term \a i uses per-entity filtering.
+			GAIA_NODISCARD uint16_t compute_entity_filter_term_mask() const {
+				static_assert(MAX_ITEMS_IN_QUERY <= 16U);
+				uint16_t mask = 0;
+				const auto terms = data.terms_view();
+				const auto cnt = (uint32_t)terms.size();
+				GAIA_FOR(cnt) {
+					if (query_term_uses_entity_filter(*w, terms[i]))
+						mask |= (uint16_t)(1U << i);
+				}
+				return mask;
+			}
+
 			void refresh() {
 #if GAIA_ASSERT_ENABLED
 				// Sorting reads component values even when the callback does not.
@@ -1659,6 +1675,7 @@ namespace gaia {
 				const auto relationCnt_old = data.deps.relationCnt;
 				const auto sourceEntityCnt_old = data.deps.sourceEntityCnt;
 				const auto sourceTermCnt_old = data.deps.sourceTermCnt;
+				const auto entityFilterTermMask_old = data.entityFilterTermMask;
 				auto createSelectors_old = data.deps.createSelectors;
 				auto exclusions_old = data.deps.exclusions;
 				auto relations_old = data.deps.relations;
@@ -1690,6 +1707,7 @@ namespace gaia {
 					uint8_t createSelectorAllCnt = 0;
 					uint8_t createSelectorOrCnt = 0;
 					data.deps.clear();
+					data.entityFilterTermMask = 0;
 					data.directTargetEvalKind = DirectTargetEvalKind::Generic;
 					data.directTargetEvalId = EntityBad;
 					if (data.sortByFunc != nullptr)
@@ -1750,8 +1768,11 @@ namespace gaia {
 								!world_component_uses_sparse_storage(*w, id);
 						const bool isEntityFilterTerm = query_term_uses_entity_filter(*w, term);
 						canDirectCreateArchetypeMatch &= term.src == EntityBad && !isEntityFilterTerm;
-						if (id.pair() && (is_wildcard(id.id()) || is_wildcard(id.gen())))
+						if (id.pair() && (is_wildcard(id.id()) || is_wildcard(id.gen()))) {
 							data.deps.set_dep_flag(DependencyHasWildcardTerms);
+							if (id.id() == All.id())
+								data.deps.add_rel(All);
+						}
 						const bool hasDynamicRelationUsage =
 								term.entTrav != EntityBad || term.src != EntityBad || term_has_variables(term);
 						if (id.pair() && hasDynamicRelationUsage && !is_wildcard(id.id()) && !is_variable((EntityId)id.id()))
@@ -1779,6 +1800,7 @@ namespace gaia {
 							data.deps.set_dep_flag(DependencyHasPotentialInheritedIdTerms);
 
 						if (isEntityFilterTerm) {
+							data.entityFilterTermMask |= (uint16_t)(1U << i);
 							data.deps.set_dep_flag(DependencyHasEntityFilterTerms);
 							if (isCachedInheritedDataTerm)
 								data.deps.set_dep_flag(DependencyHasInheritedDataTerms);
@@ -1975,7 +1997,9 @@ namespace gaia {
 						dynamicCacheKind_old != data.dynamicCacheKind || dependencyFlags_old != data.deps.flags ||
 						createSelectorCnt_old != data.deps.createSelectorCnt || exclusionCnt_old != data.deps.exclusionCnt ||
 						relationCnt_old != data.deps.relationCnt || sourceEntityCnt_old != data.deps.sourceEntityCnt ||
-						sourceTermCnt_old != data.deps.sourceTermCnt || createSelectors_old != data.deps.createSelectors ||
+						sourceTermCnt_old != data.deps.sourceTermCnt ||
+						entityFilterTermMask_old != data.entityFilterTermMask ||
+						createSelectors_old != data.deps.createSelectors ||
 						exclusions_old != data.deps.exclusions || relations_old != data.deps.relations ||
 						sourceEntities_old != data.deps.sourceEntities)
 					data.flags |= QueryCtx::QueryFlags::Recompile;

@@ -1730,3 +1730,55 @@ TEST_CASE("Parent and DontFragment relations - batched invalidation keeps cached
 		CHECK(wld.target(e, rel) == ecs::EntityBad);
 	}
 }
+
+TEST_CASE("DontFragment - wildcard relation queries refresh across non-fragmenting relation lifecycle") {
+	TestWorld twld;
+
+	const auto rel = wld.add();
+	wld.add(rel, ecs::DontFragment);
+	wld.add(rel, ecs::Exclusive);
+	const auto tgt = wld.add();
+
+	// Create cached and uncached wildcard queries before any non-fragmenting pair targets tgt.
+	auto qCachedBefore = wld.query().all(ecs::Pair(ecs::All, tgt));
+	auto qUncachedBefore = wld.uquery().all(ecs::Pair(ecs::All, tgt));
+	auto qCachedAllAll = wld.query().all(ecs::Pair(ecs::All, ecs::All));
+	CHECK(qCachedBefore.count() == 0U);
+	CHECK(qUncachedBefore.count() == 0U);
+	const auto baselineAllAll = qCachedAllAll.count();
+
+	cnt::darray<ecs::Entity> sources;
+	GAIA_FOR(8U) {
+		const auto e = wld.add();
+		wld.add(e, ecs::Pair(rel, tgt));
+		sources.push_back(e);
+	}
+	CHECK(qCachedBefore.count() == 8U);
+	CHECK(qUncachedBefore.count() == 8U);
+	CHECK(qCachedAllAll.count() == baselineAllAll + 8U);
+
+	// Also create a cached wildcard query after the non-fragmenting pairs exist.
+	auto qCachedAfter = wld.query().all(ecs::Pair(ecs::All, tgt));
+	CHECK(qCachedAfter.count() == 8U);
+
+	// Remove pairs one by one until none remain, then re-add and delete the relation itself.
+	for (const auto e: sources)
+		wld.del(e, ecs::Pair(rel, tgt));
+	CHECK(qCachedBefore.count() == 0U);
+	CHECK(qCachedAfter.count() == 0U);
+	CHECK(qUncachedBefore.count() == 0U);
+	CHECK(qCachedAllAll.count() == baselineAllAll);
+
+	for (const auto e: sources)
+		wld.add(e, ecs::Pair(rel, tgt));
+	CHECK(qCachedBefore.count() == 8U);
+	CHECK(qCachedAfter.count() == 8U);
+	CHECK(qUncachedBefore.count() == 8U);
+
+	wld.del(rel);
+	wld.update();
+	CHECK(qCachedBefore.count() == 0U);
+	CHECK(qCachedAfter.count() == 0U);
+	CHECK(qUncachedBefore.count() == 0U);
+	CHECK(qCachedAllAll.count() == baselineAllAll);
+}

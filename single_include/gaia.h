@@ -45261,6 +45261,8 @@ namespace gaia {
 				uint16_t flags;
 				//! Maximum allowed size of an explicitly cached traversed-source lookup closure.
 				uint16_t cacheSrcTrav = 0;
+				//! Bitmask of compiled terms that require per-entity filter evaluation.
+				uint16_t entityFilterTermMask = 0;
 				//! Specialized direct-target evaluation shape for single-term queries.
 				DirectTargetEvalKind directTargetEvalKind = DirectTargetEvalKind::Generic;
 				//! Term id used by the specialized direct-target evaluation shape.
@@ -45674,6 +45676,20 @@ namespace gaia {
 			}
 
 			//! Rebuilds derived masks, dependency metadata, and cache policy after authored terms change.
+			//! Computes the current bitmask of compiled terms that require per-entity filter evaluation.
+			//! \return Bitmask where bit \a i is set when compiled term \a i uses per-entity filtering.
+			GAIA_NODISCARD uint16_t compute_entity_filter_term_mask() const {
+				static_assert(MAX_ITEMS_IN_QUERY <= 16U);
+				uint16_t mask = 0;
+				const auto terms = data.terms_view();
+				const auto cnt = (uint32_t)terms.size();
+				GAIA_FOR(cnt) {
+					if (query_term_uses_entity_filter(*w, terms[i]))
+						mask |= (uint16_t)(1U << i);
+				}
+				return mask;
+			}
+
 			void refresh() {
 #if GAIA_ASSERT_ENABLED
 				// Sorting reads component values even when the callback does not.
@@ -45701,6 +45717,7 @@ namespace gaia {
 				const auto relationCnt_old = data.deps.relationCnt;
 				const auto sourceEntityCnt_old = data.deps.sourceEntityCnt;
 				const auto sourceTermCnt_old = data.deps.sourceTermCnt;
+				const auto entityFilterTermMask_old = data.entityFilterTermMask;
 				auto createSelectors_old = data.deps.createSelectors;
 				auto exclusions_old = data.deps.exclusions;
 				auto relations_old = data.deps.relations;
@@ -45732,6 +45749,7 @@ namespace gaia {
 					uint8_t createSelectorAllCnt = 0;
 					uint8_t createSelectorOrCnt = 0;
 					data.deps.clear();
+					data.entityFilterTermMask = 0;
 					data.directTargetEvalKind = DirectTargetEvalKind::Generic;
 					data.directTargetEvalId = EntityBad;
 					if (data.sortByFunc != nullptr)
@@ -45791,8 +45809,11 @@ namespace gaia {
 																									 !world_component_uses_sparse_storage(*w, id);
 						const bool isEntityFilterTerm = query_term_uses_entity_filter(*w, term);
 						canDirectCreateArchetypeMatch &= term.src == EntityBad && !isEntityFilterTerm;
-						if (id.pair() && (is_wildcard(id.id()) || is_wildcard(id.gen())))
+						if (id.pair() && (is_wildcard(id.id()) || is_wildcard(id.gen()))) {
 							data.deps.set_dep_flag(DependencyHasWildcardTerms);
+							if (id.id() == All.id())
+								data.deps.add_rel(All);
+						}
 						const bool hasDynamicRelationUsage =
 								term.entTrav != EntityBad || term.src != EntityBad || term_has_variables(term);
 						if (id.pair() && hasDynamicRelationUsage && !is_wildcard(id.id()) && !is_variable((EntityId)id.id()))
@@ -45820,6 +45841,7 @@ namespace gaia {
 							data.deps.set_dep_flag(DependencyHasPotentialInheritedIdTerms);
 
 						if (isEntityFilterTerm) {
+							data.entityFilterTermMask |= (uint16_t)(1U << i);
 							data.deps.set_dep_flag(DependencyHasEntityFilterTerms);
 							if (isCachedInheritedDataTerm)
 								data.deps.set_dep_flag(DependencyHasInheritedDataTerms);
@@ -46016,9 +46038,9 @@ namespace gaia {
 						dynamicCacheKind_old != data.dynamicCacheKind || dependencyFlags_old != data.deps.flags ||
 						createSelectorCnt_old != data.deps.createSelectorCnt || exclusionCnt_old != data.deps.exclusionCnt ||
 						relationCnt_old != data.deps.relationCnt || sourceEntityCnt_old != data.deps.sourceEntityCnt ||
-						sourceTermCnt_old != data.deps.sourceTermCnt || createSelectors_old != data.deps.createSelectors ||
-						exclusions_old != data.deps.exclusions || relations_old != data.deps.relations ||
-						sourceEntities_old != data.deps.sourceEntities)
+						sourceTermCnt_old != data.deps.sourceTermCnt || entityFilterTermMask_old != data.entityFilterTermMask ||
+						createSelectors_old != data.deps.createSelectors || exclusions_old != data.deps.exclusions ||
+						relations_old != data.deps.relations || sourceEntities_old != data.deps.sourceEntities)
 					data.flags |= QueryCtx::QueryFlags::Recompile;
 			}
 
@@ -57556,15 +57578,46 @@ namespace gaia {
 			//! \param changeKind Type of change that invalidated the cached queries.
 			void invalidate_queries_for_rel(Entity relation, ChangeKind changeKind) {
 				auto it = m_relationToQuery.find(EntityLookupKey(relation));
-				if (it == m_relationToQuery.end())
+				if (it != m_relationToQuery.end()) {
+					if (!it->second.empty())
+						m_syncDirty = true;
+					for (const auto handle: it->second) {
+						auto& info = get(handle);
+						// Relation changes affect dynamic freshness, not the query definition itself.
+						info.invalidate(select_invalidation_kind(info, changeKind));
+					}
+				}
+
+				if (relation == All)
 					return;
 
-				if (!it->second.empty())
-					m_syncDirty = true;
-				for (const auto handle: it->second) {
-					auto& info = get(handle);
-					// Relation changes affect dynamic freshness, not the query definition itself.
-					info.invalidate(select_invalidation_kind(info, changeKind));
+				auto itWild = m_relationToQuery.find(EntityLookupKey(All));
+				if (itWild == m_relationToQuery.end() || itWild->second.empty())
+					return;
+
+				m_syncDirty = true;
+				cnt::darray_ext<QueryHandle, 16> wildHandles;
+				wildHandles.reserve((uint32_t)itWild->second.size());
+				for (const auto handle: itWild->second)
+					wildHandles.push_back(handle);
+
+				for (const auto handle: wildHandles) {
+					auto* pInfo = try_get(handle);
+					if (pInfo == nullptr || pInfo->refs() == 0)
+						continue;
+
+					const auto currMask = pInfo->ctx().compute_entity_filter_term_mask();
+					if (currMask != pInfo->ctx().data.entityFilterTermMask) {
+						del_create_to_query_pairs(pInfo->ctx(), handle);
+						del_rel_to_query_pairs(pInfo->ctx(), handle);
+						pInfo->ctx().refresh();
+						pInfo->ctx().data.flags |= QueryCtx::QueryFlags::Recompile;
+						add_create_to_query_pairs(pInfo->ctx(), handle);
+						add_rel_to_query_pairs(pInfo->ctx(), handle);
+						pInfo->invalidate(QueryInfo::InvalidationKind::All);
+					} else {
+						pInfo->invalidate(select_invalidation_kind(*pInfo, changeKind));
+					}
 				}
 			}
 
@@ -60309,6 +60362,14 @@ namespace gaia {
 									QueryInfo::create(QueryId{}, GAIA_MOV(ctx), *m_entityToArchetypeMap, all_archetypes_view()));
 						} else if GAIA_UNLIKELY (m_storage.m_identity.serId != QueryIdBad) {
 							recommit(m_storage.owned_query_info().ctx());
+						} else if GAIA_UNLIKELY (
+								m_storage.owned_query_info().ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasWildcardTerms)) {
+							auto& owned = m_storage.owned_query_info();
+							if (owned.ctx().compute_entity_filter_term_mask() != owned.ctx().data.entityFilterTermMask) {
+								owned.ctx().refresh();
+								owned.ctx().data.flags |= QueryCtx::QueryFlags::Recompile;
+								owned.invalidate(QueryInfo::InvalidationKind::All);
+							}
 						}
 
 						return m_storage.owned_query_info();
@@ -73011,6 +73072,8 @@ namespace gaia {
 			cnt::map<EntityLookupKey, SparseComponentStoreErased> m_sparseComponentsByComp;
 			//! Relation-local structural version used for dependency ordering caches.
 			cnt::map<EntityLookupKey, uint32_t> m_relationVersions;
+			//! Monotonic version bumped whenever any relation changes, backing wildcard relation dependencies.
+			uint32_t m_allRelationVersion = 1;
 			//! Last relation version entry touched by pair add/remove hot paths.
 			Entity m_lastRelationVersionRelation = EntityBad;
 			//! Cached value pointer for m_lastRelationVersionRelation.
@@ -84204,6 +84267,8 @@ namespace gaia {
 			//! \param relation Relation whose structural version is requested.
 			//! \return Current relation version, or zero when the relation has not changed.
 			GAIA_NODISCARD uint32_t rel_version(Entity relation) const {
+				if (relation == All)
+					return m_allRelationVersion;
 				const auto it = m_relationVersions.find(EntityLookupKey(relation));
 				return it != m_relationVersions.end() ? it->second : 0;
 			}
@@ -84557,6 +84622,7 @@ namespace gaia {
 					}
 					m_sparseComponentsByComp = {};
 					m_relationVersions = {};
+					m_allRelationVersion = 1;
 					m_lastRelationVersionRelation = EntityBad;
 					m_pLastRelationVersion = nullptr;
 					m_srcEntityVersions = {};
@@ -85060,6 +85126,7 @@ namespace gaia {
 				m_targetsAllCache.clear();
 				m_relationCachesPopulated = false;
 				m_relationVersions.clear();
+				m_allRelationVersion = 1;
 				m_lastRelationVersionRelation = EntityBad;
 				m_pLastRelationVersion = nullptr;
 				m_srcEntityVersions.clear();
@@ -89667,6 +89734,10 @@ namespace gaia {
 			//! Advances the structural version of a relation.
 			//! \param relation Relation whose version changes.
 			void touch_rel_version(Entity relation) {
+				++m_allRelationVersion;
+				if (m_allRelationVersion == 0)
+					m_allRelationVersion = 1;
+
 				if (m_pLastRelationVersion != nullptr && m_lastRelationVersionRelation == relation) {
 					++*m_pLastRelationVersion;
 					if (*m_pLastRelationVersion == 0)

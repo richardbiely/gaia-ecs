@@ -1323,6 +1323,14 @@ namespace gaia {
 									QueryInfo::create(QueryId{}, GAIA_MOV(ctx), *m_entityToArchetypeMap, all_archetypes_view()));
 						} else if GAIA_UNLIKELY (m_storage.m_identity.serId != QueryIdBad) {
 							recommit(m_storage.owned_query_info().ctx());
+						} else if GAIA_UNLIKELY (
+								m_storage.owned_query_info().ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasWildcardTerms)) {
+							auto& owned = m_storage.owned_query_info();
+							if (owned.ctx().compute_entity_filter_term_mask() != owned.ctx().data.entityFilterTermMask) {
+								owned.ctx().refresh();
+								owned.ctx().data.flags |= QueryCtx::QueryFlags::Recompile;
+								owned.invalidate(QueryInfo::InvalidationKind::All);
+							}
 						}
 
 						return m_storage.owned_query_info();
