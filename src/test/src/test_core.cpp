@@ -5629,3 +5629,30 @@ TEST_CASE("Containers - SoA views and resize") {
 		CHECK(last1.z == 9.0f);
 	}
 }
+
+TEST_CASE("Meta - reflection member count and visitor bounds") {
+	struct SmallAgg {
+		int a;
+		float b;
+	};
+	struct TooManyMembers {
+		int m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15;
+	};
+
+	static_assert(meta::struct_member_count<SmallAgg>() == 2);
+	static_assert(meta::detail::struct_member_count_v<TooManyMembers> == -1);
+
+	SmallAgg s{3, 4.5f};
+	const auto tup = meta::struct_to_tuple(s);
+	CHECK(std::get<0>(tup) == 3);
+	CHECK(std::get<1>(tup) == 4.5f);
+
+	int visitedA = 0;
+	float visitedB = 0.0f;
+	meta::each_member(s, [&](int a, float b) {
+		visitedA = a;
+		visitedB = b;
+	});
+	CHECK(visitedA == 3);
+	CHECK(visitedB == 4.5f);
+}

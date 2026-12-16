@@ -286,7 +286,7 @@ namespace gaia {
 				auto&& [p1] = GAIA_FWD(object);
 				return std::make_tuple(p1);
 			} else {
-				GAIA_ASSERT2(false, "Unsupported number of members");
+				static_assert(Count >= 0, "Unsupported number of members");
 			}
 		}
 
@@ -365,7 +365,7 @@ namespace gaia {
 				auto&& [p1] = object;
 				return visitor(p1);
 			} else {
-				GAIA_ASSERT2(false, "Unsupported number of members");
+				static_assert(Count >= 0, "Unsupported number of members");
 			}
 		}
 
