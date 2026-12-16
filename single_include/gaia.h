@@ -75354,9 +75354,9 @@ namespace gaia {
 
 #if GAIA_OBSERVERS_ENABLED
 					if constexpr (!IsBootstrap) {
-						auto addDiffCtx = m_world.m_observers.prepare_diff_add_new(m_world, EntitySpan{&entity, 1});
-						m_world.m_observers.add_diff_targets(m_world, addDiffCtx, EntitySpan{&m_entity, 1});
-						if (addDiffCtx.active && !addDiffCtx.targetsAddedAfterPrepare)
+						auto addDiffCtx = m_world.m_observers.prepare_diff(
+								m_world, ObserverEvent::OnAdd, EntitySpan{&entity, 1}, EntitySpan{&m_entity, 1});
+						if (addDiffCtx.active)
 							tl_add_relation_diff_contexts.push_back(GAIA_MOV(addDiffCtx));
 					}
 #endif
@@ -92001,9 +92001,11 @@ namespace gaia {
 			}
 
 			void register_diff_term(ObserverRuntimeData& data, QueryOpKind op, Entity term, const QueryTermOptions& options) {
+				const bool negativeSemanticIs = op == QueryOpKind::Not && term.pair() && term.id() == Is.id() &&
+																				options.matchKind != QueryMatchKind::Direct;
 				if (data.plan.monitorsQuery) {
 					const bool compoundNegative = data.plan.hasNegativeTerm && data.plan.termCount > 1;
-					if (requires_diff_dispatch(term, options) || compoundNegative)
+					if (requires_diff_dispatch(term, options) || compoundNegative || negativeSemanticIs)
 						data.plan.diff.enabled = true;
 					register_diff_term_index(data, op, term, options);
 					return;
@@ -92015,7 +92017,7 @@ namespace gaia {
 					return;
 				}
 
-				if (!requires_diff_dispatch(term, options) && !compoundNegative)
+				if (!requires_diff_dispatch(term, options) && !compoundNegative && !negativeSemanticIs)
 					return;
 
 				data.plan.diff.enabled = true;
