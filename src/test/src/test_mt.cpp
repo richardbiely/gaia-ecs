@@ -5635,3 +5635,84 @@ TEST_CASE("Multithreading - set_max_workers priority split") {
 	CHECK(highRuns.load() == 1);
 	CHECK(lowRuns.load() == 1);
 }
+
+TEST_CASE("Multithreading - default scheduler startGate orders fan-in parallel dependencies via submit and submit_n") {
+	auto sched = ecs::sched_def();
+
+	auto run_case = [&](bool useBatchSubmit) {
+		constexpr uint32_t PredGroups = 4U;
+		constexpr uint32_t Items = 16U;
+
+		struct GateCtx {
+			std::atomic_uint32_t predDone{0};
+			std::atomic_uint32_t succDone{0};
+			std::atomic_uint32_t violations{0};
+			uint32_t expectedPredDone = 0;
+		};
+
+		GateCtx ctx{};
+		ctx.expectedPredDone = PredGroups * Items;
+
+		auto predWork = [](void* pRaw, uint32_t from, uint32_t to) {
+			auto& c = *static_cast<GateCtx*>(pRaw);
+			c.predDone.fetch_add(to - from, std::memory_order_release);
+		};
+		auto succWork = [](void* pRaw, uint32_t from, uint32_t to) {
+			auto& c = *static_cast<GateCtx*>(pRaw);
+			if (c.predDone.load(std::memory_order_acquire) != c.expectedPredDone)
+				c.violations.fetch_add(1U, std::memory_order_relaxed);
+			c.succDone.fetch_add(to - from, std::memory_order_relaxed);
+		};
+
+		ecs::SchedToken preds[PredGroups]{};
+		GAIA_FOR(PredGroups) {
+			ecs::SchedParDesc desc{};
+			desc.pCtx = &ctx;
+			desc.invoke = predWork;
+			desc.itemCount = Items;
+			desc.groupSize = 1;
+			desc.execType = ecs::QueryExecType::ParallelPerf;
+			preds[i] = sched.add_par(sched.pCtx, &desc);
+		}
+
+		ecs::SchedParDesc succDesc{};
+		succDesc.pCtx = &ctx;
+		succDesc.invoke = succWork;
+		succDesc.itemCount = Items;
+		succDesc.groupSize = 1;
+		succDesc.execType = ecs::QueryExecType::ParallelPerf;
+		const auto succ = sched.add_par(sched.pCtx, &succDesc);
+
+		GAIA_FOR(PredGroups) {
+			sched.dep(sched.pCtx, preds[i], succ);
+		}
+
+		if (useBatchSubmit) {
+			ecs::SchedToken all[PredGroups + 1]{};
+			GAIA_FOR(PredGroups) {
+				all[i] = preds[i];
+			}
+			all[PredGroups] = succ;
+			sched.submit_n(sched.pCtx, all, PredGroups + 1);
+		} else {
+			GAIA_FOR(PredGroups) {
+				sched.submit(sched.pCtx, preds[i]);
+			}
+			sched.submit(sched.pCtx, succ);
+		}
+
+		sched.wait(sched.pCtx, succ);
+		GAIA_FOR(PredGroups) {
+			sched.wait(sched.pCtx, preds[i]);
+			sched.del(sched.pCtx, preds[i]);
+		}
+		sched.del(sched.pCtx, succ);
+
+		CHECK(ctx.predDone.load() == PredGroups * Items);
+		CHECK(ctx.succDone.load() == Items);
+		CHECK(ctx.violations.load() == 0U);
+	};
+
+	run_case(false);
+	run_case(true);
+}

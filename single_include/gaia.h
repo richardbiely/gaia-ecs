@@ -58580,8 +58580,11 @@ namespace gaia {
 			enum class SchedTokenKind : uint32_t { None, Single, Parallel };
 
 			struct SchedTokenDefData {
-				cnt::darray<mt::JobHandle> handles;
+				cnt::darray_ext<mt::JobHandle, 32> handles;
+				mt::JobHandle startGate = mt::JobNull;
 				SchedTokenKind kind = SchedTokenKind::None;
+				mt::JobPriority priority = mt::JobPriority::High;
+				mt::JobCreationFlags creationFlags = mt::JobCreationFlags::ManualDelete;
 				bool submitted = false;
 
 				GAIA_USE_SMALLBLOCK(SchedTokenDefData)
@@ -58676,6 +58679,8 @@ namespace gaia {
 
 				auto* pData = new SchedTokenDefData();
 				pData->kind = SchedTokenKind::Parallel;
+				pData->priority = prio;
+				pData->creationFlags = job_creation_flags(pDesc->flags);
 				pData->handles.resize(jobs + 1);
 
 				for (uint32_t jobIndex = 0; jobIndex < jobs; ++jobIndex) {
@@ -58718,7 +58723,18 @@ namespace gaia {
 				if (pData == nullptr || pData->submitted)
 					return;
 				auto& tp = mt::ThreadPool::get();
-				tp.submit(std::span(pData->handles.data(), pData->handles.size()));
+				if (pData->startGate != mt::JobNull) {
+					const uint32_t handleCnt = (uint32_t)pData->handles.size();
+					mt::detail::TempJobHandles<64> tmpHandles(handleCnt + 1);
+					auto* pOut = tmpHandles.data();
+					pOut[0] = pData->startGate;
+					GAIA_FOR(handleCnt) {
+						pOut[i + 1] = pData->handles[i];
+					}
+					tp.submit(std::span(pOut, handleCnt + 1));
+				} else {
+					tp.submit(std::span(pData->handles.data(), pData->handles.size()));
+				}
 				pData->submitted = true;
 			}
 
@@ -58730,9 +58746,17 @@ namespace gaia {
 				auto& tp = mt::ThreadPool::get();
 				const auto firstDone = pFirst->handles.back();
 				if (pSecond->kind == SchedTokenKind::Parallel && pSecond->handles.size() > 1) {
-					const auto childCount = (uint32_t)pSecond->handles.size() - 1;
-					for (uint32_t i = 0; i < childCount; ++i)
-						tp.dep(firstDone, pSecond->handles[i]);
+					if (pSecond->startGate == mt::JobNull) {
+						mt::Job gateJob;
+						gateJob.priority = pSecond->priority;
+						gateJob.flags = pSecond->creationFlags;
+						pSecond->startGate = tp.add(GAIA_MOV(gateJob));
+
+						const auto childCount = (uint32_t)pSecond->handles.size() - 1;
+						for (uint32_t i = 0; i < childCount; ++i)
+							tp.dep(pSecond->startGate, pSecond->handles[i]);
+					}
+					tp.dep(firstDone, pSecond->startGate);
 					return;
 				}
 				tp.dep(firstDone, pSecond->handles.back());
@@ -58750,6 +58774,8 @@ namespace gaia {
 				if (pData == nullptr)
 					return;
 				auto& tp = mt::ThreadPool::get();
+				if (pData->startGate != mt::JobNull)
+					tp.del(pData->startGate);
 				for (auto handle: pData->handles) {
 					if (handle != mt::JobNull)
 						tp.del(handle);
@@ -58779,8 +58805,11 @@ namespace gaia {
 				uint32_t totalHandles = 0;
 				GAIA_FOR(count) {
 					auto* pData = sched_token_data(pTokens[i]);
-					if (pData != nullptr && !pData->submitted)
+					if (pData != nullptr && !pData->submitted) {
 						totalHandles += (uint32_t)pData->handles.size();
+						if (pData->startGate != mt::JobNull)
+							++totalHandles;
+					}
 				}
 				if (totalHandles == 0)
 					return;
@@ -58792,6 +58821,8 @@ namespace gaia {
 					auto* pData = sched_token_data(pTokens[i]);
 					if (pData == nullptr || pData->submitted)
 						continue;
+					if (pData->startGate != mt::JobNull)
+						pOut[outCnt++] = pData->startGate;
 					for (auto handle: pData->handles)
 						pOut[outCnt++] = handle;
 					pData->submitted = true;
