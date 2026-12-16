@@ -98902,21 +98902,23 @@ namespace gaia {
 		//! \param archetype Archetype to inspect.
 		//! \param term Term to inspect.
 		//! \return Component index, or BadIndex if unavailable.
-		inline uint32_t world_component_index_comp_idx(const World& world, const Archetype& archetype, Entity term) {
+		inline uint32_t
+		world_component_index_comp_idx([[maybe_unused]] const World& world, const Archetype& archetype, Entity term) {
 			if (is_wildcard(term))
 				return BadIndex;
 
-			const auto it = world.m_entityToArchetypeMap.find(EntityLookupKey(term));
-			if (it == world.m_entityToArchetypeMap.end())
-				return BadIndex;
+			const auto ids = archetype.ids_view();
+			const auto idx = core::get_index(ids, term);
+			if (idx != BadIndex)
+				return idx;
 
-			const auto idx = core::get_index_if(it->second, [&](const auto& entry) {
-				return entry.matches(&archetype);
-			});
-			if (idx == BadIndex)
-				return BadIndex;
+			if (const auto* pBases = archetype.base_index(); pBases != nullptr) {
+				const auto baseIdx = pBases->find(term);
+				if (baseIdx != BadIndex)
+					return baseIdx;
+			}
 
-			return it->second[idx].compIdx;
+			return BadIndex;
 		}
 
 		//! Returns the cached match count of \a term inside \a archetype.
