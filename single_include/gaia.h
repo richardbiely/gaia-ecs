@@ -15386,10 +15386,12 @@ namespace gaia {
 		template <typename T>
 		struct is_int_kind_id: detail::is_supported_int_kind<T, std::is_integral_v<T>> {};
 
-		//! Reports whether T is a floating-point type with a serialization identifier.
+		//! Reports whether T is a floating-point type with a fixed-width serialization identifier.
 		//! \tparam T Type to inspect.
 		template <typename T>
-		struct is_flt_kind_id: std::bool_constant<std::is_floating_point_v<T>> {};
+		struct is_flt_kind_id:
+				std::bool_constant<std::is_same_v<float, std::remove_cv_t<T>> || std::is_same_v<double, std::remove_cv_t<T>>> {
+		};
 
 		//! Returns the serialization identifier for an integral type.
 		//! \tparam T Supported integral type.
@@ -15428,8 +15430,10 @@ namespace gaia {
 				return int_kind_id<std::underlying_type_t<T>>();
 			else if constexpr (std::is_integral_v<T>)
 				return int_kind_id<T>();
-			else if constexpr (std::is_floating_point_v<T>)
+			else if constexpr (is_flt_kind_id<T>::value)
 				return flt_type_id<T>();
+			else if constexpr (std::is_floating_point_v<T>)
+				return serialization_type_id::trivial_wrapper;
 			else if constexpr (std::is_pointer_v<T>)
 				return serialization_type_id::data_and_size;
 			else if constexpr (core::has_size_begin_end<T>::value)

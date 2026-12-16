@@ -7452,3 +7452,22 @@ TEST_CASE("Serialization - World::load rejects corrupted name and alias metadata
 		}
 	}
 }
+
+TEST_CASE("Serialization - is_flt_kind_id and type_id handle long double") {
+	static_assert(ser::is_flt_kind_id<float>::value);
+	static_assert(ser::is_flt_kind_id<const double>::value);
+	static_assert(!ser::is_flt_kind_id<long double>::value);
+	static_assert(ser::type_id<float>() == ser::serialization_type_id::f32);
+	static_assert(ser::type_id<double>() == ser::serialization_type_id::f64);
+	static_assert(ser::type_id<long double>() == ser::serialization_type_id::trivial_wrapper);
+
+	ser::bin_stream s;
+	const long double srcVal = 3.141592653589793238L;
+	ser::save(s, srcVal);
+	s.seek(0);
+
+	long double dstVal = 0.0L;
+	ser::load(s, dstVal);
+	CHECK_FALSE(s.failed());
+	CHECK(dstVal == srcVal);
+}
