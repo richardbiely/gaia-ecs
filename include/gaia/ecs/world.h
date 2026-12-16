@@ -5247,6 +5247,8 @@ namespace gaia {
 				(void)current_scope_path(scopePath);
 				auto& itemInfo = comp_cache_mut().add(entity, desc, scopePath.view());
 				finalize_component_registration(itemInfo, true);
+				if (desc.storageType == DataStorageType::DontFragment)
+					add(itemInfo.entity, DontFragment);
 				return itemInfo;
 			}
 

@@ -36916,8 +36916,12 @@ namespace gaia {
 
 				auto* cci = new ComponentCacheItem();
 				cci->m_symbols = &symbols;
+				GAIA_ASSERT(desc.storageType != DataStorageType::DontFragment || desc.soa == 0);
+				const auto packedStorage = desc.storageType == DataStorageType::DontFragment
+																			 ? (desc.size > 0 ? DataStorageType::Sparse : DataStorageType::Table)
+																			 : desc.storageType;
 				cci->entity = entity;
-				cci->comp = Component(entity.id(), desc.soa, desc.size, desc.alig, desc.storageType);
+				cci->comp = Component(entity.id(), desc.soa, desc.size, desc.alig, packedStorage);
 				cci->hashLookup = desc.hashLookup.hash != 0
 															? desc.hashLookup
 															: ComponentLookupHash{core::calculate_hash64(desc.name.data(), desc.name.size())};
@@ -76512,6 +76516,8 @@ namespace gaia {
 				(void)current_scope_path(scopePath);
 				auto& itemInfo = comp_cache_mut().add(entity, desc, scopePath.view());
 				finalize_component_registration(itemInfo, true);
+				if (desc.storageType == DataStorageType::DontFragment)
+					add(itemInfo.entity, DontFragment);
 				return itemInfo;
 			}
 
