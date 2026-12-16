@@ -70464,7 +70464,11 @@ namespace gaia {
 
 				auto& targets = itTargets->second;
 				targets.erase(remove);
-				return targets.empty();
+				if (!targets.empty())
+					return false;
+
+				map.erase(itTargets);
+				return true;
 			}
 
 			//! Copies bucket entries before pair lookup mutation invalidates iterators.
