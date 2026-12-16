@@ -2260,18 +2260,42 @@ namespace gaia {
 				if (itStore == m_nonFragmentingRelationsByRel.end())
 					return;
 
+				auto store = GAIA_MOV(itStore->second);
+				m_nonFragmentingRelationsByRel.erase(itStore);
+
+				invalidate_relation_caches(relation);
+
+				const bool checkSrcVersions = !m_srcEntityVersions.empty() && !tearing_down();
+				const bool isOnInstantiate = relation == OnInstantiate;
+				const bool checkAsRelations = !isOnInstantiate && !m_entityToAsRelations.empty();
+				if (!checkSrcVersions && !isOnInstantiate && !checkAsRelations)
+					return;
+
 				cnt::darray<EntityId> sourceIds;
 				cnt::darray<Entity> pairSources;
-				itStore->second.collect_source_ids(sourceIds);
-				itStore->second.collect_pair_sources(pairSources);
+				store.collect_source_ids(sourceIds);
+				store.collect_pair_sources(pairSources);
 
-				touch_rel_version(relation);
-				invalidate_queries_for_rel(relation);
+				auto handleSource = [&](Entity source) {
+					if (checkSrcVersions)
+						bump_src_entity_versions_for_mutation(source);
+					if GAIA_UNLIKELY (isOnInstantiate) {
+						m_queryCache.refresh_queries_for_inherit_policy(source);
+					} else if GAIA_UNLIKELY (
+							checkAsRelations && m_entityToAsRelations.find(EntityLookupKey(source)) != m_entityToAsRelations.end()) {
+						const auto prevTarget = store.target(source);
+						if (prevTarget != EntityBad) {
+							const Entity pair = Pair(relation, prevTarget);
+							if (id_uses_inherit_policy(pair))
+								invalidate_queries_for_inherited_term(pair);
+						}
+					}
+				};
+
 				for (auto sourceId: sourceIds)
-					(void)nonfragmenting_relation_del(get(sourceId), relation, EntityBad);
+					handleSource(get(sourceId));
 				for (auto source: pairSources)
-					(void)nonfragmenting_relation_del(source, relation, EntityBad);
-				clear_relation_caches();
+					handleSource(source);
 			}
 
 			//! Checks whether any non-fragmenting exclusive relation targeting \p target uses an OnDeleteTarget rule.
@@ -5956,11 +5980,36 @@ namespace gaia {
 				prepare_parent_batch(parentEntity, parentStore);
 
 				auto entities = chunk.entity_view();
+				auto applyBatchParent = [&]() {
+					bool anyChanged = false;
+					const bool checkSrcVersions = !m_srcEntityVersions.empty() && !tearing_down();
+					const bool checkAsRelations = !m_entityToAsRelations.empty();
+					const Entity parentPairVal = Pair(Parent, parentEntity);
+					const bool checkInherit = checkAsRelations && id_uses_inherit_policy(parentPairVal);
+					bool invalidatedInherited = false;
+
+					GAIA_FOR2_(originalChunkSize, originalChunkSize + toCreate, rowIdx) {
+						const auto child = entities[rowIdx];
+						if (!parentStore.set(child, parentEntity))
+							continue;
+						anyChanged = true;
+						if GAIA_UNLIKELY (checkSrcVersions)
+							bump_src_entity_versions_for_mutation(child);
+						if GAIA_UNLIKELY (
+								checkInherit && !invalidatedInherited &&
+								m_entityToAsRelations.find(EntityLookupKey(child)) != m_entityToAsRelations.end()) {
+							invalidate_queries_for_inherited_term(parentPairVal);
+							invalidatedInherited = true;
+						}
+					}
+
+					if (anyChanged)
+						invalidate_relation_caches(Parent);
+				};
+
 #if GAIA_OBSERVERS_ENABLED
 				if (!m_observers.has_on_add_observers()) {
-					GAIA_FOR2_(originalChunkSize, originalChunkSize + toCreate, rowIdx) {
-						nonfragmenting_relation_set(parentStore, entities[rowIdx], Parent, parentEntity);
-					}
+					applyBatchParent();
 					return;
 				}
 
@@ -5969,9 +6018,7 @@ namespace gaia {
 						*this, ObserverEvent::OnAdd, EntitySpan{&parentPair, 1},
 						EntitySpan{entities.data() + originalChunkSize, toCreate});
 #endif
-				GAIA_FOR2_(originalChunkSize, originalChunkSize + toCreate, rowIdx) {
-					nonfragmenting_relation_set(parentStore, entities[rowIdx], Parent, parentEntity);
-				}
+				applyBatchParent();
 
 #if GAIA_OBSERVERS_ENABLED
 				lock();
@@ -7680,6 +7727,7 @@ namespace gaia {
 					asRelations.reserve(asRelations.size() + count);
 				}
 
+				bool needsIsInvalidate = bindIs;
 				uint32_t left = count;
 				do {
 					auto* pDstChunk = pDstArchetype->foc_free_chunk();
@@ -7704,16 +7752,20 @@ namespace gaia {
 					auto entities = pDstChunk->entity_view();
 					if (bindIs) {
 						auto& asRelations = m_entityToAsRelations[prefabKey];
-						invalidate_relation_caches(Is);
-
 						GAIA_FOR2_(originalChunkSize, originalChunkSize + toCreate, rowIdx) {
 							const auto instance = entities[rowIdx];
 							m_entityToAsTargets[EntityLookupKey(instance)].insert(prefabKey);
 							asRelations.insert(EntityLookupKey(instance));
 						}
-						m_entityToAsTargetsTravCache = {};
-						m_entityToAsRelationsTravCache = {};
-						invalidate_queries_for_entity({Is, node.prefab});
+						if (needsIsInvalidate) {
+							invalidate_relation_caches(Is);
+							if (!m_entityToAsTargetsTravCache.empty())
+								m_entityToAsTargetsTravCache.clear();
+							if (!m_entityToAsRelationsTravCache.empty())
+								m_entityToAsRelationsTravCache.clear();
+							invalidate_queries_for_entity({Is, node.prefab});
+							needsIsInvalidate = false;
+						}
 					}
 
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
@@ -7725,6 +7777,8 @@ namespace gaia {
 						lock();
 
 	#if GAIA_ENABLE_ADD_DEL_HOOKS
+						if (!node.addHookIds.empty())
+							needsIsInvalidate = bindIs;
 						for (const auto id: node.addHookIds) {
 							const auto* pItem = component_item(entities[originalChunkSize], id);
 							GAIA_ASSERT(pItem != nullptr);
@@ -7738,6 +7792,8 @@ namespace gaia {
 	#endif
 
 	#if GAIA_OBSERVERS_ENABLED
+						if (m_observers.has_on_add_observers())
+							needsIsInvalidate = bindIs;
 						m_observers.add_diff_targets(*this, addDiffCtx, EntitySpan{entities.data() + originalChunkSize, toCreate});
 						m_observers.on_add(
 								*this, *pDstArchetype, EntitySpan{node.addedIds},

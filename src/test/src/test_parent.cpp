@@ -1689,3 +1689,44 @@ TEST_CASE("ChildOf and Parent - hierarchical name lookup resolves nested childre
 	CHECK(wld.get("childof_root.parent_child") == ecs::EntityBad);
 	CHECK(wld.get("parent_root.childof_child") == ecs::EntityBad);
 }
+
+TEST_CASE("Parent and DontFragment relations - batched invalidation keeps cached queries in sync") {
+	TestWorld twld;
+
+	const auto prefab = wld.add();
+	wld.add(prefab, ecs::Prefab);
+	wld.add<Position>(prefab, {1, 2, 3});
+	const auto parent = wld.add();
+
+	auto qParent = wld.query().all<Position>().all(ecs::Pair(ecs::Parent, parent));
+	auto qIs = wld.query().all<Position>().all(ecs::Pair(ecs::Is, prefab));
+	CHECK(qParent.count() == 0U);
+	CHECK(qIs.count() == 0U);
+
+	// Instantiate enough instances to span multiple chunks.
+	wld.instantiate_n(prefab, parent, 600U);
+	CHECK(qParent.count() == 600U);
+	CHECK(qIs.count() == 600U);
+
+	// Non-fragmenting exclusive relation with multiple sources: deleting the relation must clear all mappings and
+	// invalidate live relation queries.
+	const auto rel = wld.add();
+	wld.add(rel, ecs::DontFragment);
+	wld.add(rel, ecs::Exclusive);
+	const auto tgt = wld.add();
+	cnt::darray<ecs::Entity> relSources;
+	GAIA_FOR(16U) {
+		const auto e = wld.add();
+		wld.add(e, ecs::Pair(rel, tgt));
+		relSources.push_back(e);
+	}
+	CHECK(wld.uquery().all(ecs::Pair(ecs::All, tgt)).count() == 16U);
+
+	wld.del(rel);
+	wld.update();
+	CHECK(wld.uquery().all(ecs::Pair(ecs::All, tgt)).count() == 0U);
+	for (const auto e: relSources) {
+		CHECK_FALSE(wld.has(e, ecs::Pair(rel, tgt)));
+		CHECK(wld.target(e, rel) == ecs::EntityBad);
+	}
+}
