@@ -5558,3 +5558,52 @@ TEST_CASE("ECS - ExecGraph per-range mutable query callback") {
 	// Outer localScratch must remain untouched because each range ran on its own copy.
 	CHECK(localScratch == 0U);
 }
+
+TEST_CASE("ExecScope - commit defers drains while world is locked") {
+	TestWorld twld;
+	(void)wld.add<Acceleration>();
+	(void)wld.add<Rotation>();
+	const auto e = wld.add();
+	wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+
+	ecs::ExecPool poolA(wld, 1);
+	ecs::ExecPool poolB(wld, 1);
+	auto qOuter = wld.query().all<Position>();
+	auto qWork = wld.query().all<Position>();
+	wld.sync_queries();
+	ecs::QueryWork work;
+
+	qOuter.each([&](ecs::Iter&) {
+		{
+			ecs::ExecScopeDesc descA{};
+			descA.pPool = &poolA;
+			descA.syncQueries = false;
+			ecs::ExecScope scopeA(wld, descA);
+			CHECK(work.prepare(qWork) == ecs::QueryJobStatus::Ready);
+			auto& w0 = poolA.worker(0);
+			work.run_range({0, work.batch_cnt()}, w0, [&](ecs::Iter& it) {
+				w0.cmd_buffer().add<Acceleration>(it.view<ecs::Entity>()[0], {5.0f, 6.0f, 7.0f});
+			});
+			CHECK(scopeA.commit());
+		}
+		{
+			ecs::ExecScopeDesc descB{};
+			descB.pPool = &poolB;
+			descB.syncQueries = false;
+			ecs::ExecScope scopeB(wld, descB);
+			CHECK(work.prepare(qWork) == ecs::QueryJobStatus::Ready);
+			auto& w0 = poolB.worker(0);
+			work.run_range({0, work.batch_cnt()}, w0, [&](ecs::Iter& it) {
+				w0.cmd_buffer().add<Rotation>(it.view<ecs::Entity>()[0], {1.0f, 2.0f, 3.0f, 4.0f});
+			});
+			CHECK(scopeB.commit());
+		}
+		CHECK_FALSE(wld.has<Acceleration>(e));
+		CHECK_FALSE(wld.has<Rotation>(e));
+	});
+
+	CHECK(wld.has<Acceleration>(e));
+	CHECK(wld.has<Rotation>(e));
+	CHECK(wld.get<Acceleration>(e).x == 5.0f);
+	CHECK(wld.get<Rotation>(e).w == 4.0f);
+}

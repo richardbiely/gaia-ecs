@@ -91084,7 +91084,7 @@ namespace gaia {
 				}
 
 				if (ticket.pPool != nullptr) {
-					world.m_pendingExecDrain = false;
+					world.m_pendingExecDrain = !world.m_pendingExecPools.empty();
 					ticket.pPool->drain_to_world(world);
 				}
 			}
@@ -91229,12 +91229,22 @@ namespace gaia {
 			world.m_pendingExecDrain = false;
 			if (m_pPool != nullptr)
 				m_pPool->drain_to_world(world);
-			if (world.m_pDefaultExecPool != nullptr && m_pPool != world.m_pDefaultExecPool)
-				world.m_pDefaultExecPool->drain_to_world(world);
-			if (!world.m_pendingExecPools.empty() && !world.locked())
-				detail::exec_drain_world_pending(world);
-			commit_cmd_buffer_st(world);
-			commit_cmd_buffer_mt(world);
+			if (world.m_pDefaultExecPool != nullptr && m_pPool != world.m_pDefaultExecPool) {
+				if (!world.locked())
+					world.m_pDefaultExecPool->drain_to_world(world);
+				else
+					world.m_pendingExecDrain = true;
+			}
+			if (!world.m_pendingExecPools.empty()) {
+				if (!world.locked())
+					detail::exec_drain_world_pending(world);
+				else
+					world.m_pendingExecDrain = true;
+			}
+			if (!world.locked()) {
+				commit_cmd_buffer_st(world);
+				commit_cmd_buffer_mt(world);
+			}
 			return true;
 		}
 
