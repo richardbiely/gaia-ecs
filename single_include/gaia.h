@@ -6618,16 +6618,28 @@ namespace gaia {
 				return get_inter(meta::struct_to_tuple(ValueType{}), s, idx, std::make_index_sequence<TTupleItems>());
 			}
 
-			//! Returns a read-only span over one SoA field.
+			//! Returns a read-only span over one SoA field starting at \a idx.
 			//! \tparam Item Field index.
 			//! \param s Backing byte span. Its size is the value capacity.
 			//! \param idx First value index.
-			//! \return Field span beginning at the requested index.
+			//! \return Field span beginning at the requested index, or an empty span when \a s is empty or \a idx is out of
+			//! range.
 			template <size_t Item>
-			GAIA_NODISCARD constexpr static auto get(std::span<const uint8_t> s, size_t idx = 0) noexcept {
+			GAIA_NODISCARD constexpr static auto get(std::span<const uint8_t> s, size_t idx) noexcept {
+				if (s.empty() || idx >= s.size())
+					return std::span<const value_type<Item>>{};
 				const auto offset = get_aligned_byte_offset<Item>((uintptr_t)s.data(), s.size());
 				const auto& ref = get_ref<const value_type<Item>>(reinterpret_cast<const uint8_t*>(offset), idx);
 				return std::span{&ref, s.size() - idx};
+			}
+
+			//! Returns a read-only span over one SoA field starting at index 0.
+			//! \tparam Item Field index.
+			//! \param s Backing byte span. Its size is the value capacity.
+			//! \return Field span over the whole capacity, or an empty span when \a s is empty.
+			template <size_t Item>
+			GAIA_NODISCARD constexpr static auto get(std::span<const uint8_t> s) noexcept {
+				return get<Item>(s, 0);
 			}
 
 			//! Keeps a reconstructed value alive through an iterator member access expression.
@@ -6679,16 +6691,28 @@ namespace gaia {
 				return accessor(s, idx);
 			}
 
-			//! Returns a mutable span over one SoA field.
+			//! Returns a mutable span over one SoA field starting at \a idx.
 			//! \tparam Item Field index.
 			//! \param s Backing byte span. Its size is the value capacity.
 			//! \param idx First value index.
-			//! \return Field span beginning at the requested index.
+			//! \return Field span beginning at the requested index, or an empty span when \a s is empty or \a idx is out of
+			//! range.
 			template <size_t Item>
-			GAIA_NODISCARD constexpr static auto set(std::span<uint8_t> s, size_t idx = 0) noexcept {
+			GAIA_NODISCARD constexpr static auto set(std::span<uint8_t> s, size_t idx) noexcept {
+				if (s.empty() || idx >= s.size())
+					return std::span<value_type<Item>>{};
 				const auto offset = get_aligned_byte_offset<Item>((uintptr_t)s.data(), s.size());
 				auto& ref = get_ref<value_type<Item>>((const uint8_t*)offset, idx);
 				return std::span{&ref, s.size() - idx};
+			}
+
+			//! Returns a mutable span over one SoA field starting at index 0.
+			//! \tparam Item Field index.
+			//! \param s Backing byte span. Its size is the value capacity.
+			//! \return Field span over the whole capacity, or an empty span when \a s is empty.
+			template <size_t Item>
+			GAIA_NODISCARD constexpr static auto set(std::span<uint8_t> s) noexcept {
+				return set<Item>(s, 0);
 			}
 
 		private:
@@ -13081,8 +13105,10 @@ namespace gaia {
 			//! \return Mutable view of the selected member.
 			template <size_t Item>
 			auto view_mut() noexcept {
-				return mem::data_view_policy<T::gaia_Data_Layout, T>::template set<Item>(
-									 std::span<uint8_t>{GAIA_ACC((uint8_t*)m_pData), capacity()})
+				using Policy = mem::data_view_policy<T::gaia_Data_Layout, T>;
+				if (m_pData == nullptr || m_cnt == 0)
+					return std::span<typename Policy::template value_type<Item>>{};
+				return Policy::template set<Item>(std::span<uint8_t>{GAIA_ACC((uint8_t*)m_pData), capacity()})
 						.subspan(0, size());
 			}
 
@@ -13091,8 +13117,10 @@ namespace gaia {
 			//! \return Read-only view of the selected member.
 			template <size_t Item>
 			auto view() const noexcept {
-				return mem::data_view_policy<T::gaia_Data_Layout, T>::template get<Item>(
-									 std::span<const uint8_t>{GAIA_ACC((const uint8_t*)m_pData), capacity()})
+				using Policy = mem::data_view_policy<T::gaia_Data_Layout, T>;
+				if (m_pData == nullptr || m_cnt == 0)
+					return std::span<const typename Policy::template value_type<Item>>{};
+				return Policy::template get<Item>(std::span<const uint8_t>{GAIA_ACC((const uint8_t*)m_pData), capacity()})
 						.subspan(0, size());
 			}
 		};

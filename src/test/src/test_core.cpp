@@ -5656,3 +5656,18 @@ TEST_CASE("Meta - reflection member count and visitor bounds") {
 	CHECK(visitedA == 3);
 	CHECK(visitedB == 4.5f);
 }
+
+TEST_CASE("Containers - empty darray_soa view and view_mut") {
+	cnt::darray_soa<PositionSoA> emptyArr;
+	CHECK(emptyArr.view<0>().empty());
+	CHECK(emptyArr.view_mut<0>().empty());
+	CHECK(emptyArr.view<1>().empty());
+	CHECK(emptyArr.view_mut<2>().empty());
+
+	emptyArr.push_back({1.0f, 2.0f, 3.0f});
+	CHECK(emptyArr.view<0>().size() == 1);
+	CHECK(emptyArr.view<0>()[0] == 1.0f);
+	emptyArr.clear();
+	CHECK(emptyArr.view<0>().empty());
+	CHECK(emptyArr.view_mut<0>().empty());
+}
