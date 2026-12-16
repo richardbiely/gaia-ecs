@@ -96433,7 +96433,7 @@ namespace gaia {
 			//! \param index Receives the parsed index.
 			//! \return True when the token is a non-empty unsigned 32-bit integer.
 			inline bool runtime_patch_parse_index(util::str_view token, uint32_t& index) {
-				if (token.empty())
+				if (token.empty() || (token.size() > 1 && token.data()[0] == '0'))
 					return false;
 
 				uint64_t value = 0;
