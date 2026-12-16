@@ -5339,3 +5339,44 @@ TEST_CASE("Multiple worlds") {
 	});
 	CHECK(c == 1);
 }
+
+TEST_CASE("CommandBuffer - instantiate grouping and single-lock instantiate_n handle mixed groups and cancellations") {
+	TestWorld twld;
+
+	const auto prefabA = wld.prefab();
+	wld.add<Position>(prefabA, {1.0f, 2.0f, 3.0f});
+	const auto prefabB = wld.prefab();
+	wld.add<Position>(prefabB, {4.0f, 5.0f, 6.0f});
+	const auto parent1 = wld.add();
+	const auto parent2 = wld.add();
+
+	// Interleaved instantiate groups + canceled temporary in ST optimizing buffer.
+	{
+		ecs::CommandBufferST cb(wld);
+		const auto tA1 = cb.instantiate(prefabA, parent1);
+		const auto tB1 = cb.instantiate(prefabB, parent2);
+		const auto tACanceled = cb.instantiate(prefabA, parent1);
+		const auto tA2 = cb.instantiate(prefabA, parent1);
+		cb.set<Position>(tA1, {10.0f, 2.0f, 3.0f});
+		cb.set<Position>(tB1, {40.0f, 5.0f, 6.0f});
+		cb.del(tACanceled);
+		cb.set<Position>(tA2, {20.0f, 2.0f, 3.0f});
+		cb.commit();
+
+		CHECK(wld.query().all<Position>().all(ecs::Pair(ecs::Parent, parent1)).count() == 2U);
+		CHECK(wld.query().all<Position>().all(ecs::Pair(ecs::Parent, parent2)).count() == 1U);
+	}
+
+	// Single-lock no-callback instantiate_n overloads on MT command buffer (including count == 0).
+	{
+		ecs::CommandBufferMT cb(wld);
+		cb.instantiate_n(prefabA, 0U);
+		cb.instantiate_n(prefabA, parent1, 0U);
+		cb.instantiate_n(prefabA, 5U);
+		cb.instantiate_n(prefabB, parent2, 3U);
+		cb.commit();
+
+		CHECK(wld.query().all<Position>().all(ecs::Pair(ecs::Is, prefabA)).count() == 7U);
+		CHECK(wld.query().all<Position>().all(ecs::Pair(ecs::Parent, parent2)).count() == 4U);
+	}
+}

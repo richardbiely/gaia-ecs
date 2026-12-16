@@ -104405,7 +104405,7 @@ namespace gaia {
 				//! \param prefabEntity Prefab entity to instantiate.
 				//! \param count Number of root instances to spawn. Zero is a no-op.
 				void instantiate_n(Entity prefabEntity, uint32_t count) {
-					instantiate_n(prefabEntity, EntityBad, count, []([[maybe_unused]] Entity) {});
+					instantiate_n(prefabEntity, EntityBad, count);
 				}
 
 				//! Requests \a count prefab instantiations parented under \a parentInstance.
@@ -104413,7 +104413,15 @@ namespace gaia {
 				//! \param parentInstance Entity receiving each spawned root through Parent.
 				//! \param count Number of root instances to spawn. Zero is a no-op.
 				void instantiate_n(Entity prefabEntity, Entity parentInstance, uint32_t count) {
-					instantiate_n(prefabEntity, parentInstance, count, []([[maybe_unused]] Entity) {});
+					if (count == 0U)
+						return;
+
+					core::lock_scope lock(m_acc);
+					m_ops.reserve(m_ops.size() + count);
+					GAIA_FOR(count) {
+						const Entity temp = add_temp();
+						push_op({OpType::INSTANTIATE_ENTITY, 0, temp, prefabEntity, parentInstance});
+					}
 				}
 
 				//! Requests \a count prefab instantiations and records per-instance commands.
@@ -104736,12 +104744,52 @@ namespace gaia {
 					return (Entity)Pair(relation, target);
 				}
 
-				//! Allocates real entities for one instantiate record and any later matching records within [firstIdx,
-				//! opIdxEnd). Matching means the same prefab and parent keys. Results are replayed through World::instantiate /
-				//! instantiate_n so Prefab, Is, and child-hierarchy rules stay identical.
-				//! \param firstIdx Index of the first INSTANTIATE_ENTITY operation to allocate.
-				//! \param opIdxEnd Exclusive upper bound of the operation slice.
-				void allocate_instantiate_group(uint32_t firstIdx, uint32_t opIdxEnd) {
+				//! Direct-hashed lookup key grouping INSTANTIATE_ENTITY operations by (prefab, parent).
+				struct InstantiateGroupKey {
+					//! Direct hash type used for instantiate group lookups.
+					using LookupHash = core::direct_hash_key<uint64_t>;
+					//! Marks this key as a direct hash key for cnt::map.
+					static constexpr bool IsDirectHashKey = true;
+
+					//! Prefab entity recorded in Op::other.
+					Entity prefab = EntityBad;
+					//! Optional parent entity recorded in Op::pairTarget.
+					Entity parent = EntityBad;
+					//! Precomputed combined hash of \a prefab and \a parent.
+					LookupHash hashVal{};
+
+					InstantiateGroupKey() = default;
+					//! Constructs a grouping key for (\a p, \a par).
+					//! \param p Prefab entity.
+					//! \param par Parent entity or EntityBad.
+					InstantiateGroupKey(Entity p, Entity par):
+							prefab(p), parent(par),
+							hashVal{core::hash_combine(core::calculate_hash64(p.value()), core::calculate_hash64(par.value()))} {}
+
+					//! Returns the precomputed hash value.
+					//! \return Combined hash value.
+					GAIA_NODISCARD size_t hash() const {
+						return (size_t)hashVal.hash;
+					}
+
+					//! Compares two grouping keys for equality.
+					//! \param other Key to compare against.
+					//! \return True when both prefab and parent match.
+					GAIA_NODISCARD bool operator==(const InstantiateGroupKey& other) const {
+						if GAIA_LIKELY (hashVal != other.hashVal)
+							return false;
+						return prefab == other.prefab && parent == other.parent;
+					}
+				};
+
+				//! Allocates real entities for one instantiate group linked through \a nextSameInst.
+				//! Matching means the same prefab and parent keys. Results are replayed through
+				//! World::instantiate / instantiate_n so Prefab, Is, and child-hierarchy rules stay identical.
+				//! \param firstIdx Index of the first INSTANTIATE_ENTITY operation in the group.
+				//! \param opIdxStart Start index of the current commit slice.
+				//! \param nextSameInst Per-slice intrusive next links connecting operations with identical (prefab, parent).
+				void
+				allocate_instantiate_group(uint32_t firstIdx, uint32_t opIdxStart, const cnt::darray<uint32_t>& nextSameInst) {
 					const Op& first = m_ops[firstIdx];
 					const Entity prefab = resolve(first.other);
 					if (prefab == EntityBad)
@@ -104755,10 +104803,8 @@ namespace gaia {
 					}
 
 					cnt::darray_ext<uint32_t, 16> tempIds;
-					for (uint32_t j = firstIdx; j < opIdxEnd; ++j) {
+					for (uint32_t j = firstIdx; j != UINT32_MAX; j = nextSameInst[j - opIdxStart]) {
 						const Op& op = m_ops[j];
-						if (op.type != OpType::INSTANTIATE_ENTITY || op.other != first.other || op.pairTarget != first.pairTarget)
-							continue;
 						if (!is_tmp(op.target))
 							continue;
 
@@ -105412,8 +105458,11 @@ namespace gaia {
 						}
 
 						// Build all flags for this slice
+						bool hasInstantiate = false;
 						for (uint32_t i = opIdxStart; i < opIdxEnd; ++i) {
 							const Op& o = m_ops[i];
+							if (o.type == OpType::INSTANTIATE_ENTITY)
+								hasInstantiate = true;
 							// Set flag bits
 							if (is_tmp(o.target)) {
 								const uint32_t ti = o.target.id();
@@ -105428,6 +105477,24 @@ namespace gaia {
 								m_tmpFlags.set((o.other.id() * 3) + 2, true);
 							if (is_tmp(o.pairTarget) && o.pairTarget.id() < m_nextTemp)
 								m_tmpFlags.set((o.pairTarget.id() * 3) + 2, true);
+						}
+
+						cnt::darray<uint32_t> nextSameInst;
+						if (hasInstantiate) {
+							const uint32_t sliceLen = opIdxEnd - opIdxStart;
+							nextSameInst.resize(sliceLen, UINT32_MAX);
+							cnt::map<InstantiateGroupKey, uint32_t> tailByKey;
+							for (uint32_t i = opIdxStart; i < opIdxEnd; ++i) {
+								const Op& o = m_ops[i];
+								if (o.type != OpType::INSTANTIATE_ENTITY || !is_tmp(o.target))
+									continue;
+								const InstantiateGroupKey key(o.other, o.pairTarget);
+								const auto res = tailByKey.try_emplace(key, i);
+								if (!res.second) {
+									nextSameInst[res.first->second - opIdxStart] = i;
+									res.first->second = i;
+								}
+							}
 						}
 
 						// Allocate real entities for the surviving temporaries in this slice
@@ -105447,7 +105514,7 @@ namespace gaia {
 								if (src != EntityBad)
 									m_temp2real[ti] = m_world.copy(src);
 							} else if (o.type == OpType::INSTANTIATE_ENTITY) {
-								allocate_instantiate_group(i, opIdxEnd);
+								allocate_instantiate_group(i, opIdxStart, nextSameInst);
 							}
 						}
 					}
