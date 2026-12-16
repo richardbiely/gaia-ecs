@@ -2521,6 +2521,7 @@ namespace {
 
 TEST_CASE("Observer - copy fragmenting sparse component triggers diff observer") {
 	TestWorld twld;
+	(void)wld.add<CopySparseComp>();
 	uint32_t diffHits = 0;
 	wld.observer()
 			.event(ecs::ObserverEvent::OnAdd)

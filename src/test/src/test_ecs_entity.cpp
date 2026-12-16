@@ -4772,6 +4772,7 @@ namespace {
 
 TEST_CASE("World - add<T>(Pair, value) supports sparse components") {
 	TestWorld twld;
+	(void)wld.add<PairSparsePayload>();
 	const auto rel = wld.add();
 	const auto tgt = wld.add();
 	const auto holder = wld.add();
@@ -4810,6 +4811,7 @@ namespace {
 
 TEST_CASE("EntityBuilder - opposing add and del cancel in same batch") {
 	TestWorld twld;
+	(void)wld.add<CancelSparseComp>();
 	uint32_t addHits = 0;
 	uint32_t delHits = 0;
 	wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Iter&) {
