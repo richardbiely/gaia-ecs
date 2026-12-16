@@ -1349,8 +1349,18 @@ namespace gaia {
 										if (hasDel) {
 											replay_merged(i, j, tgtReal, othReal, mask, dataPos);
 										}
-										// 2) ADD_WITH_DATA or ADD+SET = ADD_WITH_DATA
-										else if (hasAddData || (hasAdd && hasSet)) {
+										// 2) ADD/ADD_WITH_DATA combined with SET: preserve OnSet/func_set/changed() and avoid
+										//    spurious OnAdd when the entity already owns the component.
+										else if ((hasAdd || hasAddData) && hasSet) {
+											if (m_world.has_direct(tgtReal, othReal)) {
+												replay_data(tgtReal, othReal, dataPos);
+											} else {
+												replay_add_data(tgtReal, othReal, dataPos);
+												m_world.finish_write(tgtReal, othReal);
+											}
+										}
+										// 3) ADD_WITH_DATA only
+										else if (hasAddData) {
 											replay_add_data(tgtReal, othReal, dataPos);
 										}
 										// 3) ADD only
