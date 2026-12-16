@@ -4939,3 +4939,44 @@ TEST_CASE("World - cleanup resets teardown state") {
 	wld.add<Position>(e2, {4, 5, 6});
 	CHECK(addHits == 1);
 }
+
+TEST_CASE("World - deleting empty archetypes clears singleton and deferred entity records cleanly") {
+	TestWorld twld;
+	wld.set_default_max_lifespan(1);
+
+	const auto bg = wld.add();
+	wld.add<Position>(bg, {1, 2, 3});
+
+	// Singleton entity whose archetype is scheduled for deletion on entity removal.
+	const auto singleton = wld.add();
+	wld.add(singleton, singleton);
+	wld.add<Position>(singleton, {4, 5, 6});
+	wld.del(singleton);
+
+	// Tag entity that forms an archetype and must wait in m_reqEntitiesToDel until its archetype expires.
+	const auto tag = wld.add();
+	const auto tagged = wld.add();
+	wld.add<Position>(tagged, {7, 8, 9});
+	wld.add(tagged, tag);
+	wld.del(tagged);
+	wld.del(tag);
+
+	// Exact pair entity attached to a temporary archetype.
+	const auto rel = wld.add();
+	const auto tgt = wld.add();
+	const auto pairHolder = wld.add();
+	wld.add(pairHolder, ecs::Pair(rel, tgt));
+	wld.del(pairHolder);
+	wld.del(rel);
+
+	GAIA_FOR(20) wld.update();
+
+	CHECK(wld.valid(bg));
+	CHECK_FALSE(wld.valid(singleton));
+	CHECK_FALSE(wld.valid(tagged));
+	CHECK_FALSE(wld.valid(tag));
+	CHECK_FALSE(wld.valid(pairHolder));
+	CHECK_FALSE(wld.valid(rel));
+	CHECK(wld.valid(tgt));
+	CHECK(wld.query().all<Position>().count() == 1U);
+}

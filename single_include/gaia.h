@@ -84554,6 +84554,11 @@ namespace gaia {
 								continue;
 							}
 							pArchetype->remove_entity_raw(*pChunk, row, m_recs);
+							if (auto* pEc = try_fetch_record(e); pEc != nullptr) {
+								pEc->pArchetype = nullptr;
+								pEc->pChunk = nullptr;
+								pEc->pEntity = nullptr;
+							}
 						}
 
 						if (pChunk->empty()) {
@@ -86099,23 +86104,6 @@ namespace gaia {
 				GAIA_ASSERT(!pArchetype->dying() || pArchetype->is_req_del());
 
 				unreg_archetype(pArchetype);
-				for (auto& ec: m_recs.entities) {
-					if (ec.pArchetype != pArchetype)
-						continue;
-
-					ec.pArchetype = nullptr;
-					ec.pChunk = nullptr;
-					ec.pEntity = nullptr;
-				}
-				for (auto it = m_recs.pair_record_begin(); it != m_recs.pair_record_end(); ++it) {
-					auto& ec = it->second;
-					if (ec.pArchetype != pArchetype)
-						continue;
-
-					ec.pArchetype = nullptr;
-					ec.pChunk = nullptr;
-					ec.pEntity = nullptr;
-				}
 				Archetype::destroy(pArchetype);
 			}
 
@@ -87172,9 +87160,18 @@ namespace gaia {
 					// We release the names first because remove_entity calls component destructors.
 					// If the call was made inside invalidate_entity we would access a memory location
 					// which has already been destructed which is not nice.
+					auto* pPrevArchetype = ec.pArchetype;
 					del_entity_names(ec, entity);
-					remove_entity(*ec.pArchetype, *ec.pChunk, ec.row);
+					remove_entity(*pPrevArchetype, *ec.pChunk, ec.row);
+					ec.pArchetype = nullptr;
+					ec.pChunk = nullptr;
+					ec.pEntity = nullptr;
 					remove_src_entity_version(entity);
+					if ((ec.flags & EntityContainerFlags::IsSingleton) != 0 && pPrevArchetype != nullptr &&
+							!pPrevArchetype->is_req_del()) {
+						ArchetypeRowDelScope scope(*this);
+						req_del(*pPrevArchetype);
+					}
 				}
 
 				// Invalidate on-demand.
@@ -89407,8 +89404,13 @@ namespace gaia {
 					// A WeakEntity created after the deletion request must not outlive the record.
 					invalidate_weak_entities(rec);
 
-					// Update the container record
-					auto ec = rec;
+					// Update the container record before freeing its slot so no stale archetype pointers survive.
+					const auto flags = rec.flags;
+					auto* pSingletonArchetype = rec.pArchetype;
+					rec.pArchetype = nullptr;
+					rec.pChunk = nullptr;
+					rec.pEntity = nullptr;
+					EntityBuilder::set_flag(rec.flags, EntityContainerFlags::DeleteRequested, false);
 					m_recs.entities.free(entity);
 
 					// If the deleted entity is itself a non-fragmenting exclusive relation, drop its store.
@@ -89417,16 +89419,12 @@ namespace gaia {
 					del_sparse_component_store(entity);
 
 					// If this is a singleton entity its archetype needs to be deleted,
-					// unless the archetype went first
-					if ((ec.flags & EntityContainerFlags::IsSingleton) != 0 && ec.pArchetype != nullptr) {
+					// unless the archetype went first.
+					if ((flags & EntityContainerFlags::IsSingleton) != 0 && pSingletonArchetype != nullptr &&
+							!pSingletonArchetype->is_req_del()) {
 						ArchetypeRowDelScope scope(*this);
-						req_del(*ec.pArchetype);
+						req_del(*pSingletonArchetype);
 					}
-
-					ec.pArchetype = nullptr;
-					ec.pChunk = nullptr;
-					ec.pEntity = nullptr;
-					EntityBuilder::set_flag(ec.flags, EntityContainerFlags::DeleteRequested, false);
 
 					// Update pair lookup entries.
 					del_entity_pair_lookup(entity);
