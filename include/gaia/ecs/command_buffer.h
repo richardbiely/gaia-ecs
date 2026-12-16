@@ -1137,9 +1137,6 @@ namespace gaia {
 						staged.m_needsSort = m_needsSort;
 						staged.m_data = GAIA_MOV(m_data);
 
-						m_ops.clear();
-						m_temp2real.clear();
-						m_tmpFlags.reset();
 						m_nextTemp = 0;
 						m_needsSort = false;
 						m_data.reset();

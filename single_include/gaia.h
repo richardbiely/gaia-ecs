@@ -100006,8 +100006,6 @@ namespace gaia {
 			//    that re-enter ExecScope or Query::each(..., Parallel) see completely clean worker arenas.
 			auto localCmdSlices = GAIA_MOV(m_drainCmdSlices);
 			auto localCmdBufs = GAIA_MOV(m_drainCmdBufs);
-			localCmdSlices.clear();
-			localCmdBufs.clear();
 			if (!world.m_pendingCmdSlices.empty()) {
 				for (const auto& s: world.m_pendingCmdSlices)
 					localCmdSlices.push_back(s);
@@ -100031,7 +100029,6 @@ namespace gaia {
 			// 4. Collect and sort OnSet notifications, clearing worker queues before callbacks run.
 #if GAIA_OBSERVERS_ENABLED
 			auto localOnSet = GAIA_MOV(m_drainOnSet);
-			localOnSet.clear();
 			forEachWorker([&](WorkerExecCtx& w) {
 				if (!w.m_onSet.empty()) {
 					const auto oldSize = localOnSet.size();
@@ -100135,8 +100132,6 @@ namespace gaia {
 
 			auto localCmdSlices = GAIA_MOV(world.m_pendingCmdSlices);
 			auto localCmdBufs = GAIA_MOV(world.m_pendingCmdBufs);
-			world.m_pendingCmdSlices.clear();
-			world.m_pendingCmdBufs.clear();
 
 			if (localCmdSlices.size() > 1) {
 				core::sort(
@@ -103691,9 +103686,6 @@ namespace gaia {
 						staged.m_needsSort = m_needsSort;
 						staged.m_data = GAIA_MOV(m_data);
 
-						m_ops.clear();
-						m_temp2real.clear();
-						m_tmpFlags.reset();
 						m_nextTemp = 0;
 						m_needsSort = false;
 						m_data.reset();
