@@ -9140,6 +9140,268 @@ namespace gaia {
 
 			//----------------------------------------------------------------------
 
+			//! Read-only facade for singleton components stored on their own component entity.
+			class Singleton {
+			protected:
+				//! Owning world inspected through this facade.
+				const World& m_world;
+
+			public:
+				//! Binds the read-only singleton facade to a world.
+				//! \param world World inspected through this facade.
+				explicit Singleton(const World& world) noexcept: m_world(world) {}
+
+				//! Returns the registered component entity for \a T, or `EntityBad` when \a T is not registered yet.
+				//! \tparam T Component type.
+				//! \return Component entity for \a T, or `EntityBad`.
+				template <typename T>
+				GAIA_NODISCARD Entity entity() const {
+					using FT = typename component_type_t<T>::TypeFull;
+					static_assert(!is_pair<FT>::value, "Singleton helpers do not support pairs");
+					const auto* pItem = m_world.comp_cache().template find<FT>();
+					return pItem != nullptr ? pItem->entity : EntityBad;
+				}
+
+				//! Checks whether component \a T is currently attached as a singleton on its own component entity.
+				//! Does not register \a T when it is absent from the component cache.
+				//! \tparam T Component type.
+				//! \return True when \a T is directly attached to its component entity. False otherwise.
+				template <typename T>
+				GAIA_NODISCARD bool has() const {
+					using FT = typename component_type_t<T>::TypeFull;
+					static_assert(!is_pair<FT>::value, "Singleton helpers do not support pairs");
+					const auto* pItem = m_world.comp_cache().template find<FT>();
+					if (pItem == nullptr)
+						return false;
+					return m_world.has_direct(pItem->entity, pItem->entity);
+				}
+
+				//! Checks whether \a component is currently attached as a singleton on itself.
+				//! \param component Component entity to test.
+				//! \return True when \a component is valid, not a pair, and directly attached to itself. False otherwise.
+				GAIA_NODISCARD bool has(Entity component) const {
+					if (component == EntityBad || component.pair() || !m_world.valid(component))
+						return false;
+					return m_world.has_direct(component, component);
+				}
+
+				//! Returns the read-only value stored in singleton component \a T.
+				//! \tparam T Component type.
+				//! \return Value or proxy stored in the singleton component.
+				//! \warning It is expected singleton \a T is present in the world. Undefined behavior otherwise.
+				template <typename T>
+				GAIA_NODISCARD decltype(auto) get() const {
+					using FT = typename component_type_t<T>::TypeFull;
+					static_assert(!is_pair<FT>::value, "Singleton helpers do not support pairs");
+					const auto comp = m_world.comp_cache().template get<FT>().entity;
+					return m_world.template get<T>(comp);
+				}
+
+				//! Returns raw read-only bytes for an AoS singleton component.
+				//! \param component Component entity whose singleton payload is read.
+				//! \return Raw payload view, or an invalid view when unavailable.
+				GAIA_NODISCARD ComponentRawView get_raw(Entity component) const {
+					if (component == EntityBad || component.pair())
+						return {};
+					return m_world.get_raw(component, component);
+				}
+
+				//! Creates a read-only cursor over a runtime singleton component.
+				//! \param component Component entity whose singleton payload is read.
+				//! \return Cursor positioned at the root component payload, or an invalid cursor when unavailable.
+				GAIA_NODISCARD ComponentCursor cursor(Entity component) const;
+			};
+
+			//! Mutable facade for singleton components stored on their own component entity.
+			class SingletonMut: public Singleton {
+				GAIA_NODISCARD World& world_mut() const noexcept {
+					return const_cast<World&>(m_world);
+				}
+
+			public:
+				//! Binds the mutable singleton facade to a world.
+				//! \param world World mutated through this facade.
+				explicit SingletonMut(World& world) noexcept: Singleton(world) {}
+
+				//! Registers \a T if needed and returns its component entity.
+				//! \tparam T Component type.
+				//! \return Component entity for \a T.
+				template <typename T>
+				GAIA_NODISCARD Entity entity() const {
+					using FT = typename component_type_t<T>::TypeFull;
+					static_assert(!is_pair<FT>::value, "Singleton helpers do not support pairs");
+					return world_mut().template add<FT>().entity;
+				}
+
+				//! Registers \a T if needed and attaches it as a singleton on its own component entity.
+				//! \tparam T Component or tag type.
+				//! \warning It is expected singleton \a T is not already attached. Undefined behavior otherwise.
+				template <typename T>
+				void add() const {
+					using FT = typename component_type_t<T>::TypeFull;
+					static_assert(!is_pair<FT>::value, "Singleton helpers do not support pairs");
+					auto& world = world_mut();
+					const auto comp = world.template add<FT>().entity;
+					world.template add<T>(comp);
+				}
+
+				//! Registers \a T if needed, attaches it as a singleton on its own component entity, and initializes its value.
+				//! \tparam T Component type.
+				//! \tparam U Value type forwarded into the component payload.
+				//! \param value Initial value assigned to the singleton component.
+				//! \warning It is expected singleton \a T is not already attached. Undefined behavior otherwise.
+				template <typename T, typename U = typename actual_type_t<T>::Type>
+				void add(U&& value) const {
+					using FT = typename component_type_t<T>::TypeFull;
+					static_assert(!is_pair<FT>::value, "Singleton helpers do not support pairs");
+					auto& world = world_mut();
+					const auto comp = world.template add<FT>().entity;
+					world.template add<T>(comp, GAIA_FWD(value));
+				}
+
+				//! Attaches a runtime component or tag entity to itself as a singleton.
+				//! \param component Non-pair component or tag entity.
+				//! \warning It is expected \a component is valid and not a pair. Undefined behavior otherwise.
+				void add(Entity component) const {
+					auto& world = world_mut();
+					GAIA_ASSERT(component != EntityBad && !component.pair());
+					GAIA_ASSERT(world.valid(component));
+					world.add(component, component);
+				}
+
+				//! Attaches an AoS runtime component to itself as a singleton and initializes its raw bytes before `OnAdd`.
+				//! \param component Non-pair runtime component entity.
+				//! \param data Payload bytes. Must be non-null when the component size is non-zero.
+				//! \param size Payload byte count. Must match the registered component size.
+				//! \return True when the singleton component was added and initialized.
+				bool add_raw(Entity component, const void* data, uint32_t size) const {
+					if (component == EntityBad || component.pair())
+						return false;
+					return world_mut().add_raw(component, component, data, size);
+				}
+
+				//! Returns a write-back proxy for singleton component \a T.
+				//! Triggers set hooks and `OnSet` observers when the proxy writes back.
+				//! \tparam T Component type.
+				//! \return Write-back proxy bound to the singleton component.
+				//! \warning It is expected singleton \a T is present in the world. Undefined behavior otherwise.
+				template <typename T>
+				GAIA_NODISCARD auto set() const {
+					using FT = typename component_type_t<T>::TypeFull;
+					static_assert(!is_pair<FT>::value, "Singleton helpers do not support pairs");
+					auto& world = world_mut();
+					const auto comp = world.comp_cache().template get<FT>().entity;
+					return world.template set<T>(comp);
+				}
+
+				//! Returns silent mutable access to singleton component \a T without updating world version or firing `OnSet`.
+				//! \tparam T Component type.
+				//! \return Mutable reference or proxy to the singleton component payload.
+				//! \warning It is expected singleton \a T is present in the world. Undefined behavior otherwise.
+				template <typename T>
+				GAIA_NODISCARD decltype(auto) sset() const {
+					using FT = typename component_type_t<T>::TypeFull;
+					static_assert(!is_pair<FT>::value, "Singleton helpers do not support pairs");
+					auto& world = world_mut();
+					const auto comp = world.comp_cache().template get<FT>().entity;
+					return world.template sset<T>(comp);
+				}
+
+				//! Returns silent mutable access to singleton component \a T. Alias for `sset<T>()`.
+				//! \tparam T Component type.
+				//! \return Mutable reference or proxy to the singleton component payload.
+				//! \warning It is expected singleton \a T is present in the world. Undefined behavior otherwise.
+				template <typename T>
+				GAIA_NODISCARD decltype(auto) mut() const {
+					return sset<T>();
+				}
+
+				//! Marks singleton component \a T as modified.
+				//! If \a TriggerSetEffects is true, also triggers set hooks and `OnSet` observers.
+				//! \tparam T Component type.
+				//! \tparam TriggerSetEffects Triggers set side effects when true.
+				//! \warning It is expected singleton \a T is present in the world. Undefined behavior otherwise.
+				template <typename T, bool TriggerSetEffects>
+				void modify() const {
+					using FT = typename component_type_t<T>::TypeFull;
+					static_assert(!is_pair<FT>::value, "Singleton helpers do not support pairs");
+					auto& world = world_mut();
+					const auto comp = world.comp_cache().template get<FT>().entity;
+					world.template modify<T, TriggerSetEffects>(comp);
+				}
+
+				//! Removes singleton component \a T from its component entity.
+				//! Does nothing when \a T is not registered yet.
+				//! \tparam T Component or tag type.
+				template <typename T>
+				void del() const {
+					using FT = typename component_type_t<T>::TypeFull;
+					static_assert(!is_pair<FT>::value, "Singleton helpers do not support pairs");
+					auto& world = world_mut();
+					const auto* pItem = world.comp_cache().template find<FT>();
+					if (pItem != nullptr)
+						world.template del<T>(pItem->entity);
+				}
+
+				//! Removes runtime singleton \a component from itself.
+				//! \param component Non-pair component or tag entity.
+				//! \warning It is expected \a component is valid and not a pair. Undefined behavior otherwise.
+				void del(Entity component) const {
+					auto& world = world_mut();
+					GAIA_ASSERT(component != EntityBad && !component.pair());
+					GAIA_ASSERT(world.valid(component));
+					world.del(component, component);
+				}
+
+				//! Returns raw mutable bytes for an AoS singleton component.
+				//! Writes through this view are silent until paired with `modify_raw()`.
+				//! \param component Component entity whose singleton payload is mutated.
+				//! \return Mutable raw payload view, or an invalid view when unavailable.
+				GAIA_NODISCARD ComponentRawMutView mut_raw(Entity component) const {
+					if (component == EntityBad || component.pair())
+						return {};
+					return world_mut().mut_raw(component, component);
+				}
+
+				//! Replaces raw bytes for an AoS singleton component and finishes the write.
+				//! \param component Non-pair runtime component entity.
+				//! \param data Payload bytes. Must be non-null when the component size is non-zero.
+				//! \param size Payload byte count. Must match the registered component size.
+				//! \return True when the singleton component was updated.
+				bool set_raw(Entity component, const void* data, uint32_t size) const {
+					if (component == EntityBad || component.pair())
+						return false;
+					return world_mut().set_raw(component, component, data, size);
+				}
+
+				//! Marks a runtime singleton component modified and emits normal set side effects.
+				//! \param component Runtime component entity previously mutated through `mut_raw()` or `cursor_mut()`.
+				void modify_raw(Entity component) const {
+					if (component == EntityBad || component.pair())
+						return;
+					world_mut().modify_raw(component, component);
+				}
+
+				//! Creates a mutable cursor over a runtime singleton component.
+				//! \param component Component entity whose singleton payload is mutated.
+				//! \return Cursor positioned at the root component payload, or an invalid cursor when unavailable.
+				GAIA_NODISCARD ComponentCursor cursor_mut(Entity component) const;
+			};
+
+			//! Returns a read-only facade for singleton components attached to their own component entity.
+			//! \return Read-only singleton facade bound to this world.
+			GAIA_NODISCARD Singleton singleton() const noexcept {
+				return Singleton{*this};
+			}
+
+			//! Returns a mutable facade for singleton components attached to their own component entity.
+			//! \return Mutable singleton facade bound to this world.
+			GAIA_NODISCARD SingletonMut singleton_mut() noexcept {
+				return SingletonMut{*this};
+			}
+
+			//----------------------------------------------------------------------
+
 			//! Checks if entity is currently used by the world.
 			//! \param entity Entity.
 			//! \return True if the entity is used. False otherwise.
@@ -18755,8 +19017,26 @@ namespace gaia {
 			return ComponentCursor::from_raw(*this, comp_cache(), entity, component, mut_raw(entity, component));
 		}
 
+		inline ComponentCursor World::Singleton::cursor(Entity component) const {
+			if (component == EntityBad || component.pair())
+				return {};
+			return m_world.cursor(component, component);
+		}
+
+		inline ComponentCursor World::SingletonMut::cursor_mut(Entity component) const {
+			if (component == EntityBad || component.pair())
+				return {};
+			return world_mut().cursor_mut(component, component);
+		}
+
 		//! Entity mutation builder returned by World entity operations.
 		using EntityBuilder = World::EntityBuilder;
+
+		//! Read-only singleton facade returned by World::singleton().
+		using Singleton = World::Singleton;
+
+		//! Mutable singleton facade returned by World::singleton_mut().
+		using SingletonMut = World::SingletonMut;
 
 		//! Returns a typed component value for the getter's entity, resolving inherited ownership when necessary.
 		//! \tparam T Component type.

@@ -57,6 +57,7 @@ NOTE: Due to its extensive use of acceleration structures and caching, this libr
     * [Component hooks](#component-hooks)
     * [Bulk editing](#bulk-editing)
     * [Set or get component value](#set-or-get-component-value)
+    * [Singleton components](#singleton-components)
     * [Copy entity](#copy-entity)
     * [Entity cleanup](#entity-cleanup)
     * [Batched creation](#batched-creation)
@@ -1045,6 +1046,36 @@ auto velCopy = w.get<Velocity>(e);
 ```
 
 Both read and write operations are also accessible via views. Check the [iteration](#iteration) sections to see how.
+
+### Singleton components
+
+A singleton component is a regular component attached to its own component entity. Use `World::singleton()` for read-only access and `World::singleton_mut()` for mutations without looking up the component entity manually.
+
+```cpp
+struct GameTime {
+  float dt;
+  float total;
+};
+
+ecs::World w;
+w.singleton_mut().add<GameTime>({0.016f, 0.0f});
+
+if (w.singleton().has<GameTime>()) {
+  const auto& time = w.singleton().get<GameTime>();
+  w.singleton_mut().set<GameTime>() = {0.016f, time.total + 0.016f};
+}
+
+// Silent mutation followed by explicit notification
+w.singleton_mut().mut<GameTime>().dt = 0.032f;
+w.singleton_mut().modify<GameTime, true>();
+
+// Share the singleton with a query through its component entity
+auto q = w.query()
+  .all<Position&>()
+  .all<GameTime>(ecs::QueryTermOptions{}.src(w.singleton_mut().entity<GameTime>()));
+
+w.singleton_mut().del<GameTime>();
+```
 
 ### Copy entity
 

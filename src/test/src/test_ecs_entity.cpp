@@ -4613,6 +4613,279 @@ TEST_CASE("World - IsSingleton preserved across add and del") {
 	CHECK_FALSE(wld.has(e, tag));
 }
 
+namespace {
+	struct SingletonTestTag {};
+	struct SingletonEntityRef {
+		ecs::Entity target;
+	};
+	struct SingletonDontFrag {
+		GAIA_STORAGE(DontFragment);
+		int value = 0;
+	};
+} // namespace
+
+TEST_CASE("World - singleton facade typed components and storage modes") {
+	TestWorld twld;
+	const ecs::World& cwld = wld;
+
+	// Read-only checks do not register missing types on either World or const World.
+	CHECK(wld.singleton().entity<Position>() == ecs::EntityBad);
+	CHECK(cwld.singleton().entity<Position>() == ecs::EntityBad);
+	CHECK_FALSE(cwld.singleton().has<Position>());
+	CHECK_FALSE(wld.singleton().has<Position>());
+	wld.singleton_mut().del<Position>();
+	CHECK(wld.singleton().entity<Position>() == ecs::EntityBad);
+
+	// AoS component lifecycle
+	wld.singleton_mut().add<Position>({1.0f, 2.0f, 3.0f});
+	const auto posComp = wld.singleton_mut().entity<Position>();
+	CHECK(posComp != ecs::EntityBad);
+	CHECK(wld.singleton().entity<Position>() == posComp);
+	CHECK(cwld.singleton().entity<Position>() == posComp);
+	CHECK(wld.singleton().has<Position>());
+	CHECK(wld.singleton_mut().has<Position>());
+	CHECK(cwld.singleton().has<Position>());
+	CHECK(wld.has_direct(posComp, posComp));
+
+	const ecs::Singleton readFacade = wld.singleton_mut();
+	CHECK(readFacade.has<Position>());
+	CHECK(readFacade.get<Position>().x == 1.0f);
+	CHECK(readFacade.get<Position>().y == 2.0f);
+	CHECK(readFacade.get<Position>().z == 3.0f);
+
+	wld.singleton_mut().set<Position>() = {4.0f, 5.0f, 6.0f};
+	CHECK(wld.singleton().get<Position>().x == 4.0f);
+	CHECK(wld.singleton().get<Position>().y == 5.0f);
+	CHECK(wld.singleton().get<Position>().z == 6.0f);
+
+	wld.singleton_mut().sset<Position>().x = 7.0f;
+	wld.singleton_mut().mut<Position>().y = 8.0f;
+	wld.singleton_mut().modify<Position, false>();
+	CHECK(cwld.singleton().get<Position>().x == 7.0f);
+	CHECK(cwld.singleton().get<Position>().y == 8.0f);
+	CHECK(cwld.singleton().get<Position>().z == 6.0f);
+
+	wld.singleton_mut().del<Position>();
+	CHECK_FALSE(wld.singleton().has<Position>());
+	CHECK_FALSE(cwld.singleton().has<Position>());
+
+	// Default-constructed add after removal
+	wld.singleton_mut().add<Position>();
+	CHECK(wld.singleton().has<Position>());
+	wld.singleton_mut().del<Position>();
+
+	// Empty tag singleton
+	CHECK_FALSE(wld.singleton().has<SingletonTestTag>());
+	wld.singleton_mut().add<SingletonTestTag>();
+	CHECK(wld.singleton().has<SingletonTestTag>());
+	CHECK(cwld.singleton().has<SingletonTestTag>());
+	wld.singleton_mut().del<SingletonTestTag>();
+	CHECK_FALSE(wld.singleton().has<SingletonTestTag>());
+
+	// Component holding an Entity handle works cleanly alongside runtime Entity overloads.
+	const auto target = wld.add();
+	wld.singleton_mut().add<SingletonEntityRef>({target});
+	CHECK(wld.singleton().has<SingletonEntityRef>());
+	CHECK(wld.singleton().get<SingletonEntityRef>().target == target);
+	const auto target2 = wld.add();
+	wld.singleton_mut().set<SingletonEntityRef>() = {target2};
+	CHECK(cwld.singleton().get<SingletonEntityRef>().target == target2);
+	wld.singleton_mut().del<SingletonEntityRef>();
+	CHECK_FALSE(wld.singleton().has<SingletonEntityRef>());
+
+	// SoA singleton
+	wld.singleton_mut().add<PositionSoA>({1.0f, 2.0f, 3.0f});
+	CHECK(wld.singleton().has<PositionSoA>());
+	{
+		const PositionSoA val = cwld.singleton().get<PositionSoA>();
+		CHECK(val == PositionSoA{1.0f, 2.0f, 3.0f});
+	}
+	wld.singleton_mut().set<PositionSoA>() = {4.0f, 5.0f, 6.0f};
+	{
+		const PositionSoA val = wld.singleton().get<PositionSoA>();
+		CHECK(val == PositionSoA{4.0f, 5.0f, 6.0f});
+	}
+	wld.singleton_mut().sset<PositionSoA>() = {9.0f, 5.0f, 6.0f};
+	wld.singleton_mut().modify<PositionSoA, true>();
+	{
+		const PositionSoA val = cwld.singleton().get<PositionSoA>();
+		CHECK(val == PositionSoA{9.0f, 5.0f, 6.0f});
+	}
+	wld.singleton_mut().del<PositionSoA>();
+	CHECK_FALSE(wld.singleton().has<PositionSoA>());
+
+	// Sparse singleton
+	wld.singleton_mut().add<PositionSparse>({10.0f, 20.0f, 30.0f});
+	CHECK(wld.singleton().has<PositionSparse>());
+	CHECK(cwld.singleton().get<PositionSparse>().x == 10.0f);
+	wld.singleton_mut().set<PositionSparse>() = {11.0f, 22.0f, 33.0f};
+	CHECK(wld.singleton().get<PositionSparse>().y == 22.0f);
+	wld.singleton_mut().mut<PositionSparse>().z = 44.0f;
+	wld.singleton_mut().modify<PositionSparse, true>();
+	CHECK(cwld.singleton().get<PositionSparse>().z == 44.0f);
+	wld.singleton_mut().del<PositionSparse>();
+	CHECK_FALSE(wld.singleton().has<PositionSparse>());
+
+	// DontFragment singleton
+	wld.singleton_mut().add<SingletonDontFrag>({42});
+	CHECK(wld.singleton().has<SingletonDontFrag>());
+	CHECK(cwld.singleton().get<SingletonDontFrag>().value == 42);
+	wld.singleton_mut().set<SingletonDontFrag>() = {99};
+	CHECK(wld.singleton().get<SingletonDontFrag>().value == 99);
+	wld.singleton_mut().mut<SingletonDontFrag>().value = 123;
+	wld.singleton_mut().modify<SingletonDontFrag, true>();
+	CHECK(cwld.singleton().get<SingletonDontFrag>().value == 123);
+	wld.singleton_mut().del<SingletonDontFrag>();
+	CHECK_FALSE(wld.singleton().has<SingletonDontFrag>());
+}
+
+TEST_CASE("World - singleton facade runtime components, observers, queries, and serialization") {
+	TestWorld twld;
+	const ecs::World& cwld = wld;
+
+	// Invalid and pair entities are rejected safely on runtime helpers.
+	const auto rel = wld.add();
+	const auto tgt = wld.add();
+	const auto pair = (ecs::Entity)ecs::Pair(rel, tgt);
+	CHECK_FALSE(wld.singleton().has(ecs::EntityBad));
+	CHECK_FALSE(wld.singleton().has(pair));
+	CHECK_FALSE(cwld.singleton().get_raw(ecs::EntityBad).valid());
+	CHECK_FALSE(cwld.singleton().get_raw(pair).valid());
+	CHECK_FALSE(wld.singleton_mut().mut_raw(pair).valid());
+	CHECK_FALSE(wld.singleton_mut().add_raw(pair, nullptr, 0));
+	CHECK_FALSE(wld.singleton_mut().set_raw(pair, nullptr, 0));
+	CHECK_FALSE(cwld.singleton().cursor(pair).valid());
+	CHECK_FALSE(wld.singleton_mut().cursor_mut(pair).valid());
+
+	// Runtime tag singleton
+	const auto runtimeTag = wld.add();
+	CHECK_FALSE(wld.singleton().has(runtimeTag));
+	wld.singleton_mut().add(runtimeTag);
+	CHECK(wld.singleton().has(runtimeTag));
+	CHECK(cwld.singleton().has(runtimeTag));
+	wld.singleton_mut().del(runtimeTag);
+	CHECK_FALSE(wld.singleton().has(runtimeTag));
+
+	// Runtime AoS payload singleton via raw views and cursors
+	const auto posComp = wld.singleton_mut().entity<Position>();
+	const Position initPos{2.0f, 4.0f, 6.0f};
+	CHECK(wld.singleton_mut().add_raw(posComp, &initPos, sizeof(Position)));
+	CHECK(wld.singleton().has(posComp));
+	{
+		const auto raw = cwld.singleton().get_raw(posComp);
+		CHECK(raw.valid());
+		if (raw.valid()) {
+			CHECK(raw.size == sizeof(Position));
+			const auto* pPos = (const Position*)raw.data;
+			CHECK(pPos->x == 2.0f);
+			CHECK(pPos->y == 4.0f);
+			CHECK(pPos->z == 6.0f);
+		}
+	}
+	{
+		auto cur = cwld.singleton().cursor(posComp);
+		CHECK(cur.valid());
+		auto mutCur = wld.singleton_mut().cursor_mut(posComp);
+		CHECK(mutCur.valid());
+	}
+
+#if GAIA_OBSERVERS_ENABLED
+	const auto rotComp = wld.singleton_mut().entity<Rotation>();
+	uint32_t onAddCnt = 0;
+	uint32_t onSetCnt = 0;
+	uint32_t onDelCnt = 0;
+	(void)wld.observer().event(ecs::ObserverEvent::OnAdd).all<Rotation>().on_each([&](ecs::Iter& it) {
+		onAddCnt += it.size();
+	});
+	(void)wld.observer().event(ecs::ObserverEvent::OnSet).all<Rotation>().on_each([&](ecs::Iter& it) {
+		onSetCnt += it.size();
+	});
+	(void)wld.observer().event(ecs::ObserverEvent::OnDel).all<Rotation>().on_each([&](ecs::Iter& it) {
+		onDelCnt += it.size();
+	});
+
+	wld.singleton_mut().add<Rotation>({1.0f, 2.0f, 3.0f, 4.0f});
+	CHECK(onAddCnt == 1);
+	CHECK(onSetCnt == 0);
+
+	wld.singleton_mut().set<Rotation>() = {5.0f, 6.0f, 7.0f, 8.0f};
+	CHECK(onSetCnt == 1);
+
+	wld.singleton_mut().sset<Rotation>().x = 9.0f;
+	wld.singleton_mut().mut<Rotation>().y = 10.0f;
+	wld.singleton_mut().modify<Rotation, false>();
+	CHECK(onSetCnt == 1);
+
+	wld.singleton_mut().modify<Rotation, true>();
+	CHECK(onSetCnt == 2);
+
+	const Rotation rawRot{11.0f, 12.0f, 13.0f, 14.0f};
+	CHECK(wld.singleton_mut().set_raw(rotComp, &rawRot, sizeof(Rotation)));
+	CHECK(onSetCnt == 3);
+	{
+		auto rawMut = wld.singleton_mut().mut_raw(rotComp);
+		CHECK(rawMut.valid());
+		if (rawMut.valid()) {
+			((Rotation*)rawMut.data)->w = 15.0f;
+			wld.singleton_mut().modify_raw(rotComp);
+		}
+	}
+	CHECK(onSetCnt == 4);
+	CHECK(wld.singleton().get<Rotation>().w == 15.0f);
+
+	wld.singleton_mut().del<Rotation>();
+	CHECK(onDelCnt == 1);
+#endif
+
+	// Querying a singleton directly and as a shared term source
+	(void)wld.add<Acceleration>();
+	const auto e1 = wld.add();
+	const auto e2 = wld.add();
+	wld.add<Acceleration>(e1, {1.0f, 0.0f, 0.0f});
+	wld.add<Acceleration>(e2, {2.0f, 0.0f, 0.0f});
+
+	auto qSelf = wld.query().all<Position>();
+	CHECK(qSelf.count() == 1);
+
+	auto qWithSingleton =
+			wld.query().all<Acceleration>().all<Position>(ecs::QueryTermOptions{}.src(wld.singleton().entity<Position>()));
+	uint32_t matched = 0;
+	float sumX = 0.0f;
+	qWithSingleton.each([&](const Acceleration& a, const Position& p) {
+		++matched;
+		sumX += a.x + p.x;
+	});
+	CHECK(matched == 2);
+	CHECK(sumX == 7.0f);
+
+	// Binary save/load and cleanup with matching component registration order
+	{
+		TestWorld twldSave;
+		auto& wldSave = twldSave.m_w;
+		wldSave.singleton_mut().add<Position>({2.0f, 4.0f, 6.0f});
+
+		ser::ser_buffer_binary buf;
+		wldSave.set_serializer(buf);
+		wldSave.save();
+
+		TestWorld twldLoad;
+		auto& wldLoad = twldLoad.m_w;
+		(void)wldLoad.add<Position>();
+		buf.seek(0);
+		wldLoad.set_serializer(buf);
+		CHECK(wldLoad.load());
+		CHECK(wldLoad.singleton().has<Position>());
+		if (wldLoad.singleton().has<Position>()) {
+			CHECK(wldLoad.singleton().get<Position>().x == 2.0f);
+			CHECK(wldLoad.singleton().get<Position>().y == 4.0f);
+			CHECK(wldLoad.singleton().get<Position>().z == 6.0f);
+		}
+
+		wldLoad.cleanup();
+		CHECK_FALSE(wldLoad.singleton().has<Position>());
+	}
+}
+
 TEST_CASE("World - clear removes name and alias") {
 	TestWorld twld;
 	const auto e = wld.add();
