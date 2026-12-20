@@ -83,6 +83,12 @@ This repository is Gaia-ECS. All changes, examples, benchmarks, tests, documenta
 - Building with `GAIA_GENERATE_SINGLE_HEADER` is not necessary for normal work in this repository.
 - Always regenerate `single_include/gaia.h` with `./make_single_header.sh` before commit and include it in the same commit.
 
+## Commit messages
+
+- Describe the root cause, behavioral change, and rationale only.
+- Do not pad code commits with routine checklist items such as unit tests, README updates, or `single_include/gaia.h` regeneration.
+- Standalone documentation or test commits should still describe what was documented or tested.
+
 ## Debug vs Release
 
 - Debug-only checks must not affect optimized builds.
