@@ -145,6 +145,8 @@ var namespacegaia_1_1ecs =
     [ "RuntimeFieldFlagsType", "namespacegaia_1_1ecs.html#a581e3b2359862f907dbf3523144670dc", null ],
     [ "RuntimeFieldInit", "namespacegaia_1_1ecs.html#a4b15b1772473475064723563364397d1", null ],
     [ "SingleArchetypeLookup", "namespacegaia_1_1ecs.html#aaf00a42b8cd74c2eb9418297a0267c05", null ],
+    [ "Singleton", "namespacegaia_1_1ecs.html#abec2c36792f3ca7358c92f2e31bca8ae", null ],
+    [ "SingletonMut", "namespacegaia_1_1ecs.html#a934502ddd27fa8418f424157b29344f3", null ],
     [ "TGroupByFunc", "namespacegaia_1_1ecs.html#af30b4f18196a05c6e752e2398af2b97c", null ],
     [ "TSortByFunc", "namespacegaia_1_1ecs.html#ae1944ceebb9a9479746859225b2dda61", null ],
     [ "ComponentRawViewFlags", "namespacegaia_1_1ecs.html#ab67994c8e75d9c29870f0778d08602c3", [

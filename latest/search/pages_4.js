@@ -19,7 +19,7 @@ var searchData=
   ['component_20presence_16',['Component presence',['../index.html#component-presence',1,'']]],
   ['component_20scope_17',['Component scope',['../index.html#component-scope',1,'']]],
   ['component_20value_18',['Set or get component value',['../index.html#set-or-get-component-value',1,'']]],
-  ['components_19',['components',['../index.html#querying-runtime-components',1,'Querying runtime components'],['../index.html#runtime-components',1,'Runtime components']]],
+  ['components_19',['components',['../index.html#querying-runtime-components',1,'Querying runtime components'],['../index.html#runtime-components',1,'Runtime components'],['../index.html#singleton-components',1,'Singleton components']]],
   ['conan_20',['Conan',['../index.html#conan',1,'']]],
   ['concurrent_20reads_20and_20queries_21',['Locked vs. frozen Worlds (concurrent reads and queries)',['../index.html#locked-vs-frozen-worlds-concurrent-reads-and-queries',1,'']]],
   ['constraints_22',['Constraints',['../index.html#constraints',1,'']]],

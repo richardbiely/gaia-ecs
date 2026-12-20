@@ -150,6 +150,7 @@ Table of Contents</h1>
 <li><a class="el" href="#component-hooks">Component hooks</a></li>
 <li><a class="el" href="#bulk-editing">Bulk editing</a></li>
 <li><a class="el" href="#set-or-get-component-value">Set or get component value</a></li>
+<li><a class="el" href="#singleton-components">Singleton components</a></li>
 <li><a class="el" href="#copy-entity">Copy entity</a></li>
 <li><a class="el" href="#entity-cleanup">Entity cleanup</a></li>
 <li><a class="el" href="#batched-creation">Batched creation</a></li>
@@ -954,7 +955,33 @@ Set or get component value</h3>
 <div class="line"><span class="comment">// However, it is easy to store a copy.</span></div>
 <div class="line"><span class="keyword">auto</span> velCopy = w.get&lt;Velocity&gt;(e);</div>
 </div><!-- fragment --><p>Both read and write operations are also accessible via views. Check the <a class="el" href="#iteration">iteration</a> sections to see how.</p>
-<h3 class="doxsection"><a class="anchor" id="copy-entity"></a>
+<h3 class="doxsection"><a class="anchor" id="singleton-components"></a>
+Singleton components</h3>
+<p>A singleton component is a regular component attached to its own component entity. Use <span class="tt">World::singleton()</span> for read-only access and <span class="tt">World::singleton_mut()</span> for mutations without looking up the component entity manually.</p>
+<div class="fragment"><div class="line"><span class="keyword">struct </span>GameTime {</div>
+<div class="line">  <span class="keywordtype">float</span> dt;</div>
+<div class="line">  <span class="keywordtype">float</span> total;</div>
+<div class="line">};</div>
+<div class="line"> </div>
+<div class="line">ecs::World w;</div>
+<div class="line">w.singleton_mut().add&lt;GameTime&gt;({0.016f, 0.0f});</div>
+<div class="line"> </div>
+<div class="line"><span class="keywordflow">if</span> (w.singleton().has&lt;GameTime&gt;()) {</div>
+<div class="line">  <span class="keyword">const</span> <span class="keyword">auto</span>&amp; time = w.singleton().get&lt;GameTime&gt;();</div>
+<div class="line">  w.singleton_mut().set&lt;GameTime&gt;() = {0.016f, time.total + 0.016f};</div>
+<div class="line">}</div>
+<div class="line"> </div>
+<div class="line"><span class="comment">// Silent mutation followed by explicit notification</span></div>
+<div class="line">w.singleton_mut().mut&lt;GameTime&gt;().dt = 0.032f;</div>
+<div class="line">w.singleton_mut().modify&lt;GameTime, <span class="keyword">true</span>&gt;();</div>
+<div class="line"> </div>
+<div class="line"><span class="comment">// Share the singleton with a query through its component entity</span></div>
+<div class="line"><span class="keyword">auto</span> q = w.query()</div>
+<div class="line">  .all&lt;Position&amp;&gt;()</div>
+<div class="line">  .all&lt;GameTime&gt;(ecs::QueryTermOptions{}.src(w.singleton_mut().entity&lt;GameTime&gt;()));</div>
+<div class="line"> </div>
+<div class="line">w.singleton_mut().del&lt;GameTime&gt;();</div>
+</div><!-- fragment --><h3 class="doxsection"><a class="anchor" id="copy-entity"></a>
 Copy entity</h3>
 <p>A copy of another entity can be easily created.</p>
 <div class="fragment"><div class="line"><span class="comment">// Create an entity with Position and Velocity.</span></div>

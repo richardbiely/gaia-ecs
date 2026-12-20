@@ -2,6 +2,8 @@ var classgaia_1_1ecs_1_1World =
 [
     [ "OnDeleteTargetRefQuery", "structgaia_1_1ecs_1_1World_1_1OnDeleteTargetRefQuery.html", null ],
     [ "EntityBuilder", "structgaia_1_1ecs_1_1World_1_1EntityBuilder.html", "structgaia_1_1ecs_1_1World_1_1EntityBuilder" ],
+    [ "Singleton", "classgaia_1_1ecs_1_1World_1_1Singleton.html", "classgaia_1_1ecs_1_1World_1_1Singleton" ],
+    [ "SingletonMut", "classgaia_1_1ecs_1_1World_1_1SingletonMut.html", "classgaia_1_1ecs_1_1World_1_1SingletonMut" ],
     [ "acc", "classgaia_1_1ecs_1_1World.html#a7472812c1291e7d4478ce27e9fbad80a", null ],
     [ "acc", "classgaia_1_1ecs_1_1World.html#a0eff5b45a1f01e58d35107f311ede921", null ],
     [ "acc_mut", "classgaia_1_1ecs_1_1World.html#ae5686e2e275daafb210921672546dd3c", null ],
@@ -238,6 +240,8 @@ var classgaia_1_1ecs_1_1World =
     [ "set_serializer", "classgaia_1_1ecs_1_1World.html#a39f97f970f8e6a31adaa7a671a142a31", null ],
     [ "set_serializer", "classgaia_1_1ecs_1_1World.html#adbc422eb87ee19c6a8648bda28a0de7e", null ],
     [ "set_serializer", "classgaia_1_1ecs_1_1World.html#ad9ef0121535233aee773e6194056292c", null ],
+    [ "singleton", "classgaia_1_1ecs_1_1World.html#a6419d4beb071263fd9d67e30d50e8806", null ],
+    [ "singleton_mut", "classgaia_1_1ecs_1_1World.html#a5ebbf7dcb424c618776f6c02f9336596", null ],
     [ "size", "classgaia_1_1ecs_1_1World.html#ada278978c1e139aa66c90b8795753651", null ],
     [ "sources", "classgaia_1_1ecs_1_1World.html#a4fa8be2933bec02a10c38893ad99949e", null ],
     [ "sources_all_cache", "classgaia_1_1ecs_1_1World.html#a1382f980c1d3f3097ed48e32d6d36e16", null ],

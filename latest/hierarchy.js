@@ -344,6 +344,9 @@ var hierarchy =
     [ "gaia::util::signal&lt; Function &gt;", "classgaia_1_1util_1_1signal.html", null ],
     [ "gaia::util::signal&lt; Ret(Args...)&gt;", "classgaia_1_1util_1_1signal_3_01Ret_07Args_8_8_8_08_4.html", null ],
     [ "gaia::ecs::SingleArchetypeLookupItem", "structgaia_1_1ecs_1_1SingleArchetypeLookupItem.html", null ],
+    [ "gaia::ecs::World::Singleton", "classgaia_1_1ecs_1_1World_1_1Singleton.html", [
+      [ "gaia::ecs::World::SingletonMut", "classgaia_1_1ecs_1_1World_1_1SingletonMut.html", null ]
+    ] ],
     [ "gaia::util::sink&lt; Function &gt;", "classgaia_1_1util_1_1sink.html", null ],
     [ "gaia::util::sink&lt; Ret(Args...)&gt;", "classgaia_1_1util_1_1sink_3_01Ret_07Args_8_8_8_08_4.html", null ],
     [ "gaia::mem::SmallBlockAllocatorPageStats", "structgaia_1_1mem_1_1SmallBlockAllocatorPageStats.html", null ],

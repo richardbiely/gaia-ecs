@@ -29,7 +29,7 @@ var searchData=
   ['m_5ftargetaliaskey_26',['m_targetAliasKey',['../structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#aac2247b0063ae267416e2b19c93cbd87',1,'gaia::ecs::World::EntityBuilder']]],
   ['m_5ftargetnamekey_27',['m_targetNameKey',['../structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#ab73c103aac9b92cd64b6368f23b4ce96',1,'gaia::ecs::World::EntityBuilder']]],
   ['m_5fusedblocks_28',['m_usedBlocks',['../structgaia_1_1mem_1_1MemoryPage.html#a91838fe8ba6d11de0ddb3900e6850c0c',1,'gaia::mem::MemoryPage']]],
-  ['m_5fworld_29',['m_world',['../structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#ad9d4ba20ff08ed3f55fb379697a29bd1',1,'gaia::ecs::World::EntityBuilder']]],
+  ['m_5fworld_29',['m_world',['../structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#ad9d4ba20ff08ed3f55fb379697a29bd1',1,'gaia::ecs::World::EntityBuilder::m_world'],['../classgaia_1_1ecs_1_1World_1_1Singleton.html#a9be0f36ce455618837afeb9cd869ba77',1,'gaia::ecs::World::Singleton::m_world']]],
   ['mask_30',['mask',['../structgaia_1_1ecs_1_1WorkerExecCtx_1_1VersionWrite.html#ad07c5f8e49f2dd25fb3b52c6cf42e969',1,'gaia::ecs::WorkerExecCtx::VersionWrite']]],
   ['matchcount_31',['matchCount',['../structgaia_1_1ecs_1_1ComponentIndexEntry.html#a806719a6edac3cb77c40d02dbe0cdafb',1,'gaia::ecs::ComponentIndexEntry']]],
   ['matchesarr_32',['matchesArr',['../structgaia_1_1ecs_1_1QueryMatchScratch.html#a22732eaa7e545d89dc56a32d036401c5',1,'gaia::ecs::QueryMatchScratch']]],

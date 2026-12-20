@@ -121,6 +121,10 @@ Classes</h2></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight"><a class="el" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> parameters for checking whether any live source references a target under an OnDeleteTarget policy.  <a href="structgaia_1_1ecs_1_1World_1_1OnDeleteTargetRefQuery.html#details">More...</a><br /></td></tr>
 <tr class="memitem:EntityBuilder" id="r_EntityBuilder"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1World_1_1EntityBuilder.html">EntityBuilder</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Applies structural and value changes to one entity.  <a href="structgaia_1_1ecs_1_1World_1_1EntityBuilder.html#details">More...</a><br /></td></tr>
+<tr class="memitem:Singleton" id="r_Singleton"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1World_1_1Singleton.html">Singleton</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Read-only facade for singleton components stored on their own component entity.  <a href="classgaia_1_1ecs_1_1World_1_1Singleton.html#details">More...</a><br /></td></tr>
+<tr class="memitem:SingletonMut" id="r_SingletonMut"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1World_1_1SingletonMut.html">SingletonMut</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Mutable facade for singleton components stored on their own component entity.  <a href="classgaia_1_1ecs_1_1World_1_1SingletonMut.html#details">More...</a><br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-methods" class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Member Functions</h2></td></tr>
@@ -513,6 +517,10 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>set_serializer</b> (s
 <tr class="memitem:a2cf5736548cc44c2ed0805dc9b74a074" id="r_a2cf5736548cc44c2ed0805dc9b74a074"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
 <tr class="memitem:a2cf5736548cc44c2ed0805dc9b74a074 template"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD decltype(auto)&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2cf5736548cc44c2ed0805dc9b74a074">get</a> (Pair entity, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> object) const</td></tr>
 <tr class="memdesc:a2cf5736548cc44c2ed0805dc9b74a074"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns a runtime-selected component value from an exact pair record.  <br /></td></tr>
+<tr class="memitem:a6419d4beb071263fd9d67e30d50e8806" id="r_a6419d4beb071263fd9d67e30d50e8806"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="classgaia_1_1ecs_1_1World_1_1Singleton.html">Singleton</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6419d4beb071263fd9d67e30d50e8806">singleton</a> () const noexcept</td></tr>
+<tr class="memdesc:a6419d4beb071263fd9d67e30d50e8806"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns a read-only facade for singleton components attached to their own component entity.  <br /></td></tr>
+<tr class="memitem:a5ebbf7dcb424c618776f6c02f9336596" id="r_a5ebbf7dcb424c618776f6c02f9336596"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="classgaia_1_1ecs_1_1World_1_1SingletonMut.html">SingletonMut</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5ebbf7dcb424c618776f6c02f9336596">singleton_mut</a> () noexcept</td></tr>
+<tr class="memdesc:a5ebbf7dcb424c618776f6c02f9336596"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns a mutable facade for singleton components attached to their own component entity.  <br /></td></tr>
 <tr class="memitem:a82c77cdc024fb2a43396a761a60e985a" id="r_a82c77cdc024fb2a43396a761a60e985a"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a82c77cdc024fb2a43396a761a60e985a">has</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity) const</td></tr>
 <tr class="memdesc:a82c77cdc024fb2a43396a761a60e985a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks if entity is currently used by the world.  <br /></td></tr>
 <tr class="memitem:a8ef81f7567701db2f103f24431cce72f" id="r_a8ef81f7567701db2f103f24431cce72f"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8ef81f7567701db2f103f24431cce72f">has</a> (Pair <a class="el" href="classgaia_1_1ecs_1_1pair.html">pair</a>) const</td></tr>
@@ -9414,6 +9422,62 @@ template&lt;typename TSerializer&gt; </div>
   </table>
   </dd>
 </dl>
+
+</div>
+</div>
+<a id="a6419d4beb071263fd9d67e30d50e8806" name="a6419d4beb071263fd9d67e30d50e8806"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a6419d4beb071263fd9d67e30d50e8806">&#9670;&#160;</a></span>singleton()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD <a class="el" href="classgaia_1_1ecs_1_1World_1_1Singleton.html">Singleton</a> gaia::ecs::World::singleton </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel noexcept">noexcept</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns a read-only facade for singleton components attached to their own component entity. </p>
+<dl class="section return"><dt>Returns</dt><dd>Read-only singleton facade bound to this world. </dd></dl>
+
+</div>
+</div>
+<a id="a5ebbf7dcb424c618776f6c02f9336596" name="a5ebbf7dcb424c618776f6c02f9336596"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5ebbf7dcb424c618776f6c02f9336596">&#9670;&#160;</a></span>singleton_mut()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD <a class="el" href="classgaia_1_1ecs_1_1World_1_1SingletonMut.html">SingletonMut</a> gaia::ecs::World::singleton_mut </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel noexcept">noexcept</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns a mutable facade for singleton components attached to their own component entity. </p>
+<dl class="section return"><dt>Returns</dt><dd>Mutable singleton facade bound to this world. </dd></dl>
 
 </div>
 </div>
