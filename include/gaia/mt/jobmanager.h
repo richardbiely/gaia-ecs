@@ -14,7 +14,9 @@
 #include "gaia/mt/jobcommon.h"
 #include "gaia/mt/jobhandle.h"
 
-#define GAIA_LOG_JOB_STATES 0
+#ifndef GAIA_LOG_JOB_STATES
+	#define GAIA_LOG_JOB_STATES 0
+#endif
 
 namespace gaia {
 	namespace mt {
