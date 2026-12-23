@@ -142,6 +142,19 @@ if(TARGET single_header)
 	add_dependencies(${PROJ_NAME_FNV1A_SINGLE_HEADER} single_header)
 endif()
 
+set(PROJ_NAME_FORCE_DEBUG "gaia_test_force_debug")
+add_executable(${PROJ_NAME_FORCE_DEBUG} src/test_force_debug.cpp)
+target_link_libraries(${PROJ_NAME_FORCE_DEBUG} PRIVATE Threads::Threads)
+target_include_directories(${PROJ_NAME_FORCE_DEBUG} PRIVATE ${PROJECT_SOURCE_DIR}/include)
+
+set(PROJ_NAME_FORCE_DEBUG_SINGLE_HEADER "gaia_test_force_debug_single_header")
+add_executable(${PROJ_NAME_FORCE_DEBUG_SINGLE_HEADER} src/test_force_debug.cpp)
+target_link_libraries(${PROJ_NAME_FORCE_DEBUG_SINGLE_HEADER} PRIVATE Threads::Threads)
+target_include_directories(${PROJ_NAME_FORCE_DEBUG_SINGLE_HEADER} PRIVATE ${PROJECT_SOURCE_DIR}/single_include)
+if(TARGET single_header)
+	add_dependencies(${PROJ_NAME_FORCE_DEBUG_SINGLE_HEADER} single_header)
+endif()
+
 add_test(NAME ${PROJ_NAME} COMMAND $<TARGET_FILE:${PROJ_NAME}>)
 add_test(
 	NAME ${PROJ_NAME_NO_AUTOREG}
@@ -158,6 +171,10 @@ add_test(NAME ${PROJ_NAME_NO_JSON} COMMAND $<TARGET_FILE:${PROJ_NAME_NO_JSON}>)
 add_test(NAME ${PROJ_NAME_NO_JSON_SINGLE_HEADER} COMMAND $<TARGET_FILE:${PROJ_NAME_NO_JSON_SINGLE_HEADER}>)
 add_test(NAME ${PROJ_NAME_FNV1A} COMMAND $<TARGET_FILE:${PROJ_NAME_FNV1A}>)
 add_test(NAME ${PROJ_NAME_FNV1A_SINGLE_HEADER} COMMAND $<TARGET_FILE:${PROJ_NAME_FNV1A_SINGLE_HEADER}>)
+add_test(NAME ${PROJ_NAME_FORCE_DEBUG} COMMAND $<TARGET_FILE:${PROJ_NAME_FORCE_DEBUG}>)
+add_test(NAME ${PROJ_NAME_FORCE_DEBUG_SINGLE_HEADER} COMMAND $<TARGET_FILE:${PROJ_NAME_FORCE_DEBUG_SINGLE_HEADER}>)
+set_tests_properties(
+	${PROJ_NAME_FORCE_DEBUG} ${PROJ_NAME_FORCE_DEBUG_SINGLE_HEADER} PROPERTIES SKIP_RETURN_CODE 77)
 
 set(PROJ_NAME_ARENA_LOCK "gaia_test_arena_lock")
 add_executable(${PROJ_NAME_ARENA_LOCK} src/test_arena_lock.cpp)
