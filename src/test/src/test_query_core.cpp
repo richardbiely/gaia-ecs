@@ -4525,20 +4525,26 @@ TEST_CASE("Query - single OR on DontFragment component matches count, empty, and
 	CHECK(visited == 2);
 
 	// Shared cache entry created by single or_<RowFilterTag>() must not poison all<RowFilterTag>().
-	auto qAll = wld.query().all<RowFilterTag>();
-	CHECK(qAll.count() == 2);
-	CHECK_FALSE(qAll.empty());
+	auto qOrShared = wld.query().scope(ecs::QueryCacheScope::Shared).or_<RowFilterTag>();
+	CHECK(qOrShared.count() == 2);
+	CHECK_FALSE(qOrShared.empty());
+	auto qAllShared = wld.query().scope(ecs::QueryCacheScope::Shared).all<RowFilterTag>();
+	CHECK(qAllShared.count() == 2);
+	CHECK_FALSE(qAllShared.empty());
 
 	// Also verify uncached queries.
 	auto uqOr = wld.uquery().or_<RowFilterTag>();
 	CHECK(uqOr.count() == 2);
 	CHECK_FALSE(uqOr.empty());
 
-	// Verify entityFilterTermMask matches sorted term order right after commit.
+	// Verify entityFilterTermMask matches sorted term order right after commit regardless of authoring order.
 	wld.add<Position>(e1, {1, 2, 3});
-	auto qMixed = wld.uquery().all<RowFilterTag>().all<Position>();
-	const auto& ctx = qMixed.fetch().ctx();
-	CHECK(ctx.data.entityFilterTermMask == ctx.compute_entity_filter_term_mask());
+	auto qMixed1 = wld.uquery().all<Position>().all<RowFilterTag>();
+	const auto& ctx1 = qMixed1.fetch().ctx();
+	CHECK(ctx1.data.entityFilterTermMask == ctx1.compute_entity_filter_term_mask());
+	auto qMixed2 = wld.uquery().all<RowFilterTag>().all<Position>();
+	const auto& ctx2 = qMixed2.fetch().ctx();
+	CHECK(ctx2.data.entityFilterTermMask == ctx2.compute_entity_filter_term_mask());
 }
 
 TEST_CASE("Query - extending a compiled single-OR query preserves the OR operator") {
