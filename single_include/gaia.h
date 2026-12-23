@@ -40984,7 +40984,6 @@ namespace gaia {
 
 				// Make sure the two entities are in the same archetype
 				GAIA_ASSERT(ecA.pArchetype == ecB.pArchetype);
-				GAIA_ASSERT(ecA.pArchetype == ecB.pArchetype);
 
 				auto* pChunkA = ecA.pChunk;
 				auto* pChunkB = ecB.pChunk;
@@ -41008,7 +41007,7 @@ namespace gaia {
 							// Rows
 							ecA.row, ecB.row,
 							// Chunk capacities
-							pChunkA->capacity(), pChunkA->capacity() //
+							pChunkA->capacity(), pChunkB->capacity() //
 					);
 				}
 
