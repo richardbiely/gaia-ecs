@@ -28,15 +28,6 @@ namespace gaia {
 				constexpr operator T(); // non explicit
 			};
 
-			template <typename T, typename... TArgs>
-			decltype((void)T{std::declval<TArgs>()...}, std::true_type{}) is_braces_constructible(int);
-
-			template <typename, typename...>
-			std::false_type is_braces_constructible(...);
-
-			template <typename T, typename... TArgs>
-			using is_braces_constructible_t = decltype(detail::is_braces_constructible<T, TArgs...>(0));
-
 			// Tests aggregate initialization with N empty braced-init-lists `{}`.
 			// Explicit braces prevent brace elision across C-array and nested aggregate members,
 			// work for empty and non-movable default-constructible members, and avoid instantiating
