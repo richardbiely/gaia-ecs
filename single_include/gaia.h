@@ -102690,6 +102690,7 @@ namespace gaia {
 				cmd_buffer_commit_slice(*item.pCmdBuf, item.slice);
 
 			uint32_t workerSlot = 0;
+			uint32_t overflowSlot = 0;
 			for (auto* pBuf: localCmdBufs) {
 				cmd_buffer_clear(*pBuf);
 				if (pRecyclePool != nullptr) {
@@ -102698,6 +102699,15 @@ namespace gaia {
 					if (workerSlot < pRecyclePool->m_workerCnt) {
 						pRecyclePool->m_pWorkers[workerSlot].m_pCmdBuf = pBuf;
 						++workerSlot;
+						continue;
+					}
+					while (overflowSlot < pRecyclePool->m_overflowWorkers.size() &&
+								 (pRecyclePool->m_overflowWorkers[overflowSlot] == nullptr ||
+									pRecyclePool->m_overflowWorkers[overflowSlot]->m_pCmdBuf != nullptr))
+						++overflowSlot;
+					if (overflowSlot < pRecyclePool->m_overflowWorkers.size()) {
+						pRecyclePool->m_overflowWorkers[overflowSlot]->m_pCmdBuf = pBuf;
+						++overflowSlot;
 						continue;
 					}
 				}
