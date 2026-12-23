@@ -6416,7 +6416,6 @@ namespace gaia {
 #if GAIA_ASSERT_ENABLED
 					const QueryExecScope execScope(m_execTracker);
 #endif
-					m_storage.release_ser_buffer();
 					(void)m_storage.try_del_from_cache();
 					m_singleAuthoredOrId = EntityBad;
 					m_authoredOrCnt = 0;

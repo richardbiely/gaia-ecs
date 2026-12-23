@@ -4712,6 +4712,26 @@ TEST_CASE("Query - uncommitted query copy, move-assign, destroy, and cleanup lif
 		CHECK(ecs::World::test_frozen_query_ser_buffer_cnt() == 0U);
 #endif
 	}
+
+	SUBCASE("destroying a worker-created frozen uquery on coordinator does not wipe coordinator buffer") {
+		ecs::ExecPool pool(wld, 1);
+		ecs::ExecScope scope(wld, {&pool, false});
+		ecs::Query coordQ = wld.uquery().all<Position>();
+		ecs::Query workerQ;
+		std::thread worker([&]() {
+			workerQ = wld.uquery().all<Rotation>();
+		});
+		worker.join();
+		// Dropping workerQ on the coordinator thread must not collide with coordQ's frozen id.
+		workerQ = ecs::Query{};
+		CHECK(coordQ.count() == 2);
+	}
+
+	SUBCASE("destroy() on an uncommitted query preserves pending terms") {
+		auto q = wld.uquery().all<Position>();
+		q.destroy();
+		CHECK(q.count() == 2);
+	}
 }
 
 TEST_CASE("Query - identity_payload_equal distinguishes MatchPrefab flag") {

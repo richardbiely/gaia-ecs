@@ -65880,7 +65880,6 @@ namespace gaia {
 #if GAIA_ASSERT_ENABLED
 					const QueryExecScope execScope(m_execTracker);
 #endif
-					m_storage.release_ser_buffer();
 					(void)m_storage.try_del_from_cache();
 					m_singleAuthoredOrId = EntityBad;
 					m_authoredOrCnt = 0;
@@ -91122,7 +91121,6 @@ namespace gaia {
 
 			struct FrozenQuerySerStore {
 				cnt::darray<FrozenQuerySerEntry> entries;
-				uint32_t nextId = 0;
 
 				~FrozenQuerySerStore() {
 					frozen_query_ser_store_destroyed() = true;
@@ -91132,6 +91130,16 @@ namespace gaia {
 			static FrozenQuerySerStore& frozen_query_ser_store() {
 				static thread_local FrozenQuerySerStore s;
 				return s;
+			}
+
+			//! Allocates a process-wide unique frozen query serialization id so a query destroyed on another thread
+			//! can never collide with and erase an unrelated thread-local buffer.
+			static QueryId alloc_frozen_query_ser_id() {
+				static std::atomic<uint32_t> s_nextId{0};
+				uint32_t next = (s_nextId.fetch_add(1U, std::memory_order_relaxed) + 1U) & ~FrozenQuerySerBit;
+				if GAIA_UNLIKELY (next == 0)
+					next = (s_nextId.fetch_add(1U, std::memory_order_relaxed) + 1U) & ~FrozenQuerySerBit;
+				return next | FrozenQuerySerBit;
 			}
 
 		public:
@@ -91147,10 +91155,7 @@ namespace gaia {
 				if GAIA_UNLIKELY (useFrozenStore) {
 					auto& store = frozen_query_ser_store();
 					if GAIA_UNLIKELY (serId == QueryIdBad) {
-						uint32_t next = (++store.nextId) & ~FrozenQuerySerBit;
-						if (next == 0)
-							next = 1;
-						const QueryId cand = next | FrozenQuerySerBit;
+						const QueryId cand = alloc_frozen_query_ser_id();
 						serId = cand;
 						store.entries.push_back({cand, {}});
 						return store.entries.back().buffer;
@@ -91254,6 +91259,12 @@ namespace gaia {
 			void query_buffer_reset(QueryId& serId) {
 				if GAIA_UNLIKELY (serId != QueryIdBad && (serId & FrozenQuerySerBit) != 0) {
 					query_buffer_reset_frozen(serId);
+					return;
+				}
+
+				if GAIA_UNLIKELY (m_frozen) {
+					// Pre-freeze buffers live in m_querySerMap, which must not be mutated concurrently by frozen workers.
+					serId = QueryIdBad;
 					return;
 				}
 
