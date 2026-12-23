@@ -6103,6 +6103,128 @@ TEST_CASE("QueryJobBatch - caches plan across runs, invalidates on query mutatio
 	CHECK(hitsA.load() == 3U);
 	CHECK(hitsB.load() == 3U);
 
+	// Reassigning a registered query with the same builder call count or a divergent copy still yields a new stamp.
+	{
+		TestWorld twld2;
+		const auto e2 = twld2.m_w.add();
+		twld2.m_w.add<Position>(e2, {1.0f, 0.0f, 0.0f});
+		twld2.m_w.add<Rotation>(e2, {1.0f, 0.0f, 0.0f, 0.0f});
+		twld2.m_w.add<Scale>(e2, {1.0f, 1.0f, 1.0f});
+
+		auto q1 = twld2.m_w.query().all<Position>();
+		auto q2 = twld2.m_w.query().all<Position>();
+
+		// ExecGraph: read -> write replacement with identical builder call count must invalidate and add conflict edge.
+		ecs::ExecGraph graph(twld2.m_w);
+		graph.add_query(q1, [](ecs::Iter&) {}, ecs::QueryExecType::Parallel);
+		graph.add_query(q2, [](ecs::Iter&) {}, ecs::QueryExecType::Parallel);
+		CHECK(graph.compile() == ecs::ExecGraph::Result::Completed);
+		CHECK(graph.compiled());
+		{
+			ecs::ExecPool pool(twld2.m_w, 1);
+			ecs::ExecScope scope(twld2.m_w, {&pool, false});
+			ecs::ExecGraph::PreparedPhase phase;
+			CHECK(graph.prepare_phase(0, scope, phase) == ecs::QueryJobStatus::Ready);
+			CHECK(phase.deps().empty());
+		}
+
+		// Assigning an unmodified copy of an already-read query keeps the stamp and plan fresh.
+		const auto q1Copy = q1;
+		q1 = q1Copy;
+		CHECK(graph.compiled());
+
+		// Reassigning q1 to a new query with the same 1-term builder call count invalidates the plan and adds the dep.
+		const auto stampRead = q1.sched_version();
+		q1 = twld2.m_w.query().all<Position&>();
+		CHECK(q1.sched_version() != stampRead);
+		CHECK_FALSE(graph.compiled());
+		CHECK(graph.compile() == ecs::ExecGraph::Result::Completed);
+		CHECK(graph.compiled());
+		{
+			ecs::ExecPool pool(twld2.m_w, 1);
+			ecs::ExecScope scope(twld2.m_w, {&pool, false});
+			ecs::ExecGraph::PreparedPhase phase;
+			CHECK(graph.prepare_phase(0, scope, phase) == ecs::QueryJobStatus::Ready);
+			CHECK(phase.deps().size() == 1U);
+		}
+
+		// Divergent copy: copy q1, mutate both copies once so both have identical local step counts, then assign back.
+		auto qDiv = q1;
+		q1.all<Rotation&>();
+		qDiv.all<Scale&>();
+		CHECK(graph.compile() == ecs::ExecGraph::Result::Completed);
+		CHECK(graph.compiled());
+		const auto stampBeforeDiv = q1.sched_version();
+		q1 = qDiv;
+		CHECK(q1.sched_version() != stampBeforeDiv);
+		CHECK_FALSE(graph.compiled());
+		CHECK(graph.compile() == ecs::ExecGraph::Result::Completed);
+		CHECK(graph.compiled());
+
+		// Clearing access declarations via no_access() on a pending term also invalidates the scheduling stamp.
+		auto qNoAccess = twld2.m_w.query().all<Position>();
+		const auto stampBeforeNoAccess = qNoAccess.sched_version();
+		qNoAccess.no_access();
+		CHECK(qNoAccess.sched_version() != stampBeforeNoAccess);
+
+		// QueryJobBatch: same-call-count replacement and divergent copy both trigger a real plan rebuild.
+		ecs::Sched noDep = ecs::sched_def();
+		noDep.dep = nullptr;
+
+		auto qb1 = twld2.m_w.query().all<Position>();
+		auto qb2 = twld2.m_w.query().all<Position>();
+		std::atomic<uint32_t> batchHits{0};
+		ecs::QueryJobBatch rbatch(twld2.m_w);
+		rbatch.add(
+				qb1,
+				[&](ecs::Iter&) {
+					batchHits.fetch_add(1U, std::memory_order_relaxed);
+				},
+				ecs::QueryExecType::Parallel);
+		rbatch.add(
+				qb2,
+				[&](ecs::Iter&) {
+					batchHits.fetch_add(1U, std::memory_order_relaxed);
+				},
+				ecs::QueryExecType::Parallel);
+		CHECK(rbatch.run() == ecs::QueryJobBatch::Result::Completed);
+		const auto bStamp1 = qb1.sched_version();
+		qb1 = twld2.m_w.query().all<Position&>();
+		CHECK(qb1.sched_version() != bStamp1);
+		twld2.m_w.set_sched(noDep);
+		CHECK(rbatch.run() == ecs::QueryJobBatch::Result::UnsupportedScheduler);
+		twld2.m_w.set_sched(ecs::sched_def());
+		CHECK(rbatch.run() == ecs::QueryJobBatch::Result::Completed);
+
+		auto qb3 = twld2.m_w.query().all<Position>();
+		auto qb4 = twld2.m_w.query().all<Scale>();
+		auto qbDiv = qb3;
+		qb3.all<Rotation>();
+		qbDiv.all<Scale&>();
+		ecs::QueryJobBatch rbatchDiv(twld2.m_w);
+		rbatchDiv.add(
+				qb3,
+				[&](ecs::Iter&) {
+					batchHits.fetch_add(1U, std::memory_order_relaxed);
+				},
+				ecs::QueryExecType::Parallel);
+		rbatchDiv.add(
+				qb4,
+				[&](ecs::Iter&) {
+					batchHits.fetch_add(1U, std::memory_order_relaxed);
+				},
+				ecs::QueryExecType::Parallel);
+		CHECK(rbatchDiv.run() == ecs::QueryJobBatch::Result::Completed);
+		const auto bStamp2 = qb3.sched_version();
+		qb3 = qbDiv;
+		CHECK(qb3.sched_version() != bStamp2);
+		twld2.m_w.set_sched(noDep);
+		CHECK(rbatchDiv.run() == ecs::QueryJobBatch::Result::UnsupportedScheduler);
+		twld2.m_w.set_sched(ecs::sched_def());
+		CHECK(rbatchDiv.run() == ecs::QueryJobBatch::Result::Completed);
+		CHECK(batchHits.load() == 8U);
+	}
+
 	// Swapping to an incomplete scheduler still diagnoses UnsupportedScheduler on cached plan.
 	qB.main_thread(false);
 	CHECK(batch.run() == ecs::QueryJobBatch::Result::Completed);

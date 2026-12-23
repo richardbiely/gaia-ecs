@@ -867,8 +867,8 @@ namespace gaia {
 			}
 
 			//! Marks the compiled schedule dirty so the next compile() / run() recomputes conflict edges and phases.
-			//! In-place query scheduling mutations and component-inheritance changes are detected automatically on
-			//! compile() / run(); call this after replacing a registered Query object by assignment or to force a rebuild.
+			//! Query scheduling mutations, query replacements, and component-inheritance changes are detected automatically
+			//! on compile() / run(); call this to force a rebuild manually.
 			void invalidate() {
 				if (!m_running)
 					m_dirty = true;

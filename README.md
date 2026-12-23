@@ -2627,7 +2627,7 @@ Do not call `.each()` on the same `World` from multiple threads without a scope.
 
 ### Running several queries
 
-When a frame runs several queries, systems, or non-ECS tasks together, use `ecs::ExecGraph`. You register the work once, declare any ordering edges you need, and call `run()` each frame. The graph compiles its phases and conflict edges once. It rebuilds them on the next `run()` or `compile()` after you change the graph, change how a registered query is scheduled, change component inheritance (`Is`), or call `invalidate()`. It reuses its internal snapshots across frames without reallocating and handles component-inheritance aliasing as well as visibility barriers (`structural()` and `changed<T>()`).
+When a frame runs several queries, systems, or non-ECS tasks together, use `ecs::ExecGraph`. You register the work once, declare any ordering edges you need, and call `run()` each frame. The graph compiles its phases and conflict edges once. It rebuilds them on the next `run()` or `compile()` after you change the graph, mutate or replace a registered query, change component inheritance (`Is`), or call `invalidate()`. It reuses its internal snapshots across frames without reallocating and handles component-inheritance aliasing as well as visibility barriers (`structural()` and `changed<T>()`).
 
 ```cpp
 // Position and Velocity are application components with an x field.

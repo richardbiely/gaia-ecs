@@ -2,12 +2,10 @@
 #include "gaia/config/config.h"
 #include "gaia/config/profiler.h"
 
+#include <atomic>
 #include <cstdarg>
 #include <cstdint>
 #include <type_traits>
-#if GAIA_ASSERT_ENABLED
-	#include <atomic>
-#endif
 
 #include "gaia/core/algorithm.h"
 #include "gaia/core/hashing_policy.h"
@@ -856,8 +854,8 @@ namespace gaia {
 				bool m_structural = false;
 				//! True when this query configures an entity sort comparator.
 				bool m_hasSortBy = false;
-				//! Monotonic version bumped whenever query terms, filters, or scheduling flags mutate.
-				uint32_t m_schedVersion = 1;
+				//! Opaque scheduling-metadata stamp (0 means dirty and allocated lazily on read); compare for equality only.
+				mutable uint32_t m_schedVersion = 0;
 				//! User-declared accesses that are not part of the query term shape.
 				QueryAccessSet m_access;
 
@@ -1563,7 +1561,7 @@ namespace gaia {
 				QueryImpl& main_thread(bool required = true) {
 					if (m_mainThread != required) {
 						m_mainThread = required;
-						++m_schedVersion;
+						m_schedVersion = 0;
 					}
 					return *this;
 				}
@@ -1580,7 +1578,7 @@ namespace gaia {
 				QueryImpl& structural(bool required = true) {
 					if (m_structural != required) {
 						m_structural = required;
-						++m_schedVersion;
+						m_schedVersion = 0;
 					}
 					return *this;
 				}
@@ -1597,10 +1595,20 @@ namespace gaia {
 					return m_hasSortBy;
 				}
 
-				//! Returns the monotonic scheduling-metadata version for this query.
-				//! Bumped whenever terms, filters, sort_by, main_thread, structural, reads, or writes change.
-				//! \return Scheduling version counter.
+				//! Returns an opaque scheduling-metadata stamp for this query.
+				//! Compare stamps for equality only. A fresh non-zero stamp is allocated lazily on read after any
+				//! term, filter, sort_by, main_thread, structural, reads, writes, or no_access change, so replacing
+				//! a registered query with a different shape produces a distinct stamp.
+				//! \note Coordinator-only; not safe for concurrent calls on the same Query instance from multiple threads.
+				//! \return Non-zero opaque scheduling stamp.
 				GAIA_NODISCARD uint32_t sched_version() const {
+					if (m_schedVersion == 0) {
+						static std::atomic<uint32_t> s_nextSchedVersion{0};
+						uint32_t next = s_nextSchedVersion.fetch_add(1U, std::memory_order_relaxed) + 1U;
+						if GAIA_UNLIKELY (next == 0)
+							next = s_nextSchedVersion.fetch_add(1U, std::memory_order_relaxed) + 1U;
+						m_schedVersion = next;
+					}
 					return m_schedVersion;
 				}
 
@@ -1626,7 +1634,7 @@ namespace gaia {
 				QueryImpl& reads(Entity entity) {
 					refresh_world_lifetime();
 					m_access.add_read(entity);
-					++m_schedVersion;
+					m_schedVersion = 0;
 					return *this;
 				}
 
@@ -1650,7 +1658,7 @@ namespace gaia {
 				QueryImpl& writes(Entity entity) {
 					refresh_world_lifetime();
 					m_access.add_write(entity);
-					++m_schedVersion;
+					m_schedVersion = 0;
 					return *this;
 				}
 
@@ -2199,7 +2207,7 @@ namespace gaia {
 					refresh_world_lifetime();
 					invalidate_each_walk_cache();
 					invalidate_direct_seed_run_cache();
-					++m_schedVersion;
+					m_schedVersion = 0;
 
 					// Make sure to invalidate if necessary.
 					if constexpr (T::InvalidatesHash) {
@@ -6840,6 +6848,7 @@ namespace gaia {
 					buffer.seek(termOffset);
 					ser::save(buffer, cmd);
 					buffer.seek(end);
+					m_schedVersion = 0;
 					return *this;
 				}
 
