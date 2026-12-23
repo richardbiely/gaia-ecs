@@ -61740,15 +61740,13 @@ namespace gaia {
 						ctx.data.cacheSrcTrav = m_cacheSrcTrav;
 						normalize_cache_src_trav(ctx);
 					}
-					if (uses_shared_cache_layer()) {
-						auto& ctxData = ctx.data;
-						if (ctxData.changedCnt > 1) {
-							core::sort(ctxData.changed.data(), ctxData.changed.data() + ctxData.changedCnt, SortComponentCond{});
-						}
-					}
 
 					// We can free all temporary data now
 					m_storage.ser_buffer_reset();
+
+					// Canonicalize terms (including lone OR -> ALL rewrite) before refresh()
+					// so derived flags and entityFilterTermMask match the final sorted term order.
+					sort(ctx);
 
 					// Refresh the context
 					ctx.refresh();

@@ -4507,6 +4507,40 @@ TEST_CASE("Query - per-entity filters see only the rows the constraints allow") 
 	run_case(true, true);
 }
 
+TEST_CASE("Query - single OR on DontFragment component matches count, empty, and shared all") {
+	TestWorld twld;
+
+	const auto e1 = wld.add();
+	const auto e2 = wld.add();
+	wld.add<RowFilterTag>(e1);
+	wld.add<RowFilterTag>(e2);
+
+	auto qOr = wld.query().or_<RowFilterTag>();
+	CHECK(qOr.count() == 2);
+	CHECK_FALSE(qOr.empty());
+	uint32_t visited = 0;
+	qOr.each([&](ecs::Entity) {
+		++visited;
+	});
+	CHECK(visited == 2);
+
+	// Shared cache entry created by single or_<RowFilterTag>() must not poison all<RowFilterTag>().
+	auto qAll = wld.query().all<RowFilterTag>();
+	CHECK(qAll.count() == 2);
+	CHECK_FALSE(qAll.empty());
+
+	// Also verify uncached queries.
+	auto uqOr = wld.uquery().or_<RowFilterTag>();
+	CHECK(uqOr.count() == 2);
+	CHECK_FALSE(uqOr.empty());
+
+	// Verify entityFilterTermMask matches sorted term order right after commit.
+	wld.add<Position>(e1, {1, 2, 3});
+	auto qMixed = wld.uquery().all<RowFilterTag>().all<Position>();
+	const auto& ctx = qMixed.fetch().ctx();
+	CHECK(ctx.data.entityFilterTermMask == ctx.compute_entity_filter_term_mask());
+}
+
 TEST_CASE("Query - entity collection appends across many chunks") {
 	TestWorld twld;
 
