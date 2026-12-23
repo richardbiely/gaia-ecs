@@ -459,9 +459,15 @@ namespace gaia {
 #endif
 
 namespace gaia {
+	//! \cond INTERNAL
 	namespace detail {
+#if GAIA_COMPILER_MSVC
+	#define GAIA_DETAIL_BITSCAN_CONSTEXPR
+#else
+	#define GAIA_DETAIL_BITSCAN_CONSTEXPR constexpr
+#endif
 		//! Counts leading zero bits in \a value (returns 32 for 0).
-		GAIA_FORCEINLINE uint32_t clz32(uint32_t value) noexcept {
+		GAIA_FORCEINLINE GAIA_DETAIL_BITSCAN_CONSTEXPR uint32_t clz32(uint32_t value) noexcept {
 			if (value == 0)
 				return 32U;
 #if GAIA_COMPILER_CLANG || GAIA_COMPILER_GCC
@@ -478,7 +484,7 @@ namespace gaia {
 		}
 
 		//! Counts leading zero bits in \a value (returns 64 for 0).
-		GAIA_FORCEINLINE uint32_t clz64(uint64_t value) noexcept {
+		GAIA_FORCEINLINE GAIA_DETAIL_BITSCAN_CONSTEXPR uint32_t clz64(uint64_t value) noexcept {
 			if (value == 0)
 				return 64U;
 #if GAIA_COMPILER_CLANG || GAIA_COMPILER_GCC
@@ -495,7 +501,7 @@ namespace gaia {
 		}
 
 		//! Counts trailing zero bits in \a value (returns 32 for 0).
-		GAIA_FORCEINLINE uint32_t ctz32(uint32_t value) noexcept {
+		GAIA_FORCEINLINE GAIA_DETAIL_BITSCAN_CONSTEXPR uint32_t ctz32(uint32_t value) noexcept {
 			if (value == 0)
 				return 32U;
 #if GAIA_COMPILER_CLANG || GAIA_COMPILER_GCC
@@ -512,7 +518,7 @@ namespace gaia {
 		}
 
 		//! Counts trailing zero bits in \a value (returns 64 for 0).
-		GAIA_FORCEINLINE uint32_t ctz64(uint64_t value) noexcept {
+		GAIA_FORCEINLINE GAIA_DETAIL_BITSCAN_CONSTEXPR uint32_t ctz64(uint64_t value) noexcept {
 			if (value == 0)
 				return 64U;
 #if GAIA_COMPILER_CLANG || GAIA_COMPILER_GCC
@@ -527,7 +533,9 @@ namespace gaia {
 			return index;
 #endif
 		}
+#undef GAIA_DETAIL_BITSCAN_CONSTEXPR
 	} // namespace detail
+	//! \endcond
 } // namespace gaia
 
 #if GAIA_COMPILER_CLANG || GAIA_COMPILER_GCC

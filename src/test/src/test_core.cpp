@@ -316,6 +316,12 @@ TEST_CASE("Intrinsics") {
 		};
 		CHECK(GAIA_CLZ(next()) == 18);
 		CHECK(calls == 1);
+#if !GAIA_COMPILER_MSVC
+		static_assert(GAIA_CLZ(0U) == 32U);
+		static_assert(GAIA_CLZ(0x0003002U) == 18U);
+		static_assert(GAIA_CLZ64(0ULL) == 64U);
+		static_assert(GAIA_CLZ64(0x0003002ULL) == 50U);
+#endif
 	}
 	SUBCASE("CTZ") {
 		const uint32_t zero32 = GAIA_CTZ(0);
@@ -340,6 +346,12 @@ TEST_CASE("Intrinsics") {
 		};
 		CHECK(GAIA_CTZ(next()) == 1);
 		CHECK(calls == 1);
+#if !GAIA_COMPILER_MSVC
+		static_assert(GAIA_CTZ(0U) == 32U);
+		static_assert(GAIA_CTZ(0x0003002U) == 1U);
+		static_assert(GAIA_CTZ64(0ULL) == 64U);
+		static_assert(GAIA_CTZ64(0x00030020000000ULL) == 29U);
+#endif
 	}
 	SUBCASE("FFS") {
 		const uint32_t zero32 = GAIA_FFS(0);
