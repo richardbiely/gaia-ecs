@@ -27515,20 +27515,22 @@ namespace gaia {
 				// Make sure that we write just as many bytes as we read.
 				// If positions are the same there is a good chance that save and load match.
 				const auto pos0 = tell();
-				const auto bytes0 = bytes();
-				if (m_ctx.resize != nullptr && pos0 >= bytes0) {
-					save(arg);
-					const auto pos1 = tell();
-					seek(pos0);
-					load(tmp);
-					const auto pos2 = tell();
-					GAIA_ASSERT(!failed());
-					GAIA_ASSERT(pos2 == pos1);
+				if (m_ctx.resize != nullptr && has_bytes()) {
+					const auto bytes0 = bytes();
+					if (pos0 >= bytes0) {
+						save(arg);
+						const auto pos1 = tell();
+						seek(pos0);
+						load(tmp);
+						const auto pos2 = tell();
+						GAIA_ASSERT(!failed());
+						GAIA_ASSERT(pos2 == pos1);
 
-					// Return back to the original cursor and byte count so unused check bytes do not leak.
-					seek(pos0);
-					resize(bytes0);
-					return;
+						// Return back to the original cursor and byte count so unused check bytes do not leak.
+						seek(pos0);
+						resize(bytes0);
+						return;
+					}
 				}
 
 				// Fall back to an isolated scratch buffer when the backend cannot shrink or has unread trailing bytes.

@@ -1423,6 +1423,47 @@ TEST_CASE("Serialization - runtime context init") {
 	CHECK(in == out);
 }
 
+#if GAIA_ASSERT_ENABLED
+TEST_CASE("Serialization - runtime serializer::check preserves backends with resize and no bytes") {
+	struct ResizeOnlyStream {
+		ser::bin_stream inner;
+		uint32_t resizeCalls = 0;
+
+		void save_raw(const void* src, uint32_t size, ser::serialization_type_id id) {
+			inner.save_raw(src, size, id);
+		}
+		void load_raw(void* dst, uint32_t size, ser::serialization_type_id id) {
+			inner.load_raw(dst, size, id);
+		}
+		uint32_t tell() const {
+			return inner.tell();
+		}
+		void seek(uint32_t pos) {
+			inner.seek(pos);
+		}
+		void resize(uint32_t size) {
+			++resizeCalls;
+			inner.resize(size);
+		}
+	};
+
+	ResizeOnlyStream stream;
+	auto s = ser::serializer::bind(stream);
+	CHECK_FALSE(s.has_bytes());
+
+	const uint32_t header = 0x12345678U;
+	s.save(header);
+	s.check(uint32_t{0xAABBCCDDU});
+	CHECK(stream.resizeCalls == 0U);
+	CHECK(stream.inner.bytes() == sizeof(header));
+
+	s.seek(0);
+	uint32_t out = 0;
+	s.load(out);
+	CHECK(out == header);
+}
+#endif
+
 TEST_CASE("Serialization - simple") {
 	{
 		Int3 in{1, 2, 3}, out{};
