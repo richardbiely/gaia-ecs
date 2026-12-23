@@ -11,6 +11,10 @@ This repository is Gaia-ECS. All changes, examples, benchmarks, tests, documenta
 - Keep performance-critical paths simple, explicit, and measurable.
 - Avoid speculative claims. Everything performance-related must be verified.
 - Compilation time and runtime must both stay fast.
+- Respect header layer order (`config` <- `core` <- `meta` <- `mem` <- `cnt` <- `util` <- `ser`/`mt` <- `ecs`); lower layers must not include higher layers.
+- Never bypass Gaia's logging, assert, profiler, or allocator hooks with raw standard-library substitutes (such as replacing `GAIA_LOG_*` with `fprintf`/`abort`).
+- Preserve intentional performance and outlining idioms (such as cold-path lambdas in macros) unless a change is explicitly justified and verified.
+- Review every diff in full—including documentation, configuration, and small edits—against surrounding structure, invariants, and requirements before reporting done or committing; never rush or treat any change as too small to verify.
 
 ## Container policy
 
@@ -47,7 +51,8 @@ This repository is Gaia-ECS. All changes, examples, benchmarks, tests, documenta
 
 ## Testing requirements
 
-- Unit tests must run in both optimized and unoptimized builds unless explicitly stated otherwise.
+- Build all targets and run the full unfiltered `ctest --output-on-failure` suite in both unoptimized (`build/Debug`) and optimized (`build/RelWithDebInfo` or `build/Release`) builds unless explicitly stated otherwise.
+- Never filter out tests with `ctest -E` or claim verification is complete when targets (examples, feature-flag variants, or single-header tests) were skipped.
 - New behavior should be covered by tests where practical.
 - Bug fixes should include regression tests when feasible.
 
@@ -74,10 +79,12 @@ This repository is Gaia-ECS. All changes, examples, benchmarks, tests, documenta
 
 - Do not introduce abstractions that hide cost.
 - Public APIs must make performance characteristics explicit.
+- Exported public headers, types, containers, and utilities with zero internal callers are user-facing API, not dead code. Never remove or deprecate public symbols without explicit approval, even if they lack internal callers or unit tests.
 
 ## Comments and documentation
 
 - Code comments must use Doxygen format.
+- Verify Doxygen documentation builds cleanly with zero warnings (`cmake --build build-docs --target docs`) whenever headers or documentation change.
 - Public APIs, important internals, and non-obvious behavior must be documented clearly.
 - The README must be updated whenever changes affect usage, behavior, architecture, build steps, performance characteristics, or developer workflow.
 - Building with `GAIA_GENERATE_SINGLE_HEADER` is not necessary for normal work in this repository.
@@ -85,7 +92,10 @@ This repository is Gaia-ECS. All changes, examples, benchmarks, tests, documenta
 
 ## Commit messages
 
+- One issue per commit. Never bundle unrelated fixes or refactors into a single commit.
+- Every commit in a multi-commit sequence must build on its own (no broken intermediate commits).
 - Describe the root cause, behavioral change, and rationale only.
+- Omit the commit body when the subject line already covers it; when a body adds non-obvious context, write plain descriptive prose and never restate the subject in imperative form.
 - Do not pad code commits with routine checklist items such as unit tests, README updates, or `single_include/gaia.h` regeneration.
 - Standalone documentation or test commits should still describe what was documented or tested.
 
