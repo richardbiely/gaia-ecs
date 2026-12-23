@@ -3226,6 +3226,24 @@ TEST_CASE("Query - each_entity respects row constraints") {
 		CHECK(core::has(visited, eEnabled));
 		CHECK(core::has(visited, eDisabled));
 	}
+
+	{
+		const auto parent = wld.add();
+		const auto child = wld.add();
+		wld.add<Position>(parent, {3.0f, 0.0f, 0.0f});
+		wld.add<Position>(child, {4.0f, 0.0f, 0.0f});
+		wld.add<FilterTag>(parent);
+		wld.add<FilterTag>(child);
+		wld.add(child, ecs::Pair(ecs::ChildOf, parent));
+		wld.enable(parent, false);
+
+		cnt::darr<ecs::Entity> visited;
+		auto q = wld.query().all<Position>().all<FilterTag>().depth_order(ecs::ChildOf);
+		q.each_entity(&visited, collect, ecs::Constraints::EnabledOnly);
+		CHECK(visited.size() == 1);
+		if (visited.size() == 1)
+			CHECK(visited[0] == eEnabled);
+	}
 }
 
 TEST_CASE("Query - conflicts_with accounts for sort_by chunk mutations and exclusions") {

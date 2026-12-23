@@ -7698,8 +7698,6 @@ namespace gaia {
 					const auto idxFrom = cacheRange.idxFrom;
 					const auto idxTo = cacheRange.idxTo;
 
-					Iter it;
-					it.init_query_state(queryInfo.world(), constraints, false);
 					for (uint32_t qi = idxFrom; qi < idxTo; ++qi) {
 						const auto* pArchetype = cacheView[qi];
 						const bool barrierPasses = !needsBarrierCache || queryInfo.barrier_passes(qi);
@@ -7727,19 +7725,21 @@ namespace gaia {
 							continue;
 						}
 
-						it.set_archetype(pArchetype);
 						for (auto* pChunk: chunks) {
-							it.set_chunk(pChunk);
-							const auto entityCnt = it.size();
-							if (entityCnt == 0)
+							uint16_t from = 0;
+							uint16_t to = 0;
+							chunk_effective_range(pChunk, constraints, needsBarrierCache, barrierPasses, from, to);
+							if (from == to)
 								continue;
 							if (hasFilters && !match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 								continue;
 
-							const auto entities = it.view<Entity>();
+							const auto entityCnt = (uint32_t)(to - from);
+							const auto entities = pChunk->entity_view();
 							GAIA_FOR(entityCnt) {
-								if (match_entity_filters(*queryInfo.world(), entities[i], queryInfo))
-									func(pCtx, entities[i]);
+								const auto entity = entities[from + i];
+								if (match_entity_filters(*queryInfo.world(), entity, queryInfo))
+									func(pCtx, entity);
 							}
 						}
 					}
