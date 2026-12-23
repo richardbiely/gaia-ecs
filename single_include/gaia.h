@@ -92638,12 +92638,13 @@ namespace gaia {
 				if (pObs == nullptr)
 					continue;
 
-				ctx.observers.push_back({});
-				auto& snapshot = ctx.observers.back();
-				snapshot.observer = pObs->entity;
 				const auto* pEcObserver = world.try_live_record(pObs->entity);
 				if (pEcObserver == nullptr)
 					continue;
+
+				ctx.observers.push_back({});
+				auto& snapshot = ctx.observers.back();
+				snapshot.observer = pObs->entity;
 
 				const auto observerCompIdx = pEcObserver->pChunk->comp_idx(Observer);
 				const auto& observerData =
