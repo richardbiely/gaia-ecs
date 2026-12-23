@@ -24039,16 +24039,6 @@ namespace gaia {
 					return size() == 0;
 				}
 
-				GAIA_NODISCARD decltype(auto) front() noexcept {
-					GAIA_ASSERT(!empty());
-					return (reference)*begin();
-				}
-
-				GAIA_NODISCARD decltype(auto) front() const noexcept {
-					GAIA_ASSERT(!empty());
-					return (const_reference)*begin();
-				}
-
 				GAIA_NODISCARD decltype(auto) back() noexcept {
 					GAIA_ASSERT(!empty());
 					return (reference)(set_data(m_cnt - 1));
@@ -24057,54 +24047,6 @@ namespace gaia {
 				GAIA_NODISCARD decltype(auto) back() const noexcept {
 					GAIA_ASSERT(!empty());
 					return (const_reference)set_data(m_cnt - 1);
-				}
-
-				GAIA_NODISCARD auto begin() noexcept {
-					return iterator(data());
-				}
-
-				GAIA_NODISCARD auto begin() const noexcept {
-					return const_iterator(data());
-				}
-
-				GAIA_NODISCARD auto cbegin() const noexcept {
-					return const_iterator(data());
-				}
-
-				GAIA_NODISCARD auto rbegin() noexcept {
-					return iterator((pointer)&back());
-				}
-
-				GAIA_NODISCARD auto rbegin() const noexcept {
-					return const_iterator((pointer)&back());
-				}
-
-				GAIA_NODISCARD auto crbegin() const noexcept {
-					return const_iterator((pointer)&back());
-				}
-
-				GAIA_NODISCARD auto end() noexcept {
-					return iterator(data() + size());
-				}
-
-				GAIA_NODISCARD auto end() const noexcept {
-					return const_iterator(data() + size());
-				}
-
-				GAIA_NODISCARD auto cend() const noexcept {
-					return const_iterator(data() + size());
-				}
-
-				GAIA_NODISCARD auto rend() noexcept {
-					return iterator(data() - 1);
-				}
-
-				GAIA_NODISCARD auto rend() const noexcept {
-					return const_iterator(data() - 1);
-				}
-
-				GAIA_NODISCARD auto crend() const noexcept {
-					return const_iterator(data() - 1);
 				}
 
 				GAIA_NODISCARD bool operator==(const sparse_page& other) const {
@@ -24299,62 +24241,9 @@ namespace gaia {
 					return size() == 0;
 				}
 
-				GAIA_NODISCARD auto front() const noexcept {
-					GAIA_ASSERT(!empty());
-					return *begin();
-				}
-
 				GAIA_NODISCARD auto back() const noexcept {
 					GAIA_ASSERT(!empty());
 					return get_id(m_cnt - 1);
-				}
-
-				GAIA_NODISCARD auto begin() noexcept {
-					return iterator(data());
-				}
-
-				GAIA_NODISCARD auto begin() const noexcept {
-					return const_iterator(data());
-				}
-
-				GAIA_NODISCARD auto cbegin() const noexcept {
-					return const_iterator(data());
-				}
-
-				GAIA_NODISCARD auto rbegin() noexcept {
-					return iterator((pointer)&back());
-				}
-
-				GAIA_NODISCARD auto rbegin() const noexcept {
-					return const_iterator((pointer)&back());
-				}
-
-				GAIA_NODISCARD auto crbegin() const noexcept {
-					return const_iterator((pointer)&back());
-				}
-
-				GAIA_NODISCARD auto end() noexcept {
-					return iterator(data() + size());
-				}
-
-				GAIA_NODISCARD auto end() const noexcept {
-					return const_iterator(data() + size());
-				}
-
-				GAIA_NODISCARD auto cend() const noexcept {
-					return const_iterator(data() + size());
-				}
-
-				GAIA_NODISCARD auto rend() noexcept {
-					return iterator(data() - 1);
-				}
-
-				GAIA_NODISCARD auto rend() const noexcept {
-					return const_iterator(data() - 1);
-				}
-
-				GAIA_NODISCARD auto crend() const noexcept {
-					return const_iterator(data() - 1);
 				}
 
 				GAIA_NODISCARD bool operator==(const sparse_page& other) const {
