@@ -433,7 +433,7 @@ namespace gaia {
 				w.close_cmd_slice();
 				for (const auto& item: w.m_versions) {
 					for (auto mask = item.mask; mask != 0; mask &= mask - 1)
-						item.pVersions[GAIA_CLZ(mask) + 1] = item.version;
+						item.pVersions[GAIA_CTZ(mask) + 1] = item.version;
 				}
 				w.m_versions.clear();
 			});

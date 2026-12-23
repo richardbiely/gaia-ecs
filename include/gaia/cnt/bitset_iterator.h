@@ -85,9 +85,9 @@ namespace gaia {
 				while (true) {
 					if (word != 0) {
 						if constexpr (TBitset::BitsPerItem == 32)
-							return TBitset::BitsPerItem * (wordIndex + 1) - GAIA_CTZ(word) - 1;
+							return TBitset::BitsPerItem * (wordIndex + 1) - GAIA_CLZ(word) - 1;
 						else
-							return TBitset::BitsPerItem * (wordIndex + 1) - GAIA_CTZ64(word) - 1;
+							return TBitset::BitsPerItem * (wordIndex + 1) - GAIA_CLZ64(word) - 1;
 					}
 
 					// No set bit in the current word, move to the previous one

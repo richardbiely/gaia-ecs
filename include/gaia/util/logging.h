@@ -81,7 +81,7 @@ namespace gaia {
 				};
 				// LogLevel is a bitmask. Calculate what bit is and use it as an index.
 				const auto lvl = (uint32_t)level;
-				const auto idx = lvl == 0 ? 1U : core::get_min((uint32_t)GAIA_CLZ(lvl), 3U);
+				const auto idx = lvl == 0 ? 1U : core::get_min((uint32_t)GAIA_CTZ(lvl), 3U);
 				fprintf(out, "%s%s\033[0m\n", colors[idx], msg);
 			}
 			inline LogLineFunc g_log_line_func = log_line;

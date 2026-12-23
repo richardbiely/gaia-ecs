@@ -300,13 +300,22 @@ TEST_CASE("Intrinsics") {
 		CHECK(zero64 == 64);
 
 		const uint32_t val32 = GAIA_CLZ(0x0003002);
-		CHECK(val32 == 1);
+		CHECK(val32 == 18);
 		const uint64_t val64_1 = GAIA_CLZ64(0x0003002);
-		CHECK(val64_1 == 1);
+		CHECK(val64_1 == 50);
 		const uint64_t val64_2 = GAIA_CLZ64(0x00030020000000);
-		CHECK(val64_2 == 29);
+		CHECK(val64_2 == 22);
 		const uint64_t val64_3 = GAIA_CLZ64(0x00030020003002);
-		CHECK(val64_3 == 1);
+		CHECK(val64_3 == 22);
+		CHECK(GAIA_CLZ(1ULL << 32) == 32);
+
+		uint32_t calls = 0;
+		auto next = [&]() {
+			++calls;
+			return 0x0003002U;
+		};
+		CHECK(GAIA_CLZ(next()) == 18);
+		CHECK(calls == 1);
 	}
 	SUBCASE("CTZ") {
 		const uint32_t zero32 = GAIA_CTZ(0);
@@ -315,13 +324,22 @@ TEST_CASE("Intrinsics") {
 		CHECK(zero64 == 64);
 
 		const uint32_t val32 = GAIA_CTZ(0x0003002);
-		CHECK(val32 == 18);
+		CHECK(val32 == 1);
 		const uint64_t val64_1 = GAIA_CTZ64(0x0003002);
-		CHECK(val64_1 == 50);
+		CHECK(val64_1 == 1);
 		const uint64_t val64_2 = GAIA_CTZ64(0x00030020000000);
-		CHECK(val64_2 == 22);
+		CHECK(val64_2 == 29);
 		const uint64_t val64_3 = GAIA_CTZ64(0x00030020003002);
-		CHECK(val64_3 == 22);
+		CHECK(val64_3 == 1);
+		CHECK(GAIA_CTZ(1ULL << 32) == 32);
+
+		uint32_t calls = 0;
+		auto next = [&]() {
+			++calls;
+			return 0x0003002U;
+		};
+		CHECK(GAIA_CTZ(next()) == 1);
+		CHECK(calls == 1);
 	}
 	SUBCASE("FFS") {
 		const uint32_t zero32 = GAIA_FFS(0);

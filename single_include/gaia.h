@@ -316,18 +316,14 @@ namespace gaia {
 	#define GAIA_POPCNT64(x) ((uint32_t)__builtin_popcountll(static_cast<unsigned long long>(x)))
 
 	//! Returns the number of leading zeros of \param x or 32 if \param x is 0.
-	//! \warning Little-endian format.
-	#define GAIA_CLZ(x) ((x) ? (uint32_t)__builtin_ctz(static_cast<uint32_t>(x)) : (uint32_t)32)
+	#define GAIA_CLZ(x) ::gaia::detail::clz32(static_cast<uint32_t>(x))
 	//! Returns the number of leading zeros of \param x or 64 if \param x is 0.
-	//! \warning Little-endian format.
-	#define GAIA_CLZ64(x) ((x) ? (uint32_t)__builtin_ctzll(static_cast<unsigned long long>(x)) : (uint32_t)64)
+	#define GAIA_CLZ64(x) ::gaia::detail::clz64(static_cast<uint64_t>(x))
 
 	//! Returns the number of trailing zeros of \param x or 32 if \param x is 0.
-	//! \warning Little-endian format.
-	#define GAIA_CTZ(x) ((x) ? (uint32_t)__builtin_clz(static_cast<uint32_t>(x)) : (uint32_t)32)
+	#define GAIA_CTZ(x) ::gaia::detail::ctz32(static_cast<uint32_t>(x))
 	//! Returns the number of trailing zeros of \param x or 64 if \param x is 0.
-	//! \warning Little-endian format.
-	#define GAIA_CTZ64(x) ((x) ? (uint32_t)__builtin_clzll(static_cast<unsigned long long>(x)) : (uint32_t)64)
+	#define GAIA_CTZ64(x) ::gaia::detail::ctz64(static_cast<uint64_t>(x))
 
 	//! Returns 1 plus the index of the least significant set bit of \param x, or 0 if \param x is 0.
 	//! \warning Little-endian format.
@@ -361,39 +357,19 @@ namespace gaia {
 		#define GAIA_POPCNT64(x) ((uint32_t)__popcnt64(x))
 	#endif
 
-	#pragma intrinsic(_BitScanForward)
-	//! Returns the number of leading zeros of \param x or 32 if \param x is 0.
-	//! \warning Little-endian format.
-	#define GAIA_CLZ(x)                                                                                                  \
-		([](uint32_t value) noexcept {                                                                                     \
-			unsigned long index;                                                                                             \
-			return _BitScanForward(&index, value) ? (uint32_t)index : (uint32_t)32;                                          \
-		}(x))
-	#pragma intrinsic(_BitScanForward64)
-	//! Returns the number of leading zeros of \param x or 64 if \param x is 0.
-	//! \warning Little-endian format.
-	#define GAIA_CLZ64(x)                                                                                                \
-		([](uint64_t value) noexcept {                                                                                     \
-			unsigned long index;                                                                                             \
-			return _BitScanForward64(&index, value) ? (uint32_t)index : (uint32_t)64;                                        \
-		}(x))
-
 	#pragma intrinsic(_BitScanReverse)
-	//! Returns the number of trailing zeros of \param x or 32 if \param x is 0.
-	//! \warning Little-endian format.
-	#define GAIA_CTZ(x)                                                                                                  \
-		([](uint32_t value) noexcept {                                                                                     \
-			unsigned long index;                                                                                             \
-			return _BitScanReverse(&index, value) ? 31U - (uint32_t)index : (uint32_t)32;                                    \
-		}(x))
+	//! Returns the number of leading zeros of \param x or 32 if \param x is 0.
+	#define GAIA_CLZ(x) ::gaia::detail::clz32(static_cast<uint32_t>(x))
 	#pragma intrinsic(_BitScanReverse64)
+	//! Returns the number of leading zeros of \param x or 64 if \param x is 0.
+	#define GAIA_CLZ64(x) ::gaia::detail::clz64(static_cast<uint64_t>(x))
+
+	#pragma intrinsic(_BitScanForward)
+	//! Returns the number of trailing zeros of \param x or 32 if \param x is 0.
+	#define GAIA_CTZ(x) ::gaia::detail::ctz32(static_cast<uint32_t>(x))
+	#pragma intrinsic(_BitScanForward64)
 	//! Returns the number of trailing zeros of \param x or 64 if \param x is 0.
-	//! \warning Little-endian format.
-	#define GAIA_CTZ64(x)                                                                                                \
-		([](uint64_t value) noexcept {                                                                                     \
-			unsigned long index;                                                                                             \
-			return _BitScanReverse64(&index, value) ? 63U - (uint32_t)index : (uint32_t)64;                                  \
-		}(x))
+	#define GAIA_CTZ64(x) ::gaia::detail::ctz64(static_cast<uint64_t>(x))
 
 	#pragma intrinsic(_BitScanForward)
 	//! Returns 1 plus the index of the least significant set bit of \param x, or 0 if \param x is 0.
@@ -438,50 +414,14 @@ namespace gaia {
 		}(x))
 
 //! Returns the number of leading zeros of \param x or 32 if \param x is 0.
-//! \warning Little-endian format.
-	#define GAIA_CLZ(x)                                                                                                  \
-		([](uint32_t value) noexcept -> uint32_t {                                                                         \
-			if (value == 0)                                                                                                  \
-				return 32;                                                                                                     \
-			uint32_t index = 0;                                                                                              \
-			while (((value >> index) & 1) == 0)                                                                              \
-				++index;                                                                                                       \
-			return index;                                                                                                    \
-		}(x))
+	#define GAIA_CLZ(x) ::gaia::detail::clz32(static_cast<uint32_t>(x))
 	//! Returns the number of leading zeros of \param x or 64 if \param x is 0.
-	//! \warning Little-endian format.
-	#define GAIA_CLZ64(x)                                                                                                \
-		([](uint64_t value) noexcept -> uint32_t {                                                                         \
-			if (value == 0)                                                                                                  \
-				return 64;                                                                                                     \
-			uint32_t index = 0;                                                                                              \
-			while (((value >> index) & 1) == 0)                                                                              \
-				++index;                                                                                                       \
-			return index;                                                                                                    \
-		}(x))
+	#define GAIA_CLZ64(x) ::gaia::detail::clz64(static_cast<uint64_t>(x))
 
 //! Returns the number of trailing zeros of \param x or 32 if \param x is 0.
-//! \warning Little-endian format.
-	#define GAIA_CTZ(x)                                                                                                  \
-		([](uint32_t value) noexcept -> uint32_t {                                                                         \
-			if (value == 0)                                                                                                  \
-				return 32;                                                                                                     \
-			uint32_t index = 0;                                                                                              \
-			while (((value << index) & 0x80000000) == 0)                                                                     \
-				++index;                                                                                                       \
-			return index;                                                                                                    \
-		}(x))
+	#define GAIA_CTZ(x) ::gaia::detail::ctz32(static_cast<uint32_t>(x))
 	//! Returns the number of trailing zeros of \param x or 64 if \param x is 0.
-	//! \warning Little-endian format.
-	#define GAIA_CTZ64(x)                                                                                                \
-		([](uint64_t value) noexcept -> uint32_t {                                                                         \
-			if (value == 0)                                                                                                  \
-				return 64;                                                                                                     \
-			uint32_t index = 0;                                                                                              \
-			while (((value << index) & 0x8000000000000000LL) == 0)                                                           \
-				++index;                                                                                                       \
-			return index;                                                                                                    \
-		}(x))
+	#define GAIA_CTZ64(x) ::gaia::detail::ctz64(static_cast<uint64_t>(x))
 
 //! Returns 1 plus the index of the least significant set bit of \param x, or 0 if \param x is 0.
 //! \warning Little-endian format.
@@ -519,6 +459,78 @@ namespace gaia {
 	#define GAIA_FORCEINLINE inline
 	#define GAIA_NOINLINE
 #endif
+
+namespace gaia {
+	namespace detail {
+		//! Counts leading zero bits in \a value (returns 32 for 0).
+		GAIA_FORCEINLINE uint32_t clz32(uint32_t value) noexcept {
+			if (value == 0)
+				return 32U;
+#if GAIA_COMPILER_CLANG || GAIA_COMPILER_GCC
+			return (uint32_t)__builtin_clz(value);
+#elif GAIA_COMPILER_MSVC
+			unsigned long index;
+			return _BitScanReverse(&index, value) ? 31U - (uint32_t)index : 32U;
+#else
+			uint32_t index = 0;
+			while (((value << index) & 0x80000000U) == 0)
+				++index;
+			return index;
+#endif
+		}
+
+		//! Counts leading zero bits in \a value (returns 64 for 0).
+		GAIA_FORCEINLINE uint32_t clz64(uint64_t value) noexcept {
+			if (value == 0)
+				return 64U;
+#if GAIA_COMPILER_CLANG || GAIA_COMPILER_GCC
+			return (uint32_t)__builtin_clzll(static_cast<unsigned long long>(value));
+#elif GAIA_COMPILER_MSVC
+			unsigned long index;
+			return _BitScanReverse64(&index, value) ? 63U - (uint32_t)index : 64U;
+#else
+			uint32_t index = 0;
+			while (((value << index) & 0x8000000000000000ULL) == 0)
+				++index;
+			return index;
+#endif
+		}
+
+		//! Counts trailing zero bits in \a value (returns 32 for 0).
+		GAIA_FORCEINLINE uint32_t ctz32(uint32_t value) noexcept {
+			if (value == 0)
+				return 32U;
+#if GAIA_COMPILER_CLANG || GAIA_COMPILER_GCC
+			return (uint32_t)__builtin_ctz(value);
+#elif GAIA_COMPILER_MSVC
+			unsigned long index;
+			return _BitScanForward(&index, value) ? (uint32_t)index : 32U;
+#else
+			uint32_t index = 0;
+			while (((value >> index) & 1U) == 0)
+				++index;
+			return index;
+#endif
+		}
+
+		//! Counts trailing zero bits in \a value (returns 64 for 0).
+		GAIA_FORCEINLINE uint32_t ctz64(uint64_t value) noexcept {
+			if (value == 0)
+				return 64U;
+#if GAIA_COMPILER_CLANG || GAIA_COMPILER_GCC
+			return (uint32_t)__builtin_ctzll(static_cast<unsigned long long>(value));
+#elif GAIA_COMPILER_MSVC
+			unsigned long index;
+			return _BitScanForward64(&index, value) ? (uint32_t)index : 64U;
+#else
+			uint32_t index = 0;
+			while (((value >> index) & 1ULL) == 0)
+				++index;
+			return index;
+#endif
+		}
+	} // namespace detail
+} // namespace gaia
 
 #if GAIA_COMPILER_CLANG || GAIA_COMPILER_GCC
 	#define GAIA_LAMBDAINLINE __attribute__((always_inline))
@@ -9417,7 +9429,7 @@ namespace gaia {
 				};
 				// LogLevel is a bitmask. Calculate what bit is and use it as an index.
 				const auto lvl = (uint32_t)level;
-				const auto idx = lvl == 0 ? 1U : core::get_min((uint32_t)GAIA_CLZ(lvl), 3U);
+				const auto idx = lvl == 0 ? 1U : core::get_min((uint32_t)GAIA_CTZ(lvl), 3U);
 				fprintf(out, "%s%s\033[0m\n", colors[idx], msg);
 			}
 			inline LogLineFunc g_log_line_func = log_line;
@@ -10577,9 +10589,9 @@ namespace gaia {
 				while (true) {
 					if (word != 0) {
 						if constexpr (TBitset::BitsPerItem == 32)
-							return TBitset::BitsPerItem * (wordIndex + 1) - GAIA_CTZ(word) - 1;
+							return TBitset::BitsPerItem * (wordIndex + 1) - GAIA_CLZ(word) - 1;
 						else
-							return TBitset::BitsPerItem * (wordIndex + 1) - GAIA_CTZ64(word) - 1;
+							return TBitset::BitsPerItem * (wordIndex + 1) - GAIA_CLZ64(word) - 1;
 					}
 
 					// No set bit in the current word, move to the previous one
@@ -16870,11 +16882,11 @@ namespace gaia {
 	// count leading/trailing bits
 	#if !defined(ROBIN_HOOD_DISABLE_INTRINSICS)
 		#if ROBIN_HOOD_PRIVATE_DEFINITION_BITNESS() == 32
-			#define ROBIN_HOOD_COUNT_TRAILING_ZEROES(x) GAIA_CLZ(x)
-			#define ROBIN_HOOD_COUNT_LEADING_ZEROES(x) GAIA_CTZ(x)
+			#define ROBIN_HOOD_COUNT_TRAILING_ZEROES(x) GAIA_CTZ(x)
+			#define ROBIN_HOOD_COUNT_LEADING_ZEROES(x) GAIA_CLZ(x)
 		#else
-			#define ROBIN_HOOD_COUNT_TRAILING_ZEROES(x) GAIA_CLZ64(x)
-			#define ROBIN_HOOD_COUNT_LEADING_ZEROES(x) GAIA_CTZ64(x)
+			#define ROBIN_HOOD_COUNT_TRAILING_ZEROES(x) GAIA_CTZ64(x)
+			#define ROBIN_HOOD_COUNT_LEADING_ZEROES(x) GAIA_CLZ64(x)
 		#endif
 	#endif
 
@@ -102666,7 +102678,7 @@ namespace gaia {
 				w.close_cmd_slice();
 				for (const auto& item: w.m_versions) {
 					for (auto mask = item.mask; mask != 0; mask &= mask - 1)
-						item.pVersions[GAIA_CLZ(mask) + 1] = item.version;
+						item.pVersions[GAIA_CTZ(mask) + 1] = item.version;
 				}
 				w.m_versions.clear();
 			});
