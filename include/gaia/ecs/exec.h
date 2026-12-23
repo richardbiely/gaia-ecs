@@ -344,14 +344,14 @@ namespace gaia {
 			//!
 			//! Applies deferred chunk component versions, sorted-query invalidations, `OnSet` observers,
 			//! and `CommandBufferST` slices in `(workOrder, batchIdx, seq)` order.
-			//! \param world World receiving the committed effects.
+			//! \param world World receiving the committed effects (must match world()).
 			//! \warning Coordinator-only. Call only after all worker threads using this pool have joined
 			//!          and \a world is unlocked.
 			void drain_to_world(World& world);
 
 			//! Replays and recycles deferred command slices stored on \a world without requiring a pool.
 			//! \param world World receiving the committed command slices.
-			//! \param pRecyclePool Optional pool whose empty worker slots may reuse detached command buffers.
+			//! \param pRecyclePool Optional pool belonging to \a world whose empty worker slots may reuse detached command buffers.
 			static void drain_pending_cmd_slices(World& world, ExecPool* pRecyclePool);
 		};
 
@@ -436,6 +436,7 @@ namespace gaia {
 		}
 
 		inline void ExecPool::drain_to_world(World& world) {
+			GAIA_ASSERT(m_pWorld == &world);
 			GAIA_ASSERT(!world.locked());
 
 			// Quick scan: check whether any worker recorded any deferred effect.
@@ -824,6 +825,7 @@ namespace gaia {
 		}
 
 		inline void ExecPool::drain_pending_cmd_slices(World& world, ExecPool* pRecyclePool) {
+			GAIA_ASSERT(pRecyclePool == nullptr || pRecyclePool->m_pWorld == &world);
 			if (world.locked() || world.m_pendingCmdSlices.empty())
 				return;
 
