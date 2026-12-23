@@ -105773,12 +105773,12 @@ namespace gaia {
 				//! \param idx Temporary entity index.
 				//! \return True when the temporary can be discarded.
 				GAIA_NODISCARD bool is_canceled_temp(uint32_t idx) const {
-					const uint32_t base = idx * 3;
-					if (base + 2 >= m_tmpFlags.size())
+					const uint32_t base = idx * 2;
+					if (base + 1 >= m_tmpFlags.size())
 						return false;
 
 					const bool destroy = m_tmpFlags.test(base);
-					const bool usedOther = m_tmpFlags.test(base + 2);
+					const bool usedOther = m_tmpFlags.test(base + 1);
 
 					// If deleted in this batch and not referenced by others, cancel entirely
 					return destroy && !usedOther;
@@ -105987,10 +105987,9 @@ namespace gaia {
 
 						// Bit layout for each temporary entity:
 						// bit 0 -> marked for destruction (DEL_ENTITY recorded)
-						// bit 1 -> used as a relation target (appeared as target in component ops)
-						// bit 2 -> used as a relation source / dependency (appeared as other in component ops)
-						if (m_tmpFlags.size() < m_nextTemp * 3)
-							m_tmpFlags.resize(m_nextTemp * 3);
+						// bit 1 -> used as a relation source / dependency (appeared as other/pairTarget in component ops)
+						if (m_tmpFlags.size() < m_nextTemp * 2)
+							m_tmpFlags.resize(m_nextTemp * 2);
 
 						// Pre-map surviving temps for ADD/CPY/INSTANTIATE (avoid allocating canceled temps)
 						if (m_temp2real.size() < m_nextTemp) {
@@ -106006,19 +106005,13 @@ namespace gaia {
 							if (o.type == OpType::INSTANTIATE_ENTITY)
 								hasInstantiate = true;
 							// Set flag bits
-							if (is_tmp(o.target)) {
-								const uint32_t ti = o.target.id();
-
-								if (o.type == OpType::DEL_ENTITY)
-									m_tmpFlags.set((ti * 3) + 0, true);
-								else if (is_rel(o.type))
-									m_tmpFlags.set((ti * 3) + 1, true);
-							}
+							if (is_tmp(o.target) && o.type == OpType::DEL_ENTITY)
+								m_tmpFlags.set(o.target.id() * 2, true);
 
 							if (is_tmp(o.other) && o.other.id() < m_nextTemp)
-								m_tmpFlags.set((o.other.id() * 3) + 2, true);
+								m_tmpFlags.set((o.other.id() * 2) + 1, true);
 							if (is_tmp(o.pairTarget) && o.pairTarget.id() < m_nextTemp)
-								m_tmpFlags.set((o.pairTarget.id() * 3) + 2, true);
+								m_tmpFlags.set((o.pairTarget.id() * 2) + 1, true);
 						}
 
 						cnt::darray<uint32_t> nextSameInst;
