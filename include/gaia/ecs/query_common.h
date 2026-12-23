@@ -1654,8 +1654,8 @@ namespace gaia {
 #if GAIA_ASSERT_ENABLED
 				// Sorting reads component values even when the callback does not.
 				if (data.has_match_terms() && data.sortByFunc != nullptr) {
-					GAIA_FOR(data.idsCnt) {
-						GAIA_ASSERT(data.terms[i].access != QueryAccess::Match || data.terms[i].id != data.sortBy);
+					for (const auto& term: data.terms_view()) {
+						GAIA_ASSERT(term.access != QueryAccess::Match || term.id != data.sortBy);
 					}
 				}
 #endif

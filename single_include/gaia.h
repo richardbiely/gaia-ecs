@@ -46135,8 +46135,8 @@ namespace gaia {
 #if GAIA_ASSERT_ENABLED
 				// Sorting reads component values even when the callback does not.
 				if (data.has_match_terms() && data.sortByFunc != nullptr) {
-					GAIA_FOR(data.idsCnt) {
-						GAIA_ASSERT(data.terms[i].access != QueryAccess::Match || data.terms[i].id != data.sortBy);
+					for (const auto& term: data.terms_view()) {
+						GAIA_ASSERT(term.access != QueryAccess::Match || term.id != data.sortBy);
 					}
 				}
 #endif
@@ -59714,12 +59714,14 @@ namespace gaia {
 
 					// Component has to be present in all/or lists.
 					// Filtering by NOT/ANY doesn't make sense because those are not hard requirements.
-					GAIA_ASSERT2(
-							ctxData.terms[compIdx].op != QueryOpKind::Not && ctxData.terms[compIdx].op != QueryOpKind::Any,
-							"Filtering by NOT/ANY doesn't make sense!");
-					if (ctxData.terms[compIdx].op != QueryOpKind::Not && ctxData.terms[compIdx].op != QueryOpKind::Any) {
-						ctxData.changed[ctxData.changedCnt++] = comp;
-						return;
+					const auto terms = ctxData.terms_view();
+					if (compIdx < terms.size()) {
+						const auto op = terms[compIdx].op;
+						GAIA_ASSERT2(op != QueryOpKind::Not && op != QueryOpKind::Any, "Filtering by NOT/ANY doesn't make sense!");
+						if (op != QueryOpKind::Not && op != QueryOpKind::Any) {
+							ctxData.changed[ctxData.changedCnt++] = comp;
+							return;
+						}
 					}
 
 					const auto compName = ctx.cc->get(comp).symbol_name();

@@ -246,12 +246,15 @@ namespace gaia {
 
 					// Component has to be present in all/or lists.
 					// Filtering by NOT/ANY doesn't make sense because those are not hard requirements.
-					GAIA_ASSERT2(
-							ctxData.terms[compIdx].op != QueryOpKind::Not && ctxData.terms[compIdx].op != QueryOpKind::Any,
-							"Filtering by NOT/ANY doesn't make sense!");
-					if (ctxData.terms[compIdx].op != QueryOpKind::Not && ctxData.terms[compIdx].op != QueryOpKind::Any) {
-						ctxData.changed[ctxData.changedCnt++] = comp;
-						return;
+					const auto terms = ctxData.terms_view();
+					if (compIdx < terms.size()) {
+						const auto op = terms[compIdx].op;
+						GAIA_ASSERT2(
+								op != QueryOpKind::Not && op != QueryOpKind::Any, "Filtering by NOT/ANY doesn't make sense!");
+						if (op != QueryOpKind::Not && op != QueryOpKind::Any) {
+							ctxData.changed[ctxData.changedCnt++] = comp;
+							return;
+						}
 					}
 
 					const auto compName = ctx.cc->get(comp).symbol_name();
