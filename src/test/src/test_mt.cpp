@@ -5902,6 +5902,382 @@ TEST_CASE("ExecScope - commit defers drains while world is locked") {
 	CHECK(wld.get<Rotation>(e).w == 4.0f);
 }
 
+TEST_CASE("ExecScope - deferred drains preserve global commit order") {
+	TestWorld twld;
+	const auto e = wld.add();
+	wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+	wld.add<Scale>(e, {0.0f, 0.0f, 0.0f});
+
+	cnt::darray<float> seenValues;
+	(void)wld.observer()
+			.event(ecs::ObserverEvent::OnSet)
+			.all<Position>()
+			.on_each([&](const Position& p) {
+				seenValues.push_back(p.x);
+			})
+			.entity();
+
+	ecs::ExecPool* pNestedPool = nullptr;
+	auto qWork = wld.query().all<Position>();
+	wld.sync_queries();
+	ecs::QueryWork work;
+
+	auto runWorkOnPool = [&](ecs::ExecPool& pool, const ecs::QueryWork& prepared, float val) {
+		auto& w0 = pool.worker(0);
+		prepared.run_range({0, prepared.batch_cnt()}, w0, [&](ecs::Iter& it) {
+			w0.cmd_buffer().set<Position>(it.view<ecs::Entity>()[0], {val, 0.0f, 0.0f});
+		});
+	};
+
+	auto runScope = [&](ecs::ExecPool* pPool, float first, float second = 0.0f) {
+		ecs::ExecScope scope(wld, {pPool, false});
+		auto& pool = scope.pool();
+		auto record = [&](float val) {
+			CHECK(work.prepare(qWork) == ecs::QueryJobStatus::Ready);
+			runWorkOnPool(pool, work, val);
+		};
+		record(first);
+		if (second != 0.0f)
+			record(second);
+		CHECK(scope.commit());
+	};
+
+	(void)wld.observer()
+			.event(ecs::ObserverEvent::OnSet)
+			.all<Scale>()
+			.on_each([&](const Scale&) {
+				if (pNestedPool != nullptr) {
+					auto* pPool = pNestedPool;
+					pNestedPool = nullptr;
+					ecs::lock(wld);
+					runScope(pPool, 99.0f);
+					ecs::unlock(wld);
+				}
+			})
+			.entity();
+
+	auto checkSequence = [&](std::initializer_list<float> expected) {
+		CHECK(seenValues.size() == (uint32_t)expected.size());
+		if (seenValues.size() == (uint32_t)expected.size()) {
+			uint32_t idx = 0;
+			float last = 0.0f;
+			for (float v: expected) {
+				CHECK(seenValues[idx++] == v);
+				last = v;
+			}
+			CHECK(wld.get<Position>(e).x == last);
+		}
+	};
+
+	// 1. Two distinct custom pools under an outer lock replay A then B.
+	{
+		seenValues.clear();
+		ecs::ExecPool poolA(wld, 1);
+		ecs::ExecPool poolB(wld, 1);
+		ecs::lock(wld);
+		runScope(&poolA, 10.0f);
+		runScope(&poolB, 20.0f);
+		CHECK(wld.get<Position>(e).x == 1.0f);
+		ecs::unlock(wld);
+		ecs::commit_cmd_buffer_st(wld);
+		checkSequence({10.0f, 20.0f});
+	}
+
+	// 2. Custom pool A then default pool under an outer lock replay A then default.
+	{
+		seenValues.clear();
+		ecs::ExecPool poolA(wld, 1);
+		ecs::lock(wld);
+		runScope(&poolA, 11.0f);
+		runScope(nullptr, 21.0f);
+		ecs::unlock(wld);
+		ecs::commit_cmd_buffer_st(wld);
+		checkSequence({11.0f, 21.0f});
+	}
+
+	// 3. Repeated pool A, B, A under an outer lock replays 1 -> 2 -> 3 without interleaving.
+	{
+		seenValues.clear();
+		ecs::ExecPool poolA(wld, 1);
+		ecs::ExecPool poolB(wld, 1);
+		ecs::lock(wld);
+		runScope(&poolA, 12.0f);
+		runScope(&poolB, 22.0f);
+		runScope(&poolA, 32.0f);
+		ecs::unlock(wld);
+		ecs::commit_cmd_buffer_st(wld);
+		checkSequence({12.0f, 22.0f, 32.0f});
+	}
+
+	// 4. Pool A committed under lock, then unlock, then pool B commits while unlocked -> A then B.
+	{
+		seenValues.clear();
+		ecs::ExecPool poolA(wld, 1);
+		ecs::ExecPool poolB(wld, 1);
+		ecs::lock(wld);
+		runScope(&poolA, 13.0f);
+		ecs::unlock(wld);
+		runScope(&poolB, 23.0f);
+		checkSequence({13.0f, 23.0f});
+	}
+
+	// 5. Two scopes on the default pool under an outer lock keep commit order across scopes.
+	{
+		seenValues.clear();
+		ecs::lock(wld);
+		runScope(nullptr, 14.0f, 24.0f);
+		runScope(nullptr, 34.0f);
+		ecs::unlock(wld);
+		ecs::commit_cmd_buffer_st(wld);
+		checkSequence({14.0f, 24.0f, 34.0f});
+	}
+
+	// 6. Destroying an earlier pending pool preserves commit order of the remaining pools.
+	{
+		seenValues.clear();
+		ecs::ExecPool poolB(wld, 1);
+		ecs::ExecPool poolC(wld, 1);
+		ecs::lock(wld);
+		auto* pPoolA = new ecs::ExecPool(wld, 1);
+		runScope(pPoolA, 15.0f);
+		runScope(&poolB, 25.0f);
+		runScope(&poolC, 35.0f);
+		delete pPoolA;
+		ecs::unlock(wld);
+		ecs::commit_cmd_buffer_st(wld);
+		checkSequence({25.0f, 35.0f});
+	}
+
+	// 7. Reused QueryWork, reverse-prepared works, and explicit workOrders still respect commit order.
+	{
+		seenValues.clear();
+		ecs::ExecPool poolA(wld, 1);
+		ecs::ExecPool poolB(wld, 1);
+		ecs::QueryWork reused;
+		CHECK(reused.prepare(qWork) == ecs::QueryJobStatus::Ready);
+		ecs::lock(wld);
+		{
+			ecs::ExecScope s(wld, {&poolA, false});
+			runWorkOnPool(poolA, reused, 16.0f);
+			CHECK(s.commit());
+		}
+		{
+			ecs::ExecScope s(wld, {&poolB, false});
+			runWorkOnPool(poolB, reused, 26.0f);
+			CHECK(s.commit());
+		}
+		{
+			ecs::ExecScope s(wld, {&poolA, false});
+			runWorkOnPool(poolA, reused, 36.0f);
+			CHECK(s.commit());
+		}
+		ecs::unlock(wld);
+		ecs::commit_cmd_buffer_st(wld);
+		checkSequence({16.0f, 26.0f, 36.0f});
+	}
+	{
+		seenValues.clear();
+		ecs::ExecPool poolA(wld, 1);
+		ecs::ExecPool poolB(wld, 1);
+		ecs::lock(wld);
+		{
+			ecs::ExecScope s(wld, {&poolA, false});
+			ecs::QueryWork explicitHigh;
+			CHECK(explicitHigh.prepare(qWork, {ecs::Constraints::EnabledOnly, 5U}) == ecs::QueryJobStatus::Ready);
+			runWorkOnPool(poolA, explicitHigh, 17.0f);
+			CHECK(s.commit());
+		}
+		{
+			ecs::ExecScope s(wld, {&poolB, false});
+			ecs::QueryWork explicitLow;
+			CHECK(explicitLow.prepare(qWork, {ecs::Constraints::EnabledOnly, 3U}) == ecs::QueryJobStatus::Ready);
+			runWorkOnPool(poolB, explicitLow, 27.0f);
+			CHECK(s.commit());
+		}
+		ecs::unlock(wld);
+		ecs::commit_cmd_buffer_st(wld);
+		checkSequence({17.0f, 27.0f});
+	}
+
+	// 8. Scope-local workOrder stays invariant across frames when mixed with explicit workOrder.
+	{
+		ecs::ExecPool poolA(wld, 1);
+		GAIA_FOR_(120, frame) {
+			(void)frame;
+			ecs::ExecScope s(wld, {&poolA, false});
+			ecs::QueryWork autoWork, explicitWork;
+			CHECK(autoWork.prepare(qWork) == ecs::QueryJobStatus::Ready);
+			CHECK(explicitWork.prepare(qWork, {ecs::Constraints::EnabledOnly, 50U}) == ecs::QueryJobStatus::Ready);
+			runWorkOnPool(poolA, autoWork, 1.0f);
+			runWorkOnPool(poolA, explicitWork, 2.0f);
+			CHECK(s.commit());
+			CHECK(wld.get<Position>(e).x == 2.0f);
+		}
+	}
+
+	// 9. An observer committing a nested scope under a balanced lock drains before commit_cmd_buffer_st returns.
+	{
+		seenValues.clear();
+		ecs::ExecPool poolA(wld, 1);
+		ecs::ExecPool poolB(wld, 1);
+		ecs::ExecPool poolC(wld, 1);
+		pNestedPool = &poolC;
+		ecs::lock(wld);
+		{
+			ecs::ExecScope s(wld, {&poolA, false});
+			CHECK(work.prepare(qWork) == ecs::QueryJobStatus::Ready);
+			auto& w0 = poolA.worker(0);
+			work.run_range({0, work.batch_cnt()}, w0, [&](ecs::Iter& it) {
+				w0.cmd_buffer().set<Scale>(it.view<ecs::Entity>()[0], {1.0f, 1.0f, 1.0f});
+			});
+			CHECK(s.commit());
+		}
+		runScope(&poolB, 28.0f);
+		ecs::unlock(wld);
+		ecs::commit_cmd_buffer_st(wld);
+		checkSequence({28.0f, 99.0f});
+	}
+
+	// 10. Parked slices from an unlocked commit X must replay before a newer scope Y committed by X's OnSet observer.
+	{
+		TestWorld twldPark;
+		(void)twldPark.m_w.add<Acceleration>();
+		const auto ep = twldPark.m_w.add();
+		twldPark.m_w.add<Position>(ep, {0.0f, 0.0f, 0.0f});
+		twldPark.m_w.add<Acceleration>(ep, {0.0f, 0.0f, 0.0f});
+
+		ecs::ExecPool poolX(twldPark.m_w, 1);
+		ecs::ExecPool poolY(twldPark.m_w, 1);
+		auto qMut = twldPark.m_w.query().all<Position&>();
+		auto qRead = twldPark.m_w.query().all<Position>();
+		bool armed = false;
+
+		auto runParkScope = [&](ecs::ExecPool& p, ecs::Query& q, bool touchPos, float val) {
+			ecs::ExecScope s(twldPark.m_w, {&p, false});
+			ecs::QueryWork pw;
+			CHECK(pw.prepare(q) == ecs::QueryJobStatus::Ready);
+			auto& ctx = p.worker(0);
+			pw.run_range({0, pw.batch_cnt()}, ctx, [&](ecs::Iter& it) {
+				if (touchPos)
+					it.view_mut<Position>(0)[0].x = 1.0f;
+				ctx.cmd_buffer().set<Acceleration>(ep, {val, 0.0f, 0.0f});
+			});
+			CHECK(s.commit());
+		};
+
+		(void)twldPark.m_w.observer()
+				.event(ecs::ObserverEvent::OnSet)
+				.all<Position>()
+				.on_each([&](const Position&) {
+					if (!armed)
+						return;
+					armed = false;
+					ecs::lock(twldPark.m_w);
+					runParkScope(poolY, qRead, false, 2.0f);
+				})
+				.entity();
+
+		twldPark.m_w.sync_queries();
+		armed = true;
+		runParkScope(poolX, qMut, true, 1.0f);
+		ecs::unlock(twldPark.m_w);
+		ecs::commit_cmd_buffer_st(twldPark.m_w);
+		CHECK(twldPark.m_w.get<Acceleration>(ep).x == 2.0f);
+	}
+
+	// 11. Component versions published across multiple pools never overwrite a newer version with an older one.
+	{
+		TestWorld twldVer;
+		const auto ev = twldVer.m_w.add();
+		twldVer.m_w.add<Position>(ev, {0.0f, 0.0f, 0.0f});
+
+		ecs::ExecPool poolA(twldVer.m_w, 1);
+		ecs::ExecPool poolB(twldVer.m_w, 1);
+		auto qMut = twldVer.m_w.query().all<Position&>();
+		auto qChanged = twldVer.m_w.query().all<Position>().changed<Position>();
+
+		auto countChanged = [&]() {
+			uint32_t hits = 0U;
+			qChanged.each([&](const Position&) {
+				++hits;
+			});
+			return hits;
+		};
+		auto writePos = [&](ecs::ExecPool& p, float val) {
+			ecs::ExecScope s(twldVer.m_w, {&p, false});
+			ecs::QueryWork pw;
+			CHECK(pw.prepare(qMut) == ecs::QueryJobStatus::Ready);
+			pw.run_range({0, pw.batch_cnt()}, p.worker(0), [&](ecs::Iter& it) {
+				it.view_mut<Position>(0)[0].x = val;
+			});
+			CHECK(s.commit());
+		};
+
+		twldVer.m_w.sync_queries();
+		(void)countChanged();
+		CHECK(countChanged() == 0U);
+		ecs::lock(twldVer.m_w);
+		writePos(poolA, 1.0f);
+		writePos(poolB, 2.0f);
+		CHECK(countChanged() == 0U);
+		writePos(poolA, 3.0f);
+		ecs::unlock(twldVer.m_w);
+		ecs::commit_cmd_buffer_st(twldVer.m_w);
+		CHECK(countChanged() == 1U);
+		CHECK(twldVer.m_w.get<Position>(ev).x == 3.0f);
+	}
+
+	// 12. Overlapping unscoped Query::job()s finalizing out of order stay deterministic and race-free.
+	{
+		auto runOverlap = [](bool slowRecordsEarly) -> float {
+			TestWorld twldJob;
+			(void)twldJob.m_w.add<Acceleration>();
+			const auto target = twldJob.m_w.add();
+			twldJob.m_w.add<Acceleration>(target, {0.0f, 0.0f, 0.0f});
+			const auto ea = twldJob.m_w.add();
+			twldJob.m_w.add<Position>(ea, {0.0f, 0.0f, 0.0f});
+			const auto eb = twldJob.m_w.add();
+			twldJob.m_w.add<Rotation>(eb, {0.0f, 0.0f, 0.0f, 1.0f});
+
+			auto qa = twldJob.m_w.query().all<Position>();
+			auto qb = twldJob.m_w.query().all<Rotation>();
+
+			std::atomic_bool started{false};
+			std::atomic_bool release{false};
+			auto slow = qa.job(
+					[&, target](ecs::Iter& it) {
+						if (slowRecordsEarly)
+							it.cmd_buffer_st().set<Acceleration>(target, {1.0f, 0.0f, 0.0f});
+						started.store(true, std::memory_order_release);
+						while (!release.load(std::memory_order_acquire))
+							std::this_thread::yield();
+						if (!slowRecordsEarly)
+							it.cmd_buffer_st().set<Acceleration>(target, {1.0f, 0.0f, 0.0f});
+					},
+					ecs::QueryExecType::Parallel);
+			auto fast = qb.job(
+					[target](ecs::Iter& it) {
+						it.cmd_buffer_st().set<Acceleration>(target, {2.0f, 0.0f, 0.0f});
+					},
+					ecs::QueryExecType::Parallel);
+
+			slow.submit();
+			while (!started.load(std::memory_order_acquire))
+				std::this_thread::yield();
+			fast.submit();
+			fast.wait();
+			fast.del();
+			release.store(true, std::memory_order_release);
+			slow.wait();
+			slow.del();
+			ecs::commit_cmd_buffer_st(twldJob.m_w);
+			return twldJob.m_w.get<Acceleration>(target).x;
+		};
+		CHECK(runOverlap(true) == 2.0f);
+		CHECK(runOverlap(false) == 2.0f);
+	}
+}
+
 TEST_CASE("Multithreading - set_max_workers priority split") {
 	auto& tp = mt::ThreadPool::get();
 	tp.set_max_workers(4, 2);

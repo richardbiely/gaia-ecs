@@ -953,6 +953,7 @@ namespace gaia {
 #endif
 			//! Command slice stashed across a nested observer lock during commit.
 			struct PendingCmdSlice {
+				uint64_t commitSeq;
 				uint64_t sortKey;
 				uint32_t seq;
 				CommandBufferST* pCmdBuf;
@@ -967,13 +968,15 @@ namespace gaia {
 			uint32_t m_deferredExecCount = 0;
 			//! Monotonic preparation order counter for unscoped parallel/prepared jobs.
 			uint32_t m_unscopedWorkOrder = 0;
+			//! Monotonic per-commit sequence number ordering deferred scopes and unscoped jobs.
+			uint64_t m_execCommitSeq = 0;
 			//! Fast-path flag checked on hot write paths; zero TLS access when false.
 			bool m_deferredExecActive = false;
 			//! True while an ExecScope holds a structural freeze on this World.
 			bool m_frozen = false;
 			//! True when completed deferred effects are waiting for an enclosing lock to release.
 			bool m_pendingExecDrain = false;
-			//! Non-default ExecPools waiting to drain once an enclosing lock releases.
+			//! ExecPools waiting to drain once an enclosing lock releases.
 			cnt::darray_ext<ExecPool*, 4> m_pendingExecPools;
 			//! Command slices & detached buffers deferred across a nested observer lock.
 			cnt::darray<PendingCmdSlice> m_pendingCmdSlices;
