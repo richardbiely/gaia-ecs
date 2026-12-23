@@ -206,6 +206,7 @@ namespace gaia {
 		class ExecScope;
 		class QueryWork;
 		class ExecGraph;
+		struct ObserverRuntimeData;
 		struct QueryPrepareDesc;
 
 		//! Options for opening an ExecScope on a World.

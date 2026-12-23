@@ -573,6 +573,7 @@ namespace gaia {
 				static constexpr uint32_t ChunkBatchSize = 32;
 				friend class SystemBuilder;
 				friend class ::gaia::ecs::QueryWork;
+				friend struct ::gaia::ecs::ObserverRuntimeData;
 
 				struct ChunkBatch {
 					const Archetype* pArchetype;

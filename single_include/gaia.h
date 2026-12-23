@@ -33657,6 +33657,7 @@ namespace gaia {
 		class ExecScope;
 		class QueryWork;
 		class ExecGraph;
+		struct ObserverRuntimeData;
 		struct QueryPrepareDesc;
 
 		//! Options for opening an ExecScope on a World.
@@ -60239,6 +60240,7 @@ namespace gaia {
 				static constexpr uint32_t ChunkBatchSize = 32;
 				friend class SystemBuilder;
 				friend class ::gaia::ecs::QueryWork;
+				friend struct ::gaia::ecs::ObserverRuntimeData;
 
 				struct ChunkBatch {
 					const Archetype* pArchetype;
@@ -94127,36 +94129,6 @@ namespace gaia {
 	namespace ecs {
 		inline void world_finish_write(World& world, Entity term, Entity entity);
 
-		static void observer_finish_iter_writes(Iter& it) {
-			auto* pChunk = const_cast<Chunk*>(it.chunk());
-			if (pChunk == nullptr)
-				return;
-
-			for (auto compIdx: it.touched_comp_indices())
-				pChunk->finish_write(compIdx, it.row_begin(), it.row_end());
-
-			auto terms = it.touched_terms();
-			if (terms.empty())
-				return;
-
-			auto& world = *it.world();
-			const auto entities = it.entity_rows();
-			GAIA_EACH(terms) {
-				const auto term = terms[i];
-				if (!world_component_uses_sparse_storage(world, term)) {
-					const auto compIdx = core::get_index(it.chunk()->ids_view(), term);
-					if (compIdx != BadIndex) {
-						pChunk->finish_write(compIdx, it.row_begin(), it.row_end());
-						continue;
-					}
-				}
-
-				GAIA_FOR_(entities.size(), j) {
-					world_finish_write(world, term, entities[j]);
-				}
-			}
-		}
-
 		struct ObserverMovedWriteCtx {
 			Entity target = EntityBad;
 			std::span<const uint8_t> cachedIndices;
@@ -94308,7 +94280,7 @@ namespace gaia {
 					if (pPostEc != nullptr && pPostEc->pChunk == pPreChunk && pPostEc->row == preRow &&
 							pPostEc->pChunk != nullptr && preRow < pPostEc->pChunk->size() &&
 							pPostEc->pChunk->entity_view()[preRow] == e) {
-						observer_finish_iter_writes(iter);
+						Query::finish_iter_writes(iter);
 					} else if (pPostEc != nullptr && pWorld->valid(e)) {
 						observer_finish_moved_iter_writes(
 								*pWorld, iter,
