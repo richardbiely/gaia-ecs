@@ -4714,6 +4714,22 @@ TEST_CASE("Query - uncommitted query copy, move-assign, destroy, and cleanup lif
 	}
 }
 
+TEST_CASE("Query - identity_payload_equal distinguishes MatchPrefab flag") {
+	TestWorld twld;
+
+	auto qNormal = wld.uquery().all<Position>();
+	auto qNormalSame = wld.uquery().all<Position>();
+	auto qPrefab = wld.uquery().all<Position>().match_prefab();
+
+	const auto& normalData = qNormal.fetch().ctx().data;
+	const auto& normalSameData = qNormalSame.fetch().ctx().data;
+	const auto& prefabData = qPrefab.fetch().ctx().data;
+
+	CHECK(normalData.identity_payload_equal(normalSameData));
+	CHECK_FALSE(normalData.identity_payload_equal(prefabData));
+	CHECK_FALSE(prefabData.identity_payload_equal(normalData));
+}
+
 TEST_CASE("Query - entity collection appends across many chunks") {
 	TestWorld twld;
 

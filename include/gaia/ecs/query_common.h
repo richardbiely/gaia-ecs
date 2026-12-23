@@ -1587,6 +1587,8 @@ namespace gaia {
 						return false;
 					if (has_match_terms() != other.has_match_terms())
 						return false;
+					if (((flags ^ other.flags) & QueryFlags::MatchPrefab) != 0)
+						return false;
 					if (!uses_term_access_identity() && canonical_read_write_mask() != other.canonical_read_write_mask())
 						return false;
 					if (cacheSrcTrav != other.cacheSrcTrav)
