@@ -151,11 +151,6 @@ namespace gaia {
 			};
 
 		private:
-			struct Instruction {
-				Entity id;
-				QueryOpKind op;
-			};
-
 			struct SortData {
 				Chunk* pChunk;
 				uint32_t archetypeIdx;
@@ -658,8 +653,6 @@ namespace gaia {
 
 			QueryPlan m_plan;
 			QueryState m_state;
-
-			enum QueryCmdType : uint8_t { ALL, OR, NOT };
 
 			//! Clears all cached match state and resets incremental lookup cursors.
 			//! \param trackMembershipChange True to bump the result membership revision when non-empty results are discarded.
@@ -2920,31 +2913,6 @@ namespace gaia {
 			//! Returns persistent VM match-pass count for test diagnostics.
 			GAIA_NODISCARD uint32_t test_match_pass_count() const {
 				return m_testMatchPassCount;
-			}
-
-			//! Returns the current QueryInfo footprint for layout baseline tests.
-			GAIA_NODISCARD static constexpr uint32_t test_query_info_size() {
-				return (uint32_t)sizeof(QueryInfo);
-			}
-
-			//! Returns the current compiled query plan footprint for layout baseline tests.
-			GAIA_NODISCARD static constexpr uint32_t test_query_plan_size() {
-				return (uint32_t)sizeof(QueryPlan);
-			}
-
-			//! Returns the current runtime query-state footprint for layout baseline tests.
-			GAIA_NODISCARD static constexpr uint32_t test_query_state_size() {
-				return (uint32_t)sizeof(QueryState);
-			}
-
-			//! Returns the current dynamic-cache state footprint for layout baseline tests.
-			GAIA_NODISCARD static constexpr uint32_t test_dynamic_cache_state_size() {
-				return (uint32_t)sizeof(QueryState::DynamicCacheState);
-			}
-
-			//! Returns the offset of dynamic-cache state within QueryState for layout baseline tests.
-			GAIA_NODISCARD static constexpr uint32_t test_query_state_dynamic_offset() {
-				return (uint32_t)offsetof(QueryState, dynamic);
 			}
 
 			//! Test-only helper that seeds the transient cache with one archetype so unit tests can

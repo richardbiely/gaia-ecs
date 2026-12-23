@@ -50522,7 +50522,6 @@ namespace gaia {
 					Var_Term_Or_Bind,
 					Var_Term_Any_Check,
 					Var_Term_Any_Bind,
-					Var_Term_Not,
 					Var_Search_SelectAll,
 					Var_Search_SelectOr,
 					Var_Search_SelectOtherOr,
@@ -50638,10 +50637,7 @@ namespace gaia {
 					cnt::sarray_ext<VarTermOp, MAX_ITEMS_IN_QUERY> terms_any_var;
 					//! Variable programs
 					cnt::sarray_ext<VarProgramStep, MaxVarCnt> var_programs;
-					//! Variable masks (Var0..Var7) used by variable terms.
-					uint8_t varMaskAll = 0;
-					uint8_t varMaskOr = 0;
-					uint8_t varMaskNot = 0;
+					//! Variable mask (Var0..Var7) used by ANY variable terms.
 					uint8_t varMaskAny = 0;
 
 					GAIA_NODISCARD bool has_src_terms() const {
@@ -50673,7 +50669,6 @@ namespace gaia {
 						{EVarProgramTermSet::Or}, //
 						{EVarProgramTermSet::Any}, //
 						{EVarProgramTermSet::Any}, //
-						{EVarProgramTermSet::Not}, //
 						{EVarProgramTermSet::None}, //
 						{EVarProgramTermSet::None}, //
 						{EVarProgramTermSet::None}, //
@@ -51864,14 +51859,6 @@ namespace gaia {
 					return count;
 				}
 
-				GAIA_NODISCARD inline bool has_concrete_match_id(Entity queryId) {
-					if (!queryId.pair())
-						return !is_variable(queryId) && queryId.id() != All.id();
-
-					return !is_variable((EntityId)queryId.id()) && queryId.id() != All.id() &&
-								 !is_variable((EntityId)queryId.gen()) && queryId.gen() != All.id();
-				}
-
 				GAIA_NODISCARD inline bool
 				match_id_bound(const World& w, const Archetype& archetype, Entity queryId, const VarBindings& vars) {
 					auto archetypeIds = archetype.match_ids_view();
@@ -52774,7 +52761,6 @@ namespace gaia {
 							"term_or_bind", //
 							"term_any_check", //
 							"term_any_bind", //
-							"term_not", //
 							"search_all", //
 							"search_or", //
 							"search_other_or", //
@@ -53091,7 +53077,6 @@ namespace gaia {
 						case detail::EOpcode::Var_Term_Any_Check:
 						case detail::EOpcode::Var_Term_Any_Bind:
 							return m_compCtx.terms_any_var[(uint32_t)op.arg];
-						case detail::EOpcode::Var_Term_Not:
 						case detail::EOpcode::Var_Final_Not_Check:
 							return m_compCtx.terms_not_var[(uint32_t)op.arg];
 						case detail::EOpcode::Var_Term_All_Check:
@@ -54110,9 +54095,6 @@ namespace gaia {
 					m_compCtx.terms_or_var.clear();
 					m_compCtx.terms_not_var.clear();
 					m_compCtx.terms_any_var.clear();
-					m_compCtx.varMaskAll = 0;
-					m_compCtx.varMaskOr = 0;
-					m_compCtx.varMaskNot = 0;
 					m_compCtx.varMaskAny = 0;
 					m_compCtx.var_programs.clear();
 					m_compCtx.mainOpsCount = 0;
@@ -54141,7 +54123,6 @@ namespace gaia {
 							if (term_has_variables(p)) {
 								const auto varMask = term_unbound_var_mask(world, p, detail::VarBindings{});
 								m_compCtx.terms_all_var.push_back({detail::src_opcode_from_term(p), p, varMask});
-								m_compCtx.varMaskAll |= varMask;
 								continue;
 							}
 
@@ -54167,7 +54148,6 @@ namespace gaia {
 							if (term_has_variables(p)) {
 								const auto varMask = term_unbound_var_mask(world, p, detail::VarBindings{});
 								m_compCtx.terms_or_var.push_back({detail::src_opcode_from_term(p), p, varMask});
-								m_compCtx.varMaskOr |= varMask;
 								continue;
 							}
 
@@ -54192,7 +54172,6 @@ namespace gaia {
 							if (term_has_variables(p)) {
 								const auto varMask = term_unbound_var_mask(world, p, detail::VarBindings{});
 								m_compCtx.terms_not_var.push_back({detail::src_opcode_from_term(p), p, varMask});
-								m_compCtx.varMaskNot |= varMask;
 								continue;
 							}
 
@@ -54458,24 +54437,6 @@ namespace gaia {
 				void create_opcodes(QueryCtx& queryCtx) {
 					const bool isSimple = (queryCtx.data.flags & QueryCtx::QueryFlags::Complex) == 0U;
 					const bool isAs = (queryCtx.data.as_mask_0 + queryCtx.data.as_mask_1) != 0U;
-					cnt::darray_ext<detail::CompiledOp, 32> preservedVarOps;
-					uint16_t preservedProgramBase = 0;
-					cnt::sarray_ext<uint16_t, MaxVarCnt> preservedProgramOffsets;
-					preservedProgramOffsets.clear();
-
-					if (!m_compCtx.var_programs.empty()) {
-						preservedProgramBase = m_compCtx.var_programs[0].program.begin;
-						GAIA_ASSERT(preservedProgramBase <= m_compCtx.ops.size());
-						const auto preservedCnt = (uint32_t)m_compCtx.ops.size() - (uint32_t)preservedProgramBase;
-						preservedVarOps.reserve(preservedCnt);
-						for (uint32_t i = 0; i < preservedCnt; ++i)
-							preservedVarOps.push_back(m_compCtx.ops[(uint32_t)preservedProgramBase + i]);
-
-						for (const auto& step: m_compCtx.var_programs) {
-							GAIA_ASSERT(step.program.begin >= preservedProgramBase);
-							preservedProgramOffsets.push_back((uint16_t)(step.program.begin - preservedProgramBase));
-						}
-					}
 
 					m_compCtx.ops.clear();
 
@@ -54536,17 +54497,6 @@ namespace gaia {
 					}
 
 					m_compCtx.mainOpsCount = (uint16_t)m_compCtx.ops.size();
-
-					if (!preservedVarOps.empty()) {
-						const auto newProgramBase = (uint16_t)m_compCtx.ops.size();
-						for (const auto& op: preservedVarOps)
-							m_compCtx.ops.push_back(op);
-
-						GAIA_ASSERT(preservedProgramOffsets.size() == m_compCtx.var_programs.size());
-						const auto programCnt = (uint32_t)m_compCtx.var_programs.size();
-						GAIA_FOR(programCnt)
-						m_compCtx.var_programs[i].program.begin = (uint16_t)(newProgramBase + preservedProgramOffsets[i]);
-					}
 
 					// Mark as compiled
 					queryCtx.data.flags &= (QueryCtx::QueryFlags)(~(uint16_t)QueryCtx::QueryFlags::Recompile);
@@ -54735,11 +54685,6 @@ namespace gaia {
 			};
 
 		private:
-			struct Instruction {
-				Entity id;
-				QueryOpKind op;
-			};
-
 			struct SortData {
 				Chunk* pChunk;
 				uint32_t archetypeIdx;
@@ -55242,8 +55187,6 @@ namespace gaia {
 
 			QueryPlan m_plan;
 			QueryState m_state;
-
-			enum QueryCmdType : uint8_t { ALL, OR, NOT };
 
 			//! Clears all cached match state and resets incremental lookup cursors.
 			//! \param trackMembershipChange True to bump the result membership revision when non-empty results are discarded.
@@ -57504,31 +57447,6 @@ namespace gaia {
 			//! Returns persistent VM match-pass count for test diagnostics.
 			GAIA_NODISCARD uint32_t test_match_pass_count() const {
 				return m_testMatchPassCount;
-			}
-
-			//! Returns the current QueryInfo footprint for layout baseline tests.
-			GAIA_NODISCARD static constexpr uint32_t test_query_info_size() {
-				return (uint32_t)sizeof(QueryInfo);
-			}
-
-			//! Returns the current compiled query plan footprint for layout baseline tests.
-			GAIA_NODISCARD static constexpr uint32_t test_query_plan_size() {
-				return (uint32_t)sizeof(QueryPlan);
-			}
-
-			//! Returns the current runtime query-state footprint for layout baseline tests.
-			GAIA_NODISCARD static constexpr uint32_t test_query_state_size() {
-				return (uint32_t)sizeof(QueryState);
-			}
-
-			//! Returns the current dynamic-cache state footprint for layout baseline tests.
-			GAIA_NODISCARD static constexpr uint32_t test_dynamic_cache_state_size() {
-				return (uint32_t)sizeof(QueryState::DynamicCacheState);
-			}
-
-			//! Returns the offset of dynamic-cache state within QueryState for layout baseline tests.
-			GAIA_NODISCARD static constexpr uint32_t test_query_state_dynamic_offset() {
-				return (uint32_t)offsetof(QueryState, dynamic);
 			}
 
 			//! Test-only helper that seeds the transient cache with one archetype so unit tests can
