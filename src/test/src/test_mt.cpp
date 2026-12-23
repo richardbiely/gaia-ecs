@@ -5562,6 +5562,11 @@ TEST_CASE("ECS - ExecGraph sorted query to task barrier and plan freshness") {
 	CHECK_FALSE(graph.compiled());
 	CHECK(graph.compile() == ecs::ExecGraph::Result::Completed);
 	CHECK(graph.compiled());
+
+	// Compiling an empty graph reports compiled() == true even when Is edges exist in the world.
+	ecs::ExecGraph emptyGraph(wld);
+	CHECK(emptyGraph.compile() == ecs::ExecGraph::Result::Empty);
+	CHECK(emptyGraph.compiled());
 }
 
 TEST_CASE("ECS - ExecGraph task reading component to sorted query barrier") {

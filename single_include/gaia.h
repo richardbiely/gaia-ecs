@@ -103540,9 +103540,10 @@ namespace gaia {
 
 		//! Reusable compiled execution graph supporting Queries, Systems, and Custom Tasks in both push and pull modes.
 		//!
-		//! Unlike QueryJobBatch (which recomputes conflict edges and phase assignments on every run and only accepts
-		//! Query callbacks), ExecGraph compiles its DAG once (dirty-tracked via compile() / invalidate()), reuses
-		//! per-node QueryWork snapshots across frames with zero steady-state allocations, and supports:
+		//! Unlike QueryJobBatch (which only accepts Query callbacks), ExecGraph compiles its DAG once (rebuilding on
+		//! compile() / run() when the graph, registered query scheduling state, or component inheritance changes, or
+		//! after invalidate()), reuses per-node QueryWork snapshots across frames with zero steady-state allocations,
+		//! and supports:
 		//! - **Push mode** (`run()`): drives `World::sched()` synchronously across phases using `ExecScope` and
 		//!   batched submit/wait.
 		//! - **Pull mode** (`phase_cnt()`, `phase_is_main_thread()`, `run_main_thread_phase()`, `prepare_phase()`):
@@ -104062,6 +104063,20 @@ namespace gaia {
 				detail::exec_worker_release(lease);
 			}
 
+			GAIA_NODISCARD bool plan_fresh(uint32_t currIsVersion) const {
+				if (m_dirty || m_planIsVersion != currIsVersion || m_nodeSchedVersions.size() != m_nodes.size())
+					return false;
+				for (uint32_t i = 0, n = (uint32_t)m_nodes.size(); i < n; ++i) {
+					const auto& node = m_nodes[i];
+					if (node.kind == ExecNodeKind::Task)
+						continue;
+					const auto* pQ = node_query_mut(node);
+					if (pQ == nullptr || pQ->sched_version() != m_nodeSchedVersions[i])
+						return false;
+				}
+				return true;
+			}
+
 			void run_main_thread_phase_inter(uint32_t phaseIdx) {
 				const uint32_t begin = m_phaseNodeOffsets[phaseIdx];
 				[[maybe_unused]] const uint32_t end = m_phaseNodeOffsets[phaseIdx + 1];
@@ -104325,24 +104340,11 @@ namespace gaia {
 			}
 
 			//! Marks the compiled schedule dirty so the next compile() / run() recomputes conflict edges and phases.
-			//! Call this if you mutate a registered Query's reads/writes/terms/main_thread/structural after compilation.
+			//! Query scheduling mutations and component-inheritance changes are detected automatically on compile() / run();
+			//! call this to force a rebuild manually.
 			void invalidate() {
 				if (!m_running)
 					m_dirty = true;
-			}
-
-			GAIA_NODISCARD bool plan_fresh(uint32_t currIsVersion) const {
-				if (m_dirty || m_planIsVersion != currIsVersion || m_nodeSchedVersions.size() != m_nodes.size())
-					return false;
-				for (uint32_t i = 0, n = (uint32_t)m_nodes.size(); i < n; ++i) {
-					const auto& node = m_nodes[i];
-					if (node.kind == ExecNodeKind::Task)
-						continue;
-					const auto* pQ = node_query_mut(node);
-					if (pQ == nullptr || pQ->sched_version() != m_nodeSchedVersions[i])
-						return false;
-				}
-				return true;
 			}
 
 			//! Removes all registered nodes and edges while retaining scratch buffer capacity.
@@ -104406,6 +104408,7 @@ namespace gaia {
 			Result compile() {
 				if (m_running)
 					return Result::Busy;
+				const uint32_t currIsVersion = world_rel_version(m_world, Is);
 				if (m_nodes.empty()) {
 					m_phaseNodeOffsets.clear();
 					m_phaseNodes.clear();
@@ -104413,11 +104416,10 @@ namespace gaia {
 					m_phaseEdgeOffsets.clear();
 					m_phaseEdges.clear();
 					m_nodeSchedVersions.clear();
-					m_planIsVersion = 0;
+					m_planIsVersion = currIsVersion;
 					m_dirty = false;
 					return Result::Empty;
 				}
-				const uint32_t currIsVersion = world_rel_version(m_world, Is);
 				if (plan_fresh(currIsVersion))
 					return Result::Completed;
 
@@ -104643,7 +104645,7 @@ namespace gaia {
 				return QueryJobStatus::Ready;
 			}
 
-			//! Push mode: compiles if dirty and executes all phases synchronously via World::sched().
+			//! Push mode: compiles if stale and executes all phases synchronously via World::sched().
 			//! Zero heap allocations occur in steady state across frames.
 			//! \return Completed, Empty, Busy, Cycle, WrongWorld, InvalidNode, UnsupportedScheduler, or PreparationFailed.
 			Result run() {
