@@ -85759,9 +85759,7 @@ namespace gaia {
 				{
 					m_componentScope = EntityBad;
 					m_componentLookupPath = {};
-					m_componentScopePathCache = {};
-					m_componentScopePathCacheEntity = EntityBad;
-					m_componentScopePathCacheValid = false;
+					invalidate_scope_path_cache();
 				}
 
 				// Clear component cache

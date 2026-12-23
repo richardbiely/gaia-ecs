@@ -7531,6 +7531,10 @@ TEST_CASE("Serialization - runtime_schema_hash cache invalidates on metadata and
 	wld.update();
 	const auto h5 = wld.runtime_schema_hash();
 	CHECK(h5 != h4);
+
+	// Cleanup resets scope path cache and invalidates the runtime schema hash cache.
+	wld.cleanup();
+	CHECK(wld.runtime_schema_hash() != h5);
 }
 
 TEST_CASE("Serialization - ser_json fast byte arrays, integer formatting, escaping, and skip_number") {
