@@ -5134,7 +5134,7 @@ Start with [running several queries](#running-several-queries). The following de
 
 - `dep(first, second)` completes the first job and applies its deferred effects before matching the second query. Use this when structural commands, observer reactions or changed filters must be visible to the successor.
 - `barrier()` separates all earlier registrations from subsequent registrations. Later queries are prepared after earlier groups complete and apply their effects.
-- `run()` synchronously prepares each phase, wires dependencies, submits and waits on phase work in batches via `submit_n` and `wait_n`, and deletes its jobs. Its compiled phase plan is cached across runs and automatically rebuilt whenever a registered query's `sched_version()` or `Is` relations change. No work survives the call. The batch can be run again.
+- `run()` synchronously prepares each phase, wires dependencies, submits and waits on phase work in batches via `submit_n` and `wait_n`, and deletes its jobs. Its compiled phase plan is cached across runs and automatically rebuilt whenever a registered query's `sched_version()` or component inheritance (`Is`) changes. No work survives the call. The batch can be run again.
 
 Declared query access conflicts add payload-order dependencies automatically. Explicit dependencies take precedence over registration order. Unordered conflicting registrations follow registration order. Access through captured objects or undeclared World lookups remains the application's responsibility. A query marked `main_thread()` runs synchronously on the calling coordinator in its own phase, with completion boundaries before and after it, regardless of the requested execution mode.
 
