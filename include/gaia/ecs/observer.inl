@@ -167,7 +167,7 @@ namespace gaia {
 							pPostEc->pChunk != nullptr && preRow < pPostEc->pChunk->size() &&
 							pPostEc->pChunk->entity_view()[preRow] == e) {
 						Query::finish_iter_writes(iter);
-					} else if (pPostEc != nullptr && pWorld->valid(e)) {
+					} else {
 						observer_finish_moved_iter_writes(
 								*pWorld, iter,
 								ObserverMovedWriteCtx{

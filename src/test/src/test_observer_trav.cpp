@@ -1781,11 +1781,13 @@ TEST_CASE("Observer - Propagated Up and Down traversal") {
 namespace {
 	struct MovedTargetTag {};
 
+	enum class FixedSrcTargetAction : uint8_t { Stay, Move, DeleteInCallback, DeleteEntityEvent };
+
 	//! Writes a fixed-source term from an observer callback and checks which entity reports OnSet.
 	//! \tparam TSrc Component written on the fixed source.
-	//! \param moveTarget Whether the callback also moves its target to another archetype.
+	//! \param action Target lifecycle action exercised during or triggering the callback.
 	template <typename TSrc>
-	void test_fixed_src_write_on_set(bool moveTarget) {
+	void test_fixed_src_write_on_set(FixedSrcTargetAction action) {
 		TestWorld twld;
 		(void)wld.add<MovedTargetTag>();
 
@@ -1805,21 +1807,32 @@ namespace {
 			}
 		});
 
+		const auto triggerEvent =
+				action == FixedSrcTargetAction::DeleteEntityEvent ? ecs::ObserverEvent::OnDel : ecs::ObserverEvent::OnSet;
 		wld.observer()
-				.event(ecs::ObserverEvent::OnSet)
+				.event(triggerEvent)
 				.all<Position>()
 				.all<TSrc&>(ecs::QueryTermOptions{}.src(source))
 				.on_each([&](ecs::Iter& it) {
 					it.view_any_mut<TSrc>()[0] = {2.0f, 2.0f, 2.0f};
-					if (moveTarget)
+					if (action == FixedSrcTargetAction::Move)
 						wld.add<MovedTargetTag>(target);
+					else if (action == FixedSrcTargetAction::DeleteInCallback)
+						wld.del(target);
 				});
 
-		wld.set<Position>(target) = {4.0f, 5.0f, 6.0f};
+		if (action == FixedSrcTargetAction::DeleteEntityEvent)
+			wld.del(target);
+		else
+			wld.set<Position>(target) = {4.0f, 5.0f, 6.0f};
 
-		CHECK(wld.has<MovedTargetTag>(target) == moveTarget);
+		if (action == FixedSrcTargetAction::DeleteInCallback || action == FixedSrcTargetAction::DeleteEntityEvent) {
+			CHECK_FALSE(wld.valid(target));
+		} else {
+			CHECK(wld.has<MovedTargetTag>(target) == (action == FixedSrcTargetAction::Move));
+			CHECK(wld.get<TSrc>(target).x == 5.0f);
+		}
 		CHECK(wld.get<TSrc>(source).x == 2.0f);
-		CHECK(wld.get<TSrc>(target).x == 5.0f);
 		CHECK(written.size() == 1);
 		if (written.size() == 1)
 			CHECK(written[0] == source);
@@ -1828,16 +1841,28 @@ namespace {
 
 TEST_CASE("Observer - fixed source writes emit OnSet for the source") {
 	SUBCASE("table, target stays") {
-		test_fixed_src_write_on_set<Acceleration>(false);
+		test_fixed_src_write_on_set<Acceleration>(FixedSrcTargetAction::Stay);
 	}
 	SUBCASE("table, target moves") {
-		test_fixed_src_write_on_set<Acceleration>(true);
+		test_fixed_src_write_on_set<Acceleration>(FixedSrcTargetAction::Move);
+	}
+	SUBCASE("table, target deleted in callback") {
+		test_fixed_src_write_on_set<Acceleration>(FixedSrcTargetAction::DeleteInCallback);
+	}
+	SUBCASE("table, target deleted via OnDel") {
+		test_fixed_src_write_on_set<Acceleration>(FixedSrcTargetAction::DeleteEntityEvent);
 	}
 	SUBCASE("sparse, target stays") {
-		test_fixed_src_write_on_set<PositionSparse>(false);
+		test_fixed_src_write_on_set<PositionSparse>(FixedSrcTargetAction::Stay);
 	}
 	SUBCASE("sparse, target moves") {
-		test_fixed_src_write_on_set<PositionSparse>(true);
+		test_fixed_src_write_on_set<PositionSparse>(FixedSrcTargetAction::Move);
+	}
+	SUBCASE("sparse, target deleted in callback") {
+		test_fixed_src_write_on_set<PositionSparse>(FixedSrcTargetAction::DeleteInCallback);
+	}
+	SUBCASE("sparse, target deleted via OnDel") {
+		test_fixed_src_write_on_set<PositionSparse>(FixedSrcTargetAction::DeleteEntityEvent);
 	}
 }
 
