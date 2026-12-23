@@ -104303,8 +104303,10 @@ namespace gaia {
 			cnt::darray<SchedToken> m_pushTokens;
 			cnt::darray<uint8_t> m_pushHasToken;
 			cnt::darray<SchedToken> m_pushValidTokens;
+			cnt::darray<uint32_t> m_nodeSchedVersions;
 
 			uint32_t m_group = 0;
+			uint32_t m_planIsVersion = 0;
 			bool m_dirty = true;
 			bool m_running = false;
 			Failure m_failure{};
@@ -104448,15 +104450,17 @@ namespace gaia {
 
 				// Query/System A -> Task B:
 				if (pQA != nullptr && nodeB.kind == ExecNodeKind::Task) {
+					const bool vis = pQA->is_structural() || pQA->has_sort_by();
 					for (const auto writeId: nodeB.taskWrites) {
 						if (pQA->access(writeId) != QueryAccess::None) {
-							outVisibility = pQA->is_structural();
+							outVisibility = vis;
 							return true;
 						}
 					}
 					for (const auto readId: nodeB.taskReads) {
-						if (pQA->access(readId) == QueryAccess::Write) {
-							outVisibility = pQA->is_structural();
+						const auto acc = pQA->access(readId);
+						if (acc == QueryAccess::Write || (pQA->has_sort_by() && acc != QueryAccess::None)) {
+							outVisibility = vis;
 							return true;
 						}
 					}
@@ -104865,6 +104869,20 @@ namespace gaia {
 					m_dirty = true;
 			}
 
+			GAIA_NODISCARD bool plan_fresh(uint32_t currIsVersion) const {
+				if (m_dirty || m_planIsVersion != currIsVersion || m_nodeSchedVersions.size() != m_nodes.size())
+					return false;
+				for (uint32_t i = 0, n = (uint32_t)m_nodes.size(); i < n; ++i) {
+					const auto& node = m_nodes[i];
+					if (node.kind == ExecNodeKind::Task)
+						continue;
+					const auto* pQ = node_query_mut(node);
+					if (pQ == nullptr || pQ->sched_version() != m_nodeSchedVersions[i])
+						return false;
+				}
+				return true;
+			}
+
 			//! Removes all registered nodes and edges while retaining scratch buffer capacity.
 			void clear() {
 				if (m_running)
@@ -104879,15 +104897,18 @@ namespace gaia {
 				m_phaseIsMainThread.clear();
 				m_phaseEdgeOffsets.clear();
 				m_phaseEdges.clear();
+				m_nodeSchedVersions.clear();
 				m_group = 0;
+				m_planIsVersion = 0;
 				m_dirty = true;
 				m_failure = {};
 			}
 
 			//! Returns whether the graph is currently compiled and up to date.
-			//! \return True when compile() has succeeded and no mutations occurred since; false otherwise.
+			//! \return True when compile() has succeeded and no graph, query sched_version(), or Is-relation changes occurred
+			//! since.
 			GAIA_NODISCARD bool compiled() const {
-				return !m_dirty;
+				return plan_fresh(world_rel_version(m_world, Is));
 			}
 
 			//! Returns the total number of registered nodes.
@@ -104917,7 +104938,8 @@ namespace gaia {
 			}
 
 			//! Compiles topological order, inferred conflict edges, and phase buckets.
-			//! Steady-state calls when `!dirty` complete in O(1) with zero work or allocations.
+			//! Steady-state calls when the graph, node sched_version() values, and Is-relation version are unchanged
+			//! skip rebuilding with zero allocations.
 			//! \return Completed, Empty, Cycle, WrongWorld, InvalidNode, or PreparationFailed.
 			Result compile() {
 				if (m_running)
@@ -104928,10 +104950,13 @@ namespace gaia {
 					m_phaseIsMainThread.clear();
 					m_phaseEdgeOffsets.clear();
 					m_phaseEdges.clear();
+					m_nodeSchedVersions.clear();
+					m_planIsVersion = 0;
 					m_dirty = false;
 					return Result::Empty;
 				}
-				if (!m_dirty)
+				const uint32_t currIsVersion = world_rel_version(m_world, Is);
+				if (plan_fresh(currIsVersion))
 					return Result::Completed;
 
 				m_failure = {};
@@ -105085,6 +105110,12 @@ namespace gaia {
 					m_phaseEdgeOffsets[p + 1] = (uint32_t)m_phaseEdges.size();
 				}
 
+				m_nodeSchedVersions.resize(n);
+				for (uint32_t i = 0; i < n; ++i) {
+					const auto* pQ = node_query_mut(m_nodes[i]);
+					m_nodeSchedVersions[i] = pQ != nullptr ? pQ->sched_version() : 0U;
+				}
+				m_planIsVersion = currIsVersion;
 				m_dirty = false;
 				return Result::Completed;
 			}
@@ -105094,7 +105125,7 @@ namespace gaia {
 			//! \param phaseIdx Compiled phase index where phase_is_main_thread(phaseIdx) is true.
 			//! \return Completed, Busy, or InvalidNode.
 			Result run_main_thread_phase(uint32_t phaseIdx) {
-				if (m_dirty) {
+				if (!compiled()) {
 					const auto res = compile();
 					if (res != Result::Completed)
 						return res;

@@ -5507,6 +5507,63 @@ TEST_CASE("ECS - ExecGraph task to sorted query barrier") {
 		CHECK(ctx.seen[i - 1] <= ctx.seen[i]);
 }
 
+TEST_CASE("ECS - ExecGraph sorted query to task barrier and plan freshness") {
+	TestWorld twld;
+	const ecs::Entity posId = wld.add<Position>().entity;
+	GAIA_FOR(8) {
+		const auto e = wld.add();
+		wld.add<Position>(e, {(float)(8 - i), 0.0f, 0.0f});
+	}
+
+	auto qSorted = wld.query().all<Position>().sort_by<Position>([](const ecs::World&, const void* a, const void* b) {
+		const auto& pa = *static_cast<const Position*>(a);
+		const auto& pb = *static_cast<const Position*>(b);
+		return pa.x < pb.x ? -1 : (pa.x > pb.x ? 1 : 0);
+	});
+
+	ecs::ExecGraph graph(wld);
+	uint32_t queryHits = 0;
+	uint32_t taskHits = 0;
+	ecs::ExecTaskDesc task{};
+	task.pCtx = &taskHits;
+	task.mode = ecs::ExecTaskMode::Serial;
+	task.execType = ecs::QueryExecType::Parallel;
+	task.reads = std::span<const ecs::Entity>(&posId, 1);
+	task.invokeFn = [](void* p, ecs::WorkerExecCtx*) {
+		++(*static_cast<uint32_t*>(p));
+	};
+	const auto hQuery = graph.add_query(
+			qSorted,
+			[&](const Position&) {
+				++queryHits;
+			},
+			ecs::QueryExecType::Default);
+	const auto hTask = graph.add_task(task);
+	CHECK(hQuery.valid());
+	CHECK(hTask.valid());
+	CHECK(graph.compile() == ecs::ExecGraph::Result::Completed);
+	CHECK(graph.compiled());
+	// Sorted query -> task reading the sorted component must be separated across visibility phases.
+	CHECK(graph.phase_cnt() >= 2U);
+	CHECK(graph.run() == ecs::ExecGraph::Result::Completed);
+	CHECK(queryHits == 8U);
+	CHECK(taskHits == 1U);
+
+	// Mutating a registered query invalidates the cached plan and compile() rebuilds it.
+	qSorted.main_thread(true);
+	CHECK_FALSE(graph.compiled());
+	CHECK(graph.compile() == ecs::ExecGraph::Result::Completed);
+	CHECK(graph.compiled());
+
+	// Changing the Is relation hierarchy also invalidates the cached plan.
+	const auto base = wld.add();
+	const auto derived = wld.add();
+	wld.add(derived, ecs::Pair(ecs::Is, base));
+	CHECK_FALSE(graph.compiled());
+	CHECK(graph.compile() == ecs::ExecGraph::Result::Completed);
+	CHECK(graph.compiled());
+}
+
 TEST_CASE("ECS - ExecGraph All wildcard conflict") {
 	TestWorld twld;
 	const auto e = wld.add();
