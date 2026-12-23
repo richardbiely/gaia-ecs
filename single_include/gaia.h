@@ -46888,33 +46888,6 @@ namespace gaia {
 				}
 			};
 
-			//! Read-only term view for AoS data resolved through the world.
-			//! Used when the queried payload uses sparse storage or inheritance and must be fetched by entity id.
-			template <typename U>
-			struct EntityTermViewGetEntity {
-				const Entity* pEntities = nullptr;
-				World* pWorld = nullptr;
-				Entity id = EntityBad;
-				uint32_t cnt = 0;
-				mutable const Archetype* pLastArchetype = nullptr;
-				mutable Entity cachedOwner = EntityBad;
-				mutable bool cachedDirect = false;
-
-				GAIA_NODISCARD decltype(auto) operator[](size_t idx) const {
-					GAIA_ASSERT(idx < cnt);
-					return world_query_entity_arg_by_id_cached_const<const U&>(
-							*pWorld, pEntities[idx], id, pLastArchetype, cachedOwner, cachedDirect);
-				}
-
-				GAIA_NODISCARD constexpr size_t size() const noexcept {
-					return cnt;
-				}
-
-				GAIA_NODISCARD const U* data() const noexcept {
-					return nullptr;
-				}
-			};
-
 			//! Mutable term view for chunk-backed AoS data.
 			//! Exposes direct references to contiguous component storage without any world lookup.
 			template <typename U>
@@ -60881,10 +60854,9 @@ namespace gaia {
 							commit(ctx);
 							m_storage.init_owned_query_info(
 									QueryInfo::create(QueryId{}, GAIA_MOV(ctx), *m_entityToArchetypeMap, all_archetypes_view()));
-						} else if GAIA_UNLIKELY (m_storage.m_identity.serId != QueryIdBad) {
-							recommit(m_storage.owned_query_info().ctx());
 						} else if GAIA_UNLIKELY (
 								m_storage.owned_query_info().ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasWildcardTerms)) {
+							GAIA_ASSERT(m_storage.m_identity.serId == QueryIdBad);
 							auto& owned = m_storage.owned_query_info();
 							if (owned.ctx().compute_entity_filter_term_mask() != owned.ctx().data.entityFilterTermMask) {
 								owned.ctx().refresh();
@@ -60905,11 +60877,8 @@ namespace gaia {
 
 						// The only time when this can be nullptr is just once after Query::destroy is called.
 						if GAIA_LIKELY (pQueryInfo != nullptr) {
+							GAIA_ASSERT(m_storage.m_identity.serId == QueryIdBad);
 							m_storage.cache_query_info(*pQueryInfo);
-							if GAIA_UNLIKELY (m_storage.m_identity.serId != QueryIdBad) {
-								recommit(pQueryInfo->ctx());
-								m_storage.m_pCache->mark_sync_dirty();
-							}
 							return *pQueryInfo;
 						}
 
@@ -61543,20 +61512,6 @@ namespace gaia {
 					return ctx.data.cachePolicy == QueryCachePolicy::Immediate;
 				}
 
-				//! Returns whether the query uses the lazy structural cache layer.
-				//! \param ctx Query context
-				//! \return True if the lazy structural cache layer is used. False otherwise.
-				GAIA_NODISCARD static bool uses_lazy_cache(const QueryCtx& ctx) {
-					return ctx.data.cachePolicy == QueryCachePolicy::Lazy;
-				}
-
-				//! Returns whether the query uses the dynamic cache layer.
-				//! \param ctx Query context
-				//! \return True if the dynamic cache layer is used. False otherwise.
-				GAIA_NODISCARD static bool uses_dyn_cache(const QueryCtx& ctx) {
-					return ctx.data.cachePolicy == QueryCachePolicy::Dynamic;
-				}
-
 				//! Validates that the requested public kind can be satisfied by the current query shape.
 				//! \param ctx Query context
 				//! \return Validation result.
@@ -61793,108 +61748,11 @@ namespace gaia {
 							 options.matchKind});
 				}
 
-				template <typename T>
-				void add_inter(QueryOpKind op) {
-					Entity e;
-
-					if constexpr (is_pair<T>::value) {
-						// Make sure the components are always registered
-						const auto& desc_rel = comp_cache_add<typename T::rel_type>(*m_storage.world());
-						const auto& desc_tgt = comp_cache_add<typename T::tgt_type>(*m_storage.world());
-
-						e = Pair(desc_rel.entity, desc_tgt.entity);
-					} else {
-						// Make sure the component is always registered
-						const auto& desc = comp_cache_add<T>(*m_storage.world());
-						e = desc.entity;
-					}
-
-					// Determine the access type
-					QueryAccess access = QueryAccess::None;
-					if (op != QueryOpKind::Not) {
-						constexpr auto isReadWrite = core::is_mut_v<T>;
-						access = isReadWrite ? QueryAccess::Write : QueryAccess::Read;
-					}
-
-					add_inter({op, access, e});
-				}
-
-				template <typename T>
-				void add_inter(QueryOpKind op, const QueryTermOptions& options) {
-					Entity e;
-
-					if constexpr (is_pair<T>::value) {
-						// Make sure the components are always registered
-						const auto& desc_rel = comp_cache_add<typename T::rel_type>(*m_storage.world());
-						const auto& desc_tgt = comp_cache_add<typename T::tgt_type>(*m_storage.world());
-
-						e = Pair(desc_rel.entity, desc_tgt.entity);
-					} else {
-						// Make sure the component is always registered
-						const auto& desc = comp_cache_add<T>(*m_storage.world());
-						e = desc.entity;
-					}
-
-					QueryAccess access = options.access;
-					if (op != QueryOpKind::Not && access == QueryAccess::None) {
-						constexpr auto isReadWrite = core::is_mut_v<T>;
-						access = isReadWrite ? QueryAccess::Write : QueryAccess::Read;
-					}
-
-					add_inter(
-							{op, normalize_access(op, access), e, options.entSrc, options.entTrav, options.travKind,
-							 options.travDepth, options.matchKind});
-				}
-
-				template <typename Rel, typename Tgt>
-				void add_inter(QueryOpKind op) {
-					using UO_Rel = typename component_type_t<Rel>::TypeOriginal;
-					using UO_Tgt = typename component_type_t<Tgt>::TypeOriginal;
-					static_assert(core::is_raw_v<UO_Rel>, "Use add() with raw types only");
-					static_assert(core::is_raw_v<UO_Tgt>, "Use add() with raw types only");
-
-					// Make sure the component is always registered
-					const auto& descRel = comp_cache_add<Rel>(*m_storage.world());
-					const auto& descTgt = comp_cache_add<Tgt>(*m_storage.world());
-
-					// Determine the access type
-					QueryAccess access = QueryAccess::None;
-					if (op != QueryOpKind::Not) {
-						constexpr auto isReadWrite = core::is_mut_v<UO_Rel> || core::is_mut_v<UO_Tgt>;
-						access = isReadWrite ? QueryAccess::Write : QueryAccess::Read;
-					}
-
-					add_inter({op, access, {descRel.entity, descTgt.entity}});
-				}
-
 				//--------------------------------------------------------------------------------
 
 				void changed_inter(Entity entity) {
 					QueryCmd_AddFilter cmd{entity};
 					add_cmd(cmd);
-				}
-
-				template <typename T>
-				void changed_inter() {
-					using UO = typename component_type_t<T>::TypeOriginal;
-					static_assert(core::is_raw_v<UO>, "Use changed() with raw types only");
-
-					// Make sure the component is always registered
-					const auto& desc = comp_cache_add<T>(*m_storage.world());
-					changed_inter(desc.entity);
-				}
-
-				template <typename Rel, typename Tgt>
-				void changed_inter() {
-					using UO_Rel = typename component_type_t<Rel>::TypeOriginal;
-					using UO_Tgt = typename component_type_t<Tgt>::TypeOriginal;
-					static_assert(core::is_raw_v<UO_Rel>, "Use changed() with raw types only");
-					static_assert(core::is_raw_v<UO_Tgt>, "Use changed() with raw types only");
-
-					// Make sure the component is always registered
-					const auto& descRel = comp_cache_add<Rel>(*m_storage.world());
-					const auto& descTgt = comp_cache_add<Tgt>(*m_storage.world());
-					changed_inter({descRel.entity, descTgt.entity});
 				}
 
 				//--------------------------------------------------------------------------------
@@ -61905,62 +61763,11 @@ namespace gaia {
 					m_hasSortBy = func != nullptr;
 				}
 
-				template <typename T>
-				void sort_by_inter(TSortByFunc func) {
-					using UO = typename component_type_t<T>::TypeOriginal;
-					if constexpr (std::is_same_v<UO, Entity>) {
-						sort_by_inter(EntityBad, func);
-					} else {
-						static_assert(core::is_raw_v<UO>, "Use changed() with raw types only");
-
-						// Make sure the component is always registered
-						const auto& desc = comp_cache_add<T>(*m_storage.world());
-
-						sort_by_inter(desc.entity, func);
-					}
-				}
-
-				template <typename Rel, typename Tgt>
-				void sort_by_inter(TSortByFunc func) {
-					using UO_Rel = typename component_type_t<Rel>::TypeOriginal;
-					using UO_Tgt = typename component_type_t<Tgt>::TypeOriginal;
-					static_assert(core::is_raw_v<UO_Rel>, "Use group_by() with raw types only");
-					static_assert(core::is_raw_v<UO_Tgt>, "Use group_by() with raw types only");
-
-					// Make sure the component is always registered
-					const auto& descRel = comp_cache_add<Rel>(*m_storage.world());
-					const auto& descTgt = comp_cache_add<Tgt>(*m_storage.world());
-
-					sort_by_inter({descRel.entity, descTgt.entity}, func);
-				}
-
 				//--------------------------------------------------------------------------------
 
 				void group_by_inter(Entity entity, TGroupByFunc func, bool orderGroups = false) {
 					QueryCmd_GroupBy cmd{entity, func, orderGroups ? (uint16_t)QueryCtx::QueryFlags::OrderGroups : (uint16_t)0};
 					add_cmd(cmd);
-				}
-
-				template <typename T>
-				void group_by_inter(Entity entity, TGroupByFunc func) {
-					using UO = typename component_type_t<T>::TypeOriginal;
-					static_assert(core::is_raw_v<UO>, "Use changed() with raw types only");
-
-					group_by_inter(entity, func);
-				}
-
-				template <typename Rel, typename Tgt>
-				void group_by_inter(TGroupByFunc func) {
-					using UO_Rel = typename component_type_t<Rel>::TypeOriginal;
-					using UO_Tgt = typename component_type_t<Tgt>::TypeOriginal;
-					static_assert(core::is_raw_v<UO_Rel>, "Use group_by() with raw types only");
-					static_assert(core::is_raw_v<UO_Tgt>, "Use group_by() with raw types only");
-
-					// Make sure the component is always registered
-					const auto& descRel = comp_cache_add<Rel>(*m_storage.world());
-					const auto& descTgt = comp_cache_add<Tgt>(*m_storage.world());
-
-					group_by_inter({descRel.entity, descTgt.entity}, func);
 				}
 
 				//--------------------------------------------------------------------------------
@@ -61969,15 +61776,6 @@ namespace gaia {
 					GAIA_ASSERT(!relation.pair());
 					QueryCmd_GroupDep cmd{relation};
 					add_cmd(cmd);
-				}
-
-				template <typename T>
-				void group_dep_inter() {
-					using UO = typename component_type_t<T>::TypeOriginal;
-					static_assert(core::is_raw_v<UO>, "Use group_dep() with raw types only");
-
-					const auto& desc = comp_cache_add<T>(*m_storage.world());
-					group_dep_inter(desc.entity);
 				}
 
 				//--------------------------------------------------------------------------------
@@ -61989,20 +61787,6 @@ namespace gaia {
 
 					invalidate_each_walk_cache();
 					m_groupIdSet = groupId;
-				}
-
-				void set_group_id_inter(Entity groupId) {
-					set_group_id_inter(groupId.id());
-				}
-
-				template <typename T>
-				void set_group_id_inter() {
-					using UO = typename component_type_t<T>::TypeOriginal;
-					static_assert(core::is_raw_v<UO>, "Use group_id() with raw types only");
-
-					// Make sure the component is always registered
-					const auto& desc = comp_cache_add<T>(*m_storage.world());
-					set_group_id_inter(desc.entity);
 				}
 
 				//--------------------------------------------------------------------------------
@@ -62046,33 +61830,6 @@ namespace gaia {
 					ctx.refresh();
 					if (uses_shared_cache_layer())
 						calc_lookup_hash(ctx);
-				}
-
-				void recommit(QueryCtx& ctx) {
-					GAIA_PROF_SCOPE(query::recommit);
-
-					auto& serBuffer = m_storage.ser_buffer();
-
-					// Read data from buffer and execute the command stored in it
-					serBuffer.seek(0);
-					while (serBuffer.tell() < serBuffer.bytes()) {
-						QueryCmdType id{};
-						bool invalidatesHash = false;
-						ser::load(serBuffer, id);
-						ser::load(serBuffer, invalidatesHash);
-						// Hash recalculation is not accepted here
-						GAIA_ASSERT(!invalidatesHash);
-						if (invalidatesHash)
-							return;
-						CommandBufferRead[id](serBuffer, ctx);
-					}
-					if (uses_query_cache_storage()) {
-						ctx.data.cacheSrcTrav = m_cacheSrcTrav;
-						normalize_cache_src_trav(ctx);
-					}
-
-					// We can free all temporary data now
-					m_storage.ser_buffer_reset();
 				}
 
 				//--------------------------------------------------------------------------------
@@ -62390,9 +62147,6 @@ namespace gaia {
 						World& world, Chunk* pChunk, uint16_t from, uint16_t to, const Entity* pArgIds, const bool* pWriteFlags,
 						uint32_t argCnt, uint32_t firstWriteArg, void* const* pSparseStores = nullptr);
 
-				template <typename... T>
-				static void finish_typed_chunk_writes(World& world, Chunk* pChunk, uint16_t from, uint16_t to);
-
 				static void finish_typed_iter_writes_range(
 						Iter& it, const TypedQueryExecState& state, SparseChunkWriteRange range,
 						const bool* pWriteFlagsOverride = nullptr);
@@ -62499,22 +62253,14 @@ namespace gaia {
 
 				//! Tag selecting enabled-only row constraints for prepared query iteration.
 				struct IterModeEnabled final {};
-				//! Tag selecting disabled-only row constraints for prepared query iteration.
-				struct IterModeDisabledOnly final {};
-				//! Tag selecting unconstrained row iteration for prepared query iteration.
-				struct IterModeAcceptAll final {};
 
 				//! Maps an iteration-mode tag to the runtime row constraints used by iterators.
-				//! \tparam TMode One of the IterMode* tag types.
+				//! \tparam TMode Iteration-mode tag type.
 				//! \return Entity-row constraints represented by the tag.
 				template <typename TMode>
 				GAIA_NODISCARD static constexpr Constraints iter_mode_constraints() {
-					if constexpr (std::is_same_v<TMode, IterModeDisabledOnly>)
-						return Constraints::DisabledOnly;
-					else if constexpr (std::is_same_v<TMode, IterModeAcceptAll>)
-						return Constraints::AcceptAll;
-					else
-						return Constraints::EnabledOnly;
+					static_assert(std::is_same_v<TMode, IterModeEnabled>);
+					return Constraints::EnabledOnly;
 				}
 
 				//--------------------------------------------------------------------------------
@@ -68541,54 +68287,6 @@ namespace gaia {
 				it.clear_touched_writes();
 			}
 
-			template <typename Func, typename... T>
-			inline void run_typed_cached_seed_runs_basic(
-					QueryImpl& query, World& world, Constraints constraints, Func& func, std::span<const BfsChunkRun> runs,
-					const TypedQueryExecState& state) {
-				Iter it;
-				it.init_query_state(&world, constraints, false);
-				const Archetype* pLastArchetype = nullptr;
-				for (const auto& run: runs) {
-					if (run.pArchetype != pLastArchetype) {
-						it.set_archetype(run.pArchetype);
-						pLastArchetype = run.pArchetype;
-					}
-
-					it.set_chunk(run.pChunk, run.from, run.to);
-					it.set_group_id(0);
-					run_typed_chunk_direct_finish(query, it, func, state, core::func_type_list<T...>{});
-				}
-			}
-
-			template <typename Func, typename... T>
-			inline void run_typed_cached_seed_runs_entity_init(
-					QueryImpl& query, QueryInfo& queryInfo, World& world, Constraints constraints, Func& func,
-					std::span<const BfsChunkRun> runs, const TypedQueryExecState& state) {
-				Iter it;
-				it.init_query_state(&world, constraints, false);
-				it.set_query_access(&queryInfo.ctx().data);
-				const Archetype* pLastArchetype = nullptr;
-				uint8_t indices[ChunkHeader::MAX_COMPONENTS];
-				Entity termIds[ChunkHeader::MAX_COMPONENTS];
-				for (const auto& run: runs) {
-					const auto& ec = ::gaia::ecs::fetch(world, run.pChunk->entity_view()[run.from]);
-					query.init_direct_entity_iter(queryInfo, world, ec, it, indices, termIds, pLastArchetype);
-					it.set_chunk(run.pChunk, run.from, run.to);
-					it.set_group_id(0);
-					run_typed_chunk_direct_finish(query, it, func, state, core::func_type_list<T...>{});
-				}
-			}
-
-			template <typename Func, typename... T>
-			inline void run_typed_cached_seed_runs(
-					QueryImpl& query, QueryInfo& queryInfo, World& world, Constraints constraints, Func& func,
-					std::span<const BfsChunkRun> runs, bool canUseBasicInit, const TypedQueryExecState& state) {
-				if (canUseBasicInit)
-					run_typed_cached_seed_runs_basic<Func, T...>(query, world, constraints, func, runs, state);
-				else
-					run_typed_cached_seed_runs_entity_init<Func, T...>(query, queryInfo, world, constraints, func, runs, state);
-			}
-
 			inline void QueryImpl::each_walk_inter(
 					QueryInfo& queryInfo, std::span<const Entity> entities, Constraints constraints, void* pFunc,
 					const TypedQueryExecState& state,
@@ -68881,22 +68579,6 @@ namespace gaia {
 					if (term != EntityBad)
 						finish_term(term, pSparseStores != nullptr && pSparseStores[i] != nullptr);
 				}
-			}
-
-			template <typename... T>
-			inline void QueryImpl::finish_typed_chunk_writes(World& world, Chunk* pChunk, uint16_t from, uint16_t to) {
-				TypedQueryArgMeta metas[MAX_ITEMS_IN_QUERY]{};
-				const auto argCount = init_typed_query_arg_metas(metas, world, core::func_type_list<T...>{});
-				Entity argIds[MAX_ITEMS_IN_QUERY]{};
-				bool writeFlags[MAX_ITEMS_IN_QUERY]{};
-				uint32_t firstWriteArg = argCount;
-				GAIA_FOR(argCount) {
-					argIds[i] = metas[i].termId;
-					writeFlags[i] = metas[i].isWrite;
-					if (metas[i].isWrite && firstWriteArg == argCount)
-						firstWriteArg = (uint32_t)i;
-				}
-				finish_typed_chunk_writes_runtime(world, pChunk, from, to, argIds, writeFlags, argCount, firstWriteArg);
 			}
 
 			inline void QueryImpl::finish_typed_iter_writes_range(

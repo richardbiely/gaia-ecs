@@ -352,54 +352,6 @@ namespace gaia {
 				it.clear_touched_writes();
 			}
 
-			template <typename Func, typename... T>
-			inline void run_typed_cached_seed_runs_basic(
-					QueryImpl& query, World& world, Constraints constraints, Func& func, std::span<const BfsChunkRun> runs,
-					const TypedQueryExecState& state) {
-				Iter it;
-				it.init_query_state(&world, constraints, false);
-				const Archetype* pLastArchetype = nullptr;
-				for (const auto& run: runs) {
-					if (run.pArchetype != pLastArchetype) {
-						it.set_archetype(run.pArchetype);
-						pLastArchetype = run.pArchetype;
-					}
-
-					it.set_chunk(run.pChunk, run.from, run.to);
-					it.set_group_id(0);
-					run_typed_chunk_direct_finish(query, it, func, state, core::func_type_list<T...>{});
-				}
-			}
-
-			template <typename Func, typename... T>
-			inline void run_typed_cached_seed_runs_entity_init(
-					QueryImpl& query, QueryInfo& queryInfo, World& world, Constraints constraints, Func& func,
-					std::span<const BfsChunkRun> runs, const TypedQueryExecState& state) {
-				Iter it;
-				it.init_query_state(&world, constraints, false);
-				it.set_query_access(&queryInfo.ctx().data);
-				const Archetype* pLastArchetype = nullptr;
-				uint8_t indices[ChunkHeader::MAX_COMPONENTS];
-				Entity termIds[ChunkHeader::MAX_COMPONENTS];
-				for (const auto& run: runs) {
-					const auto& ec = ::gaia::ecs::fetch(world, run.pChunk->entity_view()[run.from]);
-					query.init_direct_entity_iter(queryInfo, world, ec, it, indices, termIds, pLastArchetype);
-					it.set_chunk(run.pChunk, run.from, run.to);
-					it.set_group_id(0);
-					run_typed_chunk_direct_finish(query, it, func, state, core::func_type_list<T...>{});
-				}
-			}
-
-			template <typename Func, typename... T>
-			inline void run_typed_cached_seed_runs(
-					QueryImpl& query, QueryInfo& queryInfo, World& world, Constraints constraints, Func& func,
-					std::span<const BfsChunkRun> runs, bool canUseBasicInit, const TypedQueryExecState& state) {
-				if (canUseBasicInit)
-					run_typed_cached_seed_runs_basic<Func, T...>(query, world, constraints, func, runs, state);
-				else
-					run_typed_cached_seed_runs_entity_init<Func, T...>(query, queryInfo, world, constraints, func, runs, state);
-			}
-
 			inline void QueryImpl::each_walk_inter(
 					QueryInfo& queryInfo, std::span<const Entity> entities, Constraints constraints, void* pFunc,
 					const TypedQueryExecState& state,
@@ -693,22 +645,6 @@ namespace gaia {
 					if (term != EntityBad)
 						finish_term(term, pSparseStores != nullptr && pSparseStores[i] != nullptr);
 				}
-			}
-
-			template <typename... T>
-			inline void QueryImpl::finish_typed_chunk_writes(World& world, Chunk* pChunk, uint16_t from, uint16_t to) {
-				TypedQueryArgMeta metas[MAX_ITEMS_IN_QUERY]{};
-				const auto argCount = init_typed_query_arg_metas(metas, world, core::func_type_list<T...>{});
-				Entity argIds[MAX_ITEMS_IN_QUERY]{};
-				bool writeFlags[MAX_ITEMS_IN_QUERY]{};
-				uint32_t firstWriteArg = argCount;
-				GAIA_FOR(argCount) {
-					argIds[i] = metas[i].termId;
-					writeFlags[i] = metas[i].isWrite;
-					if (metas[i].isWrite && firstWriteArg == argCount)
-						firstWriteArg = (uint32_t)i;
-				}
-				finish_typed_chunk_writes_runtime(world, pChunk, from, to, argIds, writeFlags, argCount, firstWriteArg);
 			}
 
 			inline void QueryImpl::finish_typed_iter_writes_range(

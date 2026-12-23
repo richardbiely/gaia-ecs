@@ -268,33 +268,6 @@ namespace gaia {
 				}
 			};
 
-			//! Read-only term view for AoS data resolved through the world.
-			//! Used when the queried payload uses sparse storage or inheritance and must be fetched by entity id.
-			template <typename U>
-			struct EntityTermViewGetEntity {
-				const Entity* pEntities = nullptr;
-				World* pWorld = nullptr;
-				Entity id = EntityBad;
-				uint32_t cnt = 0;
-				mutable const Archetype* pLastArchetype = nullptr;
-				mutable Entity cachedOwner = EntityBad;
-				mutable bool cachedDirect = false;
-
-				GAIA_NODISCARD decltype(auto) operator[](size_t idx) const {
-					GAIA_ASSERT(idx < cnt);
-					return world_query_entity_arg_by_id_cached_const<const U&>(
-							*pWorld, pEntities[idx], id, pLastArchetype, cachedOwner, cachedDirect);
-				}
-
-				GAIA_NODISCARD constexpr size_t size() const noexcept {
-					return cnt;
-				}
-
-				GAIA_NODISCARD const U* data() const noexcept {
-					return nullptr;
-				}
-			};
-
 			//! Mutable term view for chunk-backed AoS data.
 			//! Exposes direct references to contiguous component storage without any world lookup.
 			template <typename U>
