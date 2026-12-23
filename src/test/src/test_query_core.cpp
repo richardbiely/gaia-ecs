@@ -4628,6 +4628,92 @@ TEST_CASE("Query - extending a compiled single-OR query preserves the OR operato
 	}
 }
 
+TEST_CASE("Query - uncommitted query copy, move-assign, destroy, and cleanup lifecycle") {
+	TestWorld twld;
+
+	const auto e1 = wld.add();
+	const auto e2 = wld.add();
+	wld.add<Position>(e1, {1, 0, 0});
+	wld.add<Position>(e2, {2, 0, 0});
+	wld.add<Rotation>(e2, {1, 0, 0, 0});
+#if GAIA_ECS_TEST_HOOKS
+	const uint32_t baseSerCnt = wld.test_query_ser_buffer_cnt();
+#endif
+
+	SUBCASE("copy-constructing and copy-assigning uncommitted queries do not alias buffers") {
+		auto q1 = wld.query().all<Position>();
+		auto q2 = q1;
+		q2.all<Rotation>();
+		CHECK(q1.count() == 2);
+		CHECK(q2.count() == 1);
+
+		auto uq1 = wld.uquery().all<Position>();
+		auto uq2 = wld.uquery().all<Scale>();
+		uq2 = uq1;
+		uq2.all<Rotation>();
+		CHECK(uq1.count() == 2);
+		CHECK(uq2.count() == 1);
+#if GAIA_ECS_TEST_HOOKS
+		CHECK(wld.test_query_ser_buffer_cnt() == baseSerCnt);
+#endif
+	}
+
+	SUBCASE("destroying and move-assigning uncommitted queries release serialization buffers") {
+		for (uint32_t i = 0; i < 64; ++i) {
+			auto q = wld.query().all<Position>();
+			(void)q;
+		}
+		{
+			auto qDst = wld.query().all<Position>();
+			auto qSrc = wld.query().all<Rotation>();
+			qDst = GAIA_MOV(qSrc);
+			CHECK(qDst.count() == 1);
+		}
+#if GAIA_ECS_TEST_HOOKS
+		CHECK(wld.test_query_ser_buffer_cnt() == baseSerCnt);
+#endif
+	}
+
+	SUBCASE("destroying stale uncommitted query after cleanup does not release reused serId") {
+		{
+			auto qOld = wld.query().all<Position>();
+			wld.cleanup();
+#if GAIA_ECS_TEST_HOOKS
+			const uint32_t postCleanupSerCnt = wld.test_query_ser_buffer_cnt();
+#endif
+
+			const auto eNew = wld.add();
+			wld.add<Position>(eNew, {3, 0, 0});
+			auto qNew = wld.query().all<Position>();
+			// Destroy qOld before qNew compiles; qOld's stale serId must not erase qNew's buffer.
+			qOld = ecs::Query{};
+			CHECK(qNew.count() == 1);
+#if GAIA_ECS_TEST_HOOKS
+			CHECK(wld.test_query_ser_buffer_cnt() == postCleanupSerCnt);
+#endif
+		}
+	}
+
+	SUBCASE("frozen world uncommitted uquery copy and destroy do not alias or leak") {
+		ecs::ExecPool pool(wld, 1);
+		ecs::ExecScope scope(wld, {&pool, false});
+		{
+			auto q1 = wld.uquery().all<Position>();
+			auto q2 = q1;
+			q2.all<Rotation>();
+			{
+				auto qDropped = q1;
+				(void)qDropped;
+			}
+			CHECK(q1.count() == 2);
+			CHECK(q2.count() == 1);
+		}
+#if GAIA_ECS_TEST_HOOKS
+		CHECK(ecs::World::test_frozen_query_ser_buffer_cnt() == 0U);
+#endif
+	}
+}
+
 TEST_CASE("Query - entity collection appends across many chunks") {
 	TestWorld twld;
 

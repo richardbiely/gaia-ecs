@@ -33497,6 +33497,18 @@ namespace gaia {
 		QuerySerBuffer& query_buffer(World& world, QueryId& serId);
 		void query_buffer_reset(World& world, QueryId& serId);
 
+		namespace detail {
+			//! Clones the temporary serialization buffer identified by \a srcSerId into a fresh slot on \a world.
+			//! \param world World owning the query serialization buffers.
+			//! \param srcSerId Source serialization id.
+			//! \return Fresh serialization id owning a copy of the buffer, or QueryIdBad if absent.
+			GAIA_NODISCARD QueryId query_buffer_clone(World& world, QueryId srcSerId);
+
+			//! Releases \a serId if it belongs to the thread-local frozen query buffer store and clears \a serId.
+			//! \param serId Query serialization id to clear.
+			void query_buffer_reset_frozen(QueryId& serId);
+		} // namespace detail
+
 		Entity expr_to_entity(const World& world, va_list& args, std::span<const char> exprRaw);
 
 		GroupId group_by_func_default(const World& world, const Archetype& archetype, Entity groupBy);
@@ -59794,6 +59806,7 @@ namespace gaia {
 			public:
 				QueryImplStorage() = default;
 				~QueryImplStorage() {
+					release_ser_buffer();
 					(void)try_del_from_cache();
 					delete m_pOwnedInfo;
 				}
@@ -59816,6 +59829,7 @@ namespace gaia {
 				QueryImplStorage& operator=(QueryImplStorage&& other) {
 					GAIA_ASSERT(core::addressof(other) != this);
 
+					release_ser_buffer();
 					(void)try_del_from_cache();
 					delete m_pOwnedInfo;
 
@@ -59844,6 +59858,9 @@ namespace gaia {
 					if (other.m_pOwnedInfo != nullptr && other.is_current())
 						m_pOwnedInfo = new QueryInfo(*other.m_pOwnedInfo);
 					m_identity = other.m_identity;
+					m_identity.serId = QueryIdBad;
+					if (other.m_identity.serId != QueryIdBad && other.is_current())
+						m_identity.serId = detail::query_buffer_clone(*m_world, other.m_identity.serId);
 					m_destroyed = other.m_destroyed;
 
 					// Make sure to update the ref count of the cached query so
@@ -59859,6 +59876,7 @@ namespace gaia {
 				QueryImplStorage& operator=(const QueryImplStorage& other) {
 					GAIA_ASSERT(core::addressof(other) != this);
 
+					release_ser_buffer();
 					(void)try_del_from_cache();
 					delete m_pOwnedInfo;
 					m_pOwnedInfo = nullptr;
@@ -59870,6 +59888,9 @@ namespace gaia {
 					if (other.m_pOwnedInfo != nullptr && other.is_current())
 						m_pOwnedInfo = new QueryInfo(*other.m_pOwnedInfo);
 					m_identity = other.m_identity;
+					m_identity.serId = QueryIdBad;
+					if (other.m_identity.serId != QueryIdBad && other.is_current())
+						m_identity.serId = detail::query_buffer_clone(*m_world, other.m_identity.serId);
 					m_destroyed = other.m_destroyed;
 
 					// Make sure to update the ref count of the cached query so
@@ -59900,6 +59921,18 @@ namespace gaia {
 				//! Releases the serialized command buffer for this query.
 				void ser_buffer_reset() {
 					return m_identity.ser_buffer_reset(m_world);
+				}
+
+				//! Releases any pending query-builder serialization buffer owned by this storage.
+				//! Stale world-owned ids from a cleaned-up world epoch are dropped without touching the new world's map;
+				//! thread-local frozen ids are always released from the calling thread's frozen store.
+				void release_ser_buffer() {
+					if (m_identity.serId == QueryIdBad)
+						return;
+					if (is_current())
+						m_identity.ser_buffer_reset(m_world);
+					else
+						detail::query_buffer_reset_frozen(m_identity.serId);
 				}
 
 				//! Initializes storage against a world and query cache.
@@ -65845,6 +65878,7 @@ namespace gaia {
 #if GAIA_ASSERT_ENABLED
 					const QueryExecScope execScope(m_execTracker);
 #endif
+					m_storage.release_ser_buffer();
 					(void)m_storage.try_del_from_cache();
 					m_singleAuthoredOrId = EntityBad;
 					m_authoredOrCnt = 0;
@@ -91159,9 +91193,44 @@ namespace gaia {
 				return m_querySerMap[serId];
 			}
 
-			//! Releases the temporary serialization buffer associated with \a serId.
-			//! \param serId Query serialization id reset to QueryIdBad on return.
-			void query_buffer_reset(QueryId& serId) {
+			//! Clones the temporary serialization buffer associated with \a srcSerId into a fresh slot.
+			//! \param srcSerId Source query serialization id.
+			//! \return Fresh query serialization id owning a copy of the buffer, or QueryIdBad if absent.
+			GAIA_NODISCARD QueryId query_buffer_clone(QueryId srcSerId) {
+				if (srcSerId == QueryIdBad)
+					return QueryIdBad;
+
+				QuerySerBuffer copy;
+				if GAIA_UNLIKELY ((srcSerId & FrozenQuerySerBit) != 0) {
+					if (frozen_query_ser_store_destroyed())
+						return QueryIdBad;
+					auto& store = frozen_query_ser_store();
+					bool found = false;
+					for (const auto& entry: store.entries) {
+						if (entry.id == srcSerId) {
+							copy = entry.buffer;
+							found = true;
+							break;
+						}
+					}
+					if (!found)
+						return QueryIdBad;
+				} else {
+					const auto it = m_querySerMap.find(srcSerId);
+					if (it == m_querySerMap.end())
+						return QueryIdBad;
+					copy = it->second;
+				}
+
+				QueryId dstSerId = QueryIdBad;
+				query_buffer(dstSerId) = GAIA_MOV(copy);
+				return dstSerId;
+			}
+
+			//! Releases \a serId from the calling thread's frozen query buffer store when it carries FrozenQuerySerBit
+			//! and resets \a serId to QueryIdBad.
+			//! \param serId Query serialization id to clear.
+			static void query_buffer_reset_frozen(QueryId& serId) {
 				if GAIA_UNLIKELY (serId != QueryIdBad && (serId & FrozenQuerySerBit) != 0) {
 					if (!frozen_query_ser_store_destroyed()) {
 						auto& store = frozen_query_ser_store();
@@ -91174,17 +91243,39 @@ namespace gaia {
 							}
 						}
 					}
-					serId = QueryIdBad;
+				}
+				serId = QueryIdBad;
+			}
+
+			//! Releases the temporary serialization buffer associated with \a serId.
+			//! \param serId Query serialization id reset to QueryIdBad on return.
+			void query_buffer_reset(QueryId& serId) {
+				if GAIA_UNLIKELY (serId != QueryIdBad && (serId & FrozenQuerySerBit) != 0) {
+					query_buffer_reset_frozen(serId);
 					return;
 				}
 
 				auto it = m_querySerMap.find(serId);
-				if (it == m_querySerMap.end())
+				if (it == m_querySerMap.end()) {
+					serId = QueryIdBad;
 					return;
+				}
 
 				m_querySerMap.erase(it);
 				serId = QueryIdBad;
 			}
+
+#if GAIA_ECS_TEST_HOOKS
+			//! Returns the number of live uncommitted query serialization buffers tracked on this world.
+			GAIA_NODISCARD uint32_t test_query_ser_buffer_cnt() const {
+				return (uint32_t)m_querySerMap.size();
+			}
+
+			//! Returns the number of live uncommitted query serialization buffers in this thread's frozen store.
+			GAIA_NODISCARD static uint32_t test_frozen_query_ser_buffer_cnt() {
+				return frozen_query_ser_store_destroyed() ? 0U : (uint32_t)frozen_query_ser_store().entries.size();
+			}
+#endif
 
 			//! Invalidates cached queries structurally affected by \a entityKey.
 			//! \param entityKey Structural entity lookup key
@@ -91798,6 +91889,16 @@ namespace gaia {
 		inline void query_buffer_reset(World& world, QueryId& serId) {
 			world.query_buffer_reset(serId);
 		}
+
+		namespace detail {
+			GAIA_NODISCARD inline QueryId query_buffer_clone(World& world, QueryId srcSerId) {
+				return world.query_buffer_clone(srcSerId);
+			}
+
+			inline void query_buffer_reset_frozen(QueryId& serId) {
+				World::query_buffer_reset_frozen(serId);
+			}
+		} // namespace detail
 
 		GAIA_NODISCARD inline Entity expr_to_entity(const World& world, va_list& args, std::span<const char> exprRaw) {
 			return world.expr_to_entity(args, exprRaw);

@@ -178,6 +178,16 @@ namespace gaia {
 			world.query_buffer_reset(serId);
 		}
 
+		namespace detail {
+			GAIA_NODISCARD inline QueryId query_buffer_clone(World& world, QueryId srcSerId) {
+				return world.query_buffer_clone(srcSerId);
+			}
+
+			inline void query_buffer_reset_frozen(QueryId& serId) {
+				World::query_buffer_reset_frozen(serId);
+			}
+		} // namespace detail
+
 		GAIA_NODISCARD inline Entity expr_to_entity(const World& world, va_list& args, std::span<const char> exprRaw) {
 			return world.expr_to_entity(args, exprRaw);
 		}

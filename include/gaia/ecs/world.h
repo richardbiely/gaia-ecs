@@ -18653,9 +18653,44 @@ namespace gaia {
 				return m_querySerMap[serId];
 			}
 
-			//! Releases the temporary serialization buffer associated with \a serId.
-			//! \param serId Query serialization id reset to QueryIdBad on return.
-			void query_buffer_reset(QueryId& serId) {
+			//! Clones the temporary serialization buffer associated with \a srcSerId into a fresh slot.
+			//! \param srcSerId Source query serialization id.
+			//! \return Fresh query serialization id owning a copy of the buffer, or QueryIdBad if absent.
+			GAIA_NODISCARD QueryId query_buffer_clone(QueryId srcSerId) {
+				if (srcSerId == QueryIdBad)
+					return QueryIdBad;
+
+				QuerySerBuffer copy;
+				if GAIA_UNLIKELY ((srcSerId & FrozenQuerySerBit) != 0) {
+					if (frozen_query_ser_store_destroyed())
+						return QueryIdBad;
+					auto& store = frozen_query_ser_store();
+					bool found = false;
+					for (const auto& entry: store.entries) {
+						if (entry.id == srcSerId) {
+							copy = entry.buffer;
+							found = true;
+							break;
+						}
+					}
+					if (!found)
+						return QueryIdBad;
+				} else {
+					const auto it = m_querySerMap.find(srcSerId);
+					if (it == m_querySerMap.end())
+						return QueryIdBad;
+					copy = it->second;
+				}
+
+				QueryId dstSerId = QueryIdBad;
+				query_buffer(dstSerId) = GAIA_MOV(copy);
+				return dstSerId;
+			}
+
+			//! Releases \a serId from the calling thread's frozen query buffer store when it carries FrozenQuerySerBit
+			//! and resets \a serId to QueryIdBad.
+			//! \param serId Query serialization id to clear.
+			static void query_buffer_reset_frozen(QueryId& serId) {
 				if GAIA_UNLIKELY (serId != QueryIdBad && (serId & FrozenQuerySerBit) != 0) {
 					if (!frozen_query_ser_store_destroyed()) {
 						auto& store = frozen_query_ser_store();
@@ -18668,17 +18703,39 @@ namespace gaia {
 							}
 						}
 					}
-					serId = QueryIdBad;
+				}
+				serId = QueryIdBad;
+			}
+
+			//! Releases the temporary serialization buffer associated with \a serId.
+			//! \param serId Query serialization id reset to QueryIdBad on return.
+			void query_buffer_reset(QueryId& serId) {
+				if GAIA_UNLIKELY (serId != QueryIdBad && (serId & FrozenQuerySerBit) != 0) {
+					query_buffer_reset_frozen(serId);
 					return;
 				}
 
 				auto it = m_querySerMap.find(serId);
-				if (it == m_querySerMap.end())
+				if (it == m_querySerMap.end()) {
+					serId = QueryIdBad;
 					return;
+				}
 
 				m_querySerMap.erase(it);
 				serId = QueryIdBad;
 			}
+
+#if GAIA_ECS_TEST_HOOKS
+			//! Returns the number of live uncommitted query serialization buffers tracked on this world.
+			GAIA_NODISCARD uint32_t test_query_ser_buffer_cnt() const {
+				return (uint32_t)m_querySerMap.size();
+			}
+
+			//! Returns the number of live uncommitted query serialization buffers in this thread's frozen store.
+			GAIA_NODISCARD static uint32_t test_frozen_query_ser_buffer_cnt() {
+				return frozen_query_ser_store_destroyed() ? 0U : (uint32_t)frozen_query_ser_store().entries.size();
+			}
+#endif
 
 			//! Invalidates cached queries structurally affected by \a entityKey.
 			//! \param entityKey Structural entity lookup key

@@ -154,6 +154,18 @@ namespace gaia {
 		QuerySerBuffer& query_buffer(World& world, QueryId& serId);
 		void query_buffer_reset(World& world, QueryId& serId);
 
+		namespace detail {
+			//! Clones the temporary serialization buffer identified by \a srcSerId into a fresh slot on \a world.
+			//! \param world World owning the query serialization buffers.
+			//! \param srcSerId Source serialization id.
+			//! \return Fresh serialization id owning a copy of the buffer, or QueryIdBad if absent.
+			GAIA_NODISCARD QueryId query_buffer_clone(World& world, QueryId srcSerId);
+
+			//! Releases \a serId if it belongs to the thread-local frozen query buffer store and clears \a serId.
+			//! \param serId Query serialization id to clear.
+			void query_buffer_reset_frozen(QueryId& serId);
+		} // namespace detail
+
 		Entity expr_to_entity(const World& world, va_list& args, std::span<const char> exprRaw);
 
 		GroupId group_by_func_default(const World& world, const Archetype& archetype, Entity groupBy);

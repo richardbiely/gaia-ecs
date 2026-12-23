@@ -340,6 +340,7 @@ namespace gaia {
 			public:
 				QueryImplStorage() = default;
 				~QueryImplStorage() {
+					release_ser_buffer();
 					(void)try_del_from_cache();
 					delete m_pOwnedInfo;
 				}
@@ -362,6 +363,7 @@ namespace gaia {
 				QueryImplStorage& operator=(QueryImplStorage&& other) {
 					GAIA_ASSERT(core::addressof(other) != this);
 
+					release_ser_buffer();
 					(void)try_del_from_cache();
 					delete m_pOwnedInfo;
 
@@ -390,6 +392,9 @@ namespace gaia {
 					if (other.m_pOwnedInfo != nullptr && other.is_current())
 						m_pOwnedInfo = new QueryInfo(*other.m_pOwnedInfo);
 					m_identity = other.m_identity;
+					m_identity.serId = QueryIdBad;
+					if (other.m_identity.serId != QueryIdBad && other.is_current())
+						m_identity.serId = detail::query_buffer_clone(*m_world, other.m_identity.serId);
 					m_destroyed = other.m_destroyed;
 
 					// Make sure to update the ref count of the cached query so
@@ -405,6 +410,7 @@ namespace gaia {
 				QueryImplStorage& operator=(const QueryImplStorage& other) {
 					GAIA_ASSERT(core::addressof(other) != this);
 
+					release_ser_buffer();
 					(void)try_del_from_cache();
 					delete m_pOwnedInfo;
 					m_pOwnedInfo = nullptr;
@@ -416,6 +422,9 @@ namespace gaia {
 					if (other.m_pOwnedInfo != nullptr && other.is_current())
 						m_pOwnedInfo = new QueryInfo(*other.m_pOwnedInfo);
 					m_identity = other.m_identity;
+					m_identity.serId = QueryIdBad;
+					if (other.m_identity.serId != QueryIdBad && other.is_current())
+						m_identity.serId = detail::query_buffer_clone(*m_world, other.m_identity.serId);
 					m_destroyed = other.m_destroyed;
 
 					// Make sure to update the ref count of the cached query so
@@ -446,6 +455,18 @@ namespace gaia {
 				//! Releases the serialized command buffer for this query.
 				void ser_buffer_reset() {
 					return m_identity.ser_buffer_reset(m_world);
+				}
+
+				//! Releases any pending query-builder serialization buffer owned by this storage.
+				//! Stale world-owned ids from a cleaned-up world epoch are dropped without touching the new world's map;
+				//! thread-local frozen ids are always released from the calling thread's frozen store.
+				void release_ser_buffer() {
+					if (m_identity.serId == QueryIdBad)
+						return;
+					if (is_current())
+						m_identity.ser_buffer_reset(m_world);
+					else
+						detail::query_buffer_reset_frozen(m_identity.serId);
 				}
 
 				//! Initializes storage against a world and query cache.
@@ -6395,6 +6416,7 @@ namespace gaia {
 #if GAIA_ASSERT_ENABLED
 					const QueryExecScope execScope(m_execTracker);
 #endif
+					m_storage.release_ser_buffer();
 					(void)m_storage.try_del_from_cache();
 					m_singleAuthoredOrId = EntityBad;
 					m_authoredOrCnt = 0;
