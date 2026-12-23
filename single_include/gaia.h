@@ -47761,7 +47761,10 @@ namespace gaia {
 				Entity m_touchedTerms[ChunkHeader::MAX_COMPONENTS];
 				uint8_t m_touchedTermCnt = 0;
 				//! Stable copy of the currently iterated entity rows for mutable world-resolved views.
-				Entity m_entitySnapshot[ChunkHeader::MAX_CHUNK_ENTITIES];
+				//! The union keeps the array uninitialized. Clearing it would dominate the cost of small queries.
+				union {
+					Entity m_entitySnapshot[ChunkHeader::MAX_CHUNK_ENTITIES];
+				};
 				bool m_entitySnapshotValid = false;
 				//! Row of the first entity we iterate from
 				uint16_t m_from;
@@ -47773,7 +47776,7 @@ namespace gaia {
 				void* m_pCtx = nullptr;
 
 			public:
-				ChunkIterImpl() = default;
+				ChunkIterImpl() {}
 				~ChunkIterImpl() = default;
 				ChunkIterImpl(ChunkIterImpl&&) noexcept = default;
 				ChunkIterImpl& operator=(ChunkIterImpl&&) noexcept = default;
