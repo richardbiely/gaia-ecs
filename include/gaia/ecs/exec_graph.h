@@ -1106,8 +1106,10 @@ namespace gaia {
 			//! Must be called outside any ExecScope after compile().
 			//! \param phaseIdx Compiled phase index where phase_is_main_thread(phaseIdx) is true.
 			//! \return Completed, Busy, or InvalidNode.
+			//! \note Query and Is-relation changes made since compile() are ignored until the next compile(). Rebuilding here
+			//! would renumber phases while the caller is stepping through them.
 			Result run_main_thread_phase(uint32_t phaseIdx) {
-				if (!compiled()) {
+				if (m_dirty) {
 					const auto res = compile();
 					if (res != Result::Completed)
 						return res;

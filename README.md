@@ -2627,7 +2627,7 @@ Do not call `.each()` on the same `World` from multiple threads without a scope.
 
 ### Running several queries
 
-When a frame runs several queries, systems, or non-ECS tasks together, use `ecs::ExecGraph`. You register the work once, declare any ordering edges you need, and call `run()` each frame. The graph compiles its phases and conflict edges once (until you add nodes or call `invalidate()`), reuses its internal snapshots across frames without reallocating, and handles component-inheritance aliasing as well as visibility barriers (`structural()` and `changed<T>()`).
+When a frame runs several queries, systems, or non-ECS tasks together, use `ecs::ExecGraph`. You register the work once, declare any ordering edges you need, and call `run()` each frame. The graph compiles its phases and conflict edges once. It rebuilds them on the next `run()` or `compile()` after you change the graph, change how a registered query is scheduled, change an `Is` relationship, or call `invalidate()`. It reuses its internal snapshots across frames without reallocating and handles component-inheritance aliasing as well as visibility barriers (`structural()` and `changed<T>()`).
 
 ```cpp
 // Position and Velocity are application components with an x field.
@@ -5005,7 +5005,7 @@ Compile retained cached queries on the coordinator with `.compile()` before disp
 You can also let `ecs::ExecGraph` figure out phases and dependencies, then step through those phases inside your own frame graph:
 
 ```cpp
-graph.compile(); // cached until you modify the graph or call invalidate()
+graph.compile(); // call once per frame, rebuilds only when something relevant changed
 
 for (uint32_t p = 0; p < graph.phase_cnt(); ++p) {
   if (graph.phase_is_main_thread(p)) {
@@ -5023,6 +5023,8 @@ for (uint32_t p = 0; p < graph.phase_cnt(); ++p) {
   scope.commit();
 }
 ```
+
+The phases stay fixed until the next `compile()`. If a node changes something that affects the plan, the change takes effect in the next frame.
 
 ### Scheduler adapters
 

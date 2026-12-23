@@ -5564,6 +5564,121 @@ TEST_CASE("ECS - ExecGraph sorted query to task barrier and plan freshness") {
 	CHECK(graph.compiled());
 }
 
+namespace {
+	struct PullPlanBase {
+		GAIA_INHERITABLE();
+		int hp = 0;
+	};
+	struct PullPlanMid {
+		GAIA_INHERITABLE();
+		int hp = 0;
+		int armor = 0;
+	};
+	struct PullPlanLeaf {
+		int hp = 0;
+		int armor = 0;
+		int rage = 0;
+	};
+} // namespace
+
+TEST_CASE("ECS - ExecGraph pull mode keeps the compiled plan until the next compile") {
+	TestWorld twld;
+
+	struct Ctx {
+		ecs::World* pWorld;
+		ecs::Entity base, mid, leaf;
+		uint32_t firstRuns = 0;
+		uint32_t lastRuns = 0;
+	};
+	Ctx ctx{&wld, wld.add<PullPlanBase>().entity, wld.add<PullPlanMid>().entity, wld.add<PullPlanLeaf>().entity};
+
+	auto qBase = wld.query().all<PullPlanBase&>();
+	auto qMid = wld.query().all<PullPlanMid&>();
+	auto qLeaf = wld.query().all<PullPlanLeaf&>();
+	qBase.structural(true);
+	qMid.structural(true);
+	qLeaf.structural(true);
+
+	uint32_t baseRuns = 0;
+	uint32_t midRuns = 0;
+	uint32_t leafRuns = 0;
+
+	ecs::ExecTaskDesc first{};
+	first.pCtx = &ctx;
+	first.mode = ecs::ExecTaskMode::MainThread;
+	first.invokeFn = [](void* p, ecs::WorkerExecCtx*) {
+		auto& c = *static_cast<Ctx*>(p);
+		if (c.firstRuns++ != 0)
+			return;
+		// Linking the components makes all three queries conflict, which changes the phase layout.
+		c.pWorld->as(c.mid, c.base);
+		c.pWorld->as(c.leaf, c.mid);
+		c.pWorld->add<PullPlanLeaf>(c.pWorld->add(), {1, 2, 3});
+	};
+	ecs::ExecTaskDesc last{};
+	last.pCtx = &ctx;
+	last.mode = ecs::ExecTaskMode::MainThread;
+	last.invokeFn = [](void* p, ecs::WorkerExecCtx*) {
+		++static_cast<Ctx*>(p)->lastRuns;
+	};
+
+	ecs::ExecGraph graph(wld);
+	graph.add_task(first);
+	graph.add_query(qBase, [&](ecs::Iter&) {
+		++baseRuns;
+	});
+	graph.add_query(qMid, [&](ecs::Iter&) {
+		++midRuns;
+	});
+	graph.add_query(qLeaf, [&](ecs::Iter&) {
+		++leafRuns;
+	});
+	graph.add_task(last);
+
+	ecs::ExecPool pool(wld, 1);
+	auto run_frame = [&] {
+		for (uint32_t p = 0; p < graph.phase_cnt(); ++p) {
+			if (graph.phase_is_main_thread(p)) {
+				CHECK(graph.run_main_thread_phase(p) == ecs::ExecGraph::Result::Completed);
+				continue;
+			}
+
+			ecs::ExecScope scope(wld, {&pool, false});
+			ecs::ExecGraph::PreparedPhase phase;
+			CHECK(graph.prepare_phase(p, scope, phase) == ecs::QueryJobStatus::Ready);
+			const auto nodes = phase.nodes();
+			for (uint32_t i = 0; i < nodes.size(); ++i) {
+				if (nodes[i].itemCnt != 0)
+					phase.run_range(i, {0, nodes[i].itemCnt}, pool.worker(0));
+			}
+			scope.commit();
+		}
+	};
+
+	CHECK(graph.compile() == ecs::ExecGraph::Result::Completed);
+	CHECK(graph.phase_cnt() == 3U);
+
+	// The first task changes the plan inputs, but this frame keeps stepping through the plan it started with.
+	run_frame();
+	CHECK(graph.phase_cnt() == 3U);
+	CHECK(ctx.firstRuns == 1U);
+	CHECK(baseRuns == 1U);
+	CHECK(midRuns == 1U);
+	CHECK(leafRuns == 1U);
+	CHECK(ctx.lastRuns == 1U);
+
+	// The next compile() picks the change up and splits the conflicting queries into their own phases.
+	CHECK_FALSE(graph.compiled());
+	CHECK(graph.compile() == ecs::ExecGraph::Result::Completed);
+	CHECK(graph.phase_cnt() == 5U);
+	run_frame();
+	CHECK(ctx.firstRuns == 2U);
+	CHECK(baseRuns == 2U);
+	CHECK(midRuns == 2U);
+	CHECK(leafRuns == 2U);
+	CHECK(ctx.lastRuns == 2U);
+}
+
 TEST_CASE("ECS - ExecGraph All wildcard conflict") {
 	TestWorld twld;
 	const auto e = wld.add();
