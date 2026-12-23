@@ -5024,7 +5024,7 @@ for (uint32_t p = 0; p < graph.phase_cnt(); ++p) {
 }
 ```
 
-The phases stay fixed until the next `compile()`. If a node changes something that affects the plan, the change takes effect in the next frame.
+The phases stay fixed until the next `compile()`. Make any change that affects conflict detection (such as component inheritance or registered query access) before `compile()`, not from a node whose successors still execute under the current frame's plan.
 
 ### Scheduler adapters
 
