@@ -30927,7 +30927,7 @@ namespace gaia {
 				const auto val =
 						jobData.state.fetch_add(JobState::Submitted, std::memory_order_release) + (uint32_t)JobState::Submitted;
 #if GAIA_LOG_JOB_STATES
-				GAIA_LOG_N("JobHandle %u.%u - SUBMITTED", jobData.idx, jobData.gen);
+				GAIA_LOG_N("JobHandle %u.%u - SUBMITTED", jobData.idx, jobData.data.gen);
 #endif
 				return val;
 			}
@@ -30938,7 +30938,7 @@ namespace gaia {
 				GAIA_ASSERT(submitted(const_cast<const JobContainer&>(jobData)));
 				jobData.state.store(JobState::Processing, std::memory_order_release);
 #if GAIA_LOG_JOB_STATES
-				GAIA_LOG_N("JobHandle %u.%u - PROCESSING", jobData.idx, jobData.gen);
+				GAIA_LOG_N("JobHandle %u.%u - PROCESSING", jobData.idx, jobData.data.gen);
 #endif
 			}
 
@@ -30949,7 +30949,7 @@ namespace gaia {
 				GAIA_ASSERT(processing(const_cast<const JobContainer&>(jobData)));
 				jobData.state.store(JobState::Executing | (workerIdx & JobState::DEP_BITS_MASK), std::memory_order_release);
 #if GAIA_LOG_JOB_STATES
-				GAIA_LOG_N("JobHandle %u.%u - EXECUTING", jobData.idx, jobData.gen);
+				GAIA_LOG_N("JobHandle %u.%u - EXECUTING", jobData.idx, jobData.data.gen);
 #endif
 			}
 
@@ -30961,7 +30961,7 @@ namespace gaia {
 			static void finalize(JobContainer& jobData) {
 				jobData.state.store(JobState::Done, std::memory_order_seq_cst);
 #if GAIA_LOG_JOB_STATES
-				GAIA_LOG_N("JobHandle %u.%u - DONE", jobData.idx, jobData.gen);
+				GAIA_LOG_N("JobHandle %u.%u - DONE", jobData.idx, jobData.data.gen);
 #endif
 			}
 
@@ -30973,7 +30973,7 @@ namespace gaia {
 				GAIA_ASSERT(state == 0 || state == JobState::Done);
 				jobData.state.store(0);
 #if GAIA_LOG_JOB_STATES
-				GAIA_LOG_N("JobHandle %u.%u - RESET_STATE", jobData.idx, jobData.gen);
+				GAIA_LOG_N("JobHandle %u.%u - RESET_STATE", jobData.idx, jobData.data.gen);
 #endif
 			}
 
