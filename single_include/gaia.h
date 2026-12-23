@@ -92276,7 +92276,8 @@ namespace gaia {
 
 			for (auto& snapshot: ctx.observers) {
 				auto* pObs = world.m_observers.data_try(snapshot.observer);
-				if (pObs == nullptr || !world.valid(snapshot.observer))
+				const auto* pEcObs = pObs != nullptr ? world.try_live_record(snapshot.observer) : nullptr;
+				if (pEcObs == nullptr || !world.enabled(*pEcObs))
 					continue;
 
 				auto afterCacheIdx = find_match_cache_entry(matchesAfterCache, *pObs);
@@ -92351,8 +92352,14 @@ namespace gaia {
 
 				if (snapshot.monitorsQuery) {
 					SharedDispatch::execute_targets(world, *pObs, EntitySpan{delta.data(), delta.size()}, ObserverEvent::OnAdd);
-					SharedDispatch::execute_targets(
-							world, *pObs, EntitySpan{monitorLeft.data(), monitorLeft.size()}, ObserverEvent::OnDel);
+					if (!monitorLeft.empty()) {
+						pObs = world.m_observers.data_try(snapshot.observer);
+						pEcObs = pObs != nullptr ? world.try_live_record(snapshot.observer) : nullptr;
+						if (pEcObs != nullptr && world.enabled(*pEcObs)) {
+							SharedDispatch::execute_targets(
+									world, *pObs, EntitySpan{monitorLeft.data(), monitorLeft.size()}, ObserverEvent::OnDel);
+						}
+					}
 				} else {
 					SharedDispatch::execute_targets(world, *pObs, EntitySpan{delta.data(), delta.size()}, snapshot.event);
 				}

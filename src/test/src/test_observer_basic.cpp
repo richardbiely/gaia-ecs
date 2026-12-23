@@ -2815,4 +2815,125 @@ TEST_CASE("Observer - batched OnSet span revalidates targets across archetypes, 
 	CHECK_FALSE(core::has(visited, ePrefab));
 }
 
+TEST_CASE("Observer - disabling a diff observer mid-dispatch does not poison shared matchesAfterCache") {
+	TestWorld twld;
+
+	const auto e = wld.add();
+	wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+
+	uint32_t obsAHits = 0;
+	uint32_t obsBHits = 0;
+	uint32_t obsCAdds = 0;
+	uint32_t obsCDels = 0;
+	ecs::Entity obsB = ecs::EntityBad;
+
+	// Monitor A runs first on the same mutation and disables B before B runs.
+	wld.observer().monitor().all<Rotation>().no<Scale>().on_each([&](ecs::Iter&) {
+		++obsAHits;
+		wld.enable(obsB, false);
+	});
+
+	// Monitors B and C share the exact same query ((Rotation || Position) && !Scale).
+	obsB = wld.observer()
+						 .monitor()
+						 .or_<Rotation>()
+						 .or_<Position>()
+						 .no<Scale>()
+						 .on_each([&](ecs::Iter&) {
+							 ++obsBHits;
+						 })
+						 .entity();
+
+	wld.observer().monitor().or_<Rotation>().or_<Position>().no<Scale>().on_each([&](ecs::Iter& it) {
+		if (it.event() == ecs::ObserverEvent::OnAdd)
+			obsCAdds += it.size();
+		else if (it.event() == ecs::ObserverEvent::OnDel)
+			obsCDels += it.size();
+	});
+
+	// Adding Rotation to e keeps e matching B and C.
+	// A disables B; B must not cache empty matchesAfter for unrelated monitor C.
+	wld.add<Rotation>(e, {2.0f, 0.0f, 0.0f, 0.0f});
+
+	CHECK(obsAHits == 1U);
+	CHECK(obsBHits == 0U);
+	CHECK(obsCAdds == 0U);
+	CHECK(obsCDels == 0U);
+}
+
+TEST_CASE("Observer - monitor disabling or deleting itself on OnAdd skips its OnDel callback") {
+	auto run_case = [](bool useTyped, bool deleteSelf) {
+		CAPTURE(useTyped);
+		CAPTURE(deleteSelf);
+		TestWorld twld;
+
+		const auto rel = wld.add();
+		const auto g = wld.add();
+		const auto p = wld.add();
+		const auto c = wld.add();
+		wld.add<Position>(p, {1.0f, 0.0f, 0.0f});
+		wld.add<Position>(c, {2.0f, 0.0f, 0.0f});
+		wld.add(p, ecs::Pair(rel, g));
+		wld.add(c, ecs::Pair(rel, p));
+		wld.add<Rotation>(g, {1.0f, 0.0f, 0.0f, 0.0f});
+
+		uint32_t firstCalls = 0;
+		uint32_t callsAfter = 0;
+		bool acted = false;
+		ecs::Entity mon = ecs::EntityBad;
+
+		auto b = wld.observer()
+								 .monitor()
+								 .all<Position>()
+								 .all(ecs::Pair(rel, ecs::Var0))
+								 .all<Rotation>(ecs::QueryTermOptions{}.src(ecs::Var0))
+								 .no<Scale>();
+		mon = b.entity();
+
+		auto act = [&]() {
+			acted = true;
+			if (deleteSelf)
+				wld.del(mon);
+			else
+				wld.enable(mon, false);
+		};
+
+		if (useTyped) {
+			b.on_each([&](const Position&) {
+				if (acted) {
+					++callsAfter;
+					return;
+				}
+				++firstCalls;
+				act();
+			});
+		} else {
+			b.on_each([&](ecs::Iter& it) {
+				if (acted) {
+					++callsAfter;
+					return;
+				}
+				CHECK(it.event() == ecs::ObserverEvent::OnAdd);
+				++firstCalls;
+				act();
+			});
+		}
+
+		// Adding Rotation and Scale to p simultaneously makes c enter (OnAdd) and p leave (OnDel).
+		{
+			auto builder = wld.build(p);
+			builder.add<Rotation>().add<Scale>();
+			builder.commit();
+		}
+
+		CHECK(firstCalls == 1U);
+		CHECK(callsAfter == 0U);
+	};
+
+	run_case(false, false);
+	run_case(false, true);
+	run_case(true, false);
+	run_case(true, true);
+}
+
 #endif
