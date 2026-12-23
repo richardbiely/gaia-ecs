@@ -5555,15 +5555,29 @@ TEST_CASE("ECS - ExecGraph sorted query to task barrier and plan freshness") {
 	CHECK(graph.compile() == ecs::ExecGraph::Result::Completed);
 	CHECK(graph.compiled());
 
-	// Changing the Is relation hierarchy also invalidates the cached plan.
+	// Prefab instantiation and non-inheritable Is edges do not invalidate the cached plan.
+	const auto prefab = wld.prefab();
+	wld.add<Position>(prefab, {1.0f, 0.0f, 0.0f});
+	(void)wld.instantiate(prefab);
+	const auto plainA = wld.add();
+	const auto plainB = wld.add();
+	wld.add(plainA, ecs::Pair(ecs::Is, plainB));
+	CHECK(graph.compiled());
+
+	// Changing component inheritance (Is targeting an Inheritable base) invalidates the cached plan.
 	const auto base = wld.add();
 	const auto derived = wld.add();
+	wld.add(base, ecs::Inheritable);
 	wld.add(derived, ecs::Pair(ecs::Is, base));
 	CHECK_FALSE(graph.compiled());
 	CHECK(graph.compile() == ecs::ExecGraph::Result::Completed);
 	CHECK(graph.compiled());
 
-	// Compiling an empty graph reports compiled() == true even when Is edges exist in the world.
+	// Even with component bases present, instantiating a prefab still keeps the cached plan fresh.
+	(void)wld.instantiate(prefab);
+	CHECK(graph.compiled());
+
+	// Compiling an empty graph reports compiled() == true even when component inheritance exists in the world.
 	ecs::ExecGraph emptyGraph(wld);
 	CHECK(emptyGraph.compile() == ecs::ExecGraph::Result::Empty);
 	CHECK(emptyGraph.compiled());

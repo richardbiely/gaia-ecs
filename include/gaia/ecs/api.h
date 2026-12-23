@@ -258,6 +258,12 @@ namespace gaia {
 			//! \return True when at least one derived-to-base mapping is registered.
 			GAIA_NODISCARD bool world_has_component_bases(const World& world);
 
+			//! Returns the monotonic version of component-inheritance base mappings in \a world.
+			//! Bumps only when component-inheritance relationships change, not on ordinary prefab `Is` edges.
+			//! \param world World to inspect.
+			//! \return Component-inheritance base version.
+			GAIA_NODISCARD uint32_t world_component_base_version(const World& world);
+
 			//! Returns whether two non-pair component ids alias through component inheritance in \a world.
 			//! \param world World owning the inheritance hierarchy.
 			//! \param ids Pair of component ids to test.

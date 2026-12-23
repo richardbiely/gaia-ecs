@@ -81,7 +81,7 @@ namespace gaia {
 			cnt::darray<uint32_t> m_nodeSchedVersions;
 			uint32_t m_group = 0;
 			uint32_t m_planMaxPhase = 0;
-			uint32_t m_planIsVersion = 0;
+			uint32_t m_planBaseVersion = 0;
 			bool m_planValid = false;
 			bool m_planHasSamePhaseEdge = false;
 			bool m_planNeedsAdd = false;
@@ -284,8 +284,8 @@ namespace gaia {
 				} guard{m_running};
 
 				const auto n = (uint32_t)m_nodes.size();
-				const uint32_t currIsVersion = world_rel_version(m_world, Is);
-				bool planFresh = m_planValid && m_planIsVersion == currIsVersion && m_nodeSchedVersions.size() == n;
+				const uint32_t currBaseVersion = detail::world_component_base_version(m_world);
+				bool planFresh = m_planValid && m_planBaseVersion == currBaseVersion && m_nodeSchedVersions.size() == n;
 				if (planFresh) {
 					for (uint32_t a = 0; a < n; ++a) {
 						const auto& node = m_nodes[a];
@@ -393,7 +393,7 @@ namespace gaia {
 					for (uint32_t a = 0; a < n; ++a)
 						m_nodeSchedVersions[a] = m_nodes[a].query->sched_version();
 					m_planMaxPhase = maxPhase;
-					m_planIsVersion = currIsVersion;
+					m_planBaseVersion = currBaseVersion;
 					m_planValid = true;
 				}
 

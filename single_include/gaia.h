@@ -33592,6 +33592,12 @@ namespace gaia {
 			//! \return True when at least one derived-to-base mapping is registered.
 			GAIA_NODISCARD bool world_has_component_bases(const World& world);
 
+			//! Returns the monotonic version of component-inheritance base mappings in \a world.
+			//! Bumps only when component-inheritance relationships change, not on ordinary prefab `Is` edges.
+			//! \param world World to inspect.
+			//! \return Component-inheritance base version.
+			GAIA_NODISCARD uint32_t world_component_base_version(const World& world);
+
 			//! Returns whether two non-pair component ids alias through component inheritance in \a world.
 			//! \param world World owning the inheritance hierarchy.
 			//! \param ids Pair of component ids to test.
@@ -72593,6 +72599,7 @@ namespace gaia {
 			friend void detail::exec_drain_world_pending(World&);
 			friend Entity detail::world_inherited_id_owner(const World&, Entity, Entity);
 			friend bool detail::world_has_component_bases(const World&);
+			friend uint32_t detail::world_component_base_version(const World&);
 			friend bool detail::world_component_ids_alias(const World&, detail::ComponentIdPair);
 			friend EntityContainer* try_fetch_mut(World&, Entity);
 #if GAIA_USE_SAFE_ENTITY
@@ -73539,6 +73546,8 @@ namespace gaia {
 			//!   warrior -> {unit}
 			//!   elite -> {unit}
 			cnt::map<EntityLookupKey, cnt::darray<Entity>> m_componentBases;
+			//! Monotonic version bumped whenever m_componentBases changes.
+			uint32_t m_componentBaseVersion = 0;
 			//! Entities that carry the `Inheritable` trait. The trait is sticky, so entries leave only when the entity
 			//! is deleted. `Is` edge changes skip component inheritance bookkeeping while the set is empty.
 			cnt::set<EntityLookupKey> m_inheritable;
@@ -85141,6 +85150,7 @@ namespace gaia {
 					m_entityToAsTargets = {};
 					m_entityToAsTargetsTravCache = {};
 					m_componentBases = {};
+					++m_componentBaseVersion;
 					m_inheritable = {};
 					m_inheritableMarkerComp = EntityBad;
 					m_targetsTravCache = {};
@@ -85655,6 +85665,7 @@ namespace gaia {
 				m_entityToAsTargets.clear();
 				m_entityToAsTargetsTravCache.clear();
 				m_componentBases.clear();
+				++m_componentBaseVersion;
 				m_inheritable.clear();
 				m_targetsTravCache.clear();
 				m_srcBfsTravCache.clear();
@@ -89088,6 +89099,7 @@ namespace gaia {
 					for (const auto base: bases)
 						dst.push_back(base);
 				}
+				++m_componentBaseVersion;
 
 				const auto itRecords = m_entityToArchetypeMap.find(key);
 				if (itRecords == m_entityToArchetypeMap.end())
@@ -89308,6 +89320,7 @@ namespace gaia {
 			void rebuild_loaded_component_bases() {
 				m_inheritable = {};
 				m_componentBases = {};
+				++m_componentBaseVersion;
 
 				const auto itInheritable = m_entityToArchetypeMap.find(EntityLookupKey(Inheritable));
 				if (itInheritable == m_entityToArchetypeMap.end())
@@ -100815,6 +100828,11 @@ namespace gaia {
 				return !world.m_componentBases.empty();
 			}
 
+			//! Returns the monotonic version of component-inheritance base mappings in \a world.
+			inline uint32_t world_component_base_version(const World& world) {
+				return world.m_componentBaseVersion;
+			}
+
 			//! Returns whether two non-pair component ids alias through component inheritance in \a world.
 			inline bool world_component_ids_alias(const World& world, ComponentIdPair ids) {
 				const auto left = ids.first;
@@ -103076,7 +103094,7 @@ namespace gaia {
 			cnt::darray<uint32_t> m_nodeSchedVersions;
 			uint32_t m_group = 0;
 			uint32_t m_planMaxPhase = 0;
-			uint32_t m_planIsVersion = 0;
+			uint32_t m_planBaseVersion = 0;
 			bool m_planValid = false;
 			bool m_planHasSamePhaseEdge = false;
 			bool m_planNeedsAdd = false;
@@ -103279,8 +103297,8 @@ namespace gaia {
 				} guard{m_running};
 
 				const auto n = (uint32_t)m_nodes.size();
-				const uint32_t currIsVersion = world_rel_version(m_world, Is);
-				bool planFresh = m_planValid && m_planIsVersion == currIsVersion && m_nodeSchedVersions.size() == n;
+				const uint32_t currBaseVersion = detail::world_component_base_version(m_world);
+				bool planFresh = m_planValid && m_planBaseVersion == currBaseVersion && m_nodeSchedVersions.size() == n;
 				if (planFresh) {
 					for (uint32_t a = 0; a < n; ++a) {
 						const auto& node = m_nodes[a];
@@ -103388,7 +103406,7 @@ namespace gaia {
 					for (uint32_t a = 0; a < n; ++a)
 						m_nodeSchedVersions[a] = m_nodes[a].query->sched_version();
 					m_planMaxPhase = maxPhase;
-					m_planIsVersion = currIsVersion;
+					m_planBaseVersion = currBaseVersion;
 					m_planValid = true;
 				}
 
@@ -103768,7 +103786,7 @@ namespace gaia {
 			cnt::darray<uint32_t> m_nodeSchedVersions;
 
 			uint32_t m_group = 0;
-			uint32_t m_planIsVersion = 0;
+			uint32_t m_planBaseVersion = 0;
 			bool m_dirty = true;
 			bool m_running = false;
 			Failure m_failure{};
@@ -104063,8 +104081,8 @@ namespace gaia {
 				detail::exec_worker_release(lease);
 			}
 
-			GAIA_NODISCARD bool plan_fresh(uint32_t currIsVersion) const {
-				if (m_dirty || m_planIsVersion != currIsVersion || m_nodeSchedVersions.size() != m_nodes.size())
+			GAIA_NODISCARD bool plan_fresh(uint32_t currBaseVersion) const {
+				if (m_dirty || m_planBaseVersion != currBaseVersion || m_nodeSchedVersions.size() != m_nodes.size())
 					return false;
 				for (uint32_t i = 0, n = (uint32_t)m_nodes.size(); i < n; ++i) {
 					const auto& node = m_nodes[i];
@@ -104363,16 +104381,16 @@ namespace gaia {
 				m_phaseEdges.clear();
 				m_nodeSchedVersions.clear();
 				m_group = 0;
-				m_planIsVersion = 0;
+				m_planBaseVersion = 0;
 				m_dirty = true;
 				m_failure = {};
 			}
 
 			//! Returns whether the graph is currently compiled and up to date.
-			//! \return True when compile() has succeeded and no graph, query sched_version(), or Is-relation changes occurred
-			//! since.
+			//! \return True when compile() has succeeded and no graph, query sched_version(), or component-inheritance
+			//! changes occurred since.
 			GAIA_NODISCARD bool compiled() const {
-				return plan_fresh(world_rel_version(m_world, Is));
+				return plan_fresh(detail::world_component_base_version(m_world));
 			}
 
 			//! Returns the total number of registered nodes.
@@ -104402,13 +104420,13 @@ namespace gaia {
 			}
 
 			//! Compiles topological order, inferred conflict edges, and phase buckets.
-			//! Steady-state calls when the graph, node sched_version() values, and Is-relation version are unchanged
-			//! skip rebuilding with zero allocations.
+			//! Steady-state calls when the graph, node sched_version() values, and component-inheritance version are
+			//! unchanged skip rebuilding with zero allocations.
 			//! \return Completed, Empty, Cycle, WrongWorld, InvalidNode, or PreparationFailed.
 			Result compile() {
 				if (m_running)
 					return Result::Busy;
-				const uint32_t currIsVersion = world_rel_version(m_world, Is);
+				const uint32_t currBaseVersion = detail::world_component_base_version(m_world);
 				if (m_nodes.empty()) {
 					m_phaseNodeOffsets.clear();
 					m_phaseNodes.clear();
@@ -104416,11 +104434,11 @@ namespace gaia {
 					m_phaseEdgeOffsets.clear();
 					m_phaseEdges.clear();
 					m_nodeSchedVersions.clear();
-					m_planIsVersion = currIsVersion;
+					m_planBaseVersion = currBaseVersion;
 					m_dirty = false;
 					return Result::Empty;
 				}
-				if (plan_fresh(currIsVersion))
+				if (plan_fresh(currBaseVersion))
 					return Result::Completed;
 
 				m_failure = {};
@@ -104579,7 +104597,7 @@ namespace gaia {
 					const auto* pQ = node_query_mut(m_nodes[i]);
 					m_nodeSchedVersions[i] = pQ != nullptr ? pQ->sched_version() : 0U;
 				}
-				m_planIsVersion = currIsVersion;
+				m_planBaseVersion = currBaseVersion;
 				m_dirty = false;
 				return Result::Completed;
 			}

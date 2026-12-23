@@ -120,6 +120,7 @@ namespace gaia {
 			friend void detail::exec_drain_world_pending(World&);
 			friend Entity detail::world_inherited_id_owner(const World&, Entity, Entity);
 			friend bool detail::world_has_component_bases(const World&);
+			friend uint32_t detail::world_component_base_version(const World&);
 			friend bool detail::world_component_ids_alias(const World&, detail::ComponentIdPair);
 			friend EntityContainer* try_fetch_mut(World&, Entity);
 #if GAIA_USE_SAFE_ENTITY
@@ -1066,6 +1067,8 @@ namespace gaia {
 			//!   warrior -> {unit}
 			//!   elite -> {unit}
 			cnt::map<EntityLookupKey, cnt::darray<Entity>> m_componentBases;
+			//! Monotonic version bumped whenever m_componentBases changes.
+			uint32_t m_componentBaseVersion = 0;
 			//! Entities that carry the `Inheritable` trait. The trait is sticky, so entries leave only when the entity
 			//! is deleted. `Is` edge changes skip component inheritance bookkeeping while the set is empty.
 			cnt::set<EntityLookupKey> m_inheritable;
@@ -12665,6 +12668,7 @@ namespace gaia {
 					m_entityToAsTargets = {};
 					m_entityToAsTargetsTravCache = {};
 					m_componentBases = {};
+					++m_componentBaseVersion;
 					m_inheritable = {};
 					m_inheritableMarkerComp = EntityBad;
 					m_targetsTravCache = {};
@@ -13179,6 +13183,7 @@ namespace gaia {
 				m_entityToAsTargets.clear();
 				m_entityToAsTargetsTravCache.clear();
 				m_componentBases.clear();
+				++m_componentBaseVersion;
 				m_inheritable.clear();
 				m_targetsTravCache.clear();
 				m_srcBfsTravCache.clear();
@@ -16613,6 +16618,7 @@ namespace gaia {
 					for (const auto base: bases)
 						dst.push_back(base);
 				}
+				++m_componentBaseVersion;
 
 				const auto itRecords = m_entityToArchetypeMap.find(key);
 				if (itRecords == m_entityToArchetypeMap.end())
@@ -16832,6 +16838,7 @@ namespace gaia {
 			void rebuild_loaded_component_bases() {
 				m_inheritable = {};
 				m_componentBases = {};
+				++m_componentBaseVersion;
 
 				const auto itInheritable = m_entityToArchetypeMap.find(EntityLookupKey(Inheritable));
 				if (itInheritable == m_entityToArchetypeMap.end())
@@ -21217,6 +21224,11 @@ namespace gaia {
 			//! Returns whether \a world has any component-inheritance base mappings.
 			inline bool world_has_component_bases(const World& world) {
 				return !world.m_componentBases.empty();
+			}
+
+			//! Returns the monotonic version of component-inheritance base mappings in \a world.
+			inline uint32_t world_component_base_version(const World& world) {
+				return world.m_componentBaseVersion;
 			}
 
 			//! Returns whether two non-pair component ids alias through component inheritance in \a world.

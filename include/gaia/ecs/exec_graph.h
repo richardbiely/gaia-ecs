@@ -289,7 +289,7 @@ namespace gaia {
 			cnt::darray<uint32_t> m_nodeSchedVersions;
 
 			uint32_t m_group = 0;
-			uint32_t m_planIsVersion = 0;
+			uint32_t m_planBaseVersion = 0;
 			bool m_dirty = true;
 			bool m_running = false;
 			Failure m_failure{};
@@ -584,8 +584,8 @@ namespace gaia {
 				detail::exec_worker_release(lease);
 			}
 
-			GAIA_NODISCARD bool plan_fresh(uint32_t currIsVersion) const {
-				if (m_dirty || m_planIsVersion != currIsVersion || m_nodeSchedVersions.size() != m_nodes.size())
+			GAIA_NODISCARD bool plan_fresh(uint32_t currBaseVersion) const {
+				if (m_dirty || m_planBaseVersion != currBaseVersion || m_nodeSchedVersions.size() != m_nodes.size())
 					return false;
 				for (uint32_t i = 0, n = (uint32_t)m_nodes.size(); i < n; ++i) {
 					const auto& node = m_nodes[i];
@@ -885,15 +885,16 @@ namespace gaia {
 				m_phaseEdges.clear();
 				m_nodeSchedVersions.clear();
 				m_group = 0;
-				m_planIsVersion = 0;
+				m_planBaseVersion = 0;
 				m_dirty = true;
 				m_failure = {};
 			}
 
 			//! Returns whether the graph is currently compiled and up to date.
-			//! \return True when compile() has succeeded and no graph, query sched_version(), or Is-relation changes occurred since.
+			//! \return True when compile() has succeeded and no graph, query sched_version(), or component-inheritance changes
+			//! occurred since.
 			GAIA_NODISCARD bool compiled() const {
-				return plan_fresh(world_rel_version(m_world, Is));
+				return plan_fresh(detail::world_component_base_version(m_world));
 			}
 
 			//! Returns the total number of registered nodes.
@@ -923,13 +924,13 @@ namespace gaia {
 			}
 
 			//! Compiles topological order, inferred conflict edges, and phase buckets.
-			//! Steady-state calls when the graph, node sched_version() values, and Is-relation version are unchanged
+			//! Steady-state calls when the graph, node sched_version() values, and component-inheritance version are unchanged
 			//! skip rebuilding with zero allocations.
 			//! \return Completed, Empty, Cycle, WrongWorld, InvalidNode, or PreparationFailed.
 			Result compile() {
 				if (m_running)
 					return Result::Busy;
-				const uint32_t currIsVersion = world_rel_version(m_world, Is);
+				const uint32_t currBaseVersion = detail::world_component_base_version(m_world);
 				if (m_nodes.empty()) {
 					m_phaseNodeOffsets.clear();
 					m_phaseNodes.clear();
@@ -937,11 +938,11 @@ namespace gaia {
 					m_phaseEdgeOffsets.clear();
 					m_phaseEdges.clear();
 					m_nodeSchedVersions.clear();
-					m_planIsVersion = currIsVersion;
+					m_planBaseVersion = currBaseVersion;
 					m_dirty = false;
 					return Result::Empty;
 				}
-				if (plan_fresh(currIsVersion))
+				if (plan_fresh(currBaseVersion))
 					return Result::Completed;
 
 				m_failure = {};
@@ -1100,7 +1101,7 @@ namespace gaia {
 					const auto* pQ = node_query_mut(m_nodes[i]);
 					m_nodeSchedVersions[i] = pQ != nullptr ? pQ->sched_version() : 0U;
 				}
-				m_planIsVersion = currIsVersion;
+				m_planBaseVersion = currBaseVersion;
 				m_dirty = false;
 				return Result::Completed;
 			}
