@@ -480,11 +480,11 @@ namespace gaia {
 			static uint32_t submit(JobContainer& jobData) {
 				[[maybe_unused]] const auto state = jobData.state.load(std::memory_order_acquire) & JobState::STATE_BITS_MASK;
 				GAIA_ASSERT(state < JobState::Submitted);
-				const auto val =
-						jobData.state.fetch_add(JobState::Submitted, std::memory_order_release) + (uint32_t)JobState::Submitted;
 #if GAIA_LOG_JOB_STATES
 				GAIA_LOG_N("JobHandle %u.%u - SUBMITTED", jobData.idx, jobData.data.gen);
 #endif
+				const auto val =
+						jobData.state.fetch_add(JobState::Submitted, std::memory_order_release) + (uint32_t)JobState::Submitted;
 				return val;
 			}
 
@@ -515,10 +515,10 @@ namespace gaia {
 			//!       ThreadPool::m_waiterCount checked right after finalize() vs. ThreadPool::wait()
 			//!       incrementing m_waiterCount and re-reading jobData.state before sleeping.
 			static void finalize(JobContainer& jobData) {
-				jobData.state.store(JobState::Done, std::memory_order_seq_cst);
 #if GAIA_LOG_JOB_STATES
 				GAIA_LOG_N("JobHandle %u.%u - DONE", jobData.idx, jobData.data.gen);
 #endif
+				jobData.state.store(JobState::Done, std::memory_order_seq_cst);
 			}
 
 			//! Resets a completed or never-submitted job back to the clear state.
