@@ -1778,4 +1778,67 @@ TEST_CASE("Observer - Propagated Up and Down traversal") {
 	CHECK(upDownHits == 2);
 }
 
+namespace {
+	struct MovedTargetTag {};
+
+	//! Writes a fixed-source term from an observer callback and checks which entity reports OnSet.
+	//! \tparam TSrc Component written on the fixed source.
+	//! \param moveTarget Whether the callback also moves its target to another archetype.
+	template <typename TSrc>
+	void test_fixed_src_write_on_set(bool moveTarget) {
+		TestWorld twld;
+		(void)wld.add<MovedTargetTag>();
+
+		const auto source = wld.add();
+		wld.add<TSrc>(source, {1.0f, 1.0f, 1.0f});
+
+		// The target owns the same component, so a write reported for the wrong entity is visible.
+		const auto target = wld.add();
+		wld.add<Position>(target, {1.0f, 2.0f, 3.0f});
+		wld.add<TSrc>(target, {5.0f, 5.0f, 5.0f});
+
+		cnt::darr<ecs::Entity> written;
+		wld.observer().event(ecs::ObserverEvent::OnSet).all<TSrc>().on_each([&](ecs::Iter& it) {
+			auto entities = it.view<ecs::Entity>();
+			GAIA_EACH(it) {
+				written.push_back(entities[i]);
+			}
+		});
+
+		wld.observer()
+				.event(ecs::ObserverEvent::OnSet)
+				.all<Position>()
+				.all<TSrc&>(ecs::QueryTermOptions{}.src(source))
+				.on_each([&](ecs::Iter& it) {
+					it.view_any_mut<TSrc>()[0] = {2.0f, 2.0f, 2.0f};
+					if (moveTarget)
+						wld.add<MovedTargetTag>(target);
+				});
+
+		wld.set<Position>(target) = {4.0f, 5.0f, 6.0f};
+
+		CHECK(wld.has<MovedTargetTag>(target) == moveTarget);
+		CHECK(wld.get<TSrc>(source).x == 2.0f);
+		CHECK(wld.get<TSrc>(target).x == 5.0f);
+		CHECK(written.size() == 1);
+		if (written.size() == 1)
+			CHECK(written[0] == source);
+	}
+} // namespace
+
+TEST_CASE("Observer - fixed source writes emit OnSet for the source") {
+	SUBCASE("table, target stays") {
+		test_fixed_src_write_on_set<Acceleration>(false);
+	}
+	SUBCASE("table, target moves") {
+		test_fixed_src_write_on_set<Acceleration>(true);
+	}
+	SUBCASE("sparse, target stays") {
+		test_fixed_src_write_on_set<PositionSparse>(false);
+	}
+	SUBCASE("sparse, target moves") {
+		test_fixed_src_write_on_set<PositionSparse>(true);
+	}
+}
+
 #endif

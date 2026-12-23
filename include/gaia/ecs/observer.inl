@@ -28,8 +28,12 @@ namespace gaia {
 			}
 
 			for (auto term: it.touched_terms()) {
-				if (term != EntityBad)
-					world_finish_write(world, term, ctx.target);
+				if (term == EntityBad)
+					continue;
+
+				// Fixed-source writes belong to the source entity, not to the moved target.
+				const auto srcEntity = it.resolve_fixed_term_src(term);
+				world_finish_write(world, term, srcEntity != EntityBad ? srcEntity : ctx.target);
 			}
 		}
 
