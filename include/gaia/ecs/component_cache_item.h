@@ -106,8 +106,6 @@ namespace gaia {
 			using FuncCtor = void(void*, uint32_t);
 			//! Destroys \a cnt component values in raw storage.
 			using FuncDtor = void(void*, uint32_t);
-			//! Moves or copies component values between different storage layouts.
-			using FuncFrom = void(void*, void*, uint32_t, uint32_t, uint32_t, uint32_t);
 			//! Copies component values from source storage to destination storage.
 			using FuncCopy = void(void*, const void*, uint32_t, uint32_t, uint32_t, uint32_t);
 			//! Moves component values from source storage to destination storage.
