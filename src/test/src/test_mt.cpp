@@ -5634,6 +5634,56 @@ TEST_CASE("ECS - ExecGraph task reading component to sorted query barrier") {
 	CHECK(sortedSeen.size() == 8U);
 	for (uint32_t i = 1; i < sortedSeen.size(); ++i)
 		CHECK(sortedSeen[i - 1] <= sortedSeen[i]);
+
+	// Sorting reorders whole chunk rows, so a task reading an unrelated component on the same entities
+	// must also be separated from the sorted query in both directions.
+	{
+		TestWorld twld2;
+		const ecs::Entity rotId = twld2.m_w.add<Rotation>().entity;
+		GAIA_FOR(8) {
+			const auto e = twld2.m_w.add();
+			twld2.m_w.add<Position>(e, {(float)(8 - i), 0.0f, 0.0f});
+			twld2.m_w.add<Rotation>(e, {(float)(8 - i), 0.0f, 0.0f, 0.0f});
+		}
+		auto qSortPos = twld2.m_w.query().all<Position>().sort_by<Position>(
+				[](const ecs::World&, const void* a, const void* b) {
+					const auto& pa = *static_cast<const Position*>(a);
+					const auto& pb = *static_cast<const Position*>(b);
+					return pa.x < pb.x ? -1 : (pa.x > pb.x ? 1 : 0);
+				});
+
+		struct RotReadCtx {
+			ecs::World* pWorld;
+			float firstSeen = -1.0f;
+		};
+		RotReadCtx rotCtx{&twld2.m_w};
+		ecs::ExecTaskDesc rotTask{};
+		rotTask.pCtx = &rotCtx;
+		rotTask.mode = ecs::ExecTaskMode::Serial;
+		rotTask.execType = ecs::QueryExecType::Parallel;
+		rotTask.reads = std::span<const ecs::Entity>(&rotId, 1);
+		rotTask.invokeFn = [](void* p, ecs::WorkerExecCtx*) {
+			auto& c = *static_cast<RotReadCtx*>(p);
+			c.pWorld->uquery().all<Rotation>().each([&](const Rotation& r) {
+				if (c.firstSeen < 0.0f)
+					c.firstSeen = r.x;
+			});
+		};
+
+		ecs::ExecGraph gBefore(twld2.m_w);
+		gBefore.add_task(rotTask);
+		gBefore.add_query(qSortPos, [](const Position&) {}, ecs::QueryExecType::Default);
+		CHECK(gBefore.compile() == ecs::ExecGraph::Result::Completed);
+		CHECK(gBefore.phase_cnt() >= 2U);
+		CHECK(gBefore.run() == ecs::ExecGraph::Result::Completed);
+		CHECK(rotCtx.firstSeen == 8.0f);
+
+		ecs::ExecGraph gAfter(twld2.m_w);
+		gAfter.add_query(qSortPos, [](const Position&) {}, ecs::QueryExecType::Default);
+		gAfter.add_task(rotTask);
+		CHECK(gAfter.compile() == ecs::ExecGraph::Result::Completed);
+		CHECK(gAfter.phase_cnt() >= 2U);
+	}
 }
 
 namespace {

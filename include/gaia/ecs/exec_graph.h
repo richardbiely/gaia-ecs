@@ -408,6 +408,10 @@ namespace gaia {
 
 				// Task A -> Query/System B:
 				if (nodeA.kind == ExecNodeKind::Task && pQB != nullptr) {
+					if (pQB->has_sort_by() && (!nodeA.taskWrites.empty() || !nodeA.taskReads.empty())) {
+						outVisibility = true;
+						return true;
+					}
 					if (task_writes_overlap_query_changed(nodeA, *pQB)) {
 						outVisibility = true;
 						return true;
@@ -418,14 +422,13 @@ namespace gaia {
 					}
 					for (const auto writeId: nodeA.taskWrites) {
 						if (pQB->access(writeId) != QueryAccess::None) {
-							outVisibility = nodeA.taskStructural || pQB->has_sort_by();
+							outVisibility = nodeA.taskStructural;
 							return true;
 						}
 					}
 					for (const auto readId: nodeA.taskReads) {
-						const auto acc = pQB->access(readId);
-						if (acc == QueryAccess::Write || (pQB->has_sort_by() && acc != QueryAccess::None)) {
-							outVisibility = pQB->has_sort_by();
+						if (pQB->access(readId) == QueryAccess::Write) {
+							outVisibility = false;
 							return true;
 						}
 					}
@@ -434,17 +437,19 @@ namespace gaia {
 
 				// Query/System A -> Task B:
 				if (pQA != nullptr && nodeB.kind == ExecNodeKind::Task) {
-					const bool vis = pQA->is_structural() || pQA->has_sort_by();
+					if (pQA->has_sort_by() && (!nodeB.taskWrites.empty() || !nodeB.taskReads.empty())) {
+						outVisibility = true;
+						return true;
+					}
 					for (const auto writeId: nodeB.taskWrites) {
 						if (pQA->access(writeId) != QueryAccess::None) {
-							outVisibility = vis;
+							outVisibility = pQA->is_structural();
 							return true;
 						}
 					}
 					for (const auto readId: nodeB.taskReads) {
-						const auto acc = pQA->access(readId);
-						if (acc == QueryAccess::Write || (pQA->has_sort_by() && acc != QueryAccess::None)) {
-							outVisibility = vis;
+						if (pQA->access(readId) == QueryAccess::Write) {
+							outVisibility = pQA->is_structural();
 							return true;
 						}
 					}
@@ -862,8 +867,8 @@ namespace gaia {
 			}
 
 			//! Marks the compiled schedule dirty so the next compile() / run() recomputes conflict edges and phases.
-			//! Query scheduling mutations and component-inheritance changes are detected automatically on compile() / run();
-			//! call this to force a rebuild manually.
+			//! In-place query scheduling mutations and component-inheritance changes are detected automatically on
+			//! compile() / run(); call this after replacing a registered Query object by assignment or to force a rebuild.
 			void invalidate() {
 				if (!m_running)
 					m_dirty = true;
