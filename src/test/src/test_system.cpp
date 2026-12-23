@@ -3180,17 +3180,21 @@ TEST_CASE("System - transitive DependsOn ordering holds across disabled systems"
 	}
 }
 
+namespace {
+	struct EachEntityFilterTag {
+		GAIA_STORAGE(DontFragment);
+	};
+} // namespace
+
 TEST_CASE("Query - each_entity respects row constraints") {
-	struct FilterTag {};
 	TestWorld twld;
-	(void)wld.add<FilterTag>(ecs::DontFragment);
 
 	const auto eEnabled = wld.add();
 	const auto eDisabled = wld.add();
 	wld.add<Position>(eEnabled, {1.0f, 0.0f, 0.0f});
 	wld.add<Position>(eDisabled, {2.0f, 0.0f, 0.0f});
-	wld.add<FilterTag>(eEnabled);
-	wld.add<FilterTag>(eDisabled);
+	wld.add<EachEntityFilterTag>(eEnabled);
+	wld.add<EachEntityFilterTag>(eDisabled);
 	wld.enable(eDisabled, false);
 
 	auto collect = [](void* pCtx, ecs::Entity entity) {
@@ -3214,7 +3218,7 @@ TEST_CASE("Query - each_entity respects row constraints") {
 
 	{
 		cnt::darr<ecs::Entity> visited;
-		auto q = wld.query().all<Position>().all<FilterTag>();
+		auto q = wld.query().all<Position>().all<EachEntityFilterTag>();
 		q.each_entity(&visited, collect, ecs::Constraints::EnabledOnly);
 		CHECK(visited.size() == 1);
 		if (visited.size() == 1)
@@ -3232,17 +3236,32 @@ TEST_CASE("Query - each_entity respects row constraints") {
 		const auto child = wld.add();
 		wld.add<Position>(parent, {3.0f, 0.0f, 0.0f});
 		wld.add<Position>(child, {4.0f, 0.0f, 0.0f});
-		wld.add<FilterTag>(parent);
-		wld.add<FilterTag>(child);
+		wld.add<EachEntityFilterTag>(parent);
+		wld.add<EachEntityFilterTag>(child);
 		wld.add(child, ecs::Pair(ecs::ChildOf, parent));
 		wld.enable(parent, false);
 
 		cnt::darr<ecs::Entity> visited;
-		auto q = wld.query().all<Position>().all<FilterTag>().depth_order(ecs::ChildOf);
+		auto q = wld.query().all<Position>().all<EachEntityFilterTag>().depth_order(ecs::ChildOf);
 		q.each_entity(&visited, collect, ecs::Constraints::EnabledOnly);
 		CHECK(visited.size() == 1);
 		if (visited.size() == 1)
 			CHECK(visited[0] == eEnabled);
+
+		visited.clear();
+		q.each_entity(&visited, collect, ecs::Constraints::DisabledOnly);
+		CHECK(visited.size() == 3);
+		CHECK(core::has(visited, eDisabled));
+		CHECK(core::has(visited, parent));
+		CHECK(core::has(visited, child));
+
+		visited.clear();
+		q.each_entity(&visited, collect, ecs::Constraints::AcceptAll);
+		CHECK(visited.size() == 4);
+		CHECK(core::has(visited, eEnabled));
+		CHECK(core::has(visited, eDisabled));
+		CHECK(core::has(visited, parent));
+		CHECK(core::has(visited, child));
 	}
 }
 
