@@ -752,6 +752,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>save</b> ()</td></tr>
 <tr class="memdesc:afa3df647ce9f4adb27988c184d987889"><td class="mdescLeft">&#160;</td><td class="mdescRight">Loads a world state from a serializer-compatible stream wrapper.  <br /></td></tr>
 <tr class="memitem:aef9943da522b429a308fe2cafceb5244" id="r_aef9943da522b429a308fe2cafceb5244"><td class="memItemLeft" align="right" valign="top"><a class="el" href="namespacegaia_1_1ecs.html#a30ca9ed72f18a29f9726cc2739dbece3">QuerySerBuffer</a> &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aef9943da522b429a308fe2cafceb5244">query_buffer</a> (<a class="el" href="namespacegaia_1_1ecs.html#a874229be4580ee3016ebe89d31a4a707">QueryId</a> &amp;serId)</td></tr>
 <tr class="memdesc:aef9943da522b429a308fe2cafceb5244"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the temporary serialization buffer used while building a query. A fresh query id is allocated lazily when <em class="arg">serId</em> is QueryIdBad. While frozen (inside an <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a>), uses thread-local storage so concurrent <a class="el" href="#a2480d7b1ee9a23319a60f31574e491cb" title="Provides an uncached query set up to work with the parent world. Uncached queries keep only a local i...">uquery()</a> builders never contend or race on World::m_querySerMap.  <br /></td></tr>
+<tr class="memitem:a2a076e8fbe436bd959640e3daaa0f253" id="r_a2a076e8fbe436bd959640e3daaa0f253"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="namespacegaia_1_1ecs.html#a874229be4580ee3016ebe89d31a4a707">QueryId</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2a076e8fbe436bd959640e3daaa0f253">query_buffer_clone</a> (<a class="el" href="namespacegaia_1_1ecs.html#a874229be4580ee3016ebe89d31a4a707">QueryId</a> srcSerId)</td></tr>
+<tr class="memdesc:a2a076e8fbe436bd959640e3daaa0f253"><td class="mdescLeft">&#160;</td><td class="mdescRight">Clones the temporary serialization buffer associated with <em class="arg">srcSerId</em> into a fresh slot.  <br /></td></tr>
 <tr class="memitem:af2aa8a3729d7867ed121aa7cdf159336" id="r_af2aa8a3729d7867ed121aa7cdf159336"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af2aa8a3729d7867ed121aa7cdf159336">query_buffer_reset</a> (<a class="el" href="namespacegaia_1_1ecs.html#a874229be4580ee3016ebe89d31a4a707">QueryId</a> &amp;serId)</td></tr>
 <tr class="memdesc:af2aa8a3729d7867ed121aa7cdf159336"><td class="mdescLeft">&#160;</td><td class="mdescRight">Releases the temporary serialization buffer associated with <em class="arg">serId</em>.  <br /></td></tr>
 <tr class="memitem:a071fc0680d06a3a7e77c100c7051dbbc" id="r_a071fc0680d06a3a7e77c100c7051dbbc"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a071fc0680d06a3a7e77c100c7051dbbc">invalidate_queries_for_structural_entity</a> (<a class="el" href="structgaia_1_1ecs_1_1EntityLookupKey.html">EntityLookupKey</a> entityKey)</td></tr>
@@ -797,6 +799,8 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memitem:ad046122f8040142fe2cf37435b0de72f" id="r_ad046122f8040142fe2cf37435b0de72f"><td class="memItemLeft" align="right" valign="top"><a id="ad046122f8040142fe2cf37435b0de72f" name="ad046122f8040142fe2cf37435b0de72f"></a>
 static bool &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>frozen_rel_scratch_destroyed</b> ()</td></tr>
 <tr class="memdesc:ad046122f8040142fe2cf37435b0de72f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Tracks whether the calling thread's frozen relation scratch has been destroyed during thread/process teardown. <br /></td></tr>
+<tr class="memitem:a5721db0a468e6f4bac7799d453fe16c8" id="r_a5721db0a468e6f4bac7799d453fe16c8"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5721db0a468e6f4bac7799d453fe16c8">query_buffer_reset_frozen</a> (<a class="el" href="namespacegaia_1_1ecs.html#a874229be4580ee3016ebe89d31a4a707">QueryId</a> &amp;serId)</td></tr>
+<tr class="memdesc:a5721db0a468e6f4bac7799d453fe16c8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Releases <em class="arg">serId</em> from the calling thread's frozen query buffer store when it carries FrozenQuerySerBit and resets <em class="arg">serId</em> to QueryIdBad.  <br /></td></tr>
 <tr class="memitem:a5409577af8eb7b9896e4773278d4be06" id="r_a5409577af8eb7b9896e4773278d4be06"><td class="memItemLeft" align="right" valign="top"><a id="a5409577af8eb7b9896e4773278d4be06" name="a5409577af8eb7b9896e4773278d4be06"></a>
 static GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>find_pair_separator</b> (std::span&lt; const char &gt; idStr)</td></tr>
 <tr class="memdesc:a5409577af8eb7b9896e4773278d4be06"><td class="mdescLeft">&#160;</td><td class="mdescRight">Finds the single top-level comma separating a pair's relation and target, ignoring commas nested inside angle brackets, parentheses, or square brackets. <br /></td></tr>
@@ -845,6 +849,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>detail::exec_drain_wo
 <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>&#160;</td><td class="memItemRight" valign="bottom"><b>detail::world_inherited_id_owner</b> (const World &amp;, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>)</td></tr>
 <tr class="memitem:a73655de3eeec5e919084f07e5cec4a47" id="r_a73655de3eeec5e919084f07e5cec4a47"><td class="memItemLeft" align="right" valign="top"><a id="a73655de3eeec5e919084f07e5cec4a47" name="a73655de3eeec5e919084f07e5cec4a47"></a>
 bool&#160;</td><td class="memItemRight" valign="bottom"><b>detail::world_has_component_bases</b> (const World &amp;)</td></tr>
+<tr class="memitem:afc346b850c8bcaad26f6768d26c8540e" id="r_afc346b850c8bcaad26f6768d26c8540e"><td class="memItemLeft" align="right" valign="top"><a id="afc346b850c8bcaad26f6768d26c8540e" name="afc346b850c8bcaad26f6768d26c8540e"></a>
+uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>detail::world_component_base_version</b> (const World &amp;)</td></tr>
 <tr class="memitem:ac1d27bf41d4c055ae0c6182d2c40d42b" id="r_ac1d27bf41d4c055ae0c6182d2c40d42b"><td class="memItemLeft" align="right" valign="top"><a id="ac1d27bf41d4c055ae0c6182d2c40d42b" name="ac1d27bf41d4c055ae0c6182d2c40d42b"></a>
 bool&#160;</td><td class="memItemRight" valign="bottom"><b>detail::world_component_ids_alias</b> (const World &amp;, <a class="el" href="structgaia_1_1ecs_1_1detail_1_1ComponentIdPair.html">detail::ComponentIdPair</a>)</td></tr>
 <tr class="memitem:af1c37f75164f8a3adadcb76b81a1aa1c" id="r_af1c37f75164f8a3adadcb76b81a1aa1c"><td class="memItemLeft" align="right" valign="top">EntityContainer *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af1c37f75164f8a3adadcb76b81a1aa1c">try_fetch_mut</a> (World &amp;world, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
@@ -8019,6 +8025,40 @@ template&lt;typename T&gt; </div>
 
 </div>
 </div>
+<a id="a2a076e8fbe436bd959640e3daaa0f253" name="a2a076e8fbe436bd959640e3daaa0f253"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a2a076e8fbe436bd959640e3daaa0f253">&#9670;&#160;</a></span>query_buffer_clone()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD <a class="el" href="namespacegaia_1_1ecs.html#a874229be4580ee3016ebe89d31a4a707">QueryId</a> gaia::ecs::World::query_buffer_clone </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="namespacegaia_1_1ecs.html#a874229be4580ee3016ebe89d31a4a707">QueryId</a></td>          <td class="paramname"><span class="paramname"><em>srcSerId</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Clones the temporary serialization buffer associated with <em class="arg">srcSerId</em> into a fresh slot. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">srcSerId</td><td>Source query serialization id. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Fresh query serialization id owning a copy of the buffer, or QueryIdBad if absent. </dd></dl>
+
+</div>
+</div>
 <a id="af2aa8a3729d7867ed121aa7cdf159336" name="af2aa8a3729d7867ed121aa7cdf159336"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#af2aa8a3729d7867ed121aa7cdf159336">&#9670;&#160;</a></span>query_buffer_reset()</h2>
 
@@ -8046,6 +8086,39 @@ template&lt;typename T&gt; </div>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">serId</td><td><a class="el" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> serialization id reset to QueryIdBad on return. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a5721db0a468e6f4bac7799d453fe16c8" name="a5721db0a468e6f4bac7799d453fe16c8"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5721db0a468e6f4bac7799d453fe16c8">&#9670;&#160;</a></span>query_buffer_reset_frozen()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::World::query_buffer_reset_frozen </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="namespacegaia_1_1ecs.html#a874229be4580ee3016ebe89d31a4a707">QueryId</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>serId</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Releases <em class="arg">serId</em> from the calling thread's frozen query buffer store when it carries FrozenQuerySerBit and resets <em class="arg">serId</em> to QueryIdBad. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">serId</td><td><a class="el" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> serialization id to clear. </td></tr>
   </table>
   </dd>
 </dl>

@@ -21,7 +21,5 @@ var searchData=
   ['is_5ftrivially_5fserializable_18',['is_trivially_serializable',['../structgaia_1_1ser_1_1is__trivially__serializable.html',1,'gaia::ser']]],
   ['itemdata_19',['ItemData',['../structgaia_1_1cnt_1_1ilist__item_1_1ItemData.html',1,'gaia::cnt::ilist_item']]],
   ['iter_20',['Iter',['../classgaia_1_1ecs_1_1Iter.html',1,'gaia::ecs']]],
-  ['itermodeacceptall_21',['IterModeAcceptAll',['../structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeAcceptAll.html',1,'gaia::ecs::detail::QueryImpl']]],
-  ['itermodedisabledonly_22',['IterModeDisabledOnly',['../structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeDisabledOnly.html',1,'gaia::ecs::detail::QueryImpl']]],
-  ['itermodeenabled_23',['IterModeEnabled',['../structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeEnabled.html',1,'gaia::ecs::detail::QueryImpl']]]
+  ['itermodeenabled_21',['IterModeEnabled',['../structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeEnabled.html',1,'gaia::ecs::detail::QueryImpl']]]
 ];

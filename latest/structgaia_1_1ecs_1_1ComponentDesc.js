@@ -4,7 +4,6 @@ var structgaia_1_1ecs_1_1ComponentDesc =
     [ "FuncCopy", "structgaia_1_1ecs_1_1ComponentDesc.html#a538a69229efa4c1b1e37f15b016a150c", null ],
     [ "FuncCtor", "structgaia_1_1ecs_1_1ComponentDesc.html#a99f61ebde74688c84218474bad84a56c", null ],
     [ "FuncDtor", "structgaia_1_1ecs_1_1ComponentDesc.html#a06b898cff9ceba2dde3148777caa2390", null ],
-    [ "FuncFrom", "structgaia_1_1ecs_1_1ComponentDesc.html#a9d26104386b32f3ba31739027b8039ed", null ],
     [ "FuncLoad", "structgaia_1_1ecs_1_1ComponentDesc.html#a7d106e07dc077f21ba173f6e1cd20386", null ],
     [ "FuncMove", "structgaia_1_1ecs_1_1ComponentDesc.html#ae972daf19cf457a14e4ad38bb8fa4146", null ],
     [ "FuncSave", "structgaia_1_1ecs_1_1ComponentDesc.html#a314ea870255dc198ab80756531284f1b", null ],

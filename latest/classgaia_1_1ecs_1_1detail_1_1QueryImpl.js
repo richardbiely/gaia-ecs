@@ -6,8 +6,6 @@ var classgaia_1_1ecs_1_1detail_1_1QueryImpl =
     [ "QueryPlan", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryPlan.html", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryPlan" ],
     [ "QueryCacheRange", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryCacheRange.html", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryCacheRange" ],
     [ "IterModeEnabled", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeEnabled.html", null ],
-    [ "IterModeDisabledOnly", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeDisabledOnly.html", null ],
-    [ "IterModeAcceptAll", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeAcceptAll.html", null ],
     [ "OrderByTravView", "classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1OrderByTravView.html", "classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1OrderByTravView" ],
     [ "ExecPayloadKind", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a41a7406850a2bb116013e94605a78fbd", [
       [ "Plain", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a41a7406850a2bb116013e94605a78fbda4cd8413207629a963225f4314b53adcd", null ],

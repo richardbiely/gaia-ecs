@@ -1,5 +1,10 @@
 var NAVTREEINDEX17 =
 {
+"functions_vars_k.html":[10,3,2,10],
+"functions_vars_l.html":[10,3,2,11],
+"functions_vars_m.html":[10,3,2,12],
+"functions_vars_n.html":[10,3,2,13],
+"functions_vars_o.html":[10,3,2,14],
 "functions_vars_p.html":[10,3,2,15],
 "functions_vars_q.html":[10,3,2,16],
 "functions_vars_r.html":[10,3,2,17],
@@ -153,7 +158,6 @@ var NAVTREEINDEX17 =
 "jobhandle_8h_source.html":[11,0,0,0,6,3],
 "jobmanager_8h_source.html":[11,0,0,0,6,4],
 "jobqueue_8h_source.html":[11,0,0,0,6,5],
-"logging_8h_source.html":[11,0,0,0,8,0],
 "map_8h_source.html":[11,0,0,0,0,10],
 "mem__alloc_8h_source.html":[11,0,0,0,4,1],
 "mem__sani_8h_source.html":[11,0,0,0,4,2],
@@ -245,9 +249,5 @@ var NAVTREEINDEX17 =
 "namespacegaia_1_1core.html#a4bd577776f837fefab5ab7acf8dc0dab":[9,0,0,1,71],
 "namespacegaia_1_1core.html#a58d0ad07e1e47d1ec47714a6086265b0":[9,0,0,1,100],
 "namespacegaia_1_1core.html#a58d3db7db1ba09bdad0f7827cc69a5ae":[9,0,0,1,83],
-"namespacegaia_1_1core.html#a592780719892a5787112b6ed5d3c4b6d":[9,0,0,1,113],
-"namespacegaia_1_1core.html#a5a9456f790d80f3e355e86280a1c0018":[9,0,0,1,73],
-"namespacegaia_1_1core.html#a5b0354fe362344e63f2a45a602590094":[9,0,0,1,65],
-"namespacegaia_1_1core.html#a5c0216981d43b757f2c443b710bea625":[9,0,0,1,41],
-"namespacegaia_1_1core.html#a5c0fe6635ffc4081eb3fd934d3e572c3":[9,0,0,1,110]
+"namespacegaia_1_1core.html#a592780719892a5787112b6ed5d3c4b6d":[9,0,0,1,113]
 };

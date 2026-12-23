@@ -2,12 +2,12 @@ var namespacegaia =
 [
     [ "cnt", "namespacegaia_1_1cnt.html", "namespacegaia_1_1cnt" ],
     [ "core", "namespacegaia_1_1core.html", "namespacegaia_1_1core" ],
+    [ "util", "namespacegaia_1_1util.html", "namespacegaia_1_1util" ],
     [ "ecs", "namespacegaia_1_1ecs.html", "namespacegaia_1_1ecs" ],
     [ "ser", "namespacegaia_1_1ser.html", "namespacegaia_1_1ser" ],
     [ "mem", "namespacegaia_1_1mem.html", "namespacegaia_1_1mem" ],
     [ "meta", "namespacegaia_1_1meta.html", "namespacegaia_1_1meta" ],
     [ "mt", "namespacegaia_1_1mt.html", "namespacegaia_1_1mt" ],
-    [ "util", "namespacegaia_1_1util.html", "namespacegaia_1_1util" ],
     [ "PrefetchHint", "namespacegaia.html#a189541a62e01b1889df54dd898a8600a", [
       [ "PREFETCH_HINT_T0", "namespacegaia.html#a189541a62e01b1889df54dd898a8600aadf466f2577f4e7525591aba0482d3243", null ],
       [ "PREFETCH_HINT_T1", "namespacegaia.html#a189541a62e01b1889df54dd898a8600aaa8f17e3d220a2b93dab9b92ecb56b90c", null ],

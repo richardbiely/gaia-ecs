@@ -153,7 +153,5 @@ var searchData=
   ['iterator_5fsoa_5freverse_150',['iterator_soa_reverse',['../classgaia_1_1cnt_1_1page__storage.html#a3f268c4f825f20bb24d60f7dd7fee160',1,'gaia::cnt::page_storage']]],
   ['iterator_5ftype_151',['iterator_type',['../classgaia_1_1core_1_1span.html#a5ac6574598286b57a2c41a5b27a6fa8e',1,'gaia::core::span::iterator_type'],['../classgaia_1_1core_1_1reverse__iterator.html#a45d698653105ce30ba4d2631d4106b04',1,'gaia::core::reverse_iterator::iterator_type']]],
   ['iterator_5fvalue_5ft_152',['iterator_value_t',['../namespacegaia_1_1core.html#a13c03a90b93323804767d7e825a12a21',1,'gaia::core']]],
-  ['itermodeacceptall_153',['IterModeAcceptAll',['../structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeAcceptAll.html',1,'gaia::ecs::detail::QueryImpl']]],
-  ['itermodedisabledonly_154',['IterModeDisabledOnly',['../structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeDisabledOnly.html',1,'gaia::ecs::detail::QueryImpl']]],
-  ['itermodeenabled_155',['IterModeEnabled',['../structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeEnabled.html',1,'gaia::ecs::detail::QueryImpl']]]
+  ['itermodeenabled_153',['IterModeEnabled',['../structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeEnabled.html',1,'gaia::ecs::detail::QueryImpl']]]
 ];

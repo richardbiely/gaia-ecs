@@ -79,6 +79,19 @@ var annotated_dup =
         [ "is_smaller_or_equal", "structgaia_1_1core_1_1is__smaller__or__equal.html", "structgaia_1_1core_1_1is__smaller__or__equal" ],
         [ "is_greater", "structgaia_1_1core_1_1is__greater.html", "structgaia_1_1core_1_1is__greater" ]
       ] ],
+      [ "util", "namespacegaia_1_1util.html", [
+        [ "MoveFunc", "classgaia_1_1util_1_1MoveFunc.html", null ],
+        [ "MoveFunc&lt; R(Args...)&gt;", "classgaia_1_1util_1_1MoveFunc_3_01R_07Args_8_8_8_08_4.html", "classgaia_1_1util_1_1MoveFunc_3_01R_07Args_8_8_8_08_4" ],
+        [ "delegate", "classgaia_1_1util_1_1delegate.html", null ],
+        [ "signal", "classgaia_1_1util_1_1signal.html", null ],
+        [ "sink", "classgaia_1_1util_1_1sink.html", null ],
+        [ "delegate&lt; Ret(Args...)&gt;", "classgaia_1_1util_1_1delegate_3_01Ret_07Args_8_8_8_08_4.html", "classgaia_1_1util_1_1delegate_3_01Ret_07Args_8_8_8_08_4" ],
+        [ "signal&lt; Ret(Args...)&gt;", "classgaia_1_1util_1_1signal_3_01Ret_07Args_8_8_8_08_4.html", "classgaia_1_1util_1_1signal_3_01Ret_07Args_8_8_8_08_4" ],
+        [ "sink&lt; Ret(Args...)&gt;", "classgaia_1_1util_1_1sink_3_01Ret_07Args_8_8_8_08_4.html", "classgaia_1_1util_1_1sink_3_01Ret_07Args_8_8_8_08_4" ],
+        [ "SmallFunc", "classgaia_1_1util_1_1SmallFunc.html", "classgaia_1_1util_1_1SmallFunc" ],
+        [ "str_view", "structgaia_1_1util_1_1str__view.html", "structgaia_1_1util_1_1str__view" ],
+        [ "str", "structgaia_1_1util_1_1str.html", "structgaia_1_1util_1_1str" ]
+      ] ],
       [ "ecs", "namespacegaia_1_1ecs.html", [
         [ "detail", "namespacegaia_1_1ecs_1_1detail.html", [
           [ "CommandBuffer", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer.html", "classgaia_1_1ecs_1_1detail_1_1CommandBuffer" ],
@@ -313,19 +326,6 @@ var annotated_dup =
         [ "SemaphoreFast", "classgaia_1_1mt_1_1SemaphoreFast.html", "classgaia_1_1mt_1_1SemaphoreFast" ],
         [ "SpinLock", "classgaia_1_1mt_1_1SpinLock.html", "classgaia_1_1mt_1_1SpinLock" ],
         [ "ThreadPool", "classgaia_1_1mt_1_1ThreadPool.html", "classgaia_1_1mt_1_1ThreadPool" ]
-      ] ],
-      [ "util", "namespacegaia_1_1util.html", [
-        [ "MoveFunc", "classgaia_1_1util_1_1MoveFunc.html", null ],
-        [ "MoveFunc&lt; R(Args...)&gt;", "classgaia_1_1util_1_1MoveFunc_3_01R_07Args_8_8_8_08_4.html", "classgaia_1_1util_1_1MoveFunc_3_01R_07Args_8_8_8_08_4" ],
-        [ "delegate", "classgaia_1_1util_1_1delegate.html", null ],
-        [ "signal", "classgaia_1_1util_1_1signal.html", null ],
-        [ "sink", "classgaia_1_1util_1_1sink.html", null ],
-        [ "delegate&lt; Ret(Args...)&gt;", "classgaia_1_1util_1_1delegate_3_01Ret_07Args_8_8_8_08_4.html", "classgaia_1_1util_1_1delegate_3_01Ret_07Args_8_8_8_08_4" ],
-        [ "signal&lt; Ret(Args...)&gt;", "classgaia_1_1util_1_1signal_3_01Ret_07Args_8_8_8_08_4.html", "classgaia_1_1util_1_1signal_3_01Ret_07Args_8_8_8_08_4" ],
-        [ "sink&lt; Ret(Args...)&gt;", "classgaia_1_1util_1_1sink_3_01Ret_07Args_8_8_8_08_4.html", "classgaia_1_1util_1_1sink_3_01Ret_07Args_8_8_8_08_4" ],
-        [ "SmallFunc", "classgaia_1_1util_1_1SmallFunc.html", "classgaia_1_1util_1_1SmallFunc" ],
-        [ "str_view", "structgaia_1_1util_1_1str__view.html", "structgaia_1_1util_1_1str__view" ],
-        [ "str", "structgaia_1_1util_1_1str.html", "structgaia_1_1util_1_1str" ]
       ] ]
     ] ]
 ];

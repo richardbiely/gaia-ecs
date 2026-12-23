@@ -129,10 +129,6 @@ Classes</h2></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Cache range selected by the query's optional group id filter.  <a href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryCacheRange.html#details">More...</a><br /></td></tr>
 <tr class="memitem:IterModeEnabled" id="r_IterModeEnabled"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeEnabled.html">IterModeEnabled</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Tag selecting enabled-only row constraints for prepared query iteration.  <a href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeEnabled.html#details">More...</a><br /></td></tr>
-<tr class="memitem:IterModeDisabledOnly" id="r_IterModeDisabledOnly"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeDisabledOnly.html">IterModeDisabledOnly</a></td></tr>
-<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Tag selecting disabled-only row constraints for prepared query iteration.  <a href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeDisabledOnly.html#details">More...</a><br /></td></tr>
-<tr class="memitem:IterModeAcceptAll" id="r_IterModeAcceptAll"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeAcceptAll.html">IterModeAcceptAll</a></td></tr>
-<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Tag selecting unconstrained row iteration for prepared query iteration.  <a href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeAcceptAll.html#details">More...</a><br /></td></tr>
 <tr class="memitem:OrderByTravView" id="r_OrderByTravView"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1OrderByTravView.html">OrderByTravView</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Lightweight view that executes a query in deterministic relation traversal order.  <a href="classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1OrderByTravView.html#details">More...</a><br /></td></tr>
 </table><table class="memberdecls">
@@ -487,6 +483,8 @@ Friends</h2></td></tr>
 class&#160;</td><td class="memItemRight" valign="bottom"><b>SystemBuilder</b></td></tr>
 <tr class="memitem:a3f1d20f46a5a050368ac2c28415fafe8" id="r_a3f1d20f46a5a050368ac2c28415fafe8"><td class="memItemLeft" align="right" valign="top"><a id="a3f1d20f46a5a050368ac2c28415fafe8" name="a3f1d20f46a5a050368ac2c28415fafe8"></a>
 class&#160;</td><td class="memItemRight" valign="bottom"><b>::gaia::ecs::QueryWork</b></td></tr>
+<tr class="memitem:a32fd7fcde1510a9c087a1f3bc57756a8" id="r_a32fd7fcde1510a9c087a1f3bc57756a8"><td class="memItemLeft" align="right" valign="top"><a id="a32fd7fcde1510a9c087a1f3bc57756a8" name="a32fd7fcde1510a9c087a1f3bc57756a8"></a>
+struct&#160;</td><td class="memItemRight" valign="bottom"><b>::gaia::ecs::ObserverRuntimeData</b></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-member-group" class="groupheader"><a id="member-group" name="member-group"></a>
 Query access declarations</h2></td></tr>
@@ -3591,7 +3589,7 @@ template&lt;typename TMode&gt; </div>
 <p>Maps an iteration-mode tag to the runtime row constraints used by iterators. </p>
 <dl class="tparams"><dt>Template Parameters</dt><dd>
   <table class="tparams">
-    <tr><td class="paramname">TMode</td><td>One of the IterMode* tag types. </td></tr>
+    <tr><td class="paramname">TMode</td><td>Iteration-mode tag type. </td></tr>
   </table>
   </dd>
 </dl>

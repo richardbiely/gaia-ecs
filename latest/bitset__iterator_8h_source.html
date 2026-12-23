@@ -191,9 +191,9 @@ $(function(){initNavTree('bitset__iterator_8h_source.html','',''); });
 <div class="line"><a id="l00085" name="l00085"></a><span class="lineno">   85</span>        while (true) {</div>
 <div class="line"><a id="l00086" name="l00086"></a><span class="lineno">   86</span>          <span class="keywordflow">if</span> (word != 0) {</div>
 <div class="line"><a id="l00087" name="l00087"></a><span class="lineno">   87</span>            <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (TBitset::BitsPerItem == 32)</div>
-<div class="line"><a id="l00088" name="l00088"></a><span class="lineno">   88</span>              <span class="keywordflow">return</span> TBitset::BitsPerItem * (wordIndex + 1) - GAIA_CTZ(word) - 1;</div>
+<div class="line"><a id="l00088" name="l00088"></a><span class="lineno">   88</span>              <span class="keywordflow">return</span> TBitset::BitsPerItem * (wordIndex + 1) - GAIA_CLZ(word) - 1;</div>
 <div class="line"><a id="l00089" name="l00089"></a><span class="lineno">   89</span>            <span class="keywordflow">else</span></div>
-<div class="line"><a id="l00090" name="l00090"></a><span class="lineno">   90</span>              <span class="keywordflow">return</span> TBitset::BitsPerItem * (wordIndex + 1) - GAIA_CTZ64(word) - 1;</div>
+<div class="line"><a id="l00090" name="l00090"></a><span class="lineno">   90</span>              <span class="keywordflow">return</span> TBitset::BitsPerItem * (wordIndex + 1) - GAIA_CLZ64(word) - 1;</div>
 <div class="line"><a id="l00091" name="l00091"></a><span class="lineno">   91</span>          }</div>
 <div class="line"><a id="l00092" name="l00092"></a><span class="lineno">   92</span> </div>
 <div class="line"><a id="l00093" name="l00093"></a><span class="lineno">   93</span>          <span class="comment">// No set bit in the current word, move to the previous one</span></div>

@@ -234,8 +234,6 @@ var hierarchy =
     ] ],
     [ "gaia::ser::is_trivially_serializable&lt; T &gt;", "structgaia_1_1ser_1_1is__trivially__serializable.html", null ],
     [ "gaia::cnt::ilist_item::ItemData", "structgaia_1_1cnt_1_1ilist__item_1_1ItemData.html", null ],
-    [ "gaia::ecs::detail::QueryImpl::IterModeAcceptAll", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeAcceptAll.html", null ],
-    [ "gaia::ecs::detail::QueryImpl::IterModeDisabledOnly", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeDisabledOnly.html", null ],
     [ "gaia::ecs::detail::QueryImpl::IterModeEnabled", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeEnabled.html", null ],
     [ "gaia::mt::Job", "structgaia_1_1mt_1_1Job.html", null ],
     [ "gaia::mt::JobAllocCtx", "structgaia_1_1mt_1_1JobAllocCtx.html", null ],
