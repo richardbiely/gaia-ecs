@@ -6278,6 +6278,84 @@ TEST_CASE("ExecScope - deferred drains preserve global commit order") {
 	}
 }
 
+TEST_CASE("ExecPool - drain_pending_cmd_slices recycles buffers into overflow workers") {
+	TestWorld twld;
+	const auto posComp = wld.add<Position>().entity;
+	(void)wld.add<Rotation>();
+	(void)wld.add<Acceleration>();
+	const auto e = wld.add();
+	wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+	wld.add<Rotation>(e, {0.0f, 0.0f, 0.0f, 1.0f});
+
+	bool lockedOnce = false;
+	(void)wld.observer()
+			.event(ecs::ObserverEvent::OnSet)
+			.all<Position>()
+			.on_each([&](const Position&) {
+				if (!lockedOnce) {
+					lockedOnce = true;
+					ecs::lock(wld);
+				}
+			})
+			.entity();
+
+	ecs::ExecPool pool(wld, 1);
+	ecs::WorkerExecCtx* pOverflowCtx = nullptr;
+	uint32_t overflowIdx = 0U;
+
+	{
+		ecs::ExecScope scope(wld, {&pool, false});
+		auto lease0 = ecs::detail::exec_worker_acquire(wld, pool, 0);
+		CHECK(lease0.pCtx != nullptr);
+		if (lease0.pCtx != nullptr) {
+			CHECK(lease0.pCtx->worker_idx() == 0U);
+
+			ecs::detail::exec_worker_set_batch(*lease0.pCtx, (1ULL << 32) | 1U);
+			lease0.pCtx->cmd_buffer().set<Rotation>(e, {10.0f, 0.0f, 0.0f, 1.0f});
+			lease0.pCtx->cmd_buffer().add<Acceleration>(e, {1.0f, 2.0f, 3.0f});
+			lease0.pCtx->record_on_set(posComp, e);
+
+			std::thread overflowThread([&]() {
+				auto lease1 = ecs::detail::exec_worker_acquire(wld, pool, 0);
+				if (lease1.pCtx != nullptr) {
+					pOverflowCtx = lease1.pCtx;
+					overflowIdx = lease1.pCtx->worker_idx();
+					ecs::detail::exec_worker_set_batch(*lease1.pCtx, (1ULL << 32) | 2U);
+					lease1.pCtx->cmd_buffer().set<Rotation>(e, {20.0f, 0.0f, 0.0f, 1.0f});
+					ecs::detail::exec_worker_release(lease1);
+				}
+			});
+			overflowThread.join();
+
+			ecs::detail::exec_worker_release(lease0);
+		}
+		CHECK(scope.commit());
+	}
+
+	CHECK(pOverflowCtx != nullptr);
+	CHECK(overflowIdx == pool.worker_cnt());
+	CHECK(lockedOnce);
+
+	// The observer locked the world during drain_to_world, parking both slices and detaching both buffers.
+	ecs::unlock(wld);
+	CHECK(wld.get<Rotation>(e).x == 0.0f);
+	CHECK_FALSE(wld.has<Acceleration>(e));
+	CHECK_FALSE(pool.worker(0).test_has_cmd_buffer());
+	if (pOverflowCtx != nullptr)
+		CHECK_FALSE(pOverflowCtx->test_has_cmd_buffer());
+
+	// Direct pending-slice drain must replay both slices in sortKey order and recycle both buffers.
+	ecs::ExecPool::drain_pending_cmd_slices(wld, &pool);
+	CHECK(wld.get<Rotation>(e).x == 20.0f);
+	CHECK(wld.has<Acceleration>(e));
+	CHECK(wld.get<Acceleration>(e).x == 1.0f);
+	CHECK(pool.worker(0).test_has_cmd_buffer());
+	if (pOverflowCtx != nullptr)
+		CHECK(pOverflowCtx->test_has_cmd_buffer());
+
+	wld.update();
+}
+
 TEST_CASE("Multithreading - set_max_workers priority split") {
 	auto& tp = mt::ThreadPool::get();
 	tp.set_max_workers(4, 2);

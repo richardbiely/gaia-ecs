@@ -156,6 +156,14 @@ namespace gaia {
 				return m_activeSortKey;
 			}
 
+#if GAIA_ECS_TEST_HOOKS
+			//! Returns whether this worker context currently owns a command buffer.
+			//! \return True when this context has an attached CommandBufferST.
+			GAIA_NODISCARD bool test_has_cmd_buffer() const {
+				return m_pCmdBuf != nullptr;
+			}
+#endif
+
 			//! Switches this worker context to a new deterministic batch key, closing any open command slice.
 			//! \param sortKey Deterministic sort key, typically (uint64_t(workOrder) << 32) | batchIdx.
 			void begin_batch(uint64_t sortKey) {
