@@ -4541,6 +4541,93 @@ TEST_CASE("Query - single OR on DontFragment component matches count, empty, and
 	CHECK(ctx.data.entityFilterTermMask == ctx.compute_entity_filter_term_mask());
 }
 
+TEST_CASE("Query - extending a compiled single-OR query preserves the OR operator") {
+	TestWorld twld;
+
+	const auto eA = wld.add();
+	const auto eB = wld.add();
+	const auto eAB = wld.add();
+	wld.add<Position>(eA, {1, 0, 0});
+	wld.add<Rotation>(eB, {1, 0, 0, 0});
+	wld.add<Position>(eAB, {2, 0, 0});
+	wld.add<Rotation>(eAB, {2, 0, 0, 0});
+
+	SUBCASE("local cached query") {
+		auto q = wld.query().or_<Position>();
+		CHECK(q.count() == 2);
+		q.or_<Rotation>();
+		CHECK(q.count() == 3);
+	}
+
+	SUBCASE("uncached query") {
+		auto q = wld.uquery().or_<Position>();
+		CHECK(q.count() == 2);
+		q.or_<Rotation>();
+		CHECK(q.count() == 3);
+	}
+
+	SUBCASE("mixed all + single OR extended with second OR") {
+		const auto eC_A = wld.add();
+		const auto eC_B = wld.add();
+		wld.add<Scale>(eC_A, {1, 1, 1});
+		wld.add<Position>(eC_A, {3, 0, 0});
+		wld.add<Scale>(eC_B, {1, 1, 1});
+		wld.add<Rotation>(eC_B, {3, 0, 0, 0});
+
+		auto q = wld.query().all<Scale>().or_<Position>();
+		CHECK(q.count() == 1);
+		q.or_<Rotation>();
+		CHECK(q.count() == 2);
+	}
+
+	SUBCASE("shared cache does not leak authored OR between all and or handles") {
+		auto qAllFirst = wld.query().scope(ecs::QueryCacheScope::Shared).all<Position>();
+		auto qOrSecond = wld.query().scope(ecs::QueryCacheScope::Shared).or_<Position>();
+		CHECK(qAllFirst.count() == 2);
+		CHECK(qOrSecond.count() == 2);
+
+		qOrSecond.or_<Rotation>();
+		CHECK(qOrSecond.count() == 3);
+
+		// Extending qAllFirst with two OR terms keeps Position as ALL: Position && (Rotation || Scale).
+		qAllFirst.or_<Rotation>().or_<Scale>();
+		CHECK(qAllFirst.count() == 1);
+	}
+
+	SUBCASE("shared cache compiled via single OR does not turn a later all handle into OR") {
+		auto qOrFirst = wld.query().scope(ecs::QueryCacheScope::Shared).or_<Position>();
+		auto qAllSecond = wld.query().scope(ecs::QueryCacheScope::Shared).all<Position>();
+		CHECK(qOrFirst.count() == 2);
+		CHECK(qAllSecond.count() == 2);
+
+		qAllSecond.or_<Rotation>().or_<Scale>();
+		CHECK(qAllSecond.count() == 1);
+	}
+
+	SUBCASE("shared cache with reversed authoring order still restores the authored OR term") {
+		const auto eScalePos = wld.add();
+		const auto eScaleRot = wld.add();
+		const auto eScalePosRot = wld.add();
+		wld.add<Scale>(eScalePos, {1, 1, 1});
+		wld.add<Position>(eScalePos, {4, 0, 0});
+		wld.add<Scale>(eScaleRot, {1, 1, 1});
+		wld.add<Rotation>(eScaleRot, {4, 0, 0, 0});
+		wld.add<Scale>(eScalePosRot, {1, 1, 1});
+		wld.add<Position>(eScalePosRot, {5, 0, 0});
+		wld.add<Rotation>(eScalePosRot, {5, 0, 0, 0});
+
+		// Compile shared entry with (Position, Scale) first, then (Scale, or_<Position>) in reversed order.
+		auto qAll = wld.query().scope(ecs::QueryCacheScope::Shared).all<Position>().all<Scale>();
+		auto qOr = wld.query().scope(ecs::QueryCacheScope::Shared).all<Scale>().or_<Position>();
+		CHECK(qAll.count() == 2);
+		CHECK(qOr.count() == 2);
+
+		// Extending qOr must restore Position as OR (Scale && (Position || Rotation)), not Scale.
+		qOr.or_<Rotation>();
+		CHECK(qOr.count() == 3);
+	}
+}
+
 TEST_CASE("Query - entity collection appends across many chunks") {
 	TestWorld twld;
 

@@ -648,7 +648,7 @@ namespace gaia {
 								continue;
 
 							QueryInput item{};
-							item.op = term.op;
+							item.op = (m_authoredOrCnt == 1 && term.id == m_singleAuthoredOrId) ? QueryOpKind::Or : term.op;
 							item.access = term.access;
 							item.id = term.id;
 							item.entSrc = term.src;
@@ -823,6 +823,10 @@ namespace gaia {
 				QueryCacheScope m_cacheScope = QueryCacheScope::Local;
 				//! Traversed-source closure size allowed for explicit snapshot reuse.
 				uint16_t m_cacheSrcTrav = 0;
+				//! Authored term id when exactly one QueryOpKind::Or term has been added (before lone-OR canonicalization).
+				Entity m_singleAuthoredOrId = EntityBad;
+				//! Number of authored QueryOpKind::Or terms recorded on this query handle (capped at 2).
+				uint8_t m_authoredOrCnt = 0;
 				//! User-owned data pointer exposed to iterator callbacks.
 				void* m_ctx = nullptr;
 				//! True when this query must run on the main thread/serial path.
@@ -2197,6 +2201,15 @@ namespace gaia {
 
 					QueryCmd_AddItem cmd{item};
 					add_cmd(cmd);
+					if (item.op == QueryOpKind::Or) {
+						if (m_authoredOrCnt == 0) {
+							m_singleAuthoredOrId = item.id;
+							m_authoredOrCnt = 1;
+						} else if (m_authoredOrCnt == 1) {
+							m_singleAuthoredOrId = EntityBad;
+							m_authoredOrCnt = 2;
+						}
+					}
 				}
 
 				GAIA_NODISCARD static QueryAccess normalize_access(QueryOpKind op, QueryAccess access) {
@@ -6383,6 +6396,8 @@ namespace gaia {
 					const QueryExecScope execScope(m_execTracker);
 #endif
 					(void)m_storage.try_del_from_cache();
+					m_singleAuthoredOrId = EntityBad;
+					m_authoredOrCnt = 0;
 					m_eachWalkData.reset();
 					m_directSeedRunData.reset();
 					reset_changed_filter_state();
