@@ -103901,8 +103901,9 @@ namespace gaia {
 						}
 					}
 					for (const auto readId: nodeA.taskReads) {
-						if (pQB->access(readId) == QueryAccess::Write) {
-							outVisibility = false;
+						const auto acc = pQB->access(readId);
+						if (acc == QueryAccess::Write || (pQB->has_sort_by() && acc != QueryAccess::None)) {
+							outVisibility = pQB->has_sort_by();
 							return true;
 						}
 					}

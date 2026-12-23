@@ -5564,6 +5564,59 @@ TEST_CASE("ECS - ExecGraph sorted query to task barrier and plan freshness") {
 	CHECK(graph.compiled());
 }
 
+TEST_CASE("ECS - ExecGraph task reading component to sorted query barrier") {
+	TestWorld twld;
+	const ecs::Entity posId = wld.add<Position>().entity;
+	GAIA_FOR(8) {
+		const auto e = wld.add();
+		wld.add<Position>(e, {(float)(8 - i), 0.0f, 0.0f});
+	}
+
+	auto qSorted = wld.query().all<Position>().sort_by<Position>([](const ecs::World&, const void* a, const void* b) {
+		const auto& pa = *static_cast<const Position*>(a);
+		const auto& pb = *static_cast<const Position*>(b);
+		return pa.x < pb.x ? -1 : (pa.x > pb.x ? 1 : 0);
+	});
+
+	struct ReadCtx {
+		ecs::World* pWorld;
+		float firstSeen = -1.0f;
+	};
+	ReadCtx readCtx{&wld};
+	ecs::ExecTaskDesc task{};
+	task.pCtx = &readCtx;
+	task.mode = ecs::ExecTaskMode::Serial;
+	task.execType = ecs::QueryExecType::Parallel;
+	task.reads = std::span<const ecs::Entity>(&posId, 1);
+	task.invokeFn = [](void* p, ecs::WorkerExecCtx*) {
+		auto& c = *static_cast<ReadCtx*>(p);
+		c.pWorld->uquery().all<Position>().each([&](const Position& pos) {
+			if (c.firstSeen < 0.0f)
+				c.firstSeen = pos.x;
+		});
+	};
+
+	cnt::darray<float> sortedSeen;
+	ecs::ExecGraph graph(wld);
+	const auto hTask = graph.add_task(task);
+	const auto hQuery = graph.add_query(
+			qSorted,
+			[&](const Position& p) {
+				sortedSeen.push_back(p.x);
+			},
+			ecs::QueryExecType::Default);
+	CHECK(hTask.valid());
+	CHECK(hQuery.valid());
+	CHECK(graph.compile() == ecs::ExecGraph::Result::Completed);
+	// Task reading Position -> sorted Query reading Position must be separated across visibility phases.
+	CHECK(graph.phase_cnt() >= 2U);
+	CHECK(graph.run() == ecs::ExecGraph::Result::Completed);
+	CHECK(readCtx.firstSeen == 8.0f);
+	CHECK(sortedSeen.size() == 8U);
+	for (uint32_t i = 1; i < sortedSeen.size(); ++i)
+		CHECK(sortedSeen[i - 1] <= sortedSeen[i]);
+}
+
 namespace {
 	struct PullPlanBase {
 		GAIA_INHERITABLE();
