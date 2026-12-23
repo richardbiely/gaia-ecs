@@ -4445,6 +4445,68 @@ TEST_CASE("Query - new archetypes reach many cached queries") {
 	}
 }
 
+namespace {
+	struct RowFilterTag {
+		GAIA_STORAGE(DontFragment);
+	};
+} // namespace
+
+TEST_CASE("Query - per-entity filters see only the rows the constraints allow") {
+	// Disabled rows are stored first in a chunk, so the enabled rows start at a non-zero offset.
+	// Exactly one of the two groups is excluded by the filter. Reading a row of the wrong group changes every result.
+	auto run_case = [](bool excludeEnabled, bool useChanged) {
+		CAPTURE(excludeEnabled);
+		CAPTURE(useChanged);
+		TestWorld twld;
+
+		constexpr uint32_t EntityCnt = 5000;
+		cnt::darr<ecs::Entity> entities;
+		GAIA_FOR(EntityCnt) {
+			const auto e = wld.add();
+			wld.add<Position>(e, {(float)i, 0, 0});
+			entities.push_back(e);
+		}
+
+		uint32_t enabledCnt = 0;
+		uint32_t disabledCnt = 0;
+		GAIA_FOR(EntityCnt) {
+			const bool enabled = i % 3 != 0;
+			wld.enable(entities[i], enabled);
+			if (enabled == excludeEnabled)
+				wld.add<RowFilterTag>(entities[i]);
+			else
+				++(enabled ? enabledCnt : disabledCnt);
+		}
+
+		// A changed() filter consumes the change, so every check uses its own query.
+		auto make_query = [&] {
+			auto q = wld.uquery().all<Position>().no<RowFilterTag>();
+			if (useChanged)
+				q.changed<Position>();
+			return q;
+		};
+		CHECK(make_query().count() == enabledCnt);
+		CHECK(make_query().count(ecs::Constraints::DisabledOnly) == disabledCnt);
+		CHECK(make_query().count(ecs::Constraints::AcceptAll) == enabledCnt + disabledCnt);
+		CHECK(make_query().empty() == (enabledCnt == 0));
+		CHECK(make_query().empty(ecs::Constraints::DisabledOnly) == (disabledCnt == 0));
+		CHECK_FALSE(make_query().empty(ecs::Constraints::AcceptAll));
+
+		cnt::darr<ecs::Entity> out;
+		make_query().collect_entities_enabled(out);
+		CHECK(out.size() == enabledCnt);
+		bool allMatch = true;
+		for (const auto e: out)
+			allMatch = allMatch && wld.enabled(e) && !wld.has<RowFilterTag>(e);
+		CHECK(allMatch);
+	};
+
+	run_case(false, false);
+	run_case(false, true);
+	run_case(true, false);
+	run_case(true, true);
+}
+
 TEST_CASE("Query - entity collection appends across many chunks") {
 	TestWorld twld;
 
