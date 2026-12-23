@@ -70197,24 +70197,10 @@ namespace gaia {
 		util::str_view entity_name(const World& world, Entity entity);
 	#endif
 
-		//! Observer context passed to callbacks.
-		//! TODO: `old_ptr` is reserved for `OnSet` previous-value access but is not populated yet.
-		struct ObserverContext {
-			World* world;
-			Entity entity;
-			ObserverEvent event;
-			Archetype* archetype; // Current archetype
-			Archetype* archetype_prev; // Previous archetype (for OnAdd/OnDel)
-			uint32_t index_in_chunk;
-			Chunk* chunk;
-			const void* old_ptr; // Previous component value (OnSet only)
-		};
-
 		//! Runtime payload for observers kept outside ECS component storage.
 		struct ObserverPlan {
 			enum class ExecKind : uint8_t { DirectQuery, DirectFast, DiffLocal, DiffPropagated, DiffFallback };
 			enum class FastPath : uint8_t { None, SinglePositiveTerm, SingleNegativeTerm, Disabled };
-			using TObserverIterFunc = util::MoveFunc<void(Iter&)>;
 
 			struct DiffPlan {
 				enum class DispatchKind : uint8_t { LocalTargets, PropagatedTraversal, GlobalFallback };
@@ -70298,10 +70284,6 @@ namespace gaia {
 				return !uses_diff_dispatch();
 			}
 
-			GAIA_NODISCARD bool uses_local_diff_targets() const {
-				return exec_kind() == ExecKind::DiffLocal;
-			}
-
 			GAIA_NODISCARD bool uses_propagated_diff_targets() const {
 				return exec_kind() == ExecKind::DiffPropagated;
 			}
@@ -70378,8 +70360,6 @@ namespace gaia {
 		enum class ObserverExecMode : uint8_t {
 			//! Targets are already verified against the observer query.
 			PreMatched,
-			//! Validate each target against the observer query and snapshot multi-target spans.
-			ValidateTargets,
 			//! Validate each target against the observer query after the caller snapshots multi-target spans.
 			ValidateSnapshottedTargets
 		};
@@ -70589,8 +70569,6 @@ namespace gaia {
 					bool active = false;
 					bool targeted = false;
 					bool targetsAddedAfterPrepare = false;
-					//! Dispatches the captured pre-mutation matches as explicit removal events.
-					bool targetsRemovedAfterPrepare = false;
 					bool resetTraversalCaches = false;
 				};
 
@@ -92274,15 +92252,6 @@ namespace gaia {
 				auto* pObs = world.m_observers.data_try(snapshot.observer);
 				if (pObs == nullptr || !world.valid(snapshot.observer))
 					continue;
-
-				// Some removal paths delete the target before this function runs. Their last
-				// valid matches were captured in the before snapshot and are the event targets.
-				if (ctx.targetsRemovedAfterPrepare && (snapshot.event == ObserverEvent::OnDel || snapshot.monitorsQuery)) {
-					GAIA_ASSERT(snapshot.matchesBeforeIdx < ctx.matchesBeforeCache.size());
-					const auto& matchesBefore = ctx.matchesBeforeCache[snapshot.matchesBeforeIdx].matches;
-					SharedDispatch::execute_targets(world, *pObs, EntitySpan{matchesBefore}, ObserverEvent::OnDel);
-					continue;
-				}
 
 				auto afterCacheIdx = find_match_cache_entry(matchesAfterCache, *pObs);
 				if (afterCacheIdx == -1) {

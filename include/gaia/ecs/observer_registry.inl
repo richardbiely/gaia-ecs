@@ -425,15 +425,6 @@ namespace gaia {
 				if (pObs == nullptr || !world.valid(snapshot.observer))
 					continue;
 
-				// Some removal paths delete the target before this function runs. Their last
-				// valid matches were captured in the before snapshot and are the event targets.
-				if (ctx.targetsRemovedAfterPrepare && (snapshot.event == ObserverEvent::OnDel || snapshot.monitorsQuery)) {
-					GAIA_ASSERT(snapshot.matchesBeforeIdx < ctx.matchesBeforeCache.size());
-					const auto& matchesBefore = ctx.matchesBeforeCache[snapshot.matchesBeforeIdx].matches;
-					SharedDispatch::execute_targets(world, *pObs, EntitySpan{matchesBefore}, ObserverEvent::OnDel);
-					continue;
-				}
-
 				auto afterCacheIdx = find_match_cache_entry(matchesAfterCache, *pObs);
 				if (afterCacheIdx == -1) {
 					matchesAfterCache.push_back({});
