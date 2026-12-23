@@ -829,6 +829,341 @@ namespace gaia {
 
 //------------------------------------------------------------------------------
 
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+// Controls how logs can grow in bytes before flush is triggered
+#ifndef GAIA_LOG_BUFFER_SIZE
+	#define GAIA_LOG_BUFFER_SIZE 32 * 1024
+#endif
+// Controls how many log entries are possible before flush
+#ifndef GAIA_LOG_BUFFER_ENTRIES
+	#define GAIA_LOG_BUFFER_ENTRIES 2048
+#endif
+
+namespace gaia {
+	namespace util {
+		//! Storage type used for log-level bit masks.
+		using LogLevelType = uint8_t;
+
+		//! Severity level associated with a log message.
+		enum class LogLevel : LogLevelType {
+			Debug = 0x1, //!< Diagnostic information.
+			Info = 0x2, //!< General informational message.
+			Warning = 0x4, //!< Recoverable problem or unusual condition.
+			Error = 0x8 //!< Error requiring attention.
+		};
+		//! Bit mask of currently enabled logging levels.
+		inline LogLevelType g_logLevelMask = (LogLevelType)LogLevel::Debug | (LogLevelType)LogLevel::Info |
+																				 (LogLevelType)LogLevel::Warning | (LogLevelType)LogLevel::Error;
+
+		//! Enables logging for a given log level
+		//! \param level Logging level
+		//! \param value True to enable the given logging level. False otherwise.
+		inline void log_enable(LogLevel level, bool value) {
+			if (value)
+				gaia::util::g_logLevelMask |= ((LogLevelType)level);
+			else
+				gaia::util::g_logLevelMask &= ~((LogLevelType)level);
+		}
+
+		//! Returns true if a given logging level is enabled. False otherwise.
+		//! \param level Logging level to query.
+		//! \return True when the level is enabled.
+		inline bool is_logging_enabled(LogLevel level) {
+			return ((LogLevelType)level & g_logLevelMask) != 0;
+		}
+
+		//! Callback receiving a fully formatted log line.
+		using LogLineFunc = void (*)(LogLevel, const char*);
+		//! Callback receiving a printf-style format string and argument list.
+		using LogFunc = void (*)(LogLevel, const char*, va_list);
+		//! Callback used to flush pending log output.
+		using LogFlushFunc = void (*)();
+
+		//! \cond INTERNAL
+		namespace detail {
+			inline constexpr uint32_t LOG_BUFFER_SIZE = GAIA_LOG_BUFFER_SIZE;
+			inline constexpr uint32_t LOG_RECORD_LIMIT = GAIA_LOG_BUFFER_ENTRIES;
+
+			inline FILE* get_log_out(LogLevel level) {
+				const auto mask = (LogLevelType)level & ((LogLevelType)LogLevel::Error | (LogLevelType)LogLevel::Warning);
+				// If a warning or error level is set we will use stderr for output.
+				return mask != 0 ? stderr : stdout;
+			}
+
+			// LCOV_EXCL_START
+
+			//! Default implementation of logging a line
+			inline void log_line(LogLevel level, const char* msg) {
+				FILE* out = get_log_out(level);
+
+				static constexpr const char* colors[] = {
+						"\033[1;32mD: ", // Debug
+						"\033[0mI: ", // Info
+						"\033[1;33mW: ", // Warning
+						"\033[1;31mE: " // Error
+				};
+				// LogLevel is a bitmask. Calculate what bit is and use it as an index.
+				const auto lvl = (uint32_t)level;
+				const auto bit = (uint32_t)GAIA_CTZ(lvl);
+				const auto idx = lvl == 0 ? 1U : (bit < 3U ? bit : 3U);
+				fprintf(out, "%s%s\033[0m\n", colors[idx], msg);
+			}
+			inline LogLineFunc g_log_line_func = log_line;
+
+			// LCOV_EXCL_STOP
+
+			struct LogBuffer {
+				struct LogRecord {
+					uint32_t offset : 28;
+					uint32_t level : 4; // 4 bits for LogLevel mask (Debug=1..Error=8)
+				};
+
+				char m_buffer[LOG_BUFFER_SIZE];
+				LogRecord m_recs[LOG_RECORD_LIMIT];
+				uint32_t m_buffer_pos = 0;
+				uint32_t m_recs_pos = 0;
+
+				//! Logs a message.
+				//! We implement a buffering strategy. Warnings and errors flush immediately.
+				//! Otherwise, we flush once the buffer is filled or on-demand manually.
+				//! \param level Logging level
+				//! \param len Length of the messagage (including the null-terminating character)
+				//! \param msg Message to log
+				void log(LogLevel level, uint32_t len, const char* msg) {
+					FILE* out = get_log_out(level);
+					const bool is_assert = out == stderr;
+
+					// Big message? Write directly
+					if (is_assert || len >= detail::LOG_BUFFER_SIZE) {
+						// Flush existing buffer first
+						flush();
+
+						// Print message directly (bypass cache)
+						g_log_line_func(level, msg);
+						fflush(out);
+						return;
+					}
+
+					// Normal caching path. If the message doesn't fit, or if there are too many records, flush.
+					if (m_buffer_pos + len > detail::LOG_BUFFER_SIZE || m_recs_pos >= detail::LOG_RECORD_LIMIT)
+						flush();
+
+					// Append message to cache
+					auto& rec = m_recs[m_recs_pos];
+					rec.offset = m_buffer_pos;
+					rec.level = (LogLevelType)level;
+					memcpy(m_buffer + m_buffer_pos, msg, len);
+
+					m_buffer_pos += len;
+					++m_recs_pos;
+				}
+
+				void flush() {
+					if (m_recs_pos == 0)
+						return;
+
+					for (size_t i = 0; i < m_recs_pos; ++i) {
+						const auto& rec = m_recs[i];
+						g_log_line_func((LogLevel)rec.level, &m_buffer[rec.offset]);
+					}
+
+					m_recs_pos = 0;
+					m_buffer_pos = 0;
+					fflush(stdout);
+				}
+
+				LogBuffer() {
+					// Disable flushing on the new lines. We will control flushing fully.
+					// To avoid issues with Windows’ UCRT we set some reasonable non-zero value.
+					setvbuf(stdout, nullptr, _IOFBF, 4096);
+					setvbuf(stderr, nullptr, _IOFBF, 4096);
+				}
+				~LogBuffer() {
+					// Flush before the object disappears
+					flush();
+				}
+
+				LogBuffer(const LogBuffer&) = delete;
+				LogBuffer(LogBuffer&&) = delete;
+				LogBuffer& operator=(const LogBuffer&) = delete;
+				LogBuffer& operator=(LogBuffer&&) = delete;
+			};
+
+			inline LogBuffer* g_log() {
+				static LogBuffer* s_log = nullptr;
+				if (s_log == nullptr) {
+					s_log = new LogBuffer();
+					// Register automatic cleanup
+					static struct LogAtExit {
+						LogAtExit() = default;
+						~LogAtExit() {
+							if (s_log != nullptr) {
+								s_log->flush();
+								delete s_log;
+								s_log = nullptr;
+							}
+						}
+
+						LogAtExit(const LogAtExit&) = delete;
+						LogAtExit(LogAtExit&&) = delete;
+						LogAtExit& operator=(const LogAtExit&) = delete;
+						LogAtExit& operator=(LogAtExit&&) = delete;
+					} s_logDeleter;
+				}
+				return s_log;
+			}
+
+			//! Formats a log message into a stack fast-path buffer (with heap fallback) and emits it.
+			inline void log_formatted(LogLevel level, const char* fmt, va_list args, bool cached) {
+				va_list args_copy{};
+
+				GAIA_CLANG_WARNING_PUSH()
+				GAIA_GCC_WARNING_PUSH()
+				GAIA_CLANG_WARNING_DISABLE("-Wformat-nonliteral")
+				GAIA_GCC_WARNING_DISABLE("-Wformat-nonliteral")
+				// Early exit if there is nothing to write
+				va_copy(args_copy, args);
+				int l = vsnprintf(nullptr, 0, fmt, args_copy);
+				va_end(args_copy);
+				if (l <= 0)
+					return;
+
+				const auto len = (uint32_t)l;
+				const auto bufSize = len + 1;
+				char stackBuf[1024];
+				char* pBuf = bufSize <= sizeof(stackBuf) ? stackBuf : static_cast<char*>(std::malloc(bufSize));
+				if (pBuf == nullptr)
+					return;
+
+				va_copy(args_copy, args);
+				vsnprintf(pBuf, bufSize, fmt, args_copy);
+				va_end(args_copy);
+				GAIA_GCC_WARNING_POP()
+				GAIA_CLANG_WARNING_POP()
+
+				// Always null-terminate logs
+				pBuf[len] = 0;
+
+				if (cached) {
+					// Log a message.
+					// We implement a buffering strategy. Warnings and errors flush immediately.
+					// Otherwise, we flush once the buffer is filled or on-demand manually.
+					g_log()->log(level, bufSize, pBuf);
+				} else {
+					g_log_line_func(level, pBuf);
+				}
+
+				if (pBuf != stackBuf)
+					std::free(pBuf);
+			}
+
+			//! Default implementation of log handler
+			inline void log_cached(LogLevel level, const char* fmt, va_list args) {
+				log_formatted(level, fmt, args, true);
+			}
+
+			//! Default implementation of log flushing
+			inline void log_flush_cached() {
+				g_log()->flush();
+			}
+
+			// LCOV_EXCL_START
+
+			//! Implementation of log handler that logs data directly (no caching)
+			inline void log_default(LogLevel level, const char* fmt, va_list args) {
+				log_formatted(level, fmt, args, false);
+			}
+
+			// LCOV_EXCL_STOP
+
+			//! Implementation of log handler that flushes directly (no cachce)
+			inline void log_flush_default() {}
+
+			inline LogFunc g_log_func = log_default;
+			inline LogFlushFunc g_log_flush_func = log_flush_default;
+		} // namespace detail
+		//! \endcond
+
+		//! Set the default function for handling of logs.
+		//! This will fully override the default implementation or logging from gaia (format of logs, caching, etc.).
+		//! \param func Function pointer. If set to nullptr, default implementation is used.
+		inline void set_log_func(LogFunc func) {
+			detail::g_log_func = func != nullptr ? func : detail::log_default;
+		}
+
+		//! Set the default function for handling one line of log.
+		//! \param func Function pointer. If set to nullptr, default implementation is used.
+		inline void set_log_line_func(LogLineFunc func) {
+			detail::g_log_line_func = func != nullptr ? func : detail::log_line;
+		}
+
+		//! Set the default function for handling of log flushing.
+		//! \param func Function pointer. If set to nullptr, default implementation is used.
+		inline void set_log_flush_func(LogFlushFunc func) {
+			detail::g_log_flush_func = func != nullptr ? func : detail::log_flush_default;
+		}
+
+		//! Logs a message with a given log level
+		//! \param level Logging level
+		//! \param fmt Formated message in a format you would use for printf of std::format
+		inline void log(LogLevel level, const char* fmt, ...) {
+			if (!is_logging_enabled(level))
+				return;
+
+			va_list args;
+			va_start(args, fmt);
+			detail::g_log_func(level, fmt, args);
+			va_end(args);
+		}
+
+		//! Flushes pending log output through the configured flush callback.
+		inline void log_flush() {
+			detail::g_log_flush_func();
+		}
+	} // namespace util
+} // namespace gaia
+
+// LCOV_EXCL_START
+extern "C" {
+
+typedef void (*gaia_log_line_func_t)(gaia::util::LogLevelType level, const char* msg);
+inline void gaia_set_log_func(gaia_log_line_func_t func) {
+	gaia::util::set_log_line_func((gaia::util::LogLineFunc)func);
+}
+
+inline void gaia_log(uint8_t level, const char* msg) {
+	gaia::util::log((gaia::util::LogLevel)level, "%s", msg);
+}
+
+typedef void (*gaia_log_flush_func_t)();
+inline void gaia_set_flush_func(gaia_log_flush_func_t func) {
+	gaia::util::set_log_flush_func((gaia::util::LogFlushFunc)func);
+}
+
+inline void gaia_flush_logs() {
+	gaia::util::log_flush();
+}
+
+inline void gaia_log_enable(gaia::util::LogLevelType level, bool value) {
+	gaia::util::log_enable((gaia::util::LogLevel)level, value);
+}
+
+inline bool gaia_is_logging_enabled(gaia::util::LogLevelType level) {
+	return gaia::util::is_logging_enabled((gaia::util::LogLevel)level);
+}
+}
+// LCOV_EXCL_STOP
+
+#define GAIA_LOG_D(...) gaia::util::log(gaia::util::LogLevel::Debug, __VA_ARGS__)
+#define GAIA_LOG_N(...) gaia::util::log(gaia::util::LogLevel::Info, __VA_ARGS__)
+#define GAIA_LOG_W(...) gaia::util::log(gaia::util::LogLevel::Warning, __VA_ARGS__)
+#define GAIA_LOG_E(...) gaia::util::log(gaia::util::LogLevel::Error, __VA_ARGS__)
+
 //------------------------------------------------------------------------------
 // DO NOT MODIFY THIS FILE
 //------------------------------------------------------------------------------
@@ -902,7 +1237,7 @@ namespace gaia {
 				GAIA_MSVC_WARNING_POP()                                                                                        \
 			} while (0)
 	#else
-	// For non-Debug builds simulate asserts
+		// For non-Debug builds simulate asserts
 		#if GAIA_DEBUG
 			#define GAIA_ASSERT_ENABLED 1
 			#define GAIA_ASSERT(cond)                                                                                        \
@@ -920,9 +1255,9 @@ namespace gaia {
 					GAIA_MSVC_WARNING_PUSH()                                                                                     \
 					GAIA_MSVC_WARNING_DISABLE(4127)                                                                              \
 					if GAIA_UNLIKELY (!(cond))                                                                                   \
-						[] {                                                                                                       \
-							GAIA_LOG_E("%s:%d: Assertion failed: '%s'.", __FILE__, __LINE__, (msg));                                 \
-						}();                                                                                                       \
+						[](const char* assertMsg) {                                                                                \
+							GAIA_LOG_E("%s:%d: Assertion failed: '%s'.", __FILE__, __LINE__, assertMsg);                             \
+						}((msg));                                                                                                  \
 					GAIA_MSVC_WARNING_POP()                                                                                      \
 				} while (0)
 		#else
@@ -8391,1307 +8726,6 @@ namespace gaia {
 	} // namespace core
 } // namespace gaia
 
-#include <cstdarg>
-#include <cstdint>
-#include <cstdio>
-
-#include <cstddef>
-#include <initializer_list>
-#include <type_traits>
-#include <utility>
-
-#include <cstdlib>
-
-namespace gaia {
-	namespace cnt {
-		//! How a dynamic array's resize() grows its capacity once the new size outgrows it.
-		enum class ResizePolicy : uint8_t {
-			//! Allocate exactly the new size.
-			Exact,
-			//! Grow capacity by half again, as appending does, or to the new size when that is larger,
-			//! so growing an array a few elements at a time relocates it only a logarithmic number of
-			//! times.
-			Scale,
-		};
-
-		//! \cond INTERNAL
-		namespace detail {
-			//! Dynamic arrays require both a representable byte size and a signed iterator distance.
-			template <typename Policy>
-			inline constexpr uint32_t array_limit = core::get_min(Policy::max_count(), (uint32_t)INT32_MAX);
-
-			//! These APIs cannot report a failed growth. Never allocate a wrapped byte count.
-			constexpr void check_capacity(uint32_t count, uint32_t limit) noexcept {
-				if GAIA_UNLIKELY (count > limit) {
-					GAIA_ASSERT(false && "Dynamic array capacity exceeded");
-					std::abort();
-				}
-			}
-
-			//! Scale by one half, rounding up and saturating at the layout limit.
-			GAIA_NODISCARD constexpr uint32_t
-			resize_capacity(ResizePolicy policy, uint32_t cap, uint32_t count, uint32_t limit) noexcept {
-				check_capacity(count, limit);
-				if (policy == ResizePolicy::Exact)
-					return count;
-				const auto scaled = cap + (cap + 1) / 2;
-				return core::get_min(limit, core::get_max(count, scaled));
-			}
-
-			//! Capacity for a single append to a full array. Start with up to four slots.
-			GAIA_NODISCARD constexpr uint32_t append_capacity(uint32_t cap, uint32_t limit) noexcept {
-				if (cap == 0)
-					return core::get_min(4U, limit);
-				return resize_capacity(ResizePolicy::Scale, cap, cap + 1, limit);
-			}
-
-			//! Stably compacts an array using assignment, then destroys the discarded AoS tail.
-			//! SoA moves fields through the existing memory helper without destroying AoS objects.
-			//! The caller adjusts sanitizer annotations after this function returns.
-			//! \tparam SOA Whether the array uses SoA field storage.
-			//! \tparam Array Gaia array implementation.
-			//! \tparam Func Predicate callable type.
-			//! \param arr Array whose live elements are compacted.
-			//! \param count Reference to the array's live size, updated after compaction.
-			//! \param func Predicate called once per element in order. May modify the element,
-			//! but must not change the array's size or storage.
-			//! \return Number of retained elements.
-			template <bool SOA, typename Array, typename Func>
-			uint32_t retain_array(Array& arr, uint32_t& count, Func&& func) {
-				using T = typename Array::value_type;
-				uint32_t erased = 0;
-				uint32_t idxDst = 0;
-				uint32_t idxSrc = 0;
-
-				while (idxSrc < count) {
-					if (func(arr[idxSrc])) {
-						if (idxDst < idxSrc) {
-							auto* ptr = (uint8_t*)arr.data();
-							mem::move_element<T, SOA>(ptr, ptr, idxDst, idxSrc, arr.capacity(), arr.capacity());
-						}
-						++idxDst;
-					} else {
-						++erased;
-					}
-					++idxSrc;
-				}
-
-				//! Assignment destinations must remain alive throughout the scan.
-				if constexpr (!SOA) {
-					if (erased != 0)
-						core::call_dtor_n(arr.data() + idxDst, erased);
-				}
-				count -= erased;
-				return idxDst;
-			}
-		} // namespace detail
-		//! \endcond
-	} // namespace cnt
-} // namespace gaia
-
-namespace gaia {
-	namespace cnt {
-		//! \cond INTERNAL
-		namespace darr_ext_detail {
-			using difference_type = int32_t;
-			using size_type = uint32_t;
-		} // namespace darr_ext_detail
-		//! \endcond
-
-		//! Array of elements of type \tparam T allocated on heap or stack. Stack capacity is \tparam N elements.
-		//! If the number of elements is bellow \tparam N the stack storage is used.
-		//! If the number of elements is above \tparam N the heap storage is used.
-		//! Interface compatiblity with std::vector and std::array where it matters.
-		template <typename T, darr_ext_detail::size_type N, typename Allocator = mem::DefaultAllocatorAdaptor>
-		class darr_ext {
-		public:
-			static_assert(N > 0);
-
-			//! Element type stored by the container.
-			using value_type = T;
-			//! Mutable element reference type.
-			using reference = T&;
-			//! Read-only element reference type.
-			using const_reference = const T&;
-			//! Mutable element pointer type.
-			using pointer = T*;
-			//! Read-only element pointer type.
-			using const_pointer = const T*;
-			//! Data-layout access policy used by the container.
-			using view_policy = mem::data_view_policy_aos<T>;
-			//! Type used for iterator differences.
-			using difference_type = darr_ext_detail::difference_type;
-			//! Unsigned type used for sizes and indices.
-			using size_type = darr_ext_detail::size_type;
-
-			//! Mutable random-access iterator type.
-			using iterator = pointer;
-			//! Read-only random-access iterator type.
-			using const_iterator = const_pointer;
-			//! Mutable reverse random-access iterator type.
-			using reverse_iterator = core::reverse_iterator<iterator, difference_type>;
-			//! Read-only reverse random-access iterator type.
-			using const_reverse_iterator = core::reverse_iterator<const_iterator, difference_type>;
-			//! Iterator category exposed by the container.
-			using iterator_category = core::random_access_iterator_tag;
-
-			//! Size of one element in bytes.
-			static constexpr size_t value_size = sizeof(T);
-			//! Inline capacity. Larger arrays use heap storage.
-			static constexpr size_type extent = N;
-			static_assert(N <= detail::array_limit<view_policy>);
-			//! Number of bytes reserved by the inline storage.
-			static constexpr uint32_t allocated_bytes = view_policy::get_min_byte_size(0, N);
-
-		private:
-			//! Data allocated on the stack
-			mem::raw_data_holder<T, allocated_bytes> m_data;
-			//! Data allocated on the heap
-			uint8_t* m_pDataHeap = nullptr;
-			//! Pointer to the currently used data
-			uint8_t* m_pData = m_data;
-			//! Number of currently used items ín this container
-			size_type m_cnt = size_type(0);
-			//! Allocated capacity of m_dataDyn or the extend
-			size_type m_cap = extent;
-
-			void try_grow() {
-				if (m_cnt == m_cap)
-					reserve(detail::append_capacity(m_cap, max_size()));
-			}
-
-		public:
-			darr_ext() noexcept {
-				GAIA_MEM_SANI_ADD_BLOCK(value_size, m_data, extent, 0);
-			}
-			//! Constructs a value-initialized container.
-			darr_ext(core::zero_t) noexcept: darr_ext() {}
-
-			//! Constructs a container with copies of a value.
-			//! \param count Number of elements.
-			//! \param value Value assigned to each new element.
-			darr_ext(size_type count, const_reference value): darr_ext() {
-				resize(count, value);
-			}
-
-			//! Constructs a container with the requested number of value-initialized elements.
-			//! \param count Number of elements.
-			darr_ext(size_type count): darr_ext() {
-				resize(count);
-			}
-
-			//! Constructs a container from an iterator range.
-			//! \tparam InputIt Input iterator type.
-			//! \param first Iterator to the first source element.
-			//! \param last Iterator one past the last source element.
-			template <typename InputIt>
-			darr_ext(InputIt first, InputIt last): darr_ext() {
-				const auto count = (size_type)core::distance(first, last);
-				if (count == 0)
-					return;
-
-				if constexpr (std::is_constructible_v<T, decltype(*first)>) {
-					if (count <= extent) {
-						GAIA_MEM_SANI_PUSH_N(value_size, m_data, extent, 0, count);
-					} else {
-						detail::check_capacity(count, max_size());
-						GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, extent, 0);
-						m_pDataHeap = view_policy::template alloc<Allocator>(count);
-						GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, count, count);
-						m_pData = m_pDataHeap;
-						m_cap = count;
-					}
-					auto* pDst = data();
-					for (size_type i = 0; i < count; ++i, ++first)
-						core::call_ctor(&pDst[i], *first);
-					m_cnt = count;
-				} else {
-					resize(count);
-					for (size_type i = 0; i < count; ++i, ++first)
-						operator[](i) = *first;
-				}
-			}
-
-			//! Constructs a container from an initializer list.
-			//! \param il Initializer list supplying the elements.
-			darr_ext(std::initializer_list<T> il): darr_ext(il.begin(), il.end()) {}
-
-			//! Copy-constructs a container.
-			//! \param other Container to copy or move from.
-			darr_ext(const darr_ext& other): darr_ext() {
-				const auto count = other.size();
-				if (count == 0)
-					return;
-
-				if constexpr (std::is_trivially_copyable_v<T> || std::is_copy_constructible_v<T>) {
-					if (count <= extent) {
-						GAIA_MEM_SANI_PUSH_N(value_size, m_data, extent, 0, count);
-					} else {
-						detail::check_capacity(count, max_size());
-						GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, extent, 0);
-						m_pDataHeap = view_policy::template alloc<Allocator>(count);
-						GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, count, count);
-						m_pData = m_pDataHeap;
-						m_cap = count;
-					}
-					if constexpr (std::is_trivially_copyable_v<T>) {
-						memcpy(m_pData, other.m_pData, sizeof(T) * count);
-					} else {
-						auto* pDst = data();
-						const auto* pSrc = other.data();
-						for (size_type i = 0; i < count; ++i)
-							core::call_ctor(&pDst[i], pSrc[i]);
-					}
-					m_cnt = count;
-				} else {
-					resize(count);
-					mem::copy_elements<T, false>(m_pData, (const uint8_t*)other.m_pData, count, 0, capacity(), other.capacity());
-				}
-			}
-
-			//! Move-constructs a container.
-			//! \param other Container to copy or move from.
-			darr_ext(darr_ext&& other) noexcept {
-				GAIA_ASSERT(core::addressof(other) != this);
-
-				// Moving from stack-allocated source
-				if (other.m_pDataHeap == nullptr) {
-					GAIA_MEM_SANI_ADD_BLOCK(value_size, m_data, extent, other.size());
-					mem::move_ctor_elements<T>(m_data, other.m_data, other.size());
-					core::call_dtor_n(other.data(), other.size());
-					GAIA_MEM_SANI_DEL_BLOCK(value_size, other.m_data, extent, other.size());
-					m_pDataHeap = nullptr;
-					m_pData = m_data;
-				} else {
-					m_pDataHeap = other.m_pDataHeap;
-					m_pData = m_pDataHeap;
-				}
-
-				m_cnt = other.m_cnt;
-				m_cap = other.m_cap;
-
-				other.m_pDataHeap = nullptr;
-				other.m_pData = other.m_data;
-				GAIA_MEM_SANI_ADD_BLOCK(value_size, other.m_data, extent, 0);
-				other.m_cnt = size_type(0);
-				other.m_cap = extent;
-			}
-
-			//! Replaces the elements from an initializer list.
-			//! \param il Initializer list supplying the elements.
-			//! \return Reference to this container.
-			darr_ext& operator=(std::initializer_list<T> il) {
-				*this = darr_ext(il.begin(), il.end());
-				return *this;
-			}
-
-			//! Copy-assigns the container.
-			//! \param other Container to copy or move from.
-			//! \return Reference to this container.
-			darr_ext& operator=(const darr_ext& other) {
-				GAIA_ASSERT(core::addressof(other) != this);
-
-				const auto otherCount = other.size();
-				if constexpr (std::is_trivially_copyable_v<T>) {
-					if (otherCount > m_cap) {
-						if (m_pDataHeap != nullptr)
-							view_policy::template free<Allocator>(m_pDataHeap, m_cap, m_cnt);
-						else
-							GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, extent, m_cnt);
-
-						detail::check_capacity(otherCount, max_size());
-						m_pDataHeap = view_policy::template alloc<Allocator>(otherCount);
-						GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, otherCount, otherCount);
-						memcpy(m_pDataHeap, other.m_pData, sizeof(T) * otherCount);
-						m_pData = m_pDataHeap;
-						m_cap = otherCount;
-						m_cnt = otherCount;
-						return *this;
-					}
-					if (otherCount < m_cnt)
-						GAIA_MEM_SANI_POP_N(value_size, data(), m_cap, m_cnt, m_cnt - otherCount);
-					else if (otherCount > m_cnt)
-						GAIA_MEM_SANI_PUSH_N(value_size, data(), m_cap, m_cnt, otherCount - m_cnt);
-					if (otherCount > 0)
-						memcpy(m_pData, other.m_pData, sizeof(T) * otherCount);
-					m_cnt = otherCount;
-					return *this;
-				} else if constexpr (std::is_copy_constructible_v<T>) {
-					if (otherCount > m_cap) {
-						if (m_pDataHeap != nullptr)
-							view_policy::template free<Allocator>(m_pDataHeap, m_cap, m_cnt);
-						else {
-							core::call_dtor_n(data(), m_cnt);
-							GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, extent, m_cnt);
-						}
-
-						detail::check_capacity(otherCount, max_size());
-						m_pDataHeap = view_policy::template alloc<Allocator>(otherCount);
-						GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, otherCount, otherCount);
-						m_pData = m_pDataHeap;
-						auto* pDst = data();
-						const auto* pSrc = other.data();
-						for (size_type i = 0; i < otherCount; ++i)
-							core::call_ctor(&pDst[i], pSrc[i]);
-						m_cap = otherCount;
-						m_cnt = otherCount;
-						return *this;
-					}
-					if constexpr (std::is_copy_assignable_v<T>) {
-						auto* pDst = data();
-						const auto* pSrc = other.data();
-						if (otherCount <= m_cnt) {
-							for (size_type i = 0; i < otherCount; ++i)
-								pDst[i] = pSrc[i];
-							if (otherCount < m_cnt) {
-								core::call_dtor_n(&pDst[otherCount], m_cnt - otherCount);
-								GAIA_MEM_SANI_POP_N(value_size, data(), m_cap, m_cnt, m_cnt - otherCount);
-							}
-						} else {
-							for (size_type i = 0; i < m_cnt; ++i)
-								pDst[i] = pSrc[i];
-							GAIA_MEM_SANI_PUSH_N(value_size, data(), m_cap, m_cnt, otherCount - m_cnt);
-							for (size_type i = m_cnt; i < otherCount; ++i)
-								core::call_ctor(&pDst[i], pSrc[i]);
-						}
-						m_cnt = otherCount;
-						return *this;
-					} else {
-						if (m_cnt > 0) {
-							core::call_dtor_n(data(), m_cnt);
-							GAIA_MEM_SANI_POP_N(value_size, data(), m_cap, m_cnt, m_cnt);
-						}
-						if (otherCount > 0) {
-							GAIA_MEM_SANI_PUSH_N(value_size, data(), m_cap, 0, otherCount);
-							auto* pDst = data();
-							const auto* pSrc = other.data();
-							for (size_type i = 0; i < otherCount; ++i)
-								core::call_ctor(&pDst[i], pSrc[i]);
-						}
-						m_cnt = otherCount;
-						return *this;
-					}
-				} else {
-					resize(otherCount);
-					mem::copy_elements<T, false>(
-							m_pData, (const uint8_t*)other.m_pData, otherCount, 0, capacity(), other.capacity());
-					return *this;
-				}
-			}
-
-			//! Move-assigns the container.
-			//! \param other Container to copy or move from.
-			//! \return Reference to this container.
-			darr_ext& operator=(darr_ext&& other) noexcept {
-				GAIA_ASSERT(core::addressof(other) != this);
-
-				// Release previously allocated memory or its stack-container annotation.
-				if (m_pDataHeap != nullptr)
-					view_policy::template free<Allocator>(m_pDataHeap, m_cap, m_cnt);
-				else {
-					core::call_dtor_n(data(), m_cnt);
-					GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, extent, m_cnt);
-				}
-
-				// Moving from stack-allocated source
-				if (other.m_pDataHeap == nullptr) {
-					GAIA_MEM_SANI_ADD_BLOCK(value_size, m_data, extent, other.size());
-					mem::move_ctor_elements<T>(m_data, other.m_data, other.size());
-					core::call_dtor_n(other.data(), other.size());
-					GAIA_MEM_SANI_DEL_BLOCK(value_size, other.m_data, extent, other.size());
-					m_pDataHeap = nullptr;
-					m_pData = m_data;
-				} else {
-					m_pDataHeap = other.m_pDataHeap;
-					m_pData = m_pDataHeap;
-				}
-
-				m_cnt = other.m_cnt;
-				m_cap = other.m_cap;
-
-				other.m_pDataHeap = nullptr;
-				other.m_pData = other.m_data;
-				GAIA_MEM_SANI_ADD_BLOCK(value_size, other.m_data, extent, 0);
-				other.m_cnt = size_type(0);
-				other.m_cap = extent;
-
-				return *this;
-			}
-
-			~darr_ext() {
-				if (m_pDataHeap != nullptr)
-					view_policy::template free<Allocator>(m_pDataHeap, m_cap, m_cnt);
-				else {
-					core::call_dtor_n(data(), m_cnt);
-					GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, extent, m_cnt);
-				}
-			}
-
-			GAIA_CLANG_WARNING_PUSH()
-			// Memory is aligned so we can silence this warning
-			GAIA_CLANG_WARNING_DISABLE("-Wcast-align")
-
-			//! Returns a pointer to the element storage.
-			//! \return Pointer to the first element storage location.
-			GAIA_NODISCARD pointer data() noexcept {
-				return reinterpret_cast<pointer>(m_pData);
-			}
-
-			//! Returns a pointer to the element storage.
-			//! \return Pointer to the first element storage location.
-			GAIA_NODISCARD const_pointer data() const noexcept {
-				return reinterpret_cast<const_pointer>(m_pData);
-			}
-
-			//! Accesses an element without bounds checking in optimized builds.
-			//! \param pos Zero-based element index.
-			//! \return Reference to the selected element.
-			GAIA_NODISCARD decltype(auto) operator[](size_type pos) noexcept {
-				GAIA_ASSERT(pos < size());
-				return view_policy::set({(typename view_policy::TargetCastType)m_pData, size()}, pos);
-			}
-
-			//! Accesses an element without bounds checking in optimized builds.
-			//! \param pos Zero-based element index.
-			//! \return Reference to the selected element.
-			GAIA_NODISCARD decltype(auto) operator[](size_type pos) const noexcept {
-				GAIA_ASSERT(pos < size());
-				return view_policy::get({(typename view_policy::TargetCastType)m_pData, size()}, pos);
-			}
-
-			GAIA_CLANG_WARNING_POP()
-
-			//! Ensures storage for at least the requested number of elements.
-			//! \param cap Requested element capacity.
-			void reserve(size_type cap) {
-				if (cap <= m_cap)
-					return;
-				detail::check_capacity(cap, max_size());
-
-				auto* pDataOld = m_pDataHeap;
-				m_pDataHeap = view_policy::template alloc<Allocator>(cap);
-				GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, cap, m_cnt);
-				if (pDataOld != nullptr) {
-					mem::move_ctor_elements<T>(m_pDataHeap, pDataOld, m_cnt);
-					view_policy::template free<Allocator>(pDataOld, m_cap, m_cnt);
-				} else {
-					mem::move_ctor_elements<T>(m_pDataHeap, m_data, m_cnt);
-					core::call_dtor_n(data(), m_cnt);
-					GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, m_cap, m_cnt);
-				}
-
-				m_cap = cap;
-				m_pData = m_pDataHeap;
-			}
-
-			//! Changes the number of elements.
-			//! \param count Number of elements.
-			//! \param policy How capacity grows when \a count exceeds it.
-			void resize(size_type count, ResizePolicy policy = ResizePolicy::Exact) {
-				if (count == m_cnt)
-					return;
-
-				// Resizing to a smaller size
-				if (count < m_cnt) {
-					// Destroy elements at the end
-					core::call_dtor_n(&data()[count], m_cnt - count);
-					GAIA_MEM_SANI_POP_N(value_size, data(), m_cap, m_cnt, m_cnt - count);
-
-					m_cnt = count;
-					return;
-				}
-
-				// Resizing to a bigger size but still within allocated capacity
-				if (count <= m_cap) {
-					// Construct new elements
-					GAIA_MEM_SANI_PUSH_N(value_size, data(), m_cap, m_cnt, count - m_cnt);
-					core::call_ctor_n(&data()[m_cnt], count - m_cnt);
-
-					m_cnt = count;
-					return;
-				}
-
-				const auto cap = detail::resize_capacity(policy, m_cap, count, max_size());
-				auto* pDataOld = m_pDataHeap;
-				m_pDataHeap = view_policy::template alloc<Allocator>(cap);
-				GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, cap, count);
-				auto* pDataNew = reinterpret_cast<pointer>(m_pDataHeap);
-				if (pDataOld != nullptr) {
-					mem::move_ctor_elements<T>(m_pDataHeap, pDataOld, m_cnt);
-					view_policy::template free<Allocator>(pDataOld, m_cap, m_cnt);
-				} else {
-					mem::move_ctor_elements<T>(m_pDataHeap, m_data, m_cnt);
-					core::call_dtor_n(data(), m_cnt);
-					GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, m_cap, m_cnt);
-				}
-
-				core::call_ctor_n(&pDataNew[m_cnt], count - m_cnt);
-
-				m_cap = cap;
-				m_cnt = count;
-				m_pData = m_pDataHeap;
-			}
-
-			//! Changes the size and initializes new elements from a value.
-			//! \param count Number of elements.
-			//! \param value Value assigned to each new element.
-			//! \param policy How capacity grows when \a count exceeds it.
-			void resize(size_type count, const_reference value, ResizePolicy policy = ResizePolicy::Exact) {
-				if (count <= m_cnt) {
-					if (count < m_cnt) {
-						core::call_dtor_n(&data()[count], m_cnt - count);
-						GAIA_MEM_SANI_POP_N(value_size, data(), m_cap, m_cnt, m_cnt - count);
-						m_cnt = count;
-					}
-					return;
-				}
-
-				if constexpr (std::is_copy_constructible_v<value_type>) {
-					const value_type valueCopy = value;
-					if (count <= m_cap) {
-						GAIA_MEM_SANI_PUSH_N(value_size, data(), m_cap, m_cnt, count - m_cnt);
-						auto* pDst = data();
-						for (size_type i = m_cnt; i < count; ++i)
-							core::call_ctor(&pDst[i], valueCopy);
-						m_cnt = count;
-						return;
-					}
-
-					const auto cap = detail::resize_capacity(policy, m_cap, count, max_size());
-					auto* pDataOld = m_pDataHeap;
-					m_pDataHeap = view_policy::template alloc<Allocator>(cap);
-					GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, cap, count);
-					auto* pDataNew = reinterpret_cast<pointer>(m_pDataHeap);
-					if (pDataOld != nullptr) {
-						mem::move_ctor_elements<T>(m_pDataHeap, pDataOld, m_cnt);
-						view_policy::template free<Allocator>(pDataOld, m_cap, m_cnt);
-					} else {
-						mem::move_ctor_elements<T>(m_pDataHeap, m_data, m_cnt);
-						core::call_dtor_n(data(), m_cnt);
-						GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, m_cap, m_cnt);
-					}
-
-					for (size_type i = m_cnt; i < count; ++i)
-						core::call_ctor(&pDataNew[i], valueCopy);
-
-					m_cap = cap;
-					m_cnt = count;
-					m_pData = m_pDataHeap;
-				} else {
-					const auto oldCount = m_cnt;
-					value_type valueCopy;
-					valueCopy = value;
-					resize(count, policy);
-					for (size_type i = oldCount; i < m_cnt; ++i)
-						operator[](i) = valueCopy;
-				}
-			}
-
-			//! Appends an element.
-			//! \param arg Element value to append.
-			void push_back(const T& arg) {
-				emplace_back(arg);
-			}
-
-			//! Appends an element.
-			//! \param arg Element value to append.
-			void push_back(T&& arg) {
-				emplace_back(GAIA_MOV(arg));
-			}
-
-			//! Constructs and appends an element.
-			//! \tparam Args Types of the forwarded constructor arguments.
-			//! \param args Arguments forwarded to the element constructor.
-			//! \return Reference to the appended element.
-			template <typename... Args>
-			decltype(auto) emplace_back(Args&&... args) {
-				if GAIA_UNLIKELY (m_cnt == m_cap) {
-					const auto cap = detail::append_capacity(m_cap, max_size());
-					auto* pDataNew = view_policy::template alloc<Allocator>(cap);
-					GAIA_MEM_SANI_ADD_BLOCK(value_size, pDataNew, cap, m_cnt + 1);
-					//! Consume arguments before relocation invalidates references into this array.
-					core::call_ctor(&static_cast<T*>(static_cast<void*>(pDataNew))[m_cnt], GAIA_FWD(args)...);
-					mem::move_ctor_elements<T>(pDataNew, m_pData, m_cnt);
-					if (m_pDataHeap != nullptr)
-						view_policy::template free<Allocator>(m_pDataHeap, m_cap, m_cnt);
-					else {
-						core::call_dtor_n(data(), m_cnt);
-						GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, m_cap, m_cnt);
-					}
-					m_pDataHeap = pDataNew;
-					m_pData = pDataNew;
-					m_cap = cap;
-				} else {
-					GAIA_MEM_SANI_PUSH(value_size, m_pData, m_cap, m_cnt);
-					core::call_ctor(&data()[m_cnt], GAIA_FWD(args)...);
-				}
-				return (reference)data()[m_cnt++];
-			}
-
-			//! Removes the last element.
-			void pop_back() noexcept {
-				GAIA_ASSERT(!empty());
-
-				auto* ptr = &data()[m_cnt - 1];
-				core::call_dtor(ptr);
-				GAIA_MEM_SANI_POP(value_size, data(), m_cap, m_cnt);
-
-				--m_cnt;
-			}
-
-			//! Insert the element to the position given by iterator \a pos
-			//! \return Iterator to the inserted element.
-			//! \param pos Position in the container
-			//! \param arg Data to insert
-			iterator insert(iterator pos, const T& arg) {
-				GAIA_ASSERT(pos >= data());
-				GAIA_ASSERT(pos <= iterator(data() + size()));
-
-				T value(arg);
-				const auto idxSrc = (size_type)core::distance(begin(), pos);
-				try_grow();
-				const auto idxDst = (size_type)core::distance(begin(), end());
-
-				GAIA_MEM_SANI_PUSH(value_size, data(), m_cap, m_cnt);
-				auto* ptr = &data()[idxSrc];
-				if (idxSrc == idxDst) {
-					core::call_ctor(ptr, std::move_if_noexcept(value));
-				} else {
-					mem::move_ctor_elements<T>((uint8_t*)&data()[idxDst], (uint8_t*)&data()[idxDst - 1], 1);
-					mem::shift_elements_right<T, false>(m_pData, idxDst - 1, idxSrc, m_cap);
-					mem::move_element<T, false>((uint8_t*)ptr, (uint8_t*)&value, 0, 0, 1, 1);
-				}
-
-				++m_cnt;
-
-				return iterator(ptr);
-			}
-
-			//! Insert the element to the position given by iterator \a pos
-			//! \return Iterator to the inserted element.
-			//! \param pos Positing in the container
-			//! \param arg Data to insert
-			iterator insert(iterator pos, T&& arg) {
-				GAIA_ASSERT(pos >= data());
-				GAIA_ASSERT(pos <= iterator(data() + size()));
-
-				T value(GAIA_MOV(arg));
-				const auto idxSrc = (size_type)core::distance(begin(), pos);
-				try_grow();
-				const auto idxDst = (size_type)core::distance(begin(), end());
-
-				GAIA_MEM_SANI_PUSH(value_size, data(), m_cap, m_cnt);
-				auto* ptr = &data()[idxSrc];
-				if (idxSrc == idxDst) {
-					core::call_ctor(ptr, std::move_if_noexcept(value));
-				} else {
-					mem::move_ctor_elements<T>((uint8_t*)&data()[idxDst], (uint8_t*)&data()[idxDst - 1], 1);
-					mem::shift_elements_right<T, false>(m_pData, idxDst - 1, idxSrc, m_cap);
-					mem::move_element<T, false>((uint8_t*)ptr, (uint8_t*)&value, 0, 0, 1, 1);
-				}
-
-				++m_cnt;
-
-				return iterator(ptr);
-			}
-
-			//! Removes the element at pos
-			//! \return Iterator to the element following the removed element or range.
-			//! \param pos Iterator to the element to remove
-			iterator erase(iterator pos) noexcept {
-				GAIA_ASSERT(pos >= data());
-				GAIA_ASSERT(empty() || (pos < iterator(data() + size())));
-
-				if (empty())
-					return end();
-
-				const auto idxSrc = (size_type)core::distance(begin(), pos);
-				const auto idxDst = (size_type)core::distance(begin(), end()) - 1;
-
-				mem::shift_elements_left<T, false>(m_pData, idxDst, idxSrc, m_cap);
-				// Destroy if it's the last element
-				auto* ptr = &data()[m_cnt - 1];
-				core::call_dtor(ptr);
-				GAIA_MEM_SANI_POP(value_size, data(), m_cap, m_cnt);
-
-				--m_cnt;
-
-				return iterator(&data()[idxSrc]);
-			}
-
-			//! Removes the elements in the range [first, last)
-			//! \return Iterator to the element following the removed element or range.
-			//! \param first Iterator to the element to remove
-			//! \param last Iterator to the one beyond the last element to remove
-			iterator erase(iterator first, iterator last) noexcept {
-				GAIA_ASSERT(first >= begin() && first <= end());
-				GAIA_ASSERT(last >= first && last <= end());
-				if (first == last)
-					return first;
-
-				const auto idxSrc = (size_type)core::distance(begin(), first);
-				const auto idxDst = size();
-				const auto cnt = (size_type)(last - first);
-
-				mem::shift_elements_left_fast<T, false>(m_pData, idxDst, idxSrc, cnt, m_cap);
-				// Destroy if it's the last element
-				core::call_dtor_n(&data()[m_cnt - cnt], cnt);
-				GAIA_MEM_SANI_POP_N(value_size, data(), m_cap, m_cnt, cnt);
-
-				m_cnt -= cnt;
-
-				return iterator(&data()[idxSrc]);
-			}
-
-			//! Removes all elements.
-			void clear() noexcept {
-				resize(0);
-			}
-
-			//! Reduces allocated storage to match the current size when possible.
-			void shrink_to_fit() {
-				const auto cap = capacity();
-				const auto cnt = size();
-				if (m_pDataHeap == nullptr || (cnt > extent && cap == cnt))
-					return;
-
-				auto* pDataOld = m_pDataHeap;
-				if (cnt <= extent) {
-					GAIA_MEM_SANI_ADD_BLOCK(value_size, m_data, extent, cnt);
-					mem::move_ctor_elements<T>(m_data, pDataOld, cnt);
-					m_pDataHeap = nullptr;
-					m_pData = m_data;
-					m_cap = extent;
-				} else {
-					m_pDataHeap = view_policy::template alloc<Allocator>(cnt);
-					GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, cnt, cnt);
-					mem::move_ctor_elements<T>(m_pDataHeap, pDataOld, cnt);
-					m_pData = m_pDataHeap;
-					m_cap = cnt;
-				}
-				view_policy::template free<Allocator>(pDataOld, cap, cnt);
-			}
-
-			//! Removes all elements that fail the predicate.
-			//! The predicate may modify its element but must not change the array's size or storage.
-			//! \tparam Func Predicate callable type.
-			//! \param func A lambda or a functor with the bool operator()(Container::value_type&) overload.
-			//! \return The new size of the array.
-			template <typename Func>
-			auto retain(Func&& func) noexcept {
-				const auto oldCount = m_cnt;
-				const auto newSize = detail::retain_array<false>(*this, m_cnt, func);
-				GAIA_MEM_SANI_POP_N(value_size, data(), m_cap, oldCount, oldCount - m_cnt);
-				return newSize;
-			}
-
-			//! Returns the number of elements.
-			//! \return Current element count.
-			GAIA_NODISCARD size_type size() const noexcept {
-				return m_cnt;
-			}
-
-			//! Checks whether the container has no elements.
-			//! \return True if the container contains no elements.
-			GAIA_NODISCARD bool empty() const noexcept {
-				return size() == 0;
-			}
-
-			//! Returns the number of elements that fit without reallocation.
-			//! \return Current element capacity.
-			GAIA_NODISCARD size_type capacity() const noexcept {
-				return m_cap;
-			}
-
-			//! Maximum element count allowed by the byte layout and signed iterator distance.
-			//! N (extent) is the inline capacity. This limit includes heap storage.
-			//! \return Maximum supported element count.
-			GAIA_NODISCARD constexpr size_type max_size() const noexcept {
-				return detail::array_limit<view_policy>;
-			}
-
-			//! Accesses the first element.
-			//! \return Reference to the first element.
-			GAIA_NODISCARD decltype(auto) front() noexcept {
-				GAIA_ASSERT(!empty());
-				return (reference)*begin();
-			}
-
-			//! Accesses the first element.
-			//! \return Reference to the first element.
-			GAIA_NODISCARD decltype(auto) front() const noexcept {
-				GAIA_ASSERT(!empty());
-				return (const_reference)*begin();
-			}
-
-			//! Accesses the last element.
-			//! \return Reference to the last element.
-			GAIA_NODISCARD decltype(auto) back() noexcept {
-				GAIA_ASSERT(!empty());
-				return (reference) operator[](m_cnt - 1);
-			}
-
-			//! Accesses the last element.
-			//! \return Reference to the last element.
-			GAIA_NODISCARD decltype(auto) back() const noexcept {
-				GAIA_ASSERT(!empty());
-				return (const_reference) operator[](m_cnt - 1);
-			}
-
-			//! Returns an iterator to the first element.
-			//! \return Iterator to the first element.
-			GAIA_NODISCARD auto begin() noexcept {
-				return iterator(data());
-			}
-
-			//! Returns an iterator to the first element.
-			//! \return Iterator to the first element.
-			GAIA_NODISCARD auto begin() const noexcept {
-				return const_iterator(data());
-			}
-
-			//! Returns a read-only iterator to the first element.
-			//! \return Iterator to the first element.
-			GAIA_NODISCARD auto cbegin() const noexcept {
-				return const_iterator(data());
-			}
-
-			//! Returns a reverse traversal iterator to the last element.
-			//! \return Iterator to the last element.
-			GAIA_NODISCARD auto rbegin() noexcept {
-				return reverse_iterator(end());
-			}
-
-			//! Returns a reverse traversal iterator to the last element.
-			//! \return Iterator to the last element.
-			GAIA_NODISCARD auto rbegin() const noexcept {
-				return const_reverse_iterator(end());
-			}
-
-			//! Returns a read-only reverse traversal iterator to the last element.
-			//! \return Iterator to the last element.
-			GAIA_NODISCARD auto crbegin() const noexcept {
-				return const_reverse_iterator(cend());
-			}
-
-			//! Returns an iterator one past the last element.
-			//! \return Iterator one past the last element.
-			GAIA_NODISCARD auto end() noexcept {
-				return iterator(data() + size());
-			}
-
-			//! Returns an iterator one past the last element.
-			//! \return Iterator one past the last element.
-			GAIA_NODISCARD auto end() const noexcept {
-				return const_iterator(data() + size());
-			}
-
-			//! Returns a read-only iterator one past the last element.
-			//! \return Iterator one past the last element.
-			GAIA_NODISCARD auto cend() const noexcept {
-				return const_iterator(data() + size());
-			}
-
-			//! Returns the reverse traversal sentinel preceding the first element.
-			//! \return Reverse traversal sentinel preceding the first element.
-			GAIA_NODISCARD auto rend() noexcept {
-				return reverse_iterator(begin());
-			}
-
-			//! Returns the reverse traversal sentinel preceding the first element.
-			//! \return Reverse traversal sentinel preceding the first element.
-			GAIA_NODISCARD auto rend() const noexcept {
-				return const_reverse_iterator(begin());
-			}
-
-			//! Returns the read-only reverse traversal sentinel preceding the first element.
-			//! \return Reverse traversal sentinel preceding the first element.
-			GAIA_NODISCARD auto crend() const noexcept {
-				return const_reverse_iterator(cbegin());
-			}
-
-			//! Compares two containers element by element.
-			//! \param other Container to copy or move from.
-			//! \return True if both containers contain equal elements.
-			GAIA_NODISCARD bool operator==(const darr_ext& other) const noexcept {
-				if (m_cnt != other.m_cnt)
-					return false;
-				const size_type n = size();
-				for (size_type i = 0; i < n; ++i)
-					if (!(operator[](i) == other[i]))
-						return false;
-				return true;
-			}
-
-			//! Checks whether two containers differ.
-			//! \param other Container to copy or move from.
-			//! \return True if the containers differ.
-			GAIA_NODISCARD constexpr bool operator!=(const darr_ext& other) const noexcept {
-				return !operator==(other);
-			}
-		};
-
-		//! Converts a built-in array to a Gaia-ECS array.
-		//! \tparam T Element type.
-		//! \tparam N Number of elements in the source array.
-		//! \param a Built-in array to convert.
-		//! \return Converted Gaia-ECS container.
-		template <typename T, uint32_t N>
-		darr_ext<std::remove_cv_t<T>, N> to_darray_ext(T (&a)[N]) {
-			return darr_ext<std::remove_cv_t<T>, N>(a, a + N);
-		}
-
-	} // namespace cnt
-
-} // namespace gaia
-
-namespace gaia {
-	namespace cnt {
-		//! Dynamically sized contiguous array with embedded storage for the first N elements.
-		//! \tparam T Element type.
-		//! \tparam N Number of elements accommodated by the embedded storage.
-		template <typename T, darr_ext_detail::size_type N>
-		using darray_ext = cnt::darr_ext<T, N>;
-	} // namespace cnt
-} // namespace gaia
-
-// Controls how logs can grow in bytes before flush is triggered
-#ifndef GAIA_LOG_BUFFER_SIZE
-	#define GAIA_LOG_BUFFER_SIZE 32 * 1024
-#endif
-// Controls how many log entries are possible before flush
-#ifndef GAIA_LOG_BUFFER_ENTRIES
-	#define GAIA_LOG_BUFFER_ENTRIES 2048
-#endif
-
-namespace gaia {
-	namespace util {
-		//! Storage type used for log-level bit masks.
-		using LogLevelType = uint8_t;
-
-		//! Severity level associated with a log message.
-		enum class LogLevel : LogLevelType {
-			Debug = 0x1, //!< Diagnostic information.
-			Info = 0x2, //!< General informational message.
-			Warning = 0x4, //!< Recoverable problem or unusual condition.
-			Error = 0x8 //!< Error requiring attention.
-		};
-		//! Bit mask of currently enabled logging levels.
-		inline LogLevelType g_logLevelMask = (LogLevelType)LogLevel::Debug | (LogLevelType)LogLevel::Info |
-																				 (LogLevelType)LogLevel::Warning | (LogLevelType)LogLevel::Error;
-
-		//! Enables logging for a given log level
-		//! \param level Logging level
-		//! \param value True to enable the given logging level. False otherwise.
-		inline void log_enable(LogLevel level, bool value) {
-			if (value)
-				gaia::util::g_logLevelMask |= ((LogLevelType)level);
-			else
-				gaia::util::g_logLevelMask &= ~((LogLevelType)level);
-		}
-
-		//! Returns true if a given logging level is enabled. False otherwise.
-		//! \param level Logging level to query.
-		//! \return True when the level is enabled.
-		inline bool is_logging_enabled(LogLevel level) {
-			return ((LogLevelType)level & g_logLevelMask) != 0;
-		}
-
-		//! Callback receiving a fully formatted log line.
-		using LogLineFunc = void (*)(LogLevel, const char*);
-		//! Callback receiving a printf-style format string and argument list.
-		using LogFunc = void (*)(LogLevel, const char*, va_list);
-		//! Callback used to flush pending log output.
-		using LogFlushFunc = void (*)();
-
-		//! \cond INTERNAL
-		namespace detail {
-			inline constexpr uint32_t LOG_BUFFER_SIZE = GAIA_LOG_BUFFER_SIZE;
-			inline constexpr uint32_t LOG_RECORD_LIMIT = GAIA_LOG_BUFFER_ENTRIES;
-
-			inline FILE* get_log_out(LogLevel level) {
-				const auto mask = (LogLevelType)level & ((LogLevelType)LogLevel::Error | (LogLevelType)LogLevel::Warning);
-				// If a warning or error level is set we will use stderr for output.
-				return mask != 0 ? stderr : stdout;
-			}
-
-			// LCOV_EXCL_START
-
-			//! Default implementation of logging a line
-			inline void log_line(LogLevel level, const char* msg) {
-				FILE* out = get_log_out(level);
-
-				static constexpr const char* colors[] = {
-						"\033[1;32mD: ", // Debug
-						"\033[0mI: ", // Info
-						"\033[1;33mW: ", // Warning
-						"\033[1;31mE: " // Error
-				};
-				// LogLevel is a bitmask. Calculate what bit is and use it as an index.
-				const auto lvl = (uint32_t)level;
-				const auto idx = lvl == 0 ? 1U : core::get_min((uint32_t)GAIA_CTZ(lvl), 3U);
-				fprintf(out, "%s%s\033[0m\n", colors[idx], msg);
-			}
-			inline LogLineFunc g_log_line_func = log_line;
-
-			// LCOV_EXCL_STOP
-
-			struct LogBuffer {
-				struct LogRecord {
-					uint32_t offset : 28;
-					uint32_t level : 4; // 4 bits for LogLevel mask (Debug=1..Error=8)
-				};
-
-				char m_buffer[LOG_BUFFER_SIZE];
-				LogRecord m_recs[LOG_RECORD_LIMIT];
-				uint32_t m_buffer_pos = 0;
-				uint32_t m_recs_pos = 0;
-
-				//! Logs a message.
-				//! We implement a buffering strategy. Warnings and errors flush immediately.
-				//! Otherwise, we flush once the buffer is filled or on-demand manually.
-				//! \param level Logging level
-				//! \param len Length of the messagage (including the null-terminating character)
-				//! \param msg Message to log
-				void log(LogLevel level, uint32_t len, const char* msg) {
-					FILE* out = get_log_out(level);
-					const bool is_assert = out == stderr;
-
-					// Big message? Write directly
-					if (is_assert || len >= detail::LOG_BUFFER_SIZE) {
-						// Flush existing buffer first
-						flush();
-
-						// Print message directly (bypass cache)
-						g_log_line_func(level, msg);
-						fflush(out);
-						return;
-					}
-
-					// Normal caching path. If the message doesn't fit, or if there are too many records, flush.
-					if (m_buffer_pos + len > detail::LOG_BUFFER_SIZE || m_recs_pos >= detail::LOG_RECORD_LIMIT)
-						flush();
-
-					// Append message to cache
-					auto& rec = m_recs[m_recs_pos];
-					rec.offset = m_buffer_pos;
-					rec.level = (LogLevelType)level;
-					memcpy(m_buffer + m_buffer_pos, msg, len);
-
-					m_buffer_pos += len;
-					++m_recs_pos;
-				}
-
-				void flush() {
-					if (m_recs_pos == 0)
-						return;
-
-					for (size_t i = 0; i < m_recs_pos; ++i) {
-						const auto& rec = m_recs[i];
-						g_log_line_func((LogLevel)rec.level, &m_buffer[rec.offset]);
-					}
-
-					m_recs_pos = 0;
-					m_buffer_pos = 0;
-					fflush(stdout);
-				}
-
-				LogBuffer() {
-					// Disable flushing on the new lines. We will control flushing fully.
-					// To avoid issues with Windows’ UCRT we set some reasonable non-zero value.
-					setvbuf(stdout, nullptr, _IOFBF, 4096);
-					setvbuf(stderr, nullptr, _IOFBF, 4096);
-				}
-				~LogBuffer() {
-					// Flush before the object disappears
-					flush();
-				}
-
-				LogBuffer(const LogBuffer&) = delete;
-				LogBuffer(LogBuffer&&) = delete;
-				LogBuffer& operator=(const LogBuffer&) = delete;
-				LogBuffer& operator=(LogBuffer&&) = delete;
-			};
-
-			inline LogBuffer* g_log() {
-				static LogBuffer* s_log = nullptr;
-				if (s_log == nullptr) {
-					s_log = new LogBuffer();
-					// Register automatic cleanup
-					static struct LogAtExit {
-						LogAtExit() = default;
-						~LogAtExit() {
-							if (s_log != nullptr) {
-								s_log->flush();
-								delete s_log;
-								s_log = nullptr;
-							}
-						}
-
-						LogAtExit(const LogAtExit&) = delete;
-						LogAtExit(LogAtExit&&) = delete;
-						LogAtExit& operator=(const LogAtExit&) = delete;
-						LogAtExit& operator=(LogAtExit&&) = delete;
-					} s_logDeleter;
-				}
-				return s_log;
-			}
-
-			//! Default implementation of log handler
-			inline void log_cached(LogLevel level, const char* fmt, va_list args) {
-				va_list args_copy{};
-
-				GAIA_CLANG_WARNING_PUSH()
-				GAIA_GCC_WARNING_PUSH()
-				GAIA_CLANG_WARNING_DISABLE("-Wformat-nonliteral")
-				GAIA_GCC_WARNING_DISABLE("-Wformat-nonliteral")
-				// Early exit if there is nothing to write
-				va_copy(args_copy, args);
-				int l = vsnprintf(nullptr, 0, fmt, args_copy);
-				va_end(args_copy);
-				if (l <= 0)
-					return;
-
-				const auto len = (uint32_t)l;
-				cnt::darray_ext<char, 1024> msg(len + 1);
-
-				va_copy(args_copy, args);
-				vsnprintf(msg.data(), msg.size(), fmt, args_copy);
-				va_end(args_copy);
-				GAIA_GCC_WARNING_POP()
-				GAIA_CLANG_WARNING_POP()
-
-				// Always null-terminate logs
-				msg[len] = 0;
-
-				// Log a message.
-				// We implement a buffering strategy. Warnings and errors flush immediately.
-				// Otherwise, we flush once the buffer is filled or on-demand manually.
-				g_log()->log(level, msg.size(), msg.data());
-			}
-
-			//! Default implementation of log flushing
-			inline void log_flush_cached() {
-				g_log()->flush();
-			}
-
-			// LCOV_EXCL_START
-
-			//! Implementation of log handler that logs data directly (no caching)
-			inline void log_default(LogLevel level, const char* fmt, va_list args) {
-				va_list args_copy{};
-
-				GAIA_CLANG_WARNING_PUSH()
-				GAIA_GCC_WARNING_PUSH()
-				GAIA_CLANG_WARNING_DISABLE("-Wformat-nonliteral")
-				GAIA_GCC_WARNING_DISABLE("-Wformat-nonliteral")
-				// Early exit if there is nothing to write
-				va_copy(args_copy, args);
-				int l = vsnprintf(nullptr, 0, fmt, args_copy);
-				va_end(args_copy);
-				if (l <= 0)
-					return;
-
-				const auto len = (uint32_t)l;
-				cnt::darray_ext<char, 1024> msg(len + 1);
-
-				va_copy(args_copy, args);
-				vsnprintf(msg.data(), msg.size(), fmt, args_copy);
-				va_end(args_copy);
-				GAIA_GCC_WARNING_POP()
-				GAIA_CLANG_WARNING_POP()
-
-				// Always null-terminate logs
-				msg[len] = 0;
-
-				g_log_line_func(level, msg.data());
-			}
-
-			// LCOV_EXCL_STOP
-
-			//! Implementation of log handler that flushes directly (no cachce)
-			inline void log_flush_default() {}
-
-			inline LogFunc g_log_func = log_default;
-			inline LogFlushFunc g_log_flush_func = log_flush_default;
-		} // namespace detail
-		//! \endcond
-
-		//! Set the default function for handling of logs.
-		//! This will fully override the default implementation or logging from gaia (format of logs, caching, etc.).
-		//! \param func Function pointer. If set to nullptr, default implementation is used.
-		inline void set_log_func(LogFunc func) {
-			detail::g_log_func = func != nullptr ? func : detail::log_default;
-		}
-
-		//! Set the default function for handling one line of log.
-		//! \param func Function pointer. If set to nullptr, default implementation is used.
-		inline void set_log_line_func(LogLineFunc func) {
-			detail::g_log_line_func = func != nullptr ? func : detail::log_line;
-		}
-
-		//! Set the default function for handling of log flushing.
-		//! \param func Function pointer. If set to nullptr, default implementation is used.
-		inline void set_log_flush_func(LogFlushFunc func) {
-			detail::g_log_flush_func = func != nullptr ? func : detail::log_flush_default;
-		}
-
-		//! Logs a message with a given log level
-		//! \param level Logging level
-		//! \param fmt Formated message in a format you would use for printf of std::format
-		inline void log(LogLevel level, const char* fmt, ...) {
-			if (!is_logging_enabled(level))
-				return;
-
-			va_list args;
-			va_start(args, fmt);
-			detail::g_log_func(level, fmt, args);
-			va_end(args);
-		}
-
-		//! Flushes pending log output through the configured flush callback.
-		inline void log_flush() {
-			detail::g_log_flush_func();
-		}
-	} // namespace util
-} // namespace gaia
-
-// LCOV_EXCL_START
-extern "C" {
-
-typedef void (*gaia_log_line_func_t)(gaia::util::LogLevelType level, const char* msg);
-inline void gaia_set_log_func(gaia_log_line_func_t func) {
-	gaia::util::set_log_line_func((gaia::util::LogLineFunc)func);
-}
-
-inline void gaia_log(uint8_t level, const char* msg) {
-	gaia::util::log((gaia::util::LogLevel)level, "%s", msg);
-}
-
-typedef void (*gaia_log_flush_func_t)();
-inline void gaia_set_flush_func(gaia_log_flush_func_t func) {
-	gaia::util::set_log_flush_func((gaia::util::LogFlushFunc)func);
-}
-
-inline void gaia_flush_logs() {
-	gaia::util::log_flush();
-}
-
-inline void gaia_log_enable(gaia::util::LogLevelType level, bool value) {
-	gaia::util::log_enable((gaia::util::LogLevel)level, value);
-}
-
-inline bool gaia_is_logging_enabled(gaia::util::LogLevelType level) {
-	return gaia::util::is_logging_enabled((gaia::util::LogLevel)level);
-}
-}
-// LCOV_EXCL_STOP
-
-#define GAIA_LOG_D(...) gaia::util::log(gaia::util::LogLevel::Debug, __VA_ARGS__)
-#define GAIA_LOG_N(...) gaia::util::log(gaia::util::LogLevel::Info, __VA_ARGS__)
-#define GAIA_LOG_W(...) gaia::util::log(gaia::util::LogLevel::Warning, __VA_ARGS__)
-#define GAIA_LOG_E(...) gaia::util::log(gaia::util::LogLevel::Error, __VA_ARGS__)
-
 namespace gaia {
 	namespace mem {
 		//! Required alignment of returned small-block allocations.
@@ -11059,6 +10093,95 @@ namespace gaia {
 #include <type_traits>
 #include <utility>
 
+#include <cstdlib>
+
+namespace gaia {
+	namespace cnt {
+		//! How a dynamic array's resize() grows its capacity once the new size outgrows it.
+		enum class ResizePolicy : uint8_t {
+			//! Allocate exactly the new size.
+			Exact,
+			//! Grow capacity by half again, as appending does, or to the new size when that is larger,
+			//! so growing an array a few elements at a time relocates it only a logarithmic number of
+			//! times.
+			Scale,
+		};
+
+		//! \cond INTERNAL
+		namespace detail {
+			//! Dynamic arrays require both a representable byte size and a signed iterator distance.
+			template <typename Policy>
+			inline constexpr uint32_t array_limit = core::get_min(Policy::max_count(), (uint32_t)INT32_MAX);
+
+			//! These APIs cannot report a failed growth. Never allocate a wrapped byte count.
+			constexpr void check_capacity(uint32_t count, uint32_t limit) noexcept {
+				if GAIA_UNLIKELY (count > limit) {
+					GAIA_ASSERT(false && "Dynamic array capacity exceeded");
+					std::abort();
+				}
+			}
+
+			//! Scale by one half, rounding up and saturating at the layout limit.
+			GAIA_NODISCARD constexpr uint32_t
+			resize_capacity(ResizePolicy policy, uint32_t cap, uint32_t count, uint32_t limit) noexcept {
+				check_capacity(count, limit);
+				if (policy == ResizePolicy::Exact)
+					return count;
+				const auto scaled = cap + (cap + 1) / 2;
+				return core::get_min(limit, core::get_max(count, scaled));
+			}
+
+			//! Capacity for a single append to a full array. Start with up to four slots.
+			GAIA_NODISCARD constexpr uint32_t append_capacity(uint32_t cap, uint32_t limit) noexcept {
+				if (cap == 0)
+					return core::get_min(4U, limit);
+				return resize_capacity(ResizePolicy::Scale, cap, cap + 1, limit);
+			}
+
+			//! Stably compacts an array using assignment, then destroys the discarded AoS tail.
+			//! SoA moves fields through the existing memory helper without destroying AoS objects.
+			//! The caller adjusts sanitizer annotations after this function returns.
+			//! \tparam SOA Whether the array uses SoA field storage.
+			//! \tparam Array Gaia array implementation.
+			//! \tparam Func Predicate callable type.
+			//! \param arr Array whose live elements are compacted.
+			//! \param count Reference to the array's live size, updated after compaction.
+			//! \param func Predicate called once per element in order. May modify the element,
+			//! but must not change the array's size or storage.
+			//! \return Number of retained elements.
+			template <bool SOA, typename Array, typename Func>
+			uint32_t retain_array(Array& arr, uint32_t& count, Func&& func) {
+				using T = typename Array::value_type;
+				uint32_t erased = 0;
+				uint32_t idxDst = 0;
+				uint32_t idxSrc = 0;
+
+				while (idxSrc < count) {
+					if (func(arr[idxSrc])) {
+						if (idxDst < idxSrc) {
+							auto* ptr = (uint8_t*)arr.data();
+							mem::move_element<T, SOA>(ptr, ptr, idxDst, idxSrc, arr.capacity(), arr.capacity());
+						}
+						++idxDst;
+					} else {
+						++erased;
+					}
+					++idxSrc;
+				}
+
+				//! Assignment destinations must remain alive throughout the scan.
+				if constexpr (!SOA) {
+					if (erased != 0)
+						core::call_dtor_n(arr.data() + idxDst, erased);
+				}
+				count -= erased;
+				return idxDst;
+			}
+		} // namespace detail
+		//! \endcond
+	} // namespace cnt
+} // namespace gaia
+
 namespace gaia {
 	namespace cnt {
 		//! \cond INTERNAL
@@ -11817,6 +10940,877 @@ namespace gaia {
 		//! \tparam T Element type.
 		template <typename T>
 		using darray = cnt::darr<T>;
+	} // namespace cnt
+} // namespace gaia
+
+#include <cstddef>
+#include <initializer_list>
+#include <type_traits>
+#include <utility>
+
+namespace gaia {
+	namespace cnt {
+		//! \cond INTERNAL
+		namespace darr_ext_detail {
+			using difference_type = int32_t;
+			using size_type = uint32_t;
+		} // namespace darr_ext_detail
+		//! \endcond
+
+		//! Array of elements of type \tparam T allocated on heap or stack. Stack capacity is \tparam N elements.
+		//! If the number of elements is bellow \tparam N the stack storage is used.
+		//! If the number of elements is above \tparam N the heap storage is used.
+		//! Interface compatiblity with std::vector and std::array where it matters.
+		template <typename T, darr_ext_detail::size_type N, typename Allocator = mem::DefaultAllocatorAdaptor>
+		class darr_ext {
+		public:
+			static_assert(N > 0);
+
+			//! Element type stored by the container.
+			using value_type = T;
+			//! Mutable element reference type.
+			using reference = T&;
+			//! Read-only element reference type.
+			using const_reference = const T&;
+			//! Mutable element pointer type.
+			using pointer = T*;
+			//! Read-only element pointer type.
+			using const_pointer = const T*;
+			//! Data-layout access policy used by the container.
+			using view_policy = mem::data_view_policy_aos<T>;
+			//! Type used for iterator differences.
+			using difference_type = darr_ext_detail::difference_type;
+			//! Unsigned type used for sizes and indices.
+			using size_type = darr_ext_detail::size_type;
+
+			//! Mutable random-access iterator type.
+			using iterator = pointer;
+			//! Read-only random-access iterator type.
+			using const_iterator = const_pointer;
+			//! Mutable reverse random-access iterator type.
+			using reverse_iterator = core::reverse_iterator<iterator, difference_type>;
+			//! Read-only reverse random-access iterator type.
+			using const_reverse_iterator = core::reverse_iterator<const_iterator, difference_type>;
+			//! Iterator category exposed by the container.
+			using iterator_category = core::random_access_iterator_tag;
+
+			//! Size of one element in bytes.
+			static constexpr size_t value_size = sizeof(T);
+			//! Inline capacity. Larger arrays use heap storage.
+			static constexpr size_type extent = N;
+			static_assert(N <= detail::array_limit<view_policy>);
+			//! Number of bytes reserved by the inline storage.
+			static constexpr uint32_t allocated_bytes = view_policy::get_min_byte_size(0, N);
+
+		private:
+			//! Data allocated on the stack
+			mem::raw_data_holder<T, allocated_bytes> m_data;
+			//! Data allocated on the heap
+			uint8_t* m_pDataHeap = nullptr;
+			//! Pointer to the currently used data
+			uint8_t* m_pData = m_data;
+			//! Number of currently used items ín this container
+			size_type m_cnt = size_type(0);
+			//! Allocated capacity of m_dataDyn or the extend
+			size_type m_cap = extent;
+
+			void try_grow() {
+				if (m_cnt == m_cap)
+					reserve(detail::append_capacity(m_cap, max_size()));
+			}
+
+		public:
+			darr_ext() noexcept {
+				GAIA_MEM_SANI_ADD_BLOCK(value_size, m_data, extent, 0);
+			}
+			//! Constructs a value-initialized container.
+			darr_ext(core::zero_t) noexcept: darr_ext() {}
+
+			//! Constructs a container with copies of a value.
+			//! \param count Number of elements.
+			//! \param value Value assigned to each new element.
+			darr_ext(size_type count, const_reference value): darr_ext() {
+				resize(count, value);
+			}
+
+			//! Constructs a container with the requested number of value-initialized elements.
+			//! \param count Number of elements.
+			darr_ext(size_type count): darr_ext() {
+				resize(count);
+			}
+
+			//! Constructs a container from an iterator range.
+			//! \tparam InputIt Input iterator type.
+			//! \param first Iterator to the first source element.
+			//! \param last Iterator one past the last source element.
+			template <typename InputIt>
+			darr_ext(InputIt first, InputIt last): darr_ext() {
+				const auto count = (size_type)core::distance(first, last);
+				if (count == 0)
+					return;
+
+				if constexpr (std::is_constructible_v<T, decltype(*first)>) {
+					if (count <= extent) {
+						GAIA_MEM_SANI_PUSH_N(value_size, m_data, extent, 0, count);
+					} else {
+						detail::check_capacity(count, max_size());
+						GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, extent, 0);
+						m_pDataHeap = view_policy::template alloc<Allocator>(count);
+						GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, count, count);
+						m_pData = m_pDataHeap;
+						m_cap = count;
+					}
+					auto* pDst = data();
+					for (size_type i = 0; i < count; ++i, ++first)
+						core::call_ctor(&pDst[i], *first);
+					m_cnt = count;
+				} else {
+					resize(count);
+					for (size_type i = 0; i < count; ++i, ++first)
+						operator[](i) = *first;
+				}
+			}
+
+			//! Constructs a container from an initializer list.
+			//! \param il Initializer list supplying the elements.
+			darr_ext(std::initializer_list<T> il): darr_ext(il.begin(), il.end()) {}
+
+			//! Copy-constructs a container.
+			//! \param other Container to copy or move from.
+			darr_ext(const darr_ext& other): darr_ext() {
+				const auto count = other.size();
+				if (count == 0)
+					return;
+
+				if constexpr (std::is_trivially_copyable_v<T> || std::is_copy_constructible_v<T>) {
+					if (count <= extent) {
+						GAIA_MEM_SANI_PUSH_N(value_size, m_data, extent, 0, count);
+					} else {
+						detail::check_capacity(count, max_size());
+						GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, extent, 0);
+						m_pDataHeap = view_policy::template alloc<Allocator>(count);
+						GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, count, count);
+						m_pData = m_pDataHeap;
+						m_cap = count;
+					}
+					if constexpr (std::is_trivially_copyable_v<T>) {
+						memcpy(m_pData, other.m_pData, sizeof(T) * count);
+					} else {
+						auto* pDst = data();
+						const auto* pSrc = other.data();
+						for (size_type i = 0; i < count; ++i)
+							core::call_ctor(&pDst[i], pSrc[i]);
+					}
+					m_cnt = count;
+				} else {
+					resize(count);
+					mem::copy_elements<T, false>(m_pData, (const uint8_t*)other.m_pData, count, 0, capacity(), other.capacity());
+				}
+			}
+
+			//! Move-constructs a container.
+			//! \param other Container to copy or move from.
+			darr_ext(darr_ext&& other) noexcept {
+				GAIA_ASSERT(core::addressof(other) != this);
+
+				// Moving from stack-allocated source
+				if (other.m_pDataHeap == nullptr) {
+					GAIA_MEM_SANI_ADD_BLOCK(value_size, m_data, extent, other.size());
+					mem::move_ctor_elements<T>(m_data, other.m_data, other.size());
+					core::call_dtor_n(other.data(), other.size());
+					GAIA_MEM_SANI_DEL_BLOCK(value_size, other.m_data, extent, other.size());
+					m_pDataHeap = nullptr;
+					m_pData = m_data;
+				} else {
+					m_pDataHeap = other.m_pDataHeap;
+					m_pData = m_pDataHeap;
+				}
+
+				m_cnt = other.m_cnt;
+				m_cap = other.m_cap;
+
+				other.m_pDataHeap = nullptr;
+				other.m_pData = other.m_data;
+				GAIA_MEM_SANI_ADD_BLOCK(value_size, other.m_data, extent, 0);
+				other.m_cnt = size_type(0);
+				other.m_cap = extent;
+			}
+
+			//! Replaces the elements from an initializer list.
+			//! \param il Initializer list supplying the elements.
+			//! \return Reference to this container.
+			darr_ext& operator=(std::initializer_list<T> il) {
+				*this = darr_ext(il.begin(), il.end());
+				return *this;
+			}
+
+			//! Copy-assigns the container.
+			//! \param other Container to copy or move from.
+			//! \return Reference to this container.
+			darr_ext& operator=(const darr_ext& other) {
+				GAIA_ASSERT(core::addressof(other) != this);
+
+				const auto otherCount = other.size();
+				if constexpr (std::is_trivially_copyable_v<T>) {
+					if (otherCount > m_cap) {
+						if (m_pDataHeap != nullptr)
+							view_policy::template free<Allocator>(m_pDataHeap, m_cap, m_cnt);
+						else
+							GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, extent, m_cnt);
+
+						detail::check_capacity(otherCount, max_size());
+						m_pDataHeap = view_policy::template alloc<Allocator>(otherCount);
+						GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, otherCount, otherCount);
+						memcpy(m_pDataHeap, other.m_pData, sizeof(T) * otherCount);
+						m_pData = m_pDataHeap;
+						m_cap = otherCount;
+						m_cnt = otherCount;
+						return *this;
+					}
+					if (otherCount < m_cnt)
+						GAIA_MEM_SANI_POP_N(value_size, data(), m_cap, m_cnt, m_cnt - otherCount);
+					else if (otherCount > m_cnt)
+						GAIA_MEM_SANI_PUSH_N(value_size, data(), m_cap, m_cnt, otherCount - m_cnt);
+					if (otherCount > 0)
+						memcpy(m_pData, other.m_pData, sizeof(T) * otherCount);
+					m_cnt = otherCount;
+					return *this;
+				} else if constexpr (std::is_copy_constructible_v<T>) {
+					if (otherCount > m_cap) {
+						if (m_pDataHeap != nullptr)
+							view_policy::template free<Allocator>(m_pDataHeap, m_cap, m_cnt);
+						else {
+							core::call_dtor_n(data(), m_cnt);
+							GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, extent, m_cnt);
+						}
+
+						detail::check_capacity(otherCount, max_size());
+						m_pDataHeap = view_policy::template alloc<Allocator>(otherCount);
+						GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, otherCount, otherCount);
+						m_pData = m_pDataHeap;
+						auto* pDst = data();
+						const auto* pSrc = other.data();
+						for (size_type i = 0; i < otherCount; ++i)
+							core::call_ctor(&pDst[i], pSrc[i]);
+						m_cap = otherCount;
+						m_cnt = otherCount;
+						return *this;
+					}
+					if constexpr (std::is_copy_assignable_v<T>) {
+						auto* pDst = data();
+						const auto* pSrc = other.data();
+						if (otherCount <= m_cnt) {
+							for (size_type i = 0; i < otherCount; ++i)
+								pDst[i] = pSrc[i];
+							if (otherCount < m_cnt) {
+								core::call_dtor_n(&pDst[otherCount], m_cnt - otherCount);
+								GAIA_MEM_SANI_POP_N(value_size, data(), m_cap, m_cnt, m_cnt - otherCount);
+							}
+						} else {
+							for (size_type i = 0; i < m_cnt; ++i)
+								pDst[i] = pSrc[i];
+							GAIA_MEM_SANI_PUSH_N(value_size, data(), m_cap, m_cnt, otherCount - m_cnt);
+							for (size_type i = m_cnt; i < otherCount; ++i)
+								core::call_ctor(&pDst[i], pSrc[i]);
+						}
+						m_cnt = otherCount;
+						return *this;
+					} else {
+						if (m_cnt > 0) {
+							core::call_dtor_n(data(), m_cnt);
+							GAIA_MEM_SANI_POP_N(value_size, data(), m_cap, m_cnt, m_cnt);
+						}
+						if (otherCount > 0) {
+							GAIA_MEM_SANI_PUSH_N(value_size, data(), m_cap, 0, otherCount);
+							auto* pDst = data();
+							const auto* pSrc = other.data();
+							for (size_type i = 0; i < otherCount; ++i)
+								core::call_ctor(&pDst[i], pSrc[i]);
+						}
+						m_cnt = otherCount;
+						return *this;
+					}
+				} else {
+					resize(otherCount);
+					mem::copy_elements<T, false>(
+							m_pData, (const uint8_t*)other.m_pData, otherCount, 0, capacity(), other.capacity());
+					return *this;
+				}
+			}
+
+			//! Move-assigns the container.
+			//! \param other Container to copy or move from.
+			//! \return Reference to this container.
+			darr_ext& operator=(darr_ext&& other) noexcept {
+				GAIA_ASSERT(core::addressof(other) != this);
+
+				// Release previously allocated memory or its stack-container annotation.
+				if (m_pDataHeap != nullptr)
+					view_policy::template free<Allocator>(m_pDataHeap, m_cap, m_cnt);
+				else {
+					core::call_dtor_n(data(), m_cnt);
+					GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, extent, m_cnt);
+				}
+
+				// Moving from stack-allocated source
+				if (other.m_pDataHeap == nullptr) {
+					GAIA_MEM_SANI_ADD_BLOCK(value_size, m_data, extent, other.size());
+					mem::move_ctor_elements<T>(m_data, other.m_data, other.size());
+					core::call_dtor_n(other.data(), other.size());
+					GAIA_MEM_SANI_DEL_BLOCK(value_size, other.m_data, extent, other.size());
+					m_pDataHeap = nullptr;
+					m_pData = m_data;
+				} else {
+					m_pDataHeap = other.m_pDataHeap;
+					m_pData = m_pDataHeap;
+				}
+
+				m_cnt = other.m_cnt;
+				m_cap = other.m_cap;
+
+				other.m_pDataHeap = nullptr;
+				other.m_pData = other.m_data;
+				GAIA_MEM_SANI_ADD_BLOCK(value_size, other.m_data, extent, 0);
+				other.m_cnt = size_type(0);
+				other.m_cap = extent;
+
+				return *this;
+			}
+
+			~darr_ext() {
+				if (m_pDataHeap != nullptr)
+					view_policy::template free<Allocator>(m_pDataHeap, m_cap, m_cnt);
+				else {
+					core::call_dtor_n(data(), m_cnt);
+					GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, extent, m_cnt);
+				}
+			}
+
+			GAIA_CLANG_WARNING_PUSH()
+			// Memory is aligned so we can silence this warning
+			GAIA_CLANG_WARNING_DISABLE("-Wcast-align")
+
+			//! Returns a pointer to the element storage.
+			//! \return Pointer to the first element storage location.
+			GAIA_NODISCARD pointer data() noexcept {
+				return reinterpret_cast<pointer>(m_pData);
+			}
+
+			//! Returns a pointer to the element storage.
+			//! \return Pointer to the first element storage location.
+			GAIA_NODISCARD const_pointer data() const noexcept {
+				return reinterpret_cast<const_pointer>(m_pData);
+			}
+
+			//! Accesses an element without bounds checking in optimized builds.
+			//! \param pos Zero-based element index.
+			//! \return Reference to the selected element.
+			GAIA_NODISCARD decltype(auto) operator[](size_type pos) noexcept {
+				GAIA_ASSERT(pos < size());
+				return view_policy::set({(typename view_policy::TargetCastType)m_pData, size()}, pos);
+			}
+
+			//! Accesses an element without bounds checking in optimized builds.
+			//! \param pos Zero-based element index.
+			//! \return Reference to the selected element.
+			GAIA_NODISCARD decltype(auto) operator[](size_type pos) const noexcept {
+				GAIA_ASSERT(pos < size());
+				return view_policy::get({(typename view_policy::TargetCastType)m_pData, size()}, pos);
+			}
+
+			GAIA_CLANG_WARNING_POP()
+
+			//! Ensures storage for at least the requested number of elements.
+			//! \param cap Requested element capacity.
+			void reserve(size_type cap) {
+				if (cap <= m_cap)
+					return;
+				detail::check_capacity(cap, max_size());
+
+				auto* pDataOld = m_pDataHeap;
+				m_pDataHeap = view_policy::template alloc<Allocator>(cap);
+				GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, cap, m_cnt);
+				if (pDataOld != nullptr) {
+					mem::move_ctor_elements<T>(m_pDataHeap, pDataOld, m_cnt);
+					view_policy::template free<Allocator>(pDataOld, m_cap, m_cnt);
+				} else {
+					mem::move_ctor_elements<T>(m_pDataHeap, m_data, m_cnt);
+					core::call_dtor_n(data(), m_cnt);
+					GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, m_cap, m_cnt);
+				}
+
+				m_cap = cap;
+				m_pData = m_pDataHeap;
+			}
+
+			//! Changes the number of elements.
+			//! \param count Number of elements.
+			//! \param policy How capacity grows when \a count exceeds it.
+			void resize(size_type count, ResizePolicy policy = ResizePolicy::Exact) {
+				if (count == m_cnt)
+					return;
+
+				// Resizing to a smaller size
+				if (count < m_cnt) {
+					// Destroy elements at the end
+					core::call_dtor_n(&data()[count], m_cnt - count);
+					GAIA_MEM_SANI_POP_N(value_size, data(), m_cap, m_cnt, m_cnt - count);
+
+					m_cnt = count;
+					return;
+				}
+
+				// Resizing to a bigger size but still within allocated capacity
+				if (count <= m_cap) {
+					// Construct new elements
+					GAIA_MEM_SANI_PUSH_N(value_size, data(), m_cap, m_cnt, count - m_cnt);
+					core::call_ctor_n(&data()[m_cnt], count - m_cnt);
+
+					m_cnt = count;
+					return;
+				}
+
+				const auto cap = detail::resize_capacity(policy, m_cap, count, max_size());
+				auto* pDataOld = m_pDataHeap;
+				m_pDataHeap = view_policy::template alloc<Allocator>(cap);
+				GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, cap, count);
+				auto* pDataNew = reinterpret_cast<pointer>(m_pDataHeap);
+				if (pDataOld != nullptr) {
+					mem::move_ctor_elements<T>(m_pDataHeap, pDataOld, m_cnt);
+					view_policy::template free<Allocator>(pDataOld, m_cap, m_cnt);
+				} else {
+					mem::move_ctor_elements<T>(m_pDataHeap, m_data, m_cnt);
+					core::call_dtor_n(data(), m_cnt);
+					GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, m_cap, m_cnt);
+				}
+
+				core::call_ctor_n(&pDataNew[m_cnt], count - m_cnt);
+
+				m_cap = cap;
+				m_cnt = count;
+				m_pData = m_pDataHeap;
+			}
+
+			//! Changes the size and initializes new elements from a value.
+			//! \param count Number of elements.
+			//! \param value Value assigned to each new element.
+			//! \param policy How capacity grows when \a count exceeds it.
+			void resize(size_type count, const_reference value, ResizePolicy policy = ResizePolicy::Exact) {
+				if (count <= m_cnt) {
+					if (count < m_cnt) {
+						core::call_dtor_n(&data()[count], m_cnt - count);
+						GAIA_MEM_SANI_POP_N(value_size, data(), m_cap, m_cnt, m_cnt - count);
+						m_cnt = count;
+					}
+					return;
+				}
+
+				if constexpr (std::is_copy_constructible_v<value_type>) {
+					const value_type valueCopy = value;
+					if (count <= m_cap) {
+						GAIA_MEM_SANI_PUSH_N(value_size, data(), m_cap, m_cnt, count - m_cnt);
+						auto* pDst = data();
+						for (size_type i = m_cnt; i < count; ++i)
+							core::call_ctor(&pDst[i], valueCopy);
+						m_cnt = count;
+						return;
+					}
+
+					const auto cap = detail::resize_capacity(policy, m_cap, count, max_size());
+					auto* pDataOld = m_pDataHeap;
+					m_pDataHeap = view_policy::template alloc<Allocator>(cap);
+					GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, cap, count);
+					auto* pDataNew = reinterpret_cast<pointer>(m_pDataHeap);
+					if (pDataOld != nullptr) {
+						mem::move_ctor_elements<T>(m_pDataHeap, pDataOld, m_cnt);
+						view_policy::template free<Allocator>(pDataOld, m_cap, m_cnt);
+					} else {
+						mem::move_ctor_elements<T>(m_pDataHeap, m_data, m_cnt);
+						core::call_dtor_n(data(), m_cnt);
+						GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, m_cap, m_cnt);
+					}
+
+					for (size_type i = m_cnt; i < count; ++i)
+						core::call_ctor(&pDataNew[i], valueCopy);
+
+					m_cap = cap;
+					m_cnt = count;
+					m_pData = m_pDataHeap;
+				} else {
+					const auto oldCount = m_cnt;
+					value_type valueCopy;
+					valueCopy = value;
+					resize(count, policy);
+					for (size_type i = oldCount; i < m_cnt; ++i)
+						operator[](i) = valueCopy;
+				}
+			}
+
+			//! Appends an element.
+			//! \param arg Element value to append.
+			void push_back(const T& arg) {
+				emplace_back(arg);
+			}
+
+			//! Appends an element.
+			//! \param arg Element value to append.
+			void push_back(T&& arg) {
+				emplace_back(GAIA_MOV(arg));
+			}
+
+			//! Constructs and appends an element.
+			//! \tparam Args Types of the forwarded constructor arguments.
+			//! \param args Arguments forwarded to the element constructor.
+			//! \return Reference to the appended element.
+			template <typename... Args>
+			decltype(auto) emplace_back(Args&&... args) {
+				if GAIA_UNLIKELY (m_cnt == m_cap) {
+					const auto cap = detail::append_capacity(m_cap, max_size());
+					auto* pDataNew = view_policy::template alloc<Allocator>(cap);
+					GAIA_MEM_SANI_ADD_BLOCK(value_size, pDataNew, cap, m_cnt + 1);
+					//! Consume arguments before relocation invalidates references into this array.
+					core::call_ctor(&static_cast<T*>(static_cast<void*>(pDataNew))[m_cnt], GAIA_FWD(args)...);
+					mem::move_ctor_elements<T>(pDataNew, m_pData, m_cnt);
+					if (m_pDataHeap != nullptr)
+						view_policy::template free<Allocator>(m_pDataHeap, m_cap, m_cnt);
+					else {
+						core::call_dtor_n(data(), m_cnt);
+						GAIA_MEM_SANI_DEL_BLOCK(value_size, m_data, m_cap, m_cnt);
+					}
+					m_pDataHeap = pDataNew;
+					m_pData = pDataNew;
+					m_cap = cap;
+				} else {
+					GAIA_MEM_SANI_PUSH(value_size, m_pData, m_cap, m_cnt);
+					core::call_ctor(&data()[m_cnt], GAIA_FWD(args)...);
+				}
+				return (reference)data()[m_cnt++];
+			}
+
+			//! Removes the last element.
+			void pop_back() noexcept {
+				GAIA_ASSERT(!empty());
+
+				auto* ptr = &data()[m_cnt - 1];
+				core::call_dtor(ptr);
+				GAIA_MEM_SANI_POP(value_size, data(), m_cap, m_cnt);
+
+				--m_cnt;
+			}
+
+			//! Insert the element to the position given by iterator \a pos
+			//! \return Iterator to the inserted element.
+			//! \param pos Position in the container
+			//! \param arg Data to insert
+			iterator insert(iterator pos, const T& arg) {
+				GAIA_ASSERT(pos >= data());
+				GAIA_ASSERT(pos <= iterator(data() + size()));
+
+				T value(arg);
+				const auto idxSrc = (size_type)core::distance(begin(), pos);
+				try_grow();
+				const auto idxDst = (size_type)core::distance(begin(), end());
+
+				GAIA_MEM_SANI_PUSH(value_size, data(), m_cap, m_cnt);
+				auto* ptr = &data()[idxSrc];
+				if (idxSrc == idxDst) {
+					core::call_ctor(ptr, std::move_if_noexcept(value));
+				} else {
+					mem::move_ctor_elements<T>((uint8_t*)&data()[idxDst], (uint8_t*)&data()[idxDst - 1], 1);
+					mem::shift_elements_right<T, false>(m_pData, idxDst - 1, idxSrc, m_cap);
+					mem::move_element<T, false>((uint8_t*)ptr, (uint8_t*)&value, 0, 0, 1, 1);
+				}
+
+				++m_cnt;
+
+				return iterator(ptr);
+			}
+
+			//! Insert the element to the position given by iterator \a pos
+			//! \return Iterator to the inserted element.
+			//! \param pos Positing in the container
+			//! \param arg Data to insert
+			iterator insert(iterator pos, T&& arg) {
+				GAIA_ASSERT(pos >= data());
+				GAIA_ASSERT(pos <= iterator(data() + size()));
+
+				T value(GAIA_MOV(arg));
+				const auto idxSrc = (size_type)core::distance(begin(), pos);
+				try_grow();
+				const auto idxDst = (size_type)core::distance(begin(), end());
+
+				GAIA_MEM_SANI_PUSH(value_size, data(), m_cap, m_cnt);
+				auto* ptr = &data()[idxSrc];
+				if (idxSrc == idxDst) {
+					core::call_ctor(ptr, std::move_if_noexcept(value));
+				} else {
+					mem::move_ctor_elements<T>((uint8_t*)&data()[idxDst], (uint8_t*)&data()[idxDst - 1], 1);
+					mem::shift_elements_right<T, false>(m_pData, idxDst - 1, idxSrc, m_cap);
+					mem::move_element<T, false>((uint8_t*)ptr, (uint8_t*)&value, 0, 0, 1, 1);
+				}
+
+				++m_cnt;
+
+				return iterator(ptr);
+			}
+
+			//! Removes the element at pos
+			//! \return Iterator to the element following the removed element or range.
+			//! \param pos Iterator to the element to remove
+			iterator erase(iterator pos) noexcept {
+				GAIA_ASSERT(pos >= data());
+				GAIA_ASSERT(empty() || (pos < iterator(data() + size())));
+
+				if (empty())
+					return end();
+
+				const auto idxSrc = (size_type)core::distance(begin(), pos);
+				const auto idxDst = (size_type)core::distance(begin(), end()) - 1;
+
+				mem::shift_elements_left<T, false>(m_pData, idxDst, idxSrc, m_cap);
+				// Destroy if it's the last element
+				auto* ptr = &data()[m_cnt - 1];
+				core::call_dtor(ptr);
+				GAIA_MEM_SANI_POP(value_size, data(), m_cap, m_cnt);
+
+				--m_cnt;
+
+				return iterator(&data()[idxSrc]);
+			}
+
+			//! Removes the elements in the range [first, last)
+			//! \return Iterator to the element following the removed element or range.
+			//! \param first Iterator to the element to remove
+			//! \param last Iterator to the one beyond the last element to remove
+			iterator erase(iterator first, iterator last) noexcept {
+				GAIA_ASSERT(first >= begin() && first <= end());
+				GAIA_ASSERT(last >= first && last <= end());
+				if (first == last)
+					return first;
+
+				const auto idxSrc = (size_type)core::distance(begin(), first);
+				const auto idxDst = size();
+				const auto cnt = (size_type)(last - first);
+
+				mem::shift_elements_left_fast<T, false>(m_pData, idxDst, idxSrc, cnt, m_cap);
+				// Destroy if it's the last element
+				core::call_dtor_n(&data()[m_cnt - cnt], cnt);
+				GAIA_MEM_SANI_POP_N(value_size, data(), m_cap, m_cnt, cnt);
+
+				m_cnt -= cnt;
+
+				return iterator(&data()[idxSrc]);
+			}
+
+			//! Removes all elements.
+			void clear() noexcept {
+				resize(0);
+			}
+
+			//! Reduces allocated storage to match the current size when possible.
+			void shrink_to_fit() {
+				const auto cap = capacity();
+				const auto cnt = size();
+				if (m_pDataHeap == nullptr || (cnt > extent && cap == cnt))
+					return;
+
+				auto* pDataOld = m_pDataHeap;
+				if (cnt <= extent) {
+					GAIA_MEM_SANI_ADD_BLOCK(value_size, m_data, extent, cnt);
+					mem::move_ctor_elements<T>(m_data, pDataOld, cnt);
+					m_pDataHeap = nullptr;
+					m_pData = m_data;
+					m_cap = extent;
+				} else {
+					m_pDataHeap = view_policy::template alloc<Allocator>(cnt);
+					GAIA_MEM_SANI_ADD_BLOCK(value_size, m_pDataHeap, cnt, cnt);
+					mem::move_ctor_elements<T>(m_pDataHeap, pDataOld, cnt);
+					m_pData = m_pDataHeap;
+					m_cap = cnt;
+				}
+				view_policy::template free<Allocator>(pDataOld, cap, cnt);
+			}
+
+			//! Removes all elements that fail the predicate.
+			//! The predicate may modify its element but must not change the array's size or storage.
+			//! \tparam Func Predicate callable type.
+			//! \param func A lambda or a functor with the bool operator()(Container::value_type&) overload.
+			//! \return The new size of the array.
+			template <typename Func>
+			auto retain(Func&& func) noexcept {
+				const auto oldCount = m_cnt;
+				const auto newSize = detail::retain_array<false>(*this, m_cnt, func);
+				GAIA_MEM_SANI_POP_N(value_size, data(), m_cap, oldCount, oldCount - m_cnt);
+				return newSize;
+			}
+
+			//! Returns the number of elements.
+			//! \return Current element count.
+			GAIA_NODISCARD size_type size() const noexcept {
+				return m_cnt;
+			}
+
+			//! Checks whether the container has no elements.
+			//! \return True if the container contains no elements.
+			GAIA_NODISCARD bool empty() const noexcept {
+				return size() == 0;
+			}
+
+			//! Returns the number of elements that fit without reallocation.
+			//! \return Current element capacity.
+			GAIA_NODISCARD size_type capacity() const noexcept {
+				return m_cap;
+			}
+
+			//! Maximum element count allowed by the byte layout and signed iterator distance.
+			//! N (extent) is the inline capacity. This limit includes heap storage.
+			//! \return Maximum supported element count.
+			GAIA_NODISCARD constexpr size_type max_size() const noexcept {
+				return detail::array_limit<view_policy>;
+			}
+
+			//! Accesses the first element.
+			//! \return Reference to the first element.
+			GAIA_NODISCARD decltype(auto) front() noexcept {
+				GAIA_ASSERT(!empty());
+				return (reference)*begin();
+			}
+
+			//! Accesses the first element.
+			//! \return Reference to the first element.
+			GAIA_NODISCARD decltype(auto) front() const noexcept {
+				GAIA_ASSERT(!empty());
+				return (const_reference)*begin();
+			}
+
+			//! Accesses the last element.
+			//! \return Reference to the last element.
+			GAIA_NODISCARD decltype(auto) back() noexcept {
+				GAIA_ASSERT(!empty());
+				return (reference) operator[](m_cnt - 1);
+			}
+
+			//! Accesses the last element.
+			//! \return Reference to the last element.
+			GAIA_NODISCARD decltype(auto) back() const noexcept {
+				GAIA_ASSERT(!empty());
+				return (const_reference) operator[](m_cnt - 1);
+			}
+
+			//! Returns an iterator to the first element.
+			//! \return Iterator to the first element.
+			GAIA_NODISCARD auto begin() noexcept {
+				return iterator(data());
+			}
+
+			//! Returns an iterator to the first element.
+			//! \return Iterator to the first element.
+			GAIA_NODISCARD auto begin() const noexcept {
+				return const_iterator(data());
+			}
+
+			//! Returns a read-only iterator to the first element.
+			//! \return Iterator to the first element.
+			GAIA_NODISCARD auto cbegin() const noexcept {
+				return const_iterator(data());
+			}
+
+			//! Returns a reverse traversal iterator to the last element.
+			//! \return Iterator to the last element.
+			GAIA_NODISCARD auto rbegin() noexcept {
+				return reverse_iterator(end());
+			}
+
+			//! Returns a reverse traversal iterator to the last element.
+			//! \return Iterator to the last element.
+			GAIA_NODISCARD auto rbegin() const noexcept {
+				return const_reverse_iterator(end());
+			}
+
+			//! Returns a read-only reverse traversal iterator to the last element.
+			//! \return Iterator to the last element.
+			GAIA_NODISCARD auto crbegin() const noexcept {
+				return const_reverse_iterator(cend());
+			}
+
+			//! Returns an iterator one past the last element.
+			//! \return Iterator one past the last element.
+			GAIA_NODISCARD auto end() noexcept {
+				return iterator(data() + size());
+			}
+
+			//! Returns an iterator one past the last element.
+			//! \return Iterator one past the last element.
+			GAIA_NODISCARD auto end() const noexcept {
+				return const_iterator(data() + size());
+			}
+
+			//! Returns a read-only iterator one past the last element.
+			//! \return Iterator one past the last element.
+			GAIA_NODISCARD auto cend() const noexcept {
+				return const_iterator(data() + size());
+			}
+
+			//! Returns the reverse traversal sentinel preceding the first element.
+			//! \return Reverse traversal sentinel preceding the first element.
+			GAIA_NODISCARD auto rend() noexcept {
+				return reverse_iterator(begin());
+			}
+
+			//! Returns the reverse traversal sentinel preceding the first element.
+			//! \return Reverse traversal sentinel preceding the first element.
+			GAIA_NODISCARD auto rend() const noexcept {
+				return const_reverse_iterator(begin());
+			}
+
+			//! Returns the read-only reverse traversal sentinel preceding the first element.
+			//! \return Reverse traversal sentinel preceding the first element.
+			GAIA_NODISCARD auto crend() const noexcept {
+				return const_reverse_iterator(cbegin());
+			}
+
+			//! Compares two containers element by element.
+			//! \param other Container to copy or move from.
+			//! \return True if both containers contain equal elements.
+			GAIA_NODISCARD bool operator==(const darr_ext& other) const noexcept {
+				if (m_cnt != other.m_cnt)
+					return false;
+				const size_type n = size();
+				for (size_type i = 0; i < n; ++i)
+					if (!(operator[](i) == other[i]))
+						return false;
+				return true;
+			}
+
+			//! Checks whether two containers differ.
+			//! \param other Container to copy or move from.
+			//! \return True if the containers differ.
+			GAIA_NODISCARD constexpr bool operator!=(const darr_ext& other) const noexcept {
+				return !operator==(other);
+			}
+		};
+
+		//! Converts a built-in array to a Gaia-ECS array.
+		//! \tparam T Element type.
+		//! \tparam N Number of elements in the source array.
+		//! \param a Built-in array to convert.
+		//! \return Converted Gaia-ECS container.
+		template <typename T, uint32_t N>
+		darr_ext<std::remove_cv_t<T>, N> to_darray_ext(T (&a)[N]) {
+			return darr_ext<std::remove_cv_t<T>, N>(a, a + N);
+		}
+
+	} // namespace cnt
+
+} // namespace gaia
+
+namespace gaia {
+	namespace cnt {
+		//! Dynamically sized contiguous array with embedded storage for the first N elements.
+		//! \tparam T Element type.
+		//! \tparam N Number of elements accommodated by the embedded storage.
+		template <typename T, darr_ext_detail::size_type N>
+		using darray_ext = cnt::darr_ext<T, N>;
 	} // namespace cnt
 } // namespace gaia
 

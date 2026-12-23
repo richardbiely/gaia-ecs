@@ -1,5 +1,6 @@
 #pragma once
 #include "gaia/config/config_core.h"
+#include "gaia/config/logging.h"
 
 //------------------------------------------------------------------------------
 // DO NOT MODIFY THIS FILE
@@ -92,9 +93,9 @@
 					GAIA_MSVC_WARNING_PUSH()                                                                                     \
 					GAIA_MSVC_WARNING_DISABLE(4127)                                                                              \
 					if GAIA_UNLIKELY (!(cond))                                                                                   \
-						[] {                                                                                                       \
-							GAIA_LOG_E("%s:%d: Assertion failed: '%s'.", __FILE__, __LINE__, (msg));                                 \
-						}();                                                                                                       \
+						[](const char* assertMsg) {                                                                                \
+							GAIA_LOG_E("%s:%d: Assertion failed: '%s'.", __FILE__, __LINE__, assertMsg);                             \
+						}((msg));                                                                                                  \
 					GAIA_MSVC_WARNING_POP()                                                                                      \
 				} while (0)
 		#else
