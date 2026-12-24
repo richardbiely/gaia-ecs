@@ -47383,6 +47383,7 @@ namespace gaia {
 				}
 			};
 
+			//! Shared world-resolved write-proxy state for SoA entity rows and fields.
 			struct SoATermEntityWriteState {
 				const Entity* pEntities = nullptr;
 				World* pWorld = nullptr;
@@ -47396,7 +47397,7 @@ namespace gaia {
 			template <typename U, bool WriteIm>
 			struct SoATermRowWriteProxyEntity: SoATermEntityWriteState {
 				constexpr SoATermRowWriteProxyEntity() noexcept = default;
-				constexpr SoATermRowWriteProxyEntity(const SoATermEntityWriteState& state) noexcept:
+				explicit constexpr SoATermRowWriteProxyEntity(const SoATermEntityWriteState& state) noexcept:
 						SoATermEntityWriteState(state) {}
 				constexpr SoATermRowWriteProxyEntity(const SoATermRowWriteProxyEntity&) noexcept = default;
 
@@ -47509,7 +47510,8 @@ namespace gaia {
 				//! Proxy representing one writable field element resolved through the world.
 				struct ElementProxy: SoATermEntityWriteState {
 					constexpr ElementProxy() noexcept = default;
-					constexpr ElementProxy(const SoATermEntityWriteState& state) noexcept: SoATermEntityWriteState(state) {}
+					explicit constexpr ElementProxy(const SoATermEntityWriteState& state) noexcept:
+							SoATermEntityWriteState(state) {}
 					constexpr ElementProxy(const ElementProxy&) noexcept = default;
 
 					GAIA_NODISCARD operator value_type() const {
@@ -47715,6 +47717,7 @@ namespace gaia {
 				}
 			};
 
+			//! Shared runtime-fallback write-proxy state for SoA rows.
 			struct SoATermRowWriteProxyState {
 				uint8_t* pData = nullptr;
 				uint32_t dataSize = 0;
@@ -47731,7 +47734,7 @@ namespace gaia {
 			template <typename U>
 			struct SoATermRowWriteProxy: SoATermRowWriteProxyState {
 				constexpr SoATermRowWriteProxy() noexcept = default;
-				constexpr SoATermRowWriteProxy(const SoATermRowWriteProxyState& state) noexcept:
+				explicit constexpr SoATermRowWriteProxy(const SoATermRowWriteProxyState& state) noexcept:
 						SoATermRowWriteProxyState(state) {}
 				constexpr SoATermRowWriteProxy(const SoATermRowWriteProxy&) noexcept = default;
 
@@ -47809,6 +47812,7 @@ namespace gaia {
 				bool writeIm = true;
 				Entity singleEntity = EntityBad;
 
+				//! Shared runtime-fallback write-proxy state for a single SoA field element.
 				struct ElementState {
 					value_type* pData = nullptr;
 					const Entity* pEntities = nullptr;
@@ -47831,7 +47835,7 @@ namespace gaia {
 					Entity singleEntity = EntityBad;
 
 					constexpr ElementProxy() noexcept = default;
-					constexpr ElementProxy(const ElementState& state) noexcept:
+					explicit constexpr ElementProxy(const ElementState& state) noexcept:
 							pData(state.pData), pEntities(state.pEntities), pWorld(state.pWorld), id(state.id), idx(state.idx),
 							writeIm(state.writeIm), singleEntity(state.singleEntity) {}
 					constexpr ElementProxy(const ElementProxy&) noexcept = default;

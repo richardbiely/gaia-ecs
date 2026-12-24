@@ -3259,5 +3259,16 @@ TEST_CASE("SoA ECS view proxy-to-proxy assignment writes through") {
 		});
 		CHECK(wld.get<PositionSoA>(e0) == PositionSoA{2.0f, 10.0f, 200.0f});
 		CHECK(wld.get<PositionSoA>(e1) == PositionSoA{1.0f, 20.0f, 100.0f});
+
+		// Cross-component SoA write proxies must not implicitly convert via their shared state base
+		static_assert(!std::is_assignable_v<
+									ecs::detail::SoATermRowWriteProxy<PositionSoA>&, ecs::detail::SoATermRowWriteProxy<RotationSoA>>);
+		static_assert(!std::is_assignable_v<
+									ecs::detail::SoATermRowWriteProxyEntity<PositionSoA, true>&,
+									ecs::detail::SoATermRowWriteProxyEntity<RotationSoA, true>>);
+		// Cross-field assignment through ElementProxy must remain unambiguous via value conversion
+		static_assert(std::is_assignable_v<
+									ecs::detail::SoATermFieldWriteProxyEntity<PositionSoA, 0, true>::ElementProxy&,
+									ecs::detail::SoATermFieldWriteProxyEntity<PositionSoA, 1, true>::ElementProxy>);
 	}
 }
