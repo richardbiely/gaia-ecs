@@ -146,7 +146,7 @@ namespace gaia {
 
 			//! Returns the fixed buffer capacity.
 			//! \return Capacity in bytes.
-			GAIA_NODISCARD constexpr uint32_t capacity() {
+			GAIA_NODISCARD constexpr uint32_t capacity() const noexcept {
 				return CapacityInBytes;
 			}
 		};

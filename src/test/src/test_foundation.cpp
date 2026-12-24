@@ -805,6 +805,7 @@ TEST_CASE("Foundation - StackAllocator LIFO dtors, over-alignment, and OOM handl
 
 	SUBCASE("zero count, oversized type, and OOM leave allocator usable") {
 		mem::StackAllocator<64> a;
+		CHECK(std::as_const(a).capacity() == 64U);
 		CHECK(a.alloc<uint32_t>(0) == nullptr);
 		CHECK(a.alloc<OverAligned64>(1) == nullptr); // sizeof + overhead > 64
 
