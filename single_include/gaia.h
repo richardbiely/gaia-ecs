@@ -102079,6 +102079,38 @@ namespace gaia {
 #if GAIA_OBSERVERS_ENABLED
 			cnt::darray<WorkerExecCtx::OnSetRecord> m_drainOnSet;
 #endif
+			//! Stack liveness flag pointer cleared by ~ExecPool() if an observer destroys this pool during a drain.
+			bool* m_pDrainAlive = nullptr;
+
+			//! Nesting-safe stack guard tracking whether an ExecPool survives observer callbacks during a drain.
+			struct DrainAliveGuard final {
+				ExecPool* m_pPool = nullptr;
+				bool* m_pPrevAlive = nullptr;
+				bool m_alive = true;
+
+				explicit DrainAliveGuard(ExecPool* pPool): m_pPool(pPool) {
+					if (m_pPool != nullptr) {
+						m_pPrevAlive = m_pPool->m_pDrainAlive;
+						m_pPool->m_pDrainAlive = &m_alive;
+					}
+				}
+
+				~DrainAliveGuard() {
+					if (m_pPool == nullptr)
+						return;
+					if (m_alive)
+						m_pPool->m_pDrainAlive = m_pPrevAlive;
+					else if (m_pPrevAlive != nullptr)
+						*m_pPrevAlive = false;
+				}
+
+				DrainAliveGuard(const DrainAliveGuard&) = delete;
+				DrainAliveGuard& operator=(const DrainAliveGuard&) = delete;
+
+				GAIA_NODISCARD bool alive() const {
+					return m_alive;
+				}
+			};
 
 			void free_workers() {
 				if (m_pWorkers != nullptr) {
@@ -102268,6 +102300,8 @@ namespace gaia {
 		}
 
 		inline ExecPool::~ExecPool() {
+			if (m_pDrainAlive != nullptr)
+				*m_pDrainAlive = false;
 			if (m_pWorld != nullptr) {
 				const auto idx = core::get_index(m_pWorld->m_pendingExecPools, this);
 				if (idx != BadIndex)
@@ -102359,6 +102393,7 @@ namespace gaia {
 			});
 
 			// 4. Collect and sort OnSet notifications, clearing worker queues before callbacks run.
+			DrainAliveGuard aliveGuard(this);
 #if GAIA_OBSERVERS_ENABLED
 			auto localOnSet = GAIA_MOV(m_drainOnSet);
 			forEachWorker([&](WorkerExecCtx& w) {
@@ -102388,7 +102423,7 @@ namespace gaia {
 					world_notify_on_set_entity(world, rec.term, rec.entity);
 			}
 			localOnSet.clear();
-			if (m_drainOnSet.capacity() < localOnSet.capacity())
+			if (aliveGuard.alive() && m_drainOnSet.capacity() < localOnSet.capacity())
 				m_drainOnSet = GAIA_MOV(localOnSet);
 #else
 			forEachWorker([](WorkerExecCtx& w) {
@@ -102400,6 +102435,8 @@ namespace gaia {
 			auto returnScratch = [&]() {
 				localCmdSlices.clear();
 				localCmdBufs.clear();
+				if (!aliveGuard.alive())
+					return;
 				if (m_drainCmdSlices.capacity() < localCmdSlices.capacity())
 					m_drainCmdSlices = GAIA_MOV(localCmdSlices);
 				if (m_drainCmdBufs.capacity() < localCmdBufs.capacity())
@@ -102413,7 +102450,7 @@ namespace gaia {
 
 			// 5. Deterministically replay command slices, parking remaining slices if an observer locks the world.
 			if (replay_or_park_cmd_slices(world, localCmdSlices, localCmdBufs))
-				recycle_or_destroy_cmd_bufs(localCmdBufs, this);
+				recycle_or_destroy_cmd_bufs(localCmdBufs, aliveGuard.alive() ? this : nullptr);
 			returnScratch();
 		}
 
@@ -102625,8 +102662,9 @@ namespace gaia {
 			auto localCmdSlices = GAIA_MOV(world.m_pendingCmdSlices);
 			auto localCmdBufs = GAIA_MOV(world.m_pendingCmdBufs);
 
+			DrainAliveGuard aliveGuard(pRecyclePool);
 			if (replay_or_park_cmd_slices(world, localCmdSlices, localCmdBufs))
-				recycle_or_destroy_cmd_bufs(localCmdBufs, pRecyclePool);
+				recycle_or_destroy_cmd_bufs(localCmdBufs, aliveGuard.alive() ? pRecyclePool : nullptr);
 		}
 
 		//! \cond INTERNAL

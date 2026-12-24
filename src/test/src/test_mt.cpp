@@ -6670,6 +6670,143 @@ TEST_CASE("ExecPool - mid-replay world lock parks remaining command slices in co
 	}
 }
 
+TEST_CASE("ExecPool - observer destroying custom pool during drain does not use-after-free") {
+	// 1. OnSet observer deletes the pool being drained by drain_to_world while a command slice still replays.
+	{
+		TestWorld twld;
+		(void)wld.add<Acceleration>();
+		const auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+
+		auto* pPool = new ecs::ExecPool(wld, 1);
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnSet)
+				.all<Position>()
+				.on_each([&](const Position&) {
+					if (pPool != nullptr) {
+						delete pPool;
+						pPool = nullptr;
+					}
+				})
+				.entity();
+
+		auto qMut = wld.query().all<Position&>();
+		wld.sync_queries();
+		{
+			ecs::ExecScope scope(wld, {pPool, false});
+			ecs::QueryWork work;
+			CHECK(work.prepare(qMut) == ecs::QueryJobStatus::Ready);
+			auto& w0 = pPool->worker(0);
+			work.run_range({0, work.batch_cnt()}, w0, [&](ecs::Iter& it) {
+				it.view_mut<Position>(0)[0].x = 9.0f;
+				w0.cmd_buffer().add<Acceleration>(e, {3.0f, 4.0f, 5.0f});
+			});
+			CHECK(scope.commit());
+		}
+
+		CHECK(pPool == nullptr);
+		CHECK(wld.get<Position>(e).x == 9.0f);
+		CHECK(wld.has<Acceleration>(e));
+		if (wld.has<Acceleration>(e))
+			CHECK(wld.get<Acceleration>(e).x == 3.0f);
+	}
+
+	// 2. OnAdd observer during slice 0 deletes the pool in drain_to_world; slice 1 still replays cleanly.
+	{
+		TestWorld twld;
+		(void)wld.add<Acceleration>();
+		(void)wld.add<Rotation>();
+		const auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+
+		auto* pPool = new ecs::ExecPool(wld, 1);
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Acceleration>()
+				.on_each([&](const Acceleration&) {
+					if (pPool != nullptr) {
+						delete pPool;
+						pPool = nullptr;
+					}
+				})
+				.entity();
+
+		wld.sync_queries();
+		{
+			ecs::ExecScope scope(wld, {pPool, false});
+			auto& w0 = pPool->worker(0);
+			w0.begin_batch((1ULL << 32) | 0U);
+			w0.cmd_buffer().add<Acceleration>(e, {1.0f, 0.0f, 0.0f});
+			w0.begin_batch((1ULL << 32) | 1U);
+			w0.cmd_buffer().add<Rotation>(e, {2.0f, 0.0f, 0.0f, 1.0f});
+			w0.end_batch();
+			CHECK(scope.commit());
+		}
+
+		CHECK(pPool == nullptr);
+		CHECK(wld.has<Acceleration>(e));
+		CHECK(wld.has<Rotation>(e));
+		if (wld.has<Rotation>(e))
+			CHECK(wld.get<Rotation>(e).x == 2.0f);
+	}
+
+	// 3. OnAdd observer deletes pRecyclePool during ExecPool::drain_pending_cmd_slices().
+	{
+		TestWorld twld;
+		const auto posComp = wld.add<Position>().entity;
+		(void)wld.add<Acceleration>();
+		(void)wld.add<Rotation>();
+		const auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+
+		auto* pPool = new ecs::ExecPool(wld, 1);
+		bool lockedOnce = false;
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnSet)
+				.all<Position>()
+				.on_each([&](const Position&) {
+					if (!lockedOnce) {
+						lockedOnce = true;
+						ecs::lock(wld);
+					}
+				})
+				.entity();
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Acceleration>()
+				.on_each([&](const Acceleration&) {
+					if (pPool != nullptr) {
+						delete pPool;
+						pPool = nullptr;
+					}
+				})
+				.entity();
+
+		wld.sync_queries();
+		{
+			ecs::ExecScope scope(wld, {pPool, false});
+			auto& w0 = pPool->worker(0);
+			w0.begin_batch((1ULL << 32) | 0U);
+			w0.cmd_buffer().add<Acceleration>(e, {1.0f, 0.0f, 0.0f});
+			w0.record_on_set(posComp, e);
+			w0.begin_batch((1ULL << 32) | 1U);
+			w0.cmd_buffer().add<Rotation>(e, {4.0f, 0.0f, 0.0f, 1.0f});
+			w0.end_batch();
+			CHECK(scope.commit());
+		}
+
+		CHECK(lockedOnce);
+		CHECK(pPool != nullptr);
+		ecs::unlock(wld);
+		ecs::ExecPool::drain_pending_cmd_slices(wld, pPool);
+		CHECK(pPool == nullptr);
+		CHECK(wld.has<Acceleration>(e));
+		CHECK(wld.has<Rotation>(e));
+		if (wld.has<Rotation>(e))
+			CHECK(wld.get<Rotation>(e).x == 4.0f);
+	}
+}
+
 TEST_CASE("Multithreading - set_max_workers priority split") {
 	auto& tp = mt::ThreadPool::get();
 	tp.set_max_workers(4, 2);
