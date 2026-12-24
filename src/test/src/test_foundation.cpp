@@ -148,6 +148,13 @@ namespace {
 
 	struct FoundPagedAllocTag {};
 
+	struct FoundSparseItem {
+		uint32_t id = 0;
+		uint32_t value = 0;
+	};
+
+	struct FoundSparseTag {};
+
 	struct FoundSingletonState {
 		uint32_t value = 0;
 		bool doneCalled = false;
@@ -356,6 +363,17 @@ namespace {
 		CHECK(movedAssign.empty());
 	}
 } // namespace
+
+namespace gaia {
+	namespace cnt {
+		template <>
+		struct to_sparse_id<FoundSparseItem> {
+			static sparse_id get(const FoundSparseItem& item) noexcept {
+				return item.id;
+			}
+		};
+	} // namespace cnt
+} // namespace gaia
 
 TEST_CASE("Foundation - SmallFunc boundaries, ownership transfers, and static helpers") {
 	SUBCASE("exact 24-byte inline callable and 32-byte spilled callable move ownership") {
@@ -1116,6 +1134,36 @@ TEST_CASE("Foundation - bitset_iterator empty dbitset and iterator operations") 
 	CHECK(*it == 11);
 	++it;
 	CHECK(it == moved.end());
+}
+
+TEST_CASE("Foundation - sparse_storage avoids 32-bit page index truncation") {
+	constexpr cnt::sparse_id LowId = 5;
+	constexpr cnt::sparse_id AliasId = (cnt::sparse_id(1) << 44) + LowId;
+
+	// Payload specialization (default PageCapacity = 4096 -> to_page_index = 12)
+	{
+		cnt::sparse_storage<FoundSparseItem> storage;
+		storage.add(FoundSparseItem{5U, 123U});
+		CHECK(storage.has(LowId));
+		CHECK_FALSE(storage.has(AliasId));
+
+		storage.del(AliasId);
+		CHECK(storage.size() == 1);
+		CHECK(storage.has(LowId));
+		CHECK(storage[LowId].value == 123U);
+	}
+
+	// Empty-tag specialization
+	{
+		cnt::sparse_storage<FoundSparseTag> tags;
+		tags.add(LowId);
+		CHECK(tags.has(LowId));
+		CHECK_FALSE(tags.has(AliasId));
+
+		tags.del(AliasId);
+		CHECK(tags.size() == 1);
+		CHECK(tags.has(LowId));
+	}
 }
 
 TEST_CASE("Foundation - raw_data_holder and dyn_singleton") {

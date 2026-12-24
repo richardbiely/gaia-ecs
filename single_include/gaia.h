@@ -24485,9 +24485,10 @@ namespace gaia {
 				if (sid == detail::InvalidSparseId)
 					return false;
 
-				const auto pid = uint32_t(sid >> to_page_index);
-				if (pid >= m_pages.size())
+				if ((sid >> to_page_index) >= m_pages.size())
 					return false;
+
+				const auto pid = uint32_t(sid >> to_page_index);
 
 				const auto did = uint32_t(sid & page_mask);
 				const auto& page = m_pages[pid];
@@ -24526,6 +24527,7 @@ namespace gaia {
 				const auto pid = uint32_t(sid >> to_page_index);
 				const auto did = uint32_t(sid & page_mask);
 
+				GAIA_ASSERT((sid >> to_page_index) < BadIndex);
 				try_grow(pid);
 				m_dense[m_cnt] = sid;
 
@@ -24841,6 +24843,9 @@ namespace gaia {
 			GAIA_NODISCARD bool has(sparse_id sid) const {
 				GAIA_ASSERT(sid != detail::InvalidSparseId);
 
+				if ((sid >> to_page_index) >= m_pages.size())
+					return false;
+
 				const auto pid = uint32_t(sid >> to_page_index);
 				const auto did = uint32_t(sid & page_mask);
 				return has_internal(pid, did);
@@ -24865,11 +24870,12 @@ namespace gaia {
 			void add(sparse_id sid) {
 				GAIA_ASSERT(sid != detail::InvalidSparseId);
 
+				if (has(sid))
+					return;
+
+				GAIA_ASSERT((sid >> to_page_index) < BadIndex);
 				const auto pid = uint32_t(sid >> to_page_index);
 				const auto did = uint32_t(sid & page_mask);
-
-				if (has_internal(pid, did))
-					return;
 
 				try_grow(pid);
 				m_dense[m_cnt] = sid;
@@ -24884,11 +24890,11 @@ namespace gaia {
 				GAIA_ASSERT(!empty());
 				GAIA_ASSERT(sid != detail::InvalidSparseId);
 
+				if (!has(sid))
+					return;
+
 				const auto pid = uint32_t(sid >> to_page_index);
 				const auto did = uint32_t(sid & page_mask);
-
-				if (!has_internal(pid, did))
-					return;
 
 				const auto sidPrev = std::as_const(m_dense)[m_cnt - 1];
 				const auto pidPrev = uint32_t(sidPrev >> to_page_index);
