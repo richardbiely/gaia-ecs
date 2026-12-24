@@ -638,13 +638,20 @@ TEST_CASE("Foundation - delegate, signal, and sink full API") {
 				++out;
 			}
 
+			void on_unbind_self(int& out) {
+				++selfCalls;
+				util::sink sk{*sig};
+				sk.unbind<&EmitMutator::on_unbind_self>(*this);
+				++out;
+			}
+
 			void on_other(int& out) {
 				++otherCalls;
 				out += 100;
 			}
 		};
 
-		// Binding enough listeners to force darray reallocation during emit
+		// Binding enough listeners to force darray reallocation during emit must not run them in the same emit
 		{
 			util::signal<void(int&)> sig;
 			util::sink sk{sig};
@@ -654,7 +661,28 @@ TEST_CASE("Foundation - delegate, signal, and sink full API") {
 			sig.emit(out);
 			CHECK(mut.selfCalls == 1);
 			CHECK(sig.size() == 17);
+			CHECK(out == 1);
+
+			// Subsequent emit delivers to all newly bound listeners too
+			out = 0;
+			sig.emit(out);
+			CHECK(mut.selfCalls == 2);
 			CHECK(out == 1 + 16 * 17 / 2);
+		}
+
+		// Self-unbinding a one-shot listener must still deliver to the following listener
+		{
+			util::signal<void(int&)> sig;
+			util::sink sk{sig};
+			EmitMutator mut{&sig};
+			sk.bind<&EmitMutator::on_unbind_self>(mut);
+			sk.bind<&EmitMutator::on_other>(mut);
+			int out = 0;
+			sig.emit(out);
+			CHECK(mut.selfCalls == 1);
+			CHECK(mut.otherCalls == 1);
+			CHECK(out == 101);
+			CHECK(sig.size() == 1);
 		}
 
 		// Unbinding the next listener during emit must neither read past end nor double-call

@@ -26191,14 +26191,20 @@ namespace gaia {
 				return m_listeners.empty();
 			}
 
-			//! Signals all listeners.
-			//! Listeners may bind or unbind during emission without invalidating iteration;
-			//! unbinding the currently running listener shifts remaining listeners left, skipping the next entry.
+			//! Signals all listeners bound at the start of emission.
+			//! Listeners bound during emission do not run until the next emit().
+			//! Self-unbinding preserves delivery to the following listener;
+			//! unbinding multiple earlier listeners at once may skip entries.
 			//! \param args Arguments to use to trigger listeners.
 			void emit(Args... args) {
-				for (size_type i = 0; i < m_listeners.size(); ++i) {
+				size_type count = m_listeners.size();
+				for (size_type i = 0; i < count && i < m_listeners.size();) {
 					const auto call = m_listeners[i];
 					call(args...);
+					if (i < m_listeners.size() && m_listeners[i] == call)
+						++i;
+					else if (count > 0)
+						--count;
 				}
 			}
 		};
