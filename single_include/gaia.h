@@ -6303,6 +6303,17 @@ namespace gaia {
 			//! \param p Storage address.
 			unaligned_ref(void* p): m_p(p) {}
 
+			//! Copy-constructs the reference binding.
+			unaligned_ref(const unaligned_ref&) noexcept = default;
+
+			//! Copies the value referenced by another wrapper into this storage.
+			//! \param other Source reference wrapper.
+			//! \return This reference.
+			unaligned_ref& operator=(const unaligned_ref& other) {
+				const T value = other;
+				return operator=(value);
+			}
+
 			//! Stores a value using byte-wise copying.
 			//! \param value Value to store.
 			//! \return This reference.

@@ -949,6 +949,17 @@ TEST_CASE("Foundation - raw_data_holder and dyn_singleton") {
 	CHECK(&s1 == &s2);
 	s1.value = 42;
 	CHECK(s2.value == 42);
+
+	// unaligned_ref proxy-to-proxy assignment must copy the underlying value, not rebind m_p
+	alignas(8) uint8_t unalignedBuf[sizeof(uint32_t) * 2 + 2]{};
+	mem::unaligned_ref<uint32_t> refA(unalignedBuf + 1);
+	mem::unaligned_ref<uint32_t> refB(unalignedBuf + 1 + sizeof(uint32_t));
+	refA = 0x11223344U;
+	refB = 0xAABBCCDDU;
+	refA = refB;
+	refB = 0x55667788U;
+	CHECK((uint32_t)refA == 0xAABBCCDDU);
+	CHECK((uint32_t)refB == 0x55667788U);
 }
 
 TEST_CASE("Foundation - mt::SpinLock, mt::Semaphore(0), and mt::Futex") {
