@@ -26573,7 +26573,7 @@ namespace gaia {
 
 #if __cplusplus < 202002L
 	#define CreateSmallFunc(x)                                                                                           \
-		::gaia::util::SmallFunc::create([y = GAIA_MOV(x)]() {                                                              \
+		::gaia::util::SmallFunc::create([y = GAIA_MOV(x)]() mutable {                                                      \
 			y();                                                                                                             \
 		})
 #else

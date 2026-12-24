@@ -460,6 +460,16 @@ TEST_CASE("Foundation - SmallFunc boundaries, ownership transfers, and static he
 		a();
 		b();
 		CHECK(count == 2);
+
+		auto mutableLambda = [n = 0U, ptr = std::make_unique<uint32_t>(5), &count]() mutable {
+			n += *ptr;
+			count = n;
+		};
+		util::SmallFunc c = CreateSmallFunc(mutableLambda);
+		c();
+		CHECK(count == 5);
+		c();
+		CHECK(count == 10);
 	}
 }
 
