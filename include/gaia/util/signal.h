@@ -336,10 +336,10 @@ namespace gaia {
 				return m_listeners.empty();
 			}
 
-			//! Signals all listeners bound at the start of emission.
-			//! Listeners bound during emission do not run until the next emit().
-			//! Self-unbinding preserves delivery to the following listener;
-			//! unbinding multiple earlier listeners at once may skip entries.
+			//! Signals listeners bound to the signal, capped at the listener count when emission starts.
+			//! Listeners appended during emission do not run in the same emit() unless earlier removals
+			//! shrink the list below that count. Self-unbinding preserves delivery to the next listener,
+			//! while unbinding multiple earlier listeners at once may skip entries.
 			//! \param args Arguments to use to trigger listeners.
 			void emit(Args... args) {
 				size_type count = m_listeners.size();
