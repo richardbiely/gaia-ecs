@@ -7118,6 +7118,15 @@ namespace gaia {
 				//! \param idx Value index.
 				constexpr accessor(std::span<uint8_t> data, size_t idx): m_data(data), m_idx(idx) {}
 
+				//! Copy-constructs the proxy binding.
+				constexpr accessor(const accessor&) noexcept = default;
+
+				//! Copies the value referenced by another proxy into this slot.
+				//! \param other Source proxy.
+				constexpr void operator=(const accessor& other) noexcept {
+					operator=((ValueType)other);
+				}
+
 				//! Assigns a copied value to the selected SoA fields.
 				//! \param val Source value.
 				constexpr void operator=(const ValueType& val) noexcept {
@@ -7358,6 +7367,21 @@ namespace gaia {
 				std::span<uint8_t> m_data;
 				//! Value index.
 				size_t m_idx;
+
+				//! Creates a value proxy.
+				//! \param data Backing byte span.
+				//! \param idx Value index.
+				constexpr accessor(std::span<uint8_t> data, size_t idx) noexcept: m_data(data), m_idx(idx) {}
+
+				//! Copy-constructs the proxy binding.
+				constexpr accessor(const accessor&) noexcept = default;
+
+				//! Copies the value referenced by another proxy into this slot.
+				//! \param other Source proxy.
+				constexpr void operator=(const accessor& other) noexcept {
+					view_policy::set(m_data, m_idx) =
+							view_policy::get({(const uint8_t*)other.m_data.data(), other.m_data.size()}, other.m_idx);
+				}
 
 				//! Assigns a copied value.
 				//! \param val Source value.
@@ -47207,6 +47231,10 @@ namespace gaia {
 					return raw_view_policy::get(std::span<const uint8_t>{pData, dataSize}, idx);
 				}
 
+				SoATermRowWriteProxyPointer& operator=(const SoATermRowWriteProxyPointer& other) {
+					return *this = (U)other;
+				}
+
 				SoATermRowWriteProxyPointer& operator=(const U& value) {
 					raw_view_policy::set(std::span<uint8_t>{pData, dataSize}, idx) = value;
 					return *this;
@@ -47226,6 +47254,10 @@ namespace gaia {
 				GAIA_NODISCARD operator U() const {
 					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
 					return world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
+				}
+
+				SoATermRowWriteProxyEntity& operator=(const SoATermRowWriteProxyEntity& other) {
+					return *this = (U)other;
 				}
 
 				SoATermRowWriteProxyEntity& operator=(const U& value) {
@@ -47327,6 +47359,10 @@ namespace gaia {
 						const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
 						const U value = world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
 						return std::get<Item>(meta::struct_to_tuple(value));
+					}
+
+					ElementProxy& operator=(const ElementProxy& other) {
+						return *this = (value_type)other;
 					}
 
 					ElementProxy& operator=(const value_type& value) {
@@ -47534,6 +47570,10 @@ namespace gaia {
 					return (U)SoATermRowWriteProxyEntity<U, false>{pEntities, pWorld, id, idx, singleEntity};
 				}
 
+				SoATermRowWriteProxy& operator=(const SoATermRowWriteProxy& other) {
+					return *this = (U)other;
+				}
+
 				SoATermRowWriteProxy& operator=(const U& value) {
 					if (pData != nullptr) {
 						SoATermRowWriteProxyPointer<U>{pData, dataSize, idx} = value;
@@ -47603,6 +47643,10 @@ namespace gaia {
 						if (writeIm)
 							return SoATermFieldWriteProxyEntity<U, Item, true>{pEntities, pWorld, id, idx + 1, singleEntity}[idx];
 						return SoATermFieldWriteProxyEntity<U, Item, false>{pEntities, pWorld, id, idx + 1, singleEntity}[idx];
+					}
+
+					ElementProxy& operator=(const ElementProxy& other) {
+						return *this = (value_type)other;
 					}
 
 					ElementProxy& operator=(const value_type& value) {

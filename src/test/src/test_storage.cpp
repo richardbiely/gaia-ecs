@@ -3169,3 +3169,66 @@ TEST_CASE("Runtime SoA preserves field values across move, swap, and binary save
 	checkRow(pA, 0, 303U, 404U, 9U, -6.5);
 	checkRow(pA, 1, 101U, 202U, 7U, 3.25);
 }
+
+TEST_CASE("SoA ECS view proxy-to-proxy assignment writes through") {
+	auto verifyView = [](auto&& assignFn, PositionSoA expected0) {
+		TestWorld twld;
+		const auto e0 = wld.add();
+		const auto e1 = wld.add();
+		wld.add<PositionSoA>(e0, {1.0f, 10.0f, 100.0f});
+		wld.add<PositionSoA>(e1, {2.0f, 20.0f, 200.0f});
+
+		wld.query().all<PositionSoA&>().each([&](ecs::Iter& it) {
+			assignFn(it);
+		});
+
+		const auto got = wld.get<PositionSoA>(e0);
+		CHECK(got.x == expected0.x);
+		CHECK(got.y == expected0.y);
+		CHECK(got.z == expected0.z);
+	};
+
+	SUBCASE("view_mut row") {
+		verifyView(
+				[](ecs::Iter& it) {
+					auto v = it.view_mut<PositionSoA>();
+					v[0] = v[1];
+				},
+				{2.0f, 20.0f, 200.0f});
+	}
+
+	SUBCASE("sview_mut row") {
+		verifyView(
+				[](ecs::Iter& it) {
+					auto v = it.sview_mut<PositionSoA>();
+					v[0] = v[1];
+				},
+				{2.0f, 20.0f, 200.0f});
+	}
+
+	SUBCASE("view_any_mut row") {
+		verifyView(
+				[](ecs::Iter& it) {
+					auto v = it.view_any_mut<PositionSoA>();
+					v[0] = v[1];
+				},
+				{2.0f, 20.0f, 200.0f});
+	}
+
+	SUBCASE("view_mut and view_any_mut field") {
+		verifyView(
+				[](ecs::Iter& it) {
+					auto v = it.view_mut<PositionSoA>();
+					auto x = v.set<0>();
+					x[0] = x[1];
+				},
+				{2.0f, 10.0f, 100.0f});
+		verifyView(
+				[](ecs::Iter& it) {
+					auto v = it.view_any_mut<PositionSoA>();
+					auto y = v.set<1>();
+					y[0] = y[1];
+				},
+				{1.0f, 20.0f, 100.0f});
+	}
+}

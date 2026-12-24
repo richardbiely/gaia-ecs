@@ -720,6 +720,15 @@ namespace gaia {
 				//! \param idx Value index.
 				constexpr accessor(std::span<uint8_t> data, size_t idx): m_data(data), m_idx(idx) {}
 
+				//! Copy-constructs the proxy binding.
+				constexpr accessor(const accessor&) noexcept = default;
+
+				//! Copies the value referenced by another proxy into this slot.
+				//! \param other Source proxy.
+				constexpr void operator=(const accessor& other) noexcept {
+					operator=((ValueType)other);
+				}
+
 				//! Assigns a copied value to the selected SoA fields.
 				//! \param val Source value.
 				constexpr void operator=(const ValueType& val) noexcept {
@@ -959,6 +968,21 @@ namespace gaia {
 				std::span<uint8_t> m_data;
 				//! Value index.
 				size_t m_idx;
+
+				//! Creates a value proxy.
+				//! \param data Backing byte span.
+				//! \param idx Value index.
+				constexpr accessor(std::span<uint8_t> data, size_t idx) noexcept: m_data(data), m_idx(idx) {}
+
+				//! Copy-constructs the proxy binding.
+				constexpr accessor(const accessor&) noexcept = default;
+
+				//! Copies the value referenced by another proxy into this slot.
+				//! \param other Source proxy.
+				constexpr void operator=(const accessor& other) noexcept {
+					view_policy::set(m_data, m_idx) =
+							view_policy::get({(const uint8_t*)other.m_data.data(), other.m_data.size()}, other.m_idx);
+				}
 
 				//! Assigns a copied value.
 				//! \param val Source value.

@@ -567,6 +567,10 @@ namespace gaia {
 					return raw_view_policy::get(std::span<const uint8_t>{pData, dataSize}, idx);
 				}
 
+				SoATermRowWriteProxyPointer& operator=(const SoATermRowWriteProxyPointer& other) {
+					return *this = (U)other;
+				}
+
 				SoATermRowWriteProxyPointer& operator=(const U& value) {
 					raw_view_policy::set(std::span<uint8_t>{pData, dataSize}, idx) = value;
 					return *this;
@@ -586,6 +590,10 @@ namespace gaia {
 				GAIA_NODISCARD operator U() const {
 					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
 					return world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
+				}
+
+				SoATermRowWriteProxyEntity& operator=(const SoATermRowWriteProxyEntity& other) {
+					return *this = (U)other;
 				}
 
 				SoATermRowWriteProxyEntity& operator=(const U& value) {
@@ -687,6 +695,10 @@ namespace gaia {
 						const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
 						const U value = world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
 						return std::get<Item>(meta::struct_to_tuple(value));
+					}
+
+					ElementProxy& operator=(const ElementProxy& other) {
+						return *this = (value_type)other;
 					}
 
 					ElementProxy& operator=(const value_type& value) {
@@ -894,6 +906,10 @@ namespace gaia {
 					return (U)SoATermRowWriteProxyEntity<U, false>{pEntities, pWorld, id, idx, singleEntity};
 				}
 
+				SoATermRowWriteProxy& operator=(const SoATermRowWriteProxy& other) {
+					return *this = (U)other;
+				}
+
 				SoATermRowWriteProxy& operator=(const U& value) {
 					if (pData != nullptr) {
 						SoATermRowWriteProxyPointer<U>{pData, dataSize, idx} = value;
@@ -963,6 +979,10 @@ namespace gaia {
 						if (writeIm)
 							return SoATermFieldWriteProxyEntity<U, Item, true>{pEntities, pWorld, id, idx + 1, singleEntity}[idx];
 						return SoATermFieldWriteProxyEntity<U, Item, false>{pEntities, pWorld, id, idx + 1, singleEntity}[idx];
+					}
+
+					ElementProxy& operator=(const ElementProxy& other) {
+						return *this = (value_type)other;
 					}
 
 					ElementProxy& operator=(const value_type& value) {

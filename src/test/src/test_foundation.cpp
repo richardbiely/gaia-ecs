@@ -723,6 +723,36 @@ TEST_CASE("Foundation - SoA array containers across layouts") {
 		CHECK(a16.size() == 3);
 		CHECK(a16[1] == FoundSoA16{20U, 2.5});
 	}
+
+	SUBCASE("proxy-to-proxy assignment writes through across all SoA containers and views") {
+		const FoundSoA v0{1U, 1.5f, 10U};
+		const FoundSoA v1{2U, 2.5f, 20U};
+
+		cnt::sarr_soa<FoundSoA, 2> sFixed{v0, v1};
+		sFixed[0] = sFixed[1];
+		CHECK(sFixed[0] == v1);
+
+		cnt::sarr_ext_soa<FoundSoA, 2> sExt{v0, v1};
+		sExt[0] = sExt[1];
+		CHECK(sExt[0] == v1);
+
+		cnt::darr_soa<FoundSoA> dArr{v0, v1};
+		dArr[0] = dArr[1];
+		CHECK(dArr[0] == v1);
+
+		cnt::darr_ext_soa<FoundSoA, 2> dExt{v0, v1};
+		dExt[0] = dExt[1];
+		CHECK(dExt[0] == v1);
+
+		using Policy = mem::data_view_policy_soa<FoundSoA::gaia_Data_Layout, FoundSoA>;
+		mem::raw_data_holder<FoundSoA, Policy::get_min_byte_size(0, 2)> buf{};
+		auto view =
+				mem::data_view_policy_soa_set<FoundSoA::gaia_Data_Layout, FoundSoA>(std::span<uint8_t>{(uint8_t*)buf, 2});
+		view[0] = v0;
+		view[1] = v1;
+		view[0] = view[1];
+		CHECK(std::as_const(view)[0] == v1);
+	}
 }
 
 TEST_CASE("Foundation - ilist copy and clear") {
