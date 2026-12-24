@@ -218,15 +218,30 @@ namespace gaia {
 		// Element swapping
 		//----------------------------------------------------------------------
 
-		//! Swaps \a left and \a right using move operations.
+		//! \cond INTERNAL
+		namespace detail {
+			template <typename T, typename = void>
+			struct has_proxy_swap: std::false_type {};
+
+			template <typename T>
+			struct has_proxy_swap<T, std::void_t<decltype(std::declval<T&>().proxy_swap(std::declval<T&>()))>>:
+					std::true_type {};
+		} // namespace detail
+		//! \endcond
+
+		//! Swaps \a left and \a right using move operations, or proxy_swap for value proxies.
 		//! \tparam T Value type.
 		//! \param left Left operand.
 		//! \param right Right operand.
 		template <typename T>
 		constexpr void swap(T& left, T& right) {
-			T tmp = GAIA_MOV(left);
-			left = GAIA_MOV(right);
-			right = GAIA_MOV(tmp);
+			if constexpr (detail::has_proxy_swap<T>::value) {
+				left.proxy_swap(right);
+			} else {
+				T tmp = GAIA_MOV(left);
+				left = GAIA_MOV(right);
+				right = GAIA_MOV(tmp);
+			}
 		}
 
 		//----------------------------------------------------------------------

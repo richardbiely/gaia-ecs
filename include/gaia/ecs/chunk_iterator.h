@@ -576,6 +576,16 @@ namespace gaia {
 					return *this = (U)other;
 				}
 
+				void proxy_swap(SoATermRowWriteProxyPointer& other) {
+					const U tmp = *this;
+					*this = (U)other;
+					other = tmp;
+				}
+
+				friend void swap(SoATermRowWriteProxyPointer lhs, SoATermRowWriteProxyPointer rhs) {
+					lhs.proxy_swap(rhs);
+				}
+
 				SoATermRowWriteProxyPointer& operator=(const U& value) {
 					raw_view_policy::set(std::span<uint8_t>{pData, dataSize}, idx) = value;
 					return *this;
@@ -606,6 +616,16 @@ namespace gaia {
 
 				SoATermRowWriteProxyEntity& operator=(const SoATermRowWriteProxyEntity& other) {
 					return *this = (U)other;
+				}
+
+				void proxy_swap(SoATermRowWriteProxyEntity& other) {
+					const U tmp = *this;
+					*this = (U)other;
+					other = tmp;
+				}
+
+				friend void swap(SoATermRowWriteProxyEntity lhs, SoATermRowWriteProxyEntity rhs) {
+					lhs.proxy_swap(rhs);
 				}
 
 				SoATermRowWriteProxyEntity& operator=(const U& value) {
@@ -709,6 +729,16 @@ namespace gaia {
 
 					ElementProxy& operator=(const ElementProxy& other) {
 						return *this = (value_type)other;
+					}
+
+					void proxy_swap(ElementProxy& other) {
+						const value_type tmp = *this;
+						*this = (value_type)other;
+						other = tmp;
+					}
+
+					friend void swap(ElementProxy lhs, ElementProxy rhs) {
+						lhs.proxy_swap(rhs);
 					}
 
 					ElementProxy& operator=(const value_type& value) {
@@ -927,6 +957,16 @@ namespace gaia {
 					return *this = (U)other;
 				}
 
+				void proxy_swap(SoATermRowWriteProxy& other) {
+					const U tmp = *this;
+					*this = (U)other;
+					other = tmp;
+				}
+
+				friend void swap(SoATermRowWriteProxy lhs, SoATermRowWriteProxy rhs) {
+					lhs.proxy_swap(rhs);
+				}
+
 				SoATermRowWriteProxy& operator=(const U& value) {
 					if (pData != nullptr) {
 						SoATermRowWriteProxyPointer<U>{pData, dataSize, idx} = value;
@@ -1016,6 +1056,16 @@ namespace gaia {
 
 					ElementProxy& operator=(const ElementProxy& other) {
 						return *this = (value_type)other;
+					}
+
+					void proxy_swap(ElementProxy& other) {
+						const value_type tmp = *this;
+						*this = (value_type)other;
+						other = tmp;
+					}
+
+					friend void swap(ElementProxy lhs, ElementProxy rhs) {
+						lhs.proxy_swap(rhs);
 					}
 
 					ElementProxy& operator=(const value_type& value) {

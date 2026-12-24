@@ -741,6 +741,21 @@ namespace gaia {
 					operator=((ValueType)other);
 				}
 
+				//! Swaps the underlying values referenced by this proxy and \a other.
+				//! \param other Other value proxy.
+				constexpr void proxy_swap(accessor& other) noexcept {
+					const ValueType tmp = *this;
+					*this = (ValueType)other;
+					other = tmp;
+				}
+
+				//! Swaps the underlying values referenced by two proxies via ADL.
+				//! \param lhs First proxy.
+				//! \param rhs Second proxy.
+				friend constexpr void swap(accessor lhs, accessor rhs) noexcept {
+					lhs.proxy_swap(rhs);
+				}
+
 				//! Assigns a copied value to the selected SoA fields.
 				//! \param val Source value.
 				constexpr void operator=(const ValueType& val) noexcept {
@@ -994,6 +1009,21 @@ namespace gaia {
 				constexpr void operator=(const accessor& other) noexcept {
 					view_policy::set(m_data, m_idx) =
 							view_policy::get({(const uint8_t*)other.m_data.data(), other.m_data.size()}, other.m_idx);
+				}
+
+				//! Swaps the underlying values referenced by this proxy and \a other.
+				//! \param other Other value proxy.
+				constexpr void proxy_swap(accessor& other) noexcept {
+					const ValueType tmp = view_policy::get({(const uint8_t*)m_data.data(), m_data.size()}, m_idx);
+					*this = other;
+					other = tmp;
+				}
+
+				//! Swaps the underlying values referenced by two proxies via ADL.
+				//! \param lhs First proxy.
+				//! \param rhs Second proxy.
+				friend constexpr void swap(accessor lhs, accessor rhs) noexcept {
+					lhs.proxy_swap(rhs);
 				}
 
 				//! Assigns a copied value.

@@ -3016,7 +3016,8 @@ TEST_CASE("Sparse duplicate add ignores existing payload") {
 
 TEST_CASE("Runtime DontFragment component registration") {
 	TestWorld twld;
-	const auto& dfItem = add_runtime_component(wld, "Runtime_DontFrag_U32", sizeof(uint32_t), ecs::DataStorageType::DontFragment, alignof(uint32_t));
+	const auto& dfItem = add_runtime_component(
+			wld, "Runtime_DontFrag_U32", sizeof(uint32_t), ecs::DataStorageType::DontFragment, alignof(uint32_t));
 	CHECK(wld.has(dfItem.entity, ecs::DontFragment));
 	CHECK(dfItem.comp.storage_type() == ecs::DataStorageType::Sparse);
 
@@ -3231,5 +3232,32 @@ TEST_CASE("SoA ECS view proxy-to-proxy assignment writes through") {
 					dstCopy = y[1];
 				},
 				{1.0f, 20.0f, 100.0f});
+	}
+
+	SUBCASE("core::swap on ECS SoA view proxies swaps underlying values") {
+		TestWorld twld;
+		const auto e0 = wld.add();
+		const auto e1 = wld.add();
+		wld.add<PositionSoA>(e0, {1.0f, 10.0f, 100.0f});
+		wld.add<PositionSoA>(e1, {2.0f, 20.0f, 200.0f});
+
+		wld.query().all<PositionSoA&>().each([](ecs::Iter& it) {
+			auto v = it.view_mut<PositionSoA>();
+			auto p0 = v[0];
+			auto p1 = v[1];
+			core::swap(p0, p1);
+		});
+		CHECK(wld.get<PositionSoA>(e0) == PositionSoA{2.0f, 20.0f, 200.0f});
+		CHECK(wld.get<PositionSoA>(e1) == PositionSoA{1.0f, 10.0f, 100.0f});
+
+		wld.query().all<PositionSoA&>().each([](ecs::Iter& it) {
+			auto v = it.view_any_mut<PositionSoA>();
+			auto y = v.set<1>();
+			auto f0 = y[0];
+			auto f1 = y[1];
+			core::swap(f0, f1);
+		});
+		CHECK(wld.get<PositionSoA>(e0) == PositionSoA{2.0f, 10.0f, 200.0f});
+		CHECK(wld.get<PositionSoA>(e1) == PositionSoA{1.0f, 20.0f, 100.0f});
 	}
 }

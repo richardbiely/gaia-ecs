@@ -1996,15 +1996,30 @@ namespace gaia {
 		// Element swapping
 		//----------------------------------------------------------------------
 
-		//! Swaps \a left and \a right using move operations.
+		//! \cond INTERNAL
+		namespace detail {
+			template <typename T, typename = void>
+			struct has_proxy_swap: std::false_type {};
+
+			template <typename T>
+			struct has_proxy_swap<T, std::void_t<decltype(std::declval<T&>().proxy_swap(std::declval<T&>()))>>:
+					std::true_type {};
+		} // namespace detail
+		//! \endcond
+
+		//! Swaps \a left and \a right using move operations, or proxy_swap for value proxies.
 		//! \tparam T Value type.
 		//! \param left Left operand.
 		//! \param right Right operand.
 		template <typename T>
 		constexpr void swap(T& left, T& right) {
-			T tmp = GAIA_MOV(left);
-			left = GAIA_MOV(right);
-			right = GAIA_MOV(tmp);
+			if constexpr (detail::has_proxy_swap<T>::value) {
+				left.proxy_swap(right);
+			} else {
+				T tmp = GAIA_MOV(left);
+				left = GAIA_MOV(right);
+				right = GAIA_MOV(tmp);
+			}
 		}
 
 		//----------------------------------------------------------------------
@@ -6314,6 +6329,21 @@ namespace gaia {
 				return operator=(value);
 			}
 
+			//! Swaps the underlying values referenced by this wrapper and \a other.
+			//! \param other Other reference wrapper.
+			void proxy_swap(unaligned_ref& other) {
+				const T tmp = *this;
+				*this = (T)other;
+				other = tmp;
+			}
+
+			//! Swaps the underlying values referenced by two wrappers via ADL.
+			//! \param lhs First wrapper.
+			//! \param rhs Second wrapper.
+			friend void swap(unaligned_ref lhs, unaligned_ref rhs) {
+				lhs.proxy_swap(rhs);
+			}
+
 			//! Stores a value using byte-wise copying.
 			//! \param value Value to store.
 			//! \return This reference.
@@ -7150,6 +7180,21 @@ namespace gaia {
 					operator=((ValueType)other);
 				}
 
+				//! Swaps the underlying values referenced by this proxy and \a other.
+				//! \param other Other value proxy.
+				constexpr void proxy_swap(accessor& other) noexcept {
+					const ValueType tmp = *this;
+					*this = (ValueType)other;
+					other = tmp;
+				}
+
+				//! Swaps the underlying values referenced by two proxies via ADL.
+				//! \param lhs First proxy.
+				//! \param rhs Second proxy.
+				friend constexpr void swap(accessor lhs, accessor rhs) noexcept {
+					lhs.proxy_swap(rhs);
+				}
+
 				//! Assigns a copied value to the selected SoA fields.
 				//! \param val Source value.
 				constexpr void operator=(const ValueType& val) noexcept {
@@ -7404,6 +7449,21 @@ namespace gaia {
 				constexpr void operator=(const accessor& other) noexcept {
 					view_policy::set(m_data, m_idx) =
 							view_policy::get({(const uint8_t*)other.m_data.data(), other.m_data.size()}, other.m_idx);
+				}
+
+				//! Swaps the underlying values referenced by this proxy and \a other.
+				//! \param other Other value proxy.
+				constexpr void proxy_swap(accessor& other) noexcept {
+					const ValueType tmp = view_policy::get({(const uint8_t*)m_data.data(), m_data.size()}, m_idx);
+					*this = other;
+					other = tmp;
+				}
+
+				//! Swaps the underlying values referenced by two proxies via ADL.
+				//! \param lhs First proxy.
+				//! \param rhs Second proxy.
+				friend constexpr void swap(accessor lhs, accessor rhs) noexcept {
+					lhs.proxy_swap(rhs);
 				}
 
 				//! Assigns a copied value.
@@ -47307,6 +47367,16 @@ namespace gaia {
 					return *this = (U)other;
 				}
 
+				void proxy_swap(SoATermRowWriteProxyPointer& other) {
+					const U tmp = *this;
+					*this = (U)other;
+					other = tmp;
+				}
+
+				friend void swap(SoATermRowWriteProxyPointer lhs, SoATermRowWriteProxyPointer rhs) {
+					lhs.proxy_swap(rhs);
+				}
+
 				SoATermRowWriteProxyPointer& operator=(const U& value) {
 					raw_view_policy::set(std::span<uint8_t>{pData, dataSize}, idx) = value;
 					return *this;
@@ -47337,6 +47407,16 @@ namespace gaia {
 
 				SoATermRowWriteProxyEntity& operator=(const SoATermRowWriteProxyEntity& other) {
 					return *this = (U)other;
+				}
+
+				void proxy_swap(SoATermRowWriteProxyEntity& other) {
+					const U tmp = *this;
+					*this = (U)other;
+					other = tmp;
+				}
+
+				friend void swap(SoATermRowWriteProxyEntity lhs, SoATermRowWriteProxyEntity rhs) {
+					lhs.proxy_swap(rhs);
 				}
 
 				SoATermRowWriteProxyEntity& operator=(const U& value) {
@@ -47440,6 +47520,16 @@ namespace gaia {
 
 					ElementProxy& operator=(const ElementProxy& other) {
 						return *this = (value_type)other;
+					}
+
+					void proxy_swap(ElementProxy& other) {
+						const value_type tmp = *this;
+						*this = (value_type)other;
+						other = tmp;
+					}
+
+					friend void swap(ElementProxy lhs, ElementProxy rhs) {
+						lhs.proxy_swap(rhs);
 					}
 
 					ElementProxy& operator=(const value_type& value) {
@@ -47658,6 +47748,16 @@ namespace gaia {
 					return *this = (U)other;
 				}
 
+				void proxy_swap(SoATermRowWriteProxy& other) {
+					const U tmp = *this;
+					*this = (U)other;
+					other = tmp;
+				}
+
+				friend void swap(SoATermRowWriteProxy lhs, SoATermRowWriteProxy rhs) {
+					lhs.proxy_swap(rhs);
+				}
+
 				SoATermRowWriteProxy& operator=(const U& value) {
 					if (pData != nullptr) {
 						SoATermRowWriteProxyPointer<U>{pData, dataSize, idx} = value;
@@ -47747,6 +47847,16 @@ namespace gaia {
 
 					ElementProxy& operator=(const ElementProxy& other) {
 						return *this = (value_type)other;
+					}
+
+					void proxy_swap(ElementProxy& other) {
+						const value_type tmp = *this;
+						*this = (value_type)other;
+						other = tmp;
+					}
+
+					friend void swap(ElementProxy lhs, ElementProxy rhs) {
+						lhs.proxy_swap(rhs);
 					}
 
 					ElementProxy& operator=(const value_type& value) {

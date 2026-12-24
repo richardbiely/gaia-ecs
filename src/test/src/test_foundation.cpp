@@ -951,6 +951,27 @@ TEST_CASE("Foundation - SoA array containers across layouts") {
 		view[1] = v1;
 		view[0] = view[1];
 		CHECK(std::as_const(view)[0] == v1);
+
+		// core::swap and ADL swap exchange the underlying values of SoA proxies
+		dArr[0] = v0;
+		dArr[1] = v1;
+		auto p = dArr[0];
+		auto q = dArr[1];
+		core::swap(p, q);
+		CHECK(dArr[0] == v1);
+		CHECK(dArr[1] == v0);
+		using std::swap;
+		swap(dArr[0], dArr[1]);
+		CHECK(dArr[0] == v0);
+		CHECK(dArr[1] == v1);
+
+		view[0] = v0;
+		view[1] = v1;
+		auto vp = view[0];
+		auto vq = view[1];
+		core::swap(vp, vq);
+		CHECK(std::as_const(view)[0] == v1);
+		CHECK(std::as_const(view)[1] == v0);
 	}
 
 	SUBCASE("copy construction and core::distance work for all four SoA arrays") {
@@ -1190,10 +1211,10 @@ TEST_CASE("Foundation - mem_utils shifts, swaps, and cross-capacity SoA transfer
 		mem::raw_data_holder<FoundSoA, Policy::get_min_byte_size(0, CapSrc)> srcBuf{};
 		mem::raw_data_holder<FoundSoA, Policy::get_min_byte_size(0, CapDst)> dstBuf{};
 
-		auto srcView =
-				mem::data_view_policy_soa_set<FoundSoA::gaia_Data_Layout, FoundSoA>(std::span<uint8_t>{(uint8_t*)srcBuf, CapSrc});
-		auto dstView =
-				mem::data_view_policy_soa_set<FoundSoA::gaia_Data_Layout, FoundSoA>(std::span<uint8_t>{(uint8_t*)dstBuf, CapDst});
+		auto srcView = mem::data_view_policy_soa_set<FoundSoA::gaia_Data_Layout, FoundSoA>(
+				std::span<uint8_t>{(uint8_t*)srcBuf, CapSrc});
+		auto dstView = mem::data_view_policy_soa_set<FoundSoA::gaia_Data_Layout, FoundSoA>(
+				std::span<uint8_t>{(uint8_t*)dstBuf, CapDst});
 		GAIA_FOR(CapSrc) srcView[i] = FoundSoA{i + 1U, (float)(i + 1) * 10.0f, (uint16_t)(i + 100U)};
 
 		mem::copy_elements<FoundSoA, true>((uint8_t*)dstBuf, (const uint8_t*)srcBuf, CapSrc, 0, CapDst, CapSrc);
@@ -1266,11 +1287,13 @@ TEST_CASE("Foundation - page_storage SoA iterator arrow access and distance") {
 	CHECK(cit->value == 100U);
 	CHECK(core::distance(cstorage.cbegin(), cstorage.cend()) == 2);
 
-	static_assert(std::is_same_v<typename cnt::page_storage<FoundPagedSoA>::iterator_category, core::forward_iterator_tag>);
 	static_assert(
-			std::is_same_v<typename cnt::page_storage<FoundPagedSoA>::iterator::iterator_category, core::forward_iterator_tag>);
+			std::is_same_v<typename cnt::page_storage<FoundPagedSoA>::iterator_category, core::forward_iterator_tag>);
 	static_assert(std::is_same_v<
-								typename cnt::page_storage<FoundPagedSoA>::const_iterator::iterator_category, core::forward_iterator_tag>);
+								typename cnt::page_storage<FoundPagedSoA>::iterator::iterator_category, core::forward_iterator_tag>);
+	static_assert(
+			std::is_same_v<
+					typename cnt::page_storage<FoundPagedSoA>::const_iterator::iterator_category, core::forward_iterator_tag>);
 	static_assert(std::is_signed_v<typename cnt::page_storage<FoundPagedSoA>::difference_type>);
 }
 
@@ -1341,22 +1364,19 @@ TEST_CASE("Foundation - raw_data_holder and dyn_singleton") {
 	refB = 0x55667788U;
 	CHECK((uint32_t)refA == 0xAABBCCDDU);
 	CHECK((uint32_t)refB == 0x55667788U);
+	core::swap(refA, refB);
+	CHECK((uint32_t)refA == 0x55667788U);
+	CHECK((uint32_t)refB == 0xAABBCCDDU);
 
 	// core::find* on std:: element pointers must not trigger ADL ambiguity with std::distance
 	const std::string_view words[3] = {"alpha", "beta", "gamma"};
 	CHECK(core::find(words, words + 3, std::string_view("beta")) == words + 1);
-	CHECK(
-			core::find_if(
-					words, words + 3,
-					[](std::string_view sv) {
-						return sv.size() == 5 && sv[0] == 'g';
-					}) == words + 2);
-	CHECK(
-			core::find_if_not(
-					words, words + 3,
-					[](std::string_view sv) {
-						return sv.size() == 5;
-					}) == words + 1);
+	CHECK(core::find_if(words, words + 3, [](std::string_view sv) {
+					return sv.size() == 5 && sv[0] == 'g';
+				}) == words + 2);
+	CHECK(core::find_if_not(words, words + 3, [](std::string_view sv) {
+					return sv.size() == 5;
+				}) == words + 1);
 }
 
 TEST_CASE("Foundation - mt::SpinLock, mt::Semaphore(0), and mt::Futex") {

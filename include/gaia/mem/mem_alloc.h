@@ -446,6 +446,21 @@ namespace gaia {
 				return operator=(value);
 			}
 
+			//! Swaps the underlying values referenced by this wrapper and \a other.
+			//! \param other Other reference wrapper.
+			void proxy_swap(unaligned_ref& other) {
+				const T tmp = *this;
+				*this = (T)other;
+				other = tmp;
+			}
+
+			//! Swaps the underlying values referenced by two wrappers via ADL.
+			//! \param lhs First wrapper.
+			//! \param rhs Second wrapper.
+			friend void swap(unaligned_ref lhs, unaligned_ref rhs) {
+				lhs.proxy_swap(rhs);
+			}
+
 			//! Stores a value using byte-wise copying.
 			//! \param value Value to store.
 			//! \return This reference.
