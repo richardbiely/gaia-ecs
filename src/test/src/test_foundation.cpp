@@ -4,7 +4,9 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <memory>
+#include <string_view>
 #include <thread>
 
 #if defined(GAIA_TEST_SINGLE_HEADER) && GAIA_TEST_SINGLE_HEADER
@@ -259,6 +261,14 @@ namespace {
 		out += *static_cast<const int*>(ctx);
 	}
 
+	size_t found_sv_len(std::string_view sv) {
+		return sv.size();
+	}
+
+	int found_uptr_val(const std::unique_ptr<int>& ptr) {
+		return ptr != nullptr ? *ptr : -1;
+	}
+
 	struct StackDtorRecorder {
 		inline static uint32_t order[16]{};
 		inline static uint32_t count = 0;
@@ -482,6 +492,16 @@ TEST_CASE("Foundation - delegate, signal, and sink full API") {
 		CHECK(dMem == dMemCopy);
 		CHECK_FALSE(dMem != dMemCopy);
 		CHECK(dMem != dPtr);
+
+		// std:: argument types must not trigger ADL ambiguity with std::invoke
+		util::delegate<size_t(std::string_view)> dSv;
+		dSv.bind<found_sv_len>();
+		CHECK(dSv("gaia") == 4);
+
+		util::delegate<int(const std::unique_ptr<int>&, int)> dPtrFewer;
+		dPtrFewer.bind<found_uptr_val>();
+		auto owned = std::make_unique<int>(99);
+		CHECK(dPtrFewer(owned, 0) == 99);
 	}
 
 	SUBCASE("signal deduplication, instance unbind, erased bind, and move_from") {
