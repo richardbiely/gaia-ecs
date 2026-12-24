@@ -516,8 +516,9 @@ TEST_CASE("Foundation - delegate, signal, and sink full API") {
 		k1.bind(&found_sig_erased, &digit);
 		CHECK(s1.size() == 2);
 
+		k2.bind<found_sig_a>(); // shared listener must be deduplicated on move_from
 		k2.bind<found_sig_b>();
-		CHECK(s2.size() == 1);
+		CHECK(s2.size() == 2);
 
 		k1.move_from(k2);
 		CHECK(s2.empty());

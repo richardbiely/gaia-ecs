@@ -26230,7 +26230,7 @@ namespace gaia {
 
 				m_s->m_listeners.reserve(m_s->m_listeners.size() + other.m_s->m_listeners.size());
 				for (auto&& listener: other.m_s->m_listeners)
-					m_s->m_listeners.push_back(GAIA_MOV(listener));
+					bind_internal(listener);
 
 				other.reset();
 			}
