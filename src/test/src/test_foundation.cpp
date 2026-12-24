@@ -1118,6 +1118,22 @@ TEST_CASE("Foundation - raw_data_holder and dyn_singleton") {
 	refB = 0x55667788U;
 	CHECK((uint32_t)refA == 0xAABBCCDDU);
 	CHECK((uint32_t)refB == 0x55667788U);
+
+	// core::find* on std:: element pointers must not trigger ADL ambiguity with std::distance
+	const std::string_view words[3] = {"alpha", "beta", "gamma"};
+	CHECK(core::find(words, words + 3, std::string_view("beta")) == words + 1);
+	CHECK(
+			core::find_if(
+					words, words + 3,
+					[](std::string_view sv) {
+						return sv.size() == 5 && sv[0] == 'g';
+					}) == words + 2);
+	CHECK(
+			core::find_if_not(
+					words, words + 3,
+					[](std::string_view sv) {
+						return sv.size() == 5;
+					}) == words + 1);
 }
 
 TEST_CASE("Foundation - mt::SpinLock, mt::Semaphore(0), and mt::Futex") {

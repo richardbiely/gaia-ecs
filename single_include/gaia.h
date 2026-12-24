@@ -3938,14 +3938,14 @@ namespace gaia {
 		template <typename InputIt, typename T>
 		constexpr InputIt find(InputIt first, InputIt last, const T& value) {
 			if constexpr (std::is_pointer_v<InputIt>) {
-				auto size = distance(first, last);
+				auto size = core::distance(first, last);
 				auto it = first;
 				for (decltype(size) i = 0; i < size; ++i, ++it) {
 					if (*it == value)
 						return it;
 				}
 			} else if constexpr (is_random_iter_v<InputIt>) {
-				auto size = distance(first, last);
+				auto size = core::distance(first, last);
 				auto it = first;
 				for (decltype(size) i = 0; i < size; ++i, ++it) {
 					if (*it == value)
@@ -3984,14 +3984,14 @@ namespace gaia {
 		template <typename InputIt, typename Func>
 		constexpr InputIt find_if(InputIt first, InputIt last, Func func) {
 			if constexpr (std::is_pointer_v<InputIt>) {
-				auto size = distance(first, last);
+				auto size = core::distance(first, last);
 				auto it = first;
 				for (decltype(size) i = 0; i < size; ++i, ++it) {
 					if (func(*it))
 						return it;
 				}
 			} else if constexpr (is_random_iter_v<InputIt>) {
-				auto size = distance(first, last);
+				auto size = core::distance(first, last);
 				auto it = first;
 				for (decltype(size) i = 0; i < size; ++i, ++it) {
 					if (func(*it))
@@ -4030,14 +4030,14 @@ namespace gaia {
 		template <typename InputIt, typename Func>
 		constexpr InputIt find_if_not(InputIt first, InputIt last, Func func) {
 			if constexpr (std::is_pointer_v<InputIt>) {
-				auto size = distance(first, last);
+				auto size = core::distance(first, last);
 				auto it = first;
 				for (decltype(size) i = 0; i < size; ++i, ++it) {
 					if (!func(*it))
 						return it;
 				}
 			} else if constexpr (is_random_iter_v<InputIt>) {
-				auto size = distance(first, last);
+				auto size = core::distance(first, last);
 				auto it = first;
 				for (decltype(size) i = 0; i < size; ++i, ++it) {
 					if (!func(*it))
