@@ -155,6 +155,12 @@ namespace {
 
 	struct FoundSparseTag {};
 
+	struct FoundPagedSoA {
+		GAIA_LAYOUT(SoA);
+		uint32_t id;
+		uint32_t value;
+	};
+
 	struct FoundSingletonState {
 		uint32_t value = 0;
 		bool doneCalled = false;
@@ -369,6 +375,12 @@ namespace gaia {
 		template <>
 		struct to_sparse_id<FoundSparseItem> {
 			static sparse_id get(const FoundSparseItem& item) noexcept {
+				return item.id;
+			}
+		};
+		template <>
+		struct to_page_storage_id<FoundPagedSoA> {
+			static page_storage_id get(const FoundPagedSoA& item) noexcept {
 				return item.id;
 			}
 		};
@@ -1169,6 +1181,26 @@ TEST_CASE("Foundation - bitset_iterator empty dbitset and iterator operations") 
 	CHECK(*it == 11);
 	++it;
 	CHECK(it == moved.end());
+}
+
+TEST_CASE("Foundation - page_storage SoA iterator arrow access and distance") {
+	cnt::page_storage<FoundPagedSoA> storage;
+	storage.add(FoundPagedSoA{1U, 100U});
+	storage.add(FoundPagedSoA{2U, 200U});
+
+	auto it = storage.begin();
+	CHECK(it->id == 1U);
+	CHECK(it->value == 100U);
+	++it;
+	CHECK(it->id == 2U);
+	CHECK(it->value == 200U);
+	CHECK(core::distance(storage.begin(), storage.end()) == 2);
+
+	const auto& cstorage = storage;
+	auto cit = cstorage.cbegin();
+	CHECK(cit->id == 1U);
+	CHECK(cit->value == 100U);
+	CHECK(core::distance(cstorage.cbegin(), cstorage.cend()) == 2);
 }
 
 TEST_CASE("Foundation - sparse_storage avoids 32-bit page index truncation") {

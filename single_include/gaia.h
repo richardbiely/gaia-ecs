@@ -19920,8 +19920,8 @@ namespace gaia {
 			template <typename T, typename Allocator, bool IsFwd>
 			struct mem_page_iterator_soa {
 				using value_type = T;
-				// using pointer = T*; not supported
-				// using reference = T&; not supported
+				using pointer = void;
+				using reference = T;
 				using difference_type = detail::difference_type;
 				using size_type = detail::size_type;
 				using iterator = mem_page_iterator_soa;
@@ -19948,8 +19948,8 @@ namespace gaia {
 				value_type operator*() const {
 					return m_pPage->set_data(*m_it);
 				}
-				value_type operator->() const {
-					return m_pPage->set_data(*m_it);
+				auto operator->() const {
+					return typename mem::auto_view_policy<T>::arrow_proxy{**this};
 				}
 
 				iterator& operator++() {
@@ -20598,8 +20598,10 @@ namespace gaia {
 		struct page_iterator_soa {
 			//! Element view type returned by value.
 			using value_type = T;
-			// using pointer = T*;
-			// using reference = T&;
+			//! Pointer type (unused for proxy-by-value views).
+			using pointer = void;
+			//! Reference type (returned by value for SoA views).
+			using reference = T;
 			//! Type used for iterator distances.
 			using difference_type = detail::difference_type;
 			//! Type used for sizes and indices.
@@ -20655,8 +20657,8 @@ namespace gaia {
 				return m_it.operator*();
 			}
 			//! Accesses the current element view through arrow syntax.
-			//! \return View of the current element.
-			value_type operator->() const {
+			//! \return Arrow proxy wrapping the current element view.
+			auto operator->() const {
 				return m_it.operator->();
 			}
 
@@ -20723,8 +20725,10 @@ namespace gaia {
 		struct const_page_iterator_soa {
 			//! Element view type returned by value.
 			using value_type = T;
-			// using pointer = T*;
-			// using reference = T&;
+			//! Pointer type (unused for proxy-by-value views).
+			using pointer = void;
+			//! Reference type (returned by value for SoA views).
+			using reference = T;
 			//! Type used for iterator distances.
 			using difference_type = detail::difference_type;
 			//! Type used for sizes and indices.
@@ -20781,8 +20785,8 @@ namespace gaia {
 				return m_it.operator*();
 			}
 			//! Accesses the current element view through arrow syntax.
-			//! \return Read-only view of the current element.
-			value_type operator->() const {
+			//! \return Arrow proxy wrapping the read-only element view.
+			auto operator->() const {
 				return m_it.operator->();
 			}
 
