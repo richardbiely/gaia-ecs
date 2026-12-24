@@ -1201,6 +1201,12 @@ TEST_CASE("Foundation - page_storage SoA iterator arrow access and distance") {
 	CHECK(cit->id == 1U);
 	CHECK(cit->value == 100U);
 	CHECK(core::distance(cstorage.cbegin(), cstorage.cend()) == 2);
+
+	static_assert(std::is_same_v<typename cnt::page_storage<FoundPagedSoA>::iterator_category, core::forward_iterator_tag>);
+	static_assert(
+			std::is_same_v<typename cnt::page_storage<FoundPagedSoA>::iterator::iterator_category, core::forward_iterator_tag>);
+	static_assert(std::is_same_v<
+								typename cnt::page_storage<FoundPagedSoA>::const_iterator::iterator_category, core::forward_iterator_tag>);
 }
 
 TEST_CASE("Foundation - sparse_storage avoids 32-bit page index truncation") {

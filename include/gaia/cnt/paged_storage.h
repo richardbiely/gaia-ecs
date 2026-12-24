@@ -65,7 +65,7 @@ namespace gaia {
 				using difference_type = detail::difference_type;
 				using size_type = detail::size_type;
 				using iterator = mem_page_iterator;
-				using iterator_category = core::bidirectional_iterator_tag;
+				using iterator_category = core::forward_iterator_tag;
 
 			private:
 				using page_data_type = detail::mem_page_data<T>;
@@ -114,7 +114,7 @@ namespace gaia {
 				using difference_type = detail::difference_type;
 				using size_type = detail::size_type;
 				using iterator = mem_page_iterator_soa;
-				using iterator_category = core::bidirectional_iterator_tag;
+				using iterator_category = core::forward_iterator_tag;
 
 			private:
 				using page_data_type = detail::mem_page_data<T>;
@@ -548,7 +548,7 @@ namespace gaia {
 			//! Iterator type.
 			using iterator = page_iterator;
 			//! Iterator category tag.
-			using iterator_category = core::bidirectional_iterator_tag;
+			using iterator_category = core::forward_iterator_tag;
 
 		private:
 			using page_type = detail::mem_page<T, Allocator>;
@@ -672,7 +672,7 @@ namespace gaia {
 			//! Iterator type.
 			using iterator = const_page_iterator;
 			//! Iterator category tag.
-			using iterator_category = core::bidirectional_iterator_tag;
+			using iterator_category = core::forward_iterator_tag;
 
 		private:
 			using page_type = detail::mem_page<T, Allocator>;
@@ -799,7 +799,7 @@ namespace gaia {
 			//! Iterator type.
 			using iterator = page_iterator_soa;
 			//! Iterator category tag.
-			using iterator_category = core::bidirectional_iterator_tag;
+			using iterator_category = core::forward_iterator_tag;
 
 		private:
 			using page_type = detail::mem_page<T, Allocator>;
@@ -926,7 +926,7 @@ namespace gaia {
 			//! Iterator type.
 			using iterator = const_page_iterator_soa;
 			//! Iterator category tag.
-			using iterator_category = core::bidirectional_iterator_tag;
+			using iterator_category = core::forward_iterator_tag;
 
 		private:
 			using page_type = detail::mem_page<T, Allocator>;
@@ -1093,7 +1093,7 @@ namespace gaia {
 			using const_iterator_reverse =
 					std::conditional_t<mem::is_soa_layout_v<T>, const_iterator_soa_reverse, const_iterator_aos_reverse>;
 			//! Iterator category tag.
-			using iterator_category = core::bidirectional_iterator_tag;
+			using iterator_category = core::forward_iterator_tag;
 
 		private:
 			constexpr static uint32_t PageMask = PageCapacity - 1;
