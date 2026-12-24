@@ -25975,7 +25975,7 @@ namespace gaia {
 			//! \param value_or_instance* A valid* reference that fits the purpose.
 			template <auto FuncToBind, typename Type>
 			void bind(Type& value_or_instance) noexcept {
-				m_ctx = &value_or_instance;
+				m_ctx = core::addressof(value_or_instance);
 
 				if constexpr (std::is_invocable_r_v<Ret, decltype(FuncToBind), Type&, Args...>) {
 					using const_or_not_type = std::conditional_t<std::is_const_v<Type>, const void*, void*>;
@@ -26314,7 +26314,7 @@ namespace gaia {
 			//! \param value_or_instance A valid object that fits the purpose.
 			template <typename Type>
 			void unbind(Type& value_or_instance) {
-				unbind(&value_or_instance);
+				unbind(core::addressof(value_or_instance));
 			}
 
 			//! Unbinds all listeners from a signal.

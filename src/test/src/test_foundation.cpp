@@ -542,6 +542,28 @@ TEST_CASE("Foundation - delegate, signal, and sink full API") {
 		dPtrFewer.bind<found_uptr_val>();
 		auto owned = std::make_unique<int>(99);
 		CHECK(dPtrFewer(owned, 0) == 99);
+
+		// Overloaded operator& must not break delegate/sink instance binding or unbinding
+		struct EvilAddressOf {
+			int value = 7;
+			int calls = 0;
+			EvilAddressOf* operator&() noexcept {
+				return nullptr;
+			}
+			void on_ping() {
+				++calls;
+				value += 1;
+			}
+		};
+		EvilAddressOf evil;
+		util::signal<void()> evilSig;
+		util::sink evilSink{evilSig};
+		evilSink.bind<&EvilAddressOf::on_ping>(evil);
+		evilSig.emit();
+		CHECK(evil.calls == 1);
+		CHECK(evil.value == 8);
+		evilSink.unbind(evil);
+		CHECK(evilSig.empty());
 	}
 
 	SUBCASE("signal deduplication, instance unbind, erased bind, and move_from") {
