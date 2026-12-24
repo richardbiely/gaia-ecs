@@ -73512,6 +73512,8 @@ namespace gaia {
 			ExecPool* m_pDefaultExecPool = nullptr;
 			//! Active deferred-execution ref count (scopes + unscoped prepared jobs).
 			uint32_t m_deferredExecCount = 0;
+			//! Structural unlocks owed by unscoped jobs that finalized while an ExecScope held m_frozen.
+			uint32_t m_frozenDeferredUnlocks = 0;
 			//! Monotonic preparation order counter for unscoped parallel/prepared jobs.
 			uint32_t m_unscopedWorkOrder = 0;
 			//! Monotonic per-commit sequence number ordering deferred scopes and unscoped jobs.
@@ -102847,6 +102849,12 @@ namespace gaia {
 					return;
 				}
 
+				if (world.m_frozen) {
+					// This unscoped job locked the World before ExecScope froze it, so its unlock()
+					// returned early under m_frozen. Apply the owed unlock when ExecScope unfreezes.
+					++world.m_frozenDeferredUnlocks;
+				}
+
 				if (world.locked()) {
 					if (ticket.pPool != nullptr) {
 						// Never touch worker arenas while sibling deferred jobs may still be recording into the pool.
@@ -103000,6 +103008,14 @@ namespace gaia {
 				world.m_deferredExecActive = false;
 
 			world.unlock();
+			// Unscoped jobs finalized during this scope precede its commit, so stamp their effects first.
+			if (world.m_frozenDeferredUnlocks != 0 && world.m_deferredExecCount == 0 && m_pPool != world.m_pDefaultExecPool &&
+					world.m_pDefaultExecPool != nullptr)
+				world.m_pDefaultExecPool->stamp_uncommitted(++world.m_execCommitSeq);
+			while (world.m_frozenDeferredUnlocks != 0) {
+				--world.m_frozenDeferredUnlocks;
+				world.unlock();
+			}
 
 			if (world.locked()) {
 				// An outer structural lock or unscoped job is still active; defer drain until unlocked.

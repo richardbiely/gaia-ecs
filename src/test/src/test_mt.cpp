@@ -6356,6 +6356,137 @@ TEST_CASE("ExecPool - drain_pending_cmd_slices recycles buffers into overflow wo
 	wld.update();
 }
 
+TEST_CASE("ExecScope - unscoped job finalized during ExecScope does not leak world lock") {
+	TestWorld twld;
+	(void)wld.add<Acceleration>();
+	const auto e = wld.add();
+	wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+
+	auto qJob = wld.query().all<Position>();
+	auto job = qJob.job([e](ecs::Iter& it) {
+		it.cmd_buffer_st().add<Acceleration>(e, {7.0f, 8.0f, 9.0f});
+	});
+	CHECK(job.valid());
+	CHECK(ecs::locked(wld));
+
+	{
+		ecs::ExecScope scope(wld);
+		job.submit();
+		job.wait();
+		// Deleting the unscoped job while ExecScope holds m_frozen must defer its unlock, not drop it.
+		job.del();
+		CHECK(scope.commit());
+	}
+
+	CHECK_FALSE(ecs::locked(wld));
+	CHECK(wld.has<Acceleration>(e));
+	if (wld.has<Acceleration>(e))
+		CHECK(wld.get<Acceleration>(e).x == 7.0f);
+
+	// Custom-pool ExecScope with no outer lock: unscoped job(10) finalized during scope(20) replays 10 then 20.
+	{
+		TestWorld twldOrder;
+		const auto eo = twldOrder.m_w.add();
+		twldOrder.m_w.add<Position>(eo, {1.0f, 0.0f, 0.0f});
+		cnt::darray<float> seen;
+		(void)twldOrder.m_w.observer()
+				.event(ecs::ObserverEvent::OnSet)
+				.all<Position>()
+				.on_each([&](const Position& p) {
+					seen.push_back(p.x);
+				})
+				.entity();
+
+		ecs::ExecPool customPool(twldOrder.m_w, 1);
+		auto q = twldOrder.m_w.query().all<Position>();
+		twldOrder.m_w.sync_queries();
+
+		auto j = q.job([eo](ecs::Iter& it) {
+			it.cmd_buffer_st().set<Position>(eo, {10.0f, 0.0f, 0.0f});
+		});
+		CHECK(j.valid());
+		{
+			ecs::ExecScope scope(twldOrder.m_w, {&customPool, false});
+			j.submit();
+			j.wait();
+			j.del();
+			ecs::QueryWork work;
+			CHECK(work.prepare(q) == ecs::QueryJobStatus::Ready);
+			auto& w0 = customPool.worker(0);
+			work.run_range({0, work.batch_cnt()}, w0, [&](ecs::Iter&) {
+				w0.cmd_buffer().set<Position>(eo, {20.0f, 0.0f, 0.0f});
+			});
+			CHECK(scope.commit());
+		}
+		CHECK_FALSE(ecs::locked(twldOrder.m_w));
+		CHECK(twldOrder.m_w.get<Position>(eo).x == 20.0f);
+		CHECK(seen.size() == 2U);
+		if (seen.size() == 2U) {
+			CHECK(seen[0] == 10.0f);
+			CHECK(seen[1] == 20.0f);
+		}
+	}
+
+	// Under an outer lock: unscoped job(10) finalized in custom-pool scope(20), then default-pool scope(30) -> 10, 20, 30.
+	{
+		TestWorld twldOrder;
+		const auto eo = twldOrder.m_w.add();
+		twldOrder.m_w.add<Position>(eo, {1.0f, 0.0f, 0.0f});
+		cnt::darray<float> seen;
+		(void)twldOrder.m_w.observer()
+				.event(ecs::ObserverEvent::OnSet)
+				.all<Position>()
+				.on_each([&](const Position& p) {
+					seen.push_back(p.x);
+				})
+				.entity();
+
+		ecs::ExecPool customPool(twldOrder.m_w, 1);
+		auto q = twldOrder.m_w.query().all<Position>();
+		twldOrder.m_w.sync_queries();
+
+		ecs::lock(twldOrder.m_w);
+		auto j = q.job([eo](ecs::Iter& it) {
+			it.cmd_buffer_st().set<Position>(eo, {10.0f, 0.0f, 0.0f});
+		});
+		CHECK(j.valid());
+		{
+			ecs::ExecScope scope(twldOrder.m_w, {&customPool, false});
+			j.submit();
+			j.wait();
+			j.del();
+			ecs::QueryWork work;
+			CHECK(work.prepare(q) == ecs::QueryJobStatus::Ready);
+			auto& w0 = customPool.worker(0);
+			work.run_range({0, work.batch_cnt()}, w0, [&](ecs::Iter&) {
+				w0.cmd_buffer().set<Position>(eo, {20.0f, 0.0f, 0.0f});
+			});
+			CHECK(scope.commit());
+		}
+		{
+			ecs::ExecScope scopeDef(twldOrder.m_w, {nullptr, false});
+			ecs::QueryWork work;
+			CHECK(work.prepare(q) == ecs::QueryJobStatus::Ready);
+			auto& w0 = scopeDef.pool().worker(0);
+			work.run_range({0, work.batch_cnt()}, w0, [&](ecs::Iter&) {
+				w0.cmd_buffer().set<Position>(eo, {30.0f, 0.0f, 0.0f});
+			});
+			CHECK(scopeDef.commit());
+		}
+		ecs::unlock(twldOrder.m_w);
+		ecs::commit_cmd_buffer_st(twldOrder.m_w);
+
+		CHECK_FALSE(ecs::locked(twldOrder.m_w));
+		CHECK(twldOrder.m_w.get<Position>(eo).x == 30.0f);
+		CHECK(seen.size() == 3U);
+		if (seen.size() == 3U) {
+			CHECK(seen[0] == 10.0f);
+			CHECK(seen[1] == 20.0f);
+			CHECK(seen[2] == 30.0f);
+		}
+	}
+}
+
 TEST_CASE("Multithreading - set_max_workers priority split") {
 	auto& tp = mt::ThreadPool::get();
 	tp.set_max_workers(4, 2);

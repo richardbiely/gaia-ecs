@@ -964,6 +964,8 @@ namespace gaia {
 			ExecPool* m_pDefaultExecPool = nullptr;
 			//! Active deferred-execution ref count (scopes + unscoped prepared jobs).
 			uint32_t m_deferredExecCount = 0;
+			//! Structural unlocks owed by unscoped jobs that finalized while an ExecScope held m_frozen.
+			uint32_t m_frozenDeferredUnlocks = 0;
 			//! Monotonic preparation order counter for unscoped parallel/prepared jobs.
 			uint32_t m_unscopedWorkOrder = 0;
 			//! Monotonic per-commit sequence number ordering deferred scopes and unscoped jobs.
