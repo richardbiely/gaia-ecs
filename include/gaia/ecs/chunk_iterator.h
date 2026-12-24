@@ -563,6 +563,11 @@ namespace gaia {
 				uint32_t dataSize = 0;
 				uint32_t idx = 0;
 
+				constexpr SoATermRowWriteProxyPointer() noexcept = default;
+				constexpr SoATermRowWriteProxyPointer(uint8_t* data, uint32_t size, uint32_t index) noexcept:
+						pData(data), dataSize(size), idx(index) {}
+				constexpr SoATermRowWriteProxyPointer(const SoATermRowWriteProxyPointer&) noexcept = default;
+
 				GAIA_NODISCARD operator U() const {
 					return raw_view_policy::get(std::span<const uint8_t>{pData, dataSize}, idx);
 				}
@@ -577,15 +582,22 @@ namespace gaia {
 				}
 			};
 
-			//! Writable row proxy for SoA data resolved through the world.
-			//! Reads and writes the full structured value through the world store.
-			template <typename U, bool WriteIm>
-			struct SoATermRowWriteProxyEntity {
+			struct SoATermEntityWriteState {
 				const Entity* pEntities = nullptr;
 				World* pWorld = nullptr;
 				Entity id = EntityBad;
 				uint32_t idx = 0;
 				Entity singleEntity = EntityBad;
+			};
+
+			//! Writable row proxy for SoA data resolved through the world.
+			//! Reads and writes the full structured value through the world store.
+			template <typename U, bool WriteIm>
+			struct SoATermRowWriteProxyEntity: SoATermEntityWriteState {
+				constexpr SoATermRowWriteProxyEntity() noexcept = default;
+				constexpr SoATermRowWriteProxyEntity(const SoATermEntityWriteState& state) noexcept:
+						SoATermEntityWriteState(state) {}
+				constexpr SoATermRowWriteProxyEntity(const SoATermRowWriteProxyEntity&) noexcept = default;
 
 				GAIA_NODISCARD operator U() const {
 					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
@@ -684,12 +696,10 @@ namespace gaia {
 				using value_type = typename view_policy::template data_view_policy_idx_info<Item>::value_type;
 
 				//! Proxy representing one writable field element resolved through the world.
-				struct ElementProxy {
-					const Entity* pEntities = nullptr;
-					World* pWorld = nullptr;
-					Entity id = EntityBad;
-					uint32_t idx = 0;
-					Entity singleEntity = EntityBad;
+				struct ElementProxy: SoATermEntityWriteState {
+					constexpr ElementProxy() noexcept = default;
+					constexpr ElementProxy(const SoATermEntityWriteState& state) noexcept: SoATermEntityWriteState(state) {}
+					constexpr ElementProxy(const ElementProxy&) noexcept = default;
 
 					GAIA_NODISCARD operator value_type() const {
 						const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
@@ -746,7 +756,7 @@ namespace gaia {
 
 				GAIA_NODISCARD ElementProxy operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
-					return ElementProxy{pEntities, pWorld, id, (uint32_t)idx, singleEntity};
+					return ElementProxy{{pEntities, pWorld, id, (uint32_t)idx, singleEntity}};
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
@@ -860,7 +870,7 @@ namespace gaia {
 
 				GAIA_NODISCARD auto operator[](size_t idx) {
 					GAIA_ASSERT(idx < cnt);
-					return SoATermRowWriteProxyEntity<U, WriteIm>{pEntities, pWorld, id, (uint32_t)idx, singleEntity};
+					return SoATermRowWriteProxyEntity<U, WriteIm>{{pEntities, pWorld, id, (uint32_t)idx, singleEntity}};
 				}
 
 				GAIA_NODISCARD U operator[](size_t idx) const {
@@ -884,10 +894,7 @@ namespace gaia {
 				}
 			};
 
-			//! Writable SoA row proxy fallback for APIs where storage mode is known only at runtime.
-			//! Direct chunk-backed paths should use SoATermRowWriteProxyPointer instead.
-			template <typename U>
-			struct SoATermRowWriteProxy {
+			struct SoATermRowWriteProxyState {
 				uint8_t* pData = nullptr;
 				uint32_t dataSize = 0;
 				const Entity* pEntities = nullptr;
@@ -896,14 +903,24 @@ namespace gaia {
 				uint32_t idx = 0;
 				bool writeIm = true;
 				Entity singleEntity = EntityBad;
+			};
+
+			//! Writable SoA row proxy fallback for APIs where storage mode is known only at runtime.
+			//! Direct chunk-backed paths should use SoATermRowWriteProxyPointer instead.
+			template <typename U>
+			struct SoATermRowWriteProxy: SoATermRowWriteProxyState {
+				constexpr SoATermRowWriteProxy() noexcept = default;
+				constexpr SoATermRowWriteProxy(const SoATermRowWriteProxyState& state) noexcept:
+						SoATermRowWriteProxyState(state) {}
+				constexpr SoATermRowWriteProxy(const SoATermRowWriteProxy&) noexcept = default;
 
 				GAIA_NODISCARD operator U() const {
 					if (pData != nullptr)
 						return (U)SoATermRowWriteProxyPointer<U>{pData, dataSize, idx};
 
 					if (writeIm)
-						return (U)SoATermRowWriteProxyEntity<U, true>{pEntities, pWorld, id, idx, singleEntity};
-					return (U)SoATermRowWriteProxyEntity<U, false>{pEntities, pWorld, id, idx, singleEntity};
+						return (U)SoATermRowWriteProxyEntity<U, true>{{pEntities, pWorld, id, idx, singleEntity}};
+					return (U)SoATermRowWriteProxyEntity<U, false>{{pEntities, pWorld, id, idx, singleEntity}};
 				}
 
 				SoATermRowWriteProxy& operator=(const SoATermRowWriteProxy& other) {
@@ -914,9 +931,9 @@ namespace gaia {
 					if (pData != nullptr) {
 						SoATermRowWriteProxyPointer<U>{pData, dataSize, idx} = value;
 					} else if (writeIm)
-						SoATermRowWriteProxyEntity<U, true>{pEntities, pWorld, id, idx, singleEntity} = value;
+						SoATermRowWriteProxyEntity<U, true>{{pEntities, pWorld, id, idx, singleEntity}} = value;
 					else
-						SoATermRowWriteProxyEntity<U, false>{pEntities, pWorld, id, idx, singleEntity} = value;
+						SoATermRowWriteProxyEntity<U, false>{{pEntities, pWorld, id, idx, singleEntity}} = value;
 					return *this;
 				}
 			};
@@ -961,6 +978,16 @@ namespace gaia {
 				bool writeIm = true;
 				Entity singleEntity = EntityBad;
 
+				struct ElementState {
+					value_type* pData = nullptr;
+					const Entity* pEntities = nullptr;
+					World* pWorld = nullptr;
+					Entity id = EntityBad;
+					uint32_t idx = 0;
+					bool writeIm = true;
+					Entity singleEntity = EntityBad;
+				};
+
 				//! Proxy representing a single writable SoA field element in the runtime fallback path only.
 				//! Direct chunk-backed paths should use SoATermFieldWriteProxyPointer, which returns raw field references.
 				struct ElementProxy {
@@ -971,6 +998,12 @@ namespace gaia {
 					uint32_t idx = 0;
 					bool writeIm = true;
 					Entity singleEntity = EntityBad;
+
+					constexpr ElementProxy() noexcept = default;
+					constexpr ElementProxy(const ElementState& state) noexcept:
+							pData(state.pData), pEntities(state.pEntities), pWorld(state.pWorld), id(state.id), idx(state.idx),
+							writeIm(state.writeIm), singleEntity(state.singleEntity) {}
+					constexpr ElementProxy(const ElementProxy&) noexcept = default;
 
 					GAIA_NODISCARD operator value_type() const {
 						if (pData != nullptr)
@@ -1025,7 +1058,7 @@ namespace gaia {
 
 				GAIA_NODISCARD ElementProxy operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
-					return ElementProxy{pData, pEntities, pWorld, id, (uint32_t)idx, writeIm, singleEntity};
+					return ElementProxy{{pData, pEntities, pWorld, id, (uint32_t)idx, writeIm, singleEntity}};
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
@@ -1088,7 +1121,7 @@ namespace gaia {
 				GAIA_NODISCARD auto operator[](size_t idx) {
 					GAIA_ASSERT(idx < cnt);
 					return SoATermRowWriteProxy<U>{
-							pData, dataSize, pEntities, pWorld, id, idxBase + (uint32_t)idx, writeIm, singleEntity};
+							{pData, dataSize, pEntities, pWorld, id, idxBase + (uint32_t)idx, writeIm, singleEntity}};
 				}
 
 				GAIA_NODISCARD U operator[](size_t idx) const {

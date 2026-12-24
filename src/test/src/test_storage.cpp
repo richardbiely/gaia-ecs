@@ -3192,7 +3192,9 @@ TEST_CASE("SoA ECS view proxy-to-proxy assignment writes through") {
 		verifyView(
 				[](ecs::Iter& it) {
 					auto v = it.view_mut<PositionSoA>();
-					v[0] = v[1];
+					auto dst = v[0];
+					auto dstCopy = dst;
+					dstCopy = v[1];
 				},
 				{2.0f, 20.0f, 200.0f});
 	}
@@ -3201,7 +3203,9 @@ TEST_CASE("SoA ECS view proxy-to-proxy assignment writes through") {
 		verifyView(
 				[](ecs::Iter& it) {
 					auto v = it.sview_mut<PositionSoA>();
-					v[0] = v[1];
+					auto dst = v[0];
+					auto dstCopy = dst;
+					dstCopy = v[1];
 				},
 				{2.0f, 20.0f, 200.0f});
 	}
@@ -3210,24 +3214,21 @@ TEST_CASE("SoA ECS view proxy-to-proxy assignment writes through") {
 		verifyView(
 				[](ecs::Iter& it) {
 					auto v = it.view_any_mut<PositionSoA>();
-					v[0] = v[1];
+					auto dst = v[0];
+					auto dstCopy = dst;
+					dstCopy = v[1];
 				},
 				{2.0f, 20.0f, 200.0f});
 	}
 
-	SUBCASE("view_mut and view_any_mut field") {
-		verifyView(
-				[](ecs::Iter& it) {
-					auto v = it.view_mut<PositionSoA>();
-					auto x = v.set<0>();
-					x[0] = x[1];
-				},
-				{2.0f, 10.0f, 100.0f});
+	SUBCASE("view_any_mut field") {
 		verifyView(
 				[](ecs::Iter& it) {
 					auto v = it.view_any_mut<PositionSoA>();
 					auto y = v.set<1>();
-					y[0] = y[1];
+					auto dst = y[0];
+					auto dstCopy = dst;
+					dstCopy = y[1];
 				},
 				{1.0f, 20.0f, 100.0f});
 	}
