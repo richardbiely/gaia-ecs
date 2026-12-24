@@ -882,16 +882,6 @@ namespace gaia {
 					return size() == 0;
 				}
 
-				GAIA_NODISCARD decltype(auto) back() noexcept {
-					GAIA_ASSERT(!empty());
-					return (reference)(set_data(m_cnt - 1));
-				}
-
-				GAIA_NODISCARD decltype(auto) back() const noexcept {
-					GAIA_ASSERT(!empty());
-					return (const_reference)set_data(m_cnt - 1);
-				}
-
 				GAIA_NODISCARD bool operator==(const sparse_page& other) const {
 					if (m_cnt != other.m_cnt)
 						return false;
@@ -1082,11 +1072,6 @@ namespace gaia {
 
 				GAIA_NODISCARD bool empty() const noexcept {
 					return size() == 0;
-				}
-
-				GAIA_NODISCARD auto back() const noexcept {
-					GAIA_ASSERT(!empty());
-					return get_id(m_cnt - 1);
 				}
 
 				GAIA_NODISCARD bool operator==(const sparse_page& other) const {
