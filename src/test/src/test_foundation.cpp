@@ -1091,6 +1091,33 @@ TEST_CASE("Foundation - mem_utils shifts, swaps, and cross-capacity SoA transfer
 	}
 }
 
+TEST_CASE("Foundation - bitset_iterator empty dbitset and iterator operations") {
+	// Moved-from dbitset has size() == 0 and must iterate cleanly in all four directions
+	cnt::dbitset src(16);
+	src.set(3, true);
+	src.set(11, true);
+	cnt::dbitset moved(GAIA_MOV(src));
+	CHECK(src.size() == 0);
+	CHECK(src.begin() == src.end());
+	CHECK(src.rbegin() == src.rend());
+	CHECK(src.ibegin() == src.iend());
+	CHECK(src.ribegin() == src.riend());
+
+	// Direct iterator API: index(), operator->(), post-increment, default construction
+	cnt::const_iterator<cnt::dbitset<>> defA;
+	cnt::const_iterator<cnt::dbitset<>> defB;
+	CHECK(defA == defB);
+
+	auto it = moved.begin();
+	CHECK(it.index() == 3);
+	CHECK(it.operator->() == 3);
+	const auto prev = it++;
+	CHECK(*prev == 3);
+	CHECK(*it == 11);
+	++it;
+	CHECK(it == moved.end());
+}
+
 TEST_CASE("Foundation - raw_data_holder and dyn_singleton") {
 	using HolderSoA16 = mem::raw_data_holder<FoundSoA16, 64>;
 	static_assert(alignof(HolderSoA16) >= 16);

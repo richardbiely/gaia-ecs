@@ -9682,6 +9682,11 @@ namespace gaia {
 			//! \param pos Initial bit position or boundary.
 			//! \param fwd True to search toward increasing indices. False to search toward decreasing indices.
 			bitset_const_iterator(const TBitset& bitset, value_type pos, bool fwd): m_bitset(&bitset), m_pos(pos) {
+				if GAIA_UNLIKELY (bitset.size() == 0) {
+					m_pos = IsFwd ? 0 : (value_type)-1;
+					return;
+				}
+
 				if (fwd) {
 					if constexpr (!IsFwd) {
 						// Find the first set bit
