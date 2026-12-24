@@ -579,11 +579,10 @@ namespace gaia {
 			//! \return No value. The deduced return type is void.
 			template <typename... Args>
 			decltype(auto) emplace_back(Args&&... args) {
-				T value(GAIA_FWD(args)...);
-				try_grow();
-
-				view_policy::mem_push_block(data(), m_cap, m_cnt, 1);
-				operator[](m_cnt++) = GAIA_MOV(value);
+				if constexpr (std::is_constructible_v<T, Args...>)
+					push_back(T(GAIA_FWD(args)...));
+				else
+					push_back(T{GAIA_FWD(args)...});
 			}
 
 			//! Removes the last element.

@@ -407,9 +407,10 @@ namespace gaia {
 			//! \return No value. The deduced return type is void.
 			template <typename... Args>
 			constexpr decltype(auto) emplace_back(Args&&... args) noexcept {
-				GAIA_ASSERT(size() < N);
-
-				operator[](m_cnt++) = T(GAIA_FWD(args)...);
+				if constexpr (std::is_constructible_v<T, Args...>)
+					push_back(T(GAIA_FWD(args)...));
+				else
+					push_back(T{GAIA_FWD(args)...});
 			}
 
 			//! Removes the last element.

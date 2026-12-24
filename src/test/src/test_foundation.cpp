@@ -896,6 +896,31 @@ TEST_CASE("Foundation - SoA array containers across layouts") {
 		cnt::darr_ext_soa<FoundSoA, 4> dExtInlineCopy(dExtInline);
 		CHECK(dExtInlineCopy == dExtInline);
 	}
+
+	SUBCASE("emplace_back supports aggregate initialization across resizable SoA arrays") {
+		cnt::sarr_ext_soa<FoundSoA, 4> sExt;
+		sExt.emplace_back(1U, 1.5f, (uint16_t)10);
+		sExt.emplace_back(sExt[0]);
+		CHECK(sExt.size() == 2);
+		CHECK(sExt[0] == FoundSoA{1U, 1.5f, 10U});
+		CHECK(sExt[1] == FoundSoA{1U, 1.5f, 10U});
+
+		cnt::darr_soa<FoundSoA> dArr;
+		dArr.emplace_back(2U, 2.5f, (uint16_t)20);
+		dArr.emplace_back(dArr[0]);
+		CHECK(dArr.size() == 2);
+		CHECK(dArr[0] == FoundSoA{2U, 2.5f, 20U});
+		CHECK(dArr[1] == FoundSoA{2U, 2.5f, 20U});
+
+		cnt::darr_ext_soa<FoundSoA, 2> dExt;
+		dExt.emplace_back(3U, 3.5f, (uint16_t)30);
+		dExt.emplace_back(4U, 4.5f, (uint16_t)40);
+		dExt.emplace_back(dExt[0]); // grows from inline to heap with aliased proxy
+		CHECK(dExt.size() == 3);
+		CHECK(dExt[0] == FoundSoA{3U, 3.5f, 30U});
+		CHECK(dExt[1] == FoundSoA{4U, 4.5f, 40U});
+		CHECK(dExt[2] == FoundSoA{3U, 3.5f, 30U});
+	}
 }
 
 TEST_CASE("Foundation - ilist copy and clear") {
