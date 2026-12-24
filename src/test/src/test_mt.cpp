@@ -6487,6 +6487,56 @@ TEST_CASE("ExecScope - unscoped job finalized during ExecScope does not leak wor
 	}
 }
 
+TEST_CASE("ExecScope - overlapping default-pool scope avoids workOrder collision with unscoped job") {
+	TestWorld twld;
+	const auto e = wld.add();
+	wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+
+	cnt::darray<float> seenValues;
+	(void)wld.observer()
+			.event(ecs::ObserverEvent::OnSet)
+			.all<Position>()
+			.on_each([&](const Position& p) {
+				seenValues.push_back(p.x);
+			})
+			.entity();
+
+	auto qJob = wld.query().all<Position>();
+	auto qWork = wld.query().all<Position>();
+	wld.sync_queries();
+
+	// Prepare the unscoped job first (workOrder = 1) but run it AFTER the overlapping ExecScope work.
+	auto job = qJob.job([e](ecs::Iter& it) {
+		it.cmd_buffer_st().set<Position>(e, {10.0f, 0.0f, 0.0f});
+	});
+	CHECK(job.valid());
+
+	{
+		ecs::ExecScope scope(wld, {nullptr, false});
+		ecs::QueryWork work;
+		CHECK(work.prepare(qWork) == ecs::QueryJobStatus::Ready);
+		auto& w0 = scope.pool().worker(0);
+		work.run_range({0, work.batch_cnt()}, w0, [&](ecs::Iter&) {
+			w0.cmd_buffer().set<Position>(e, {20.0f, 0.0f, 0.0f});
+		});
+		CHECK(scope.commit());
+	}
+
+	// Still locked by the live unscoped job.
+	CHECK(ecs::locked(wld));
+	job.submit();
+	job.wait();
+	job.del();
+
+	CHECK_FALSE(ecs::locked(wld));
+	CHECK(wld.get<Position>(e).x == 20.0f);
+	CHECK(seenValues.size() == 2U);
+	if (seenValues.size() == 2U) {
+		CHECK(seenValues[0] == 10.0f);
+		CHECK(seenValues[1] == 20.0f);
+	}
+}
+
 TEST_CASE("Multithreading - set_max_workers priority split") {
 	auto& tp = mt::ThreadPool::get();
 	tp.set_max_workers(4, 2);

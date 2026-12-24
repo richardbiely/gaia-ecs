@@ -1141,6 +1141,10 @@ namespace gaia {
 			world.lock();
 			world.m_execScope = this;
 			world.m_frozen = true;
+			if (m_pPool == world.m_pDefaultExecPool && world.m_deferredExecCount != 0) {
+				m_nextWorkOrder.store(world.m_unscopedWorkOrder, std::memory_order_relaxed);
+				m_seededFromUnscoped = true;
+			}
 			if (world.m_deferredExecCount++ == 0)
 				world.m_deferredExecActive = true;
 		}
@@ -1159,6 +1163,10 @@ namespace gaia {
 
 			auto& world = *m_pWorld;
 			GAIA_ASSERT(world.m_execScope == this);
+			if (m_seededFromUnscoped) {
+				world.m_unscopedWorkOrder = m_nextWorkOrder.load(std::memory_order_relaxed);
+				m_seededFromUnscoped = false;
+			}
 			world.m_execScope = nullptr;
 			world.m_frozen = false;
 			m_pWorld = nullptr;

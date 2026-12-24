@@ -412,6 +412,7 @@ namespace gaia {
 			ExecPool* m_pPool = nullptr;
 			std::atomic_uint32_t m_nextWorkOrder{0};
 			uint32_t m_pendingJobs = 0;
+			bool m_seededFromUnscoped = false;
 
 		public:
 			//! Opens a multi-threaded freeze and commit boundary on \a world.
@@ -431,7 +432,7 @@ namespace gaia {
 			ExecScope& operator=(ExecScope&&) = delete;
 
 			//! Allocates the next deterministic work-order key within this scope (thread-safe).
-			//! \return Monotonically increasing 1-based work order.
+			//! \return Monotonically increasing non-zero work order (1-based for standalone scopes).
 			GAIA_NODISCARD uint32_t next_work_order() {
 				return m_nextWorkOrder.fetch_add(1, std::memory_order_relaxed) + 1U;
 			}
