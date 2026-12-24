@@ -60240,37 +60240,37 @@ namespace gaia {
 				static constexpr CmdFunc CommandBufferRead[] = {
 						// Add item
 						[](QuerySerBuffer& buffer, QueryCtx& ctx) {
-							QueryCmd_AddItem cmd;
+							QueryCmd_AddItem cmd{};
 							ser::load(buffer, cmd);
 							cmd.exec(ctx);
 						},
 						// Add filter
 						[](QuerySerBuffer& buffer, QueryCtx& ctx) {
-							QueryCmd_AddFilter cmd;
+							QueryCmd_AddFilter cmd{};
 							ser::load(buffer, cmd);
 							cmd.exec(ctx);
 						},
 						// SortBy
 						[](QuerySerBuffer& buffer, QueryCtx& ctx) {
-							QueryCmd_SortBy cmd;
+							QueryCmd_SortBy cmd{};
 							ser::load(buffer, cmd);
 							cmd.exec(ctx);
 						},
 						// GroupBy
 						[](QuerySerBuffer& buffer, QueryCtx& ctx) {
-							QueryCmd_GroupBy cmd;
+							QueryCmd_GroupBy cmd{};
 							ser::load(buffer, cmd);
 							cmd.exec(ctx);
 						},
 						// GroupDep
 						[](QuerySerBuffer& buffer, QueryCtx& ctx) {
-							QueryCmd_GroupDep cmd;
+							QueryCmd_GroupDep cmd{};
 							ser::load(buffer, cmd);
 							cmd.exec(ctx);
 						},
 						// MatchPrefab
 						[](QuerySerBuffer& buffer, QueryCtx& ctx) {
-							QueryCmd_MatchPrefab cmd;
+							QueryCmd_MatchPrefab cmd{};
 							ser::load(buffer, cmd);
 							cmd.exec(ctx);
 						} //
