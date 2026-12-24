@@ -276,6 +276,12 @@ namespace {
 		uint64_t words[8];
 	};
 
+	struct AlignedSoA8 {
+		GAIA_LAYOUT(SoA8);
+		uint32_t id;
+		OverAligned32 vec;
+	};
+
 	template <typename SoAArray>
 	void check_soa_resizable_basics() {
 		using T = typename SoAArray::value_type;
@@ -722,6 +728,11 @@ TEST_CASE("Foundation - SoA array containers across layouts") {
 		a16.shrink_to_fit();
 		CHECK(a16.size() == 3);
 		CHECK(a16[1] == FoundSoA16{20U, 2.5});
+
+		cnt::darr_soa<AlignedSoA8> aligned8;
+		aligned8.push_back({1U, {{1ULL, 2ULL, 3ULL, 4ULL}}});
+		CHECK(((uintptr_t)aligned8.view<1>().data() % 32) == 0);
+		CHECK(aligned8.view<1>()[0].words[3] == 4ULL);
 	}
 
 	SUBCASE("proxy-to-proxy assignment writes through across all SoA containers and views") {
