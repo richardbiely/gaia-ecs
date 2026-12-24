@@ -268,7 +268,7 @@ namespace gaia {
 #endif
 
 #ifndef GAIA_CACHELINE_SIZE
-	#ifdef __cpp_lib_hardware_interference_size
+	#if defined(__cpp_lib_hardware_interference_size) && !GAIA_COMPILER_GCC
 		#define GAIA_CACHELINE_SIZE std::hardware_destructive_interference_size
 	#elif defined(__GCC_DESTRUCTIVE_SIZE)
 		#define GAIA_CACHELINE_SIZE __GCC_DESTRUCTIVE_SIZE
