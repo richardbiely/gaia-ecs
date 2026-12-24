@@ -4854,7 +4854,8 @@ TEST_CASE("Serialization - BUG-071 func_save check leak and SoA offset safety") 
 		const auto compIdx = core::get_index(ec1.pChunk->ids_view(), soaItem.entity);
 		CHECK(compIdx != BadIndex);
 		if (compIdx != BadIndex) {
-			const auto& rec = ec1.pChunk->comp_rec_view()[compIdx];
+			const auto recs = ec1.pChunk->comp_rec_view();
+			const auto& rec = recs[compIdx];
 
 			ser::ser_buffer_binary row1Raw;
 			auto row1Ser = ser::make_serializer(row1Raw);
