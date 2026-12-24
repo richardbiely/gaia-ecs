@@ -540,6 +540,7 @@ namespace gaia {
 		template <DataLayout TDataLayout, typename ValueType>
 		struct data_view_policy_soa {
 			static_assert(std::is_copy_assignable_v<ValueType>);
+			static_assert(std::is_trivially_copyable_v<ValueType>, "SoA data must be trivially copyable");
 
 			//! Tuple representation of the reflected value fields.
 			using TTuple = decltype(meta::struct_to_tuple(std::declval<ValueType>()));
