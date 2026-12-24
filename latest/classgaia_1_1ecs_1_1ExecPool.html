@@ -156,6 +156,10 @@ class&#160;</td><td class="memItemRight" valign="bottom"><b>ExecScope</b></td></
 detail::ExecWorkerLease&#160;</td><td class="memItemRight" valign="bottom"><b>detail::exec_worker_acquire</b> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;, <a class="el" href="#a1d486cd59c088a81f6a5fe16625c63ac">ExecPool</a> &amp;, uint32_t)</td></tr>
 <tr class="memitem:ab66f9d5e732b068fdcd536d5271b824d" id="r_ab66f9d5e732b068fdcd536d5271b824d"><td class="memItemLeft" align="right" valign="top"><a id="ab66f9d5e732b068fdcd536d5271b824d" name="ab66f9d5e732b068fdcd536d5271b824d"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>detail::exec_worker_release</b> (detail::ExecWorkerLease &amp;)</td></tr>
+<tr class="memitem:afe4a3e9c5aca1a9e663f4259cbf9a7cb" id="r_afe4a3e9c5aca1a9e663f4259cbf9a7cb"><td class="memItemLeft" align="right" valign="top"><a id="afe4a3e9c5aca1a9e663f4259cbf9a7cb" name="afe4a3e9c5aca1a9e663f4259cbf9a7cb"></a>
+void&#160;</td><td class="memItemRight" valign="bottom"><b>detail::exec_job_end</b> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;, const detail::ExecJobTicket &amp;)</td></tr>
+<tr class="memitem:a8e6415a8f244d257407bafc5ec5f0024" id="r_a8e6415a8f244d257407bafc5ec5f0024"><td class="memItemLeft" align="right" valign="top"><a id="a8e6415a8f244d257407bafc5ec5f0024" name="a8e6415a8f244d257407bafc5ec5f0024"></a>
+void&#160;</td><td class="memItemRight" valign="bottom"><b>detail::exec_drain_world_pending</b> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;)</td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Reusable pool of cache-line-aligned <a class="el" href="classgaia_1_1ecs_1_1WorkerExecCtx.html" title="Per-worker lock-free deferral and command recording arena.">WorkerExecCtx</a> slots sized to worker count (not chunk count). </p>
@@ -231,7 +235,7 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>detail::exec_worker_r
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> receiving the committed command slices. </td></tr>
-    <tr><td class="paramname">pRecyclePool</td><td>Optional pool whose empty worker slots may reuse detached command buffers. </td></tr>
+    <tr><td class="paramname">pRecyclePool</td><td>Optional pool belonging to <em class="arg">world</em> whose empty worker slots may reuse detached command buffers. </td></tr>
   </table>
   </dd>
 </dl>
@@ -264,7 +268,7 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>detail::exec_worker_r
 <p>Deterministically drains all recorded deferred effects from all worker slots into <em class="arg">world</em>. </p>
 <p>Applies deferred chunk component versions, sorted-query invalidations, <span class="tt">OnSet</span> observers, and <span class="tt"><a class="el" href="namespacegaia_1_1ecs.html#a508688bb37c4eb375c38ee5b55c0e8b2" title="Single-threaded command buffer.">CommandBufferST</a></span> slices in <span class="tt">(workOrder, batchIdx, seq)</span> order. </p><dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> receiving the committed effects. </td></tr>
+    <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> receiving the committed effects (must match <a class="el" href="#a8649bfdd00cf28f09d765be14030019b" title="Returns the World this pool is bound to.">world()</a>). </td></tr>
   </table>
   </dd>
 </dl>

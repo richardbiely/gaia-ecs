@@ -1,5 +1,7 @@
 var NAVTREEINDEX34 =
 {
+"structgaia_1_1util_1_1str.html#a49f968ef7f1f362952ffc40a04a6bf5b":[9,0,0,2,10,21],
+"structgaia_1_1util_1_1str.html#a49f968ef7f1f362952ffc40a04a6bf5b":[10,0,0,2,10,21],
 "structgaia_1_1util_1_1str.html#a513a49a9461ed6f33e7edab9f3c7cce9":[9,0,0,2,10,7],
 "structgaia_1_1util_1_1str.html#a513a49a9461ed6f33e7edab9f3c7cce9":[10,0,0,2,10,7],
 "structgaia_1_1util_1_1str.html#a5466f59245d69ee7bbc1422577ce5e8e":[9,0,0,2,10,3],

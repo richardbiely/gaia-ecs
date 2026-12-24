@@ -419,7 +419,7 @@ SystemBuilder::ctx(void*) </dd></dl>
 <tr class="memitem:ab13d6e8e865d628943508cb5f781cf12" id="r_ab13d6e8e865d628943508cb5f781cf12"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab13d6e8e865d628943508cb5f781cf12">has_sort_by</a> () const</td></tr>
 <tr class="memdesc:ab13d6e8e865d628943508cb5f781cf12"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query configures an entity sort comparator.  <br /></td></tr>
 <tr class="memitem:a52fdb120ddd92725298d272c56091409" id="r_a52fdb120ddd92725298d272c56091409"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a52fdb120ddd92725298d272c56091409">sched_version</a> () const</td></tr>
-<tr class="memdesc:a52fdb120ddd92725298d272c56091409"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the monotonic scheduling-metadata version for this query. Bumped whenever terms, filters, sort_by, main_thread, structural, reads, or writes change.  <br /></td></tr>
+<tr class="memdesc:a52fdb120ddd92725298d272c56091409"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns an opaque scheduling-metadata stamp for this query. Compare stamps for equality only. A fresh non-zero stamp is allocated lazily on read after any term, filter, sort_by, main_thread, structural, reads, writes, or no_access change, so replacing a registered query with a different shape produces a distinct stamp.  <br /></td></tr>
 <tr class="memitem:ace8c4617bbe12d2567712b5beb956067" id="r_ace8c4617bbe12d2567712b5beb956067"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ace8c4617bbe12d2567712b5beb956067">has_changed_filters</a> ()</td></tr>
 <tr class="memdesc:ace8c4617bbe12d2567712b5beb956067"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether this query has any <a class="el" href="#aca61ae31f97ef9503ff11c032601e82e" title="Marks a typed term for changed() filtering.">changed()</a> filters configured.  <br /></td></tr>
 </table><table class="memberdecls">
@@ -4883,8 +4883,9 @@ template&lt;bool HasFilters, bool HasGroups, typename Func&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Returns the monotonic scheduling-metadata version for this query. Bumped whenever terms, filters, sort_by, main_thread, structural, reads, or writes change. </p>
-<dl class="section return"><dt>Returns</dt><dd>Scheduling version counter. </dd></dl>
+<p>Returns an opaque scheduling-metadata stamp for this query. Compare stamps for equality only. A fresh non-zero stamp is allocated lazily on read after any term, filter, sort_by, main_thread, structural, reads, writes, or no_access change, so replacing a registered query with a different shape produces a distinct stamp. </p>
+<dl class="section note"><dt>Note</dt><dd>Coordinator-only; not safe for concurrent calls on the same <a class="el" href="namespacegaia_1_1ecs.html#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> instance from multiple threads. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>Non-zero opaque scheduling stamp. </dd></dl>
 
 </div>
 </div>
