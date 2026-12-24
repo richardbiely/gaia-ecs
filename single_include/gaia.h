@@ -24499,12 +24499,16 @@ namespace gaia {
 			}
 
 			//! Inserts the item \a arg into the storage.
+			//! \pre The page index `(to_sparse_id<T>::get(arg) >> to_page_index)` must be less than `BadIndex`.
+			//! \tparam TType Inserted value type.
 			//! \param arg Data
 			//! \return Reference to the inserted record or nothing in case it is has a SoA layout.
 			template <typename TType>
-			//! \tparam TType Inserted value type.
 			decltype(auto) add(TType&& arg) {
 				const auto sid = to_sparse_id<T>::get(arg);
+				GAIA_ASSERT(sid != detail::InvalidSparseId);
+				GAIA_ASSERT((sid >> to_page_index) < BadIndex);
+
 				if (has(sid)) {
 					const auto pid = uint32_t(sid >> to_page_index);
 					const auto did = uint32_t(sid & page_mask);
@@ -24515,7 +24519,6 @@ namespace gaia {
 				const auto pid = uint32_t(sid >> to_page_index);
 				const auto did = uint32_t(sid & page_mask);
 
-				GAIA_ASSERT((sid >> to_page_index) < BadIndex);
 				try_grow(pid);
 				m_dense[m_cnt] = sid;
 
@@ -24854,14 +24857,17 @@ namespace gaia {
 
 		public:
 			//! Registers a new sparse id.
+			//! \pre The page index `(sid >> to_page_index)` must be less than `BadIndex`.
 			//! \param sid Sparse id
 			void add(sparse_id sid) {
 				GAIA_ASSERT(sid != detail::InvalidSparseId);
+				GAIA_ASSERT((sid >> to_page_index) < BadIndex);
+				if GAIA_UNLIKELY ((sid >> to_page_index) >= BadIndex)
+					return;
 
 				if (has(sid))
 					return;
 
-				GAIA_ASSERT((sid >> to_page_index) < BadIndex);
 				const auto pid = uint32_t(sid >> to_page_index);
 				const auto did = uint32_t(sid & page_mask);
 
