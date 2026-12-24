@@ -9563,42 +9563,44 @@ namespace gaia {
 			//! \return Pointer to the first allocated object, or null for zero count or insufficient space.
 			template <typename T>
 			GAIA_NODISCARD T* alloc(uint32_t cnt) {
-				constexpr bool trivial = std::is_trivially_destructible_v<T>;
-				constexpr bool needsRecord = !trivial || alignof(T) > alignof(alloc_info);
-				constexpr auto overhead = sizeof(alloc_info) + (needsRecord ? sizeof(record) : 0U);
-				constexpr auto alignment = alignof(T) > alignof(alloc_info) ? alignof(T) : alignof(alloc_info);
-				if constexpr (sizeof(T) > CapacityInBytes)
+				if constexpr (sizeof(T) > CapacityInBytes) {
+					(void)cnt;
 					return nullptr;
-
-				const auto addrBuff = (uintptr_t)((uint8_t*)m_buffer);
-				uint64_t start = m_pos + overhead;
-				if constexpr (alignment > alignof(alloc_info))
-					start += padding<alignment>((uintptr_t)(addrBuff + start));
-				const uint64_t end = start + (uint64_t)sizeof(T) * cnt;
-				if GAIA_UNLIKELY (cnt == 0 || end > CapacityInBytes)
-					return nullptr;
-				const auto aligned = addrBuff + (uintptr_t)start;
-				auto* pData = (T*)aligned;
-				auto* info = ::new ((void*)(aligned - sizeof(alloc_info))) alloc_info;
-				info->cnt = cnt;
+				} else {
+					constexpr bool trivial = std::is_trivially_destructible_v<T>;
+					constexpr bool needsRecord = !trivial || alignof(T) > alignof(alloc_info);
+					constexpr auto overhead = sizeof(alloc_info) + (needsRecord ? sizeof(record) : 0U);
+					constexpr auto alignment = alignof(T) > alignof(alloc_info) ? alignof(T) : alignof(alloc_info);
+					const auto addrBuff = (uintptr_t)((uint8_t*)m_buffer);
+					uint64_t start = m_pos + overhead;
+					if constexpr (alignment > alignof(alloc_info))
+						start += padding<alignment>((uintptr_t)(addrBuff + start));
+					const uint64_t end = start + (uint64_t)sizeof(T) * cnt;
+					if GAIA_UNLIKELY (cnt == 0 || end > CapacityInBytes)
+						return nullptr;
+					const auto aligned = addrBuff + (uintptr_t)start;
+					auto* pData = (T*)aligned;
+					auto* info = ::new ((void*)(aligned - sizeof(alloc_info))) alloc_info;
+					info->cnt = cnt;
 #if GAIA_ASSERT_ENABLED
-				info->prevTop = m_top;
-				m_top = (uint32_t)start;
+					info->prevTop = m_top;
+					m_top = (uint32_t)start;
 #endif
-				if constexpr (needsRecord) {
-					[[maybe_unused]] auto* rec =
-							::new ((void*)(aligned - overhead)) record{nullptr, m_lastRecord, (uint32_t)m_pos};
-					if constexpr (!trivial)
-						rec->destroy = [](void* ptr, uint32_t n) {
-							core::call_dtor_n((T*)ptr, n);
-						};
-					m_lastRecord = (uint32_t)start;
-				}
+					if constexpr (needsRecord) {
+						[[maybe_unused]] auto* rec =
+								::new ((void*)(aligned - overhead)) record{nullptr, m_lastRecord, (uint32_t)m_pos};
+						if constexpr (!trivial)
+							rec->destroy = [](void* ptr, uint32_t n) {
+								core::call_dtor_n((T*)ptr, n);
+							};
+						m_lastRecord = (uint32_t)start;
+					}
 
-				core::call_ctor_raw_n(pData, cnt);
-				constexpr auto mask = (uint64_t)alignof(alloc_info) - 1;
-				m_pos = (end + mask) & ~mask;
-				return pData;
+					core::call_ctor_raw_n(pData, cnt);
+					constexpr auto mask = (uint64_t)alignof(alloc_info) - 1;
+					m_pos = (end + mask) & ~mask;
+					return pData;
+				}
 			}
 
 			//! Frees the last allocated object from the stack.
