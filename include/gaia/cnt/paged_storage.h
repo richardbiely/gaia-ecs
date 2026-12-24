@@ -26,7 +26,7 @@ namespace gaia {
 
 		//! \cond INTERNAL
 		namespace detail {
-			using difference_type = uint32_t;
+			using difference_type = int32_t;
 			using size_type = uint32_t;
 
 			constexpr static page_storage_id InvalidPageStorageId = (page_storage_id)-1;

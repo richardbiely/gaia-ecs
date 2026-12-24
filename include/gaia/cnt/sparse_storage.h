@@ -21,7 +21,7 @@ namespace gaia {
 
 		namespace detail {
 			//! \cond INTERNAL
-			using difference_type = uint32_t;
+			using difference_type = int32_t;
 			using size_type = uint32_t;
 
 			constexpr static sparse_id InvalidSparseId = (sparse_id)-1;

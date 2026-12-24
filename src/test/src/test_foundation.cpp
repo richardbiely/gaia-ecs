@@ -1207,6 +1207,7 @@ TEST_CASE("Foundation - page_storage SoA iterator arrow access and distance") {
 			std::is_same_v<typename cnt::page_storage<FoundPagedSoA>::iterator::iterator_category, core::forward_iterator_tag>);
 	static_assert(std::is_same_v<
 								typename cnt::page_storage<FoundPagedSoA>::const_iterator::iterator_category, core::forward_iterator_tag>);
+	static_assert(std::is_signed_v<typename cnt::page_storage<FoundPagedSoA>::difference_type>);
 }
 
 TEST_CASE("Foundation - sparse_storage avoids 32-bit page index truncation") {
@@ -1224,6 +1225,8 @@ TEST_CASE("Foundation - sparse_storage avoids 32-bit page index truncation") {
 		CHECK(storage.size() == 1);
 		CHECK(storage.has(LowId));
 		CHECK(storage[LowId].value == 123U);
+		CHECK(storage.begin() - storage.end() == -1);
+		static_assert(std::is_signed_v<typename cnt::sparse_storage<FoundSparseItem>::difference_type>);
 	}
 
 	// Empty-tag specialization
