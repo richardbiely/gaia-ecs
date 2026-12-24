@@ -309,6 +309,14 @@ namespace {
 		OverAligned32 vec;
 	};
 
+	struct alignas(32) OverAlignedOuterSoA {
+		GAIA_LAYOUT(SoA);
+		float x;
+		float y;
+		float z;
+		float w;
+	};
+
 	template <typename SoAArray>
 	void check_soa_resizable_basics() {
 		using T = typename SoAArray::value_type;
@@ -908,6 +916,11 @@ TEST_CASE("Foundation - SoA array containers across layouts") {
 		aligned8.push_back({1U, {{1ULL, 2ULL, 3ULL, 4ULL}}});
 		CHECK(((uintptr_t)aligned8.view<1>().data() % 32) == 0);
 		CHECK(aligned8.view<1>()[0].words[3] == 4ULL);
+
+		// Outer struct alignment above 16B is fine when every reflected field fits within SoA alignment
+		cnt::darr_soa<OverAlignedOuterSoA> outerAligned;
+		outerAligned.push_back({1.0f, 2.0f, 3.0f, 4.0f});
+		CHECK(outerAligned.view<3>()[0] == 4.0f);
 	}
 
 	SUBCASE("proxy-to-proxy assignment writes through across all SoA containers and views") {

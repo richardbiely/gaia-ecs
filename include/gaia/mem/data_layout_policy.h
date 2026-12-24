@@ -541,9 +541,6 @@ namespace gaia {
 		struct data_view_policy_soa {
 			static_assert(std::is_copy_assignable_v<ValueType>);
 			static_assert(std::is_trivially_copyable_v<ValueType>, "SoA data must be trivially copyable");
-			static_assert(
-					alignof(ValueType) <= data_layout_properties<TDataLayout, ValueType>::Alignment,
-					"SoA data alignment exceeds the selected layout alignment");
 
 			//! Tuple representation of the reflected value fields.
 			using TTuple = decltype(meta::struct_to_tuple(std::declval<ValueType>()));
@@ -566,6 +563,17 @@ namespace gaia {
 			//! \tparam Item Field index.
 			template <size_t Item>
 			using const_value_type = typename std::add_const<value_type<Item>>::type;
+
+			//! Checks that every reflected field fits within the layout's alignment.
+			//! \tparam Ids Reflected field indices.
+			//! \return True when every field's alignment does not exceed Alignment.
+			template <size_t... Ids>
+			static constexpr bool fields_fit_alignment(std::index_sequence<Ids...>) noexcept {
+				return ((alignof(value_type<Ids>) <= Alignment) && ...);
+			}
+			static_assert(
+					fields_fit_alignment(std::make_index_sequence<TTupleItems>{}),
+					"SoA field alignment exceeds the selected layout alignment");
 
 			//! Largest count whose separately aligned field arrays fit in one allocation.
 			//! Start at the unpadded upper bound. Each field adds less than Alignment bytes
