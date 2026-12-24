@@ -14351,6 +14351,33 @@ namespace gaia {
 			//! Number of items to recycle
 			size_type m_freeItems = 0;
 
+			ilist() = default;
+			ilist(const ilist&) = default;
+			ilist& operator=(const ilist&) = default;
+
+			//! Move-constructs an implicit list and resets the source free list.
+			//! \param other Implicit list whose slots are transferred.
+			ilist(ilist&& other) noexcept:
+					m_items(GAIA_MOV(other.m_items)), m_nextFreeIdx(other.m_nextFreeIdx), m_freeItems(other.m_freeItems) {
+				other.m_nextFreeIdx = TItemHandle::IdMask;
+				other.m_freeItems = 0;
+			}
+
+			//! Move-assigns an implicit list and resets the source free list.
+			//! \param other Implicit list whose slots are transferred.
+			//! \return This implicit list.
+			ilist& operator=(ilist&& other) noexcept {
+				GAIA_ASSERT(core::addressof(other) != this);
+
+				m_items = GAIA_MOV(other.m_items);
+				m_nextFreeIdx = other.m_nextFreeIdx;
+				m_freeItems = other.m_freeItems;
+
+				other.m_nextFreeIdx = TItemHandle::IdMask;
+				other.m_freeItems = 0;
+				return *this;
+			}
+
 			//! Returns contiguous item storage.
 			//! \return Pointer to the first slot.
 			GAIA_NODISCARD pointer data() noexcept {

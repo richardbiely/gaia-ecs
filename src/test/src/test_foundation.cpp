@@ -888,6 +888,40 @@ TEST_CASE("Foundation - ilist copy and clear") {
 	CHECK(list.empty());
 	CHECK(list.get_free_items() == 0);
 	CHECK(list.get_next_free_item() == FoundListHandle::IdMask);
+
+	// Move constructor and move assignment must reset the moved-from free list
+	{
+		cnt::ilist<FoundListItem, FoundListHandle> src;
+		const auto a0 = src.alloc(&v1);
+		const auto a1 = src.alloc(&v2);
+		src.free(a0);
+		CHECK(src.get_free_items() == 1);
+
+		cnt::ilist<FoundListItem, FoundListHandle> movedCtor(GAIA_MOV(src));
+		CHECK(src.empty());
+		CHECK(src.get_free_items() == 0);
+		CHECK(src.get_next_free_item() == FoundListHandle::IdMask);
+		const auto reusedSrc = src.alloc(&v3);
+		CHECK(reusedSrc.id() == 0);
+		CHECK(src[reusedSrc.id()].payload == 303);
+
+		CHECK(movedCtor.item_count() == 1);
+		CHECK(movedCtor.get_free_items() == 1);
+		CHECK(movedCtor[a1.id()].payload == 202);
+
+		cnt::ilist<FoundListItem, FoundListHandle> movedAssign;
+		movedAssign = GAIA_MOV(movedCtor);
+		CHECK(movedCtor.empty());
+		CHECK(movedCtor.get_free_items() == 0);
+		CHECK(movedCtor.get_next_free_item() == FoundListHandle::IdMask);
+		const auto fresh = movedCtor.alloc(&v4);
+		CHECK(fresh.id() == 0);
+		CHECK(movedCtor[fresh.id()].payload == 404);
+
+		const auto recycled = movedAssign.alloc(&v3);
+		CHECK(recycled.id() == a0.id());
+		CHECK(recycled.gen() == a0.gen() + 1);
+	}
 }
 
 TEST_CASE("Foundation - PagedAllocator full, partial, and empty page lifecycle") {
