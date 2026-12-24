@@ -295,6 +295,8 @@ namespace {
 		}
 	};
 
+	GAIA_MSVC_WARNING_PUSH()
+	GAIA_MSVC_WARNING_DISABLE(4324)
 	struct alignas(32) OverAligned32 {
 		uint64_t words[4];
 	};
@@ -316,6 +318,7 @@ namespace {
 		float z;
 		float w;
 	};
+	GAIA_MSVC_WARNING_POP()
 
 	template <typename SoAArray>
 	void check_soa_resizable_basics() {
