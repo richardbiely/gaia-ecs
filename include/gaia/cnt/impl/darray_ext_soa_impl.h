@@ -28,8 +28,8 @@ namespace gaia {
 		struct darr_ext_soa_iterator {
 			//! Element type stored by the container.
 			using value_type = T;
-			// using pointer = T*; not supported
-			// using reference = T&; not supported
+			using pointer = void;
+			using reference = T;
 			//! Type used for iterator differences.
 			using difference_type = darr_ext_soa_detail::difference_type;
 			//! Unsigned type used for sizes and indices.
@@ -124,8 +124,8 @@ namespace gaia {
 		template <typename T>
 		struct const_darr_ext_soa_iterator {
 			using value_type = T;
-			// using pointer = T*; not supported
-			// using reference = T&; not supported
+			using pointer = void;
+			using reference = T;
 			using difference_type = darr_ext_soa_detail::difference_type;
 			using size_type = darr_ext_soa_detail::size_type;
 

@@ -753,6 +753,36 @@ TEST_CASE("Foundation - SoA array containers across layouts") {
 		view[0] = view[1];
 		CHECK(std::as_const(view)[0] == v1);
 	}
+
+	SUBCASE("copy construction and core::distance work for all four SoA arrays") {
+		const FoundSoA v0{1U, 1.5f, 10U};
+		const FoundSoA v1{2U, 2.5f, 20U};
+		const FoundSoA v2{3U, 3.5f, 30U};
+
+		cnt::sarr_soa<FoundSoA, 3> sFixed{v0, v1, v2};
+		cnt::sarr_soa<FoundSoA, 3> sFixedCopy(sFixed);
+		CHECK(sFixedCopy == sFixed);
+		CHECK(core::distance(sFixed.cbegin(), sFixed.cend()) == 3);
+
+		cnt::sarr_ext_soa<FoundSoA, 4> sExt{v0, v1, v2};
+		cnt::sarr_ext_soa<FoundSoA, 4> sExtCopy(sExt);
+		CHECK(sExtCopy == sExt);
+		CHECK(core::distance(sExt.begin(), sExt.end()) == 3);
+
+		cnt::darr_soa<FoundSoA> dArr{v0, v1, v2};
+		cnt::darr_soa<FoundSoA> dArrCopy(dArr);
+		CHECK(dArrCopy == dArr);
+		CHECK(core::distance(dArr.cbegin(), dArr.cend()) == 3);
+
+		cnt::darr_ext_soa<FoundSoA, 2> dExt{v0, v1, v2}; // heap-backed
+		cnt::darr_ext_soa<FoundSoA, 2> dExtCopy(dExt);
+		CHECK(dExtCopy == dExt);
+		CHECK(core::distance(dExt.begin(), dExt.end()) == 3);
+
+		cnt::darr_ext_soa<FoundSoA, 4> dExtInline{v0, v1}; // inline-backed
+		cnt::darr_ext_soa<FoundSoA, 4> dExtInlineCopy(dExtInline);
+		CHECK(dExtInlineCopy == dExtInline);
+	}
 }
 
 TEST_CASE("Foundation - ilist copy and clear") {
