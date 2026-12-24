@@ -10618,7 +10618,7 @@ namespace gaia {
 			template <typename... Args>
 			decltype(auto) emplace_back(Args&&... args) {
 				if GAIA_UNLIKELY (m_cnt == m_cap) {
-					const auto cap = detail::append_capacity(m_cap, max_size());
+					const auto cap = detail::append_capacity(m_cnt, max_size());
 					auto* pDataNew = view_policy::template alloc<Allocator>(cap);
 					GAIA_MEM_SANI_ADD_BLOCK(value_size, pDataNew, cap, m_cnt + 1);
 					//! Consume arguments before relocation invalidates references into this array.
@@ -11464,7 +11464,7 @@ namespace gaia {
 			template <typename... Args>
 			decltype(auto) emplace_back(Args&&... args) {
 				if GAIA_UNLIKELY (m_cnt == m_cap) {
-					const auto cap = detail::append_capacity(m_cap, max_size());
+					const auto cap = detail::append_capacity(m_cnt, max_size());
 					auto* pDataNew = view_policy::template alloc<Allocator>(cap);
 					GAIA_MEM_SANI_ADD_BLOCK(value_size, pDataNew, cap, m_cnt + 1);
 					//! Consume arguments before relocation invalidates references into this array.
