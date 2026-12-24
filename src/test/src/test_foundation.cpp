@@ -255,6 +255,10 @@ namespace {
 		out = out * 10 + *static_cast<const int*>(ctx);
 	}
 
+	void found_sig_erased_add(const void* ctx, int& out) {
+		out += *static_cast<const int*>(ctx);
+	}
+
 	struct StackDtorRecorder {
 		inline static uint32_t order[16]{};
 		inline static uint32_t count = 0;
@@ -525,6 +529,65 @@ TEST_CASE("Foundation - delegate, signal, and sink full API") {
 		FoundReceiver* nullRecv = nullptr;
 		sinkInst.unbind(nullRecv);
 		CHECK(sigInst.empty());
+	}
+
+	SUBCASE("emit stays safe when listeners bind or unbind during emission") {
+		struct EmitMutator {
+			util::signal<void(int&)>* sig = nullptr;
+			int addedCtx[16]{};
+			uint32_t selfCalls = 0;
+			uint32_t otherCalls = 0;
+
+			void on_bind_many(int& out) {
+				++selfCalls;
+				util::sink sk{*sig};
+				GAIA_FOR(16) {
+					addedCtx[i] = (int)(i + 1);
+					sk.bind(&found_sig_erased_add, &addedCtx[i]);
+				}
+				++out;
+			}
+
+			void on_unbind_other(int& out) {
+				++selfCalls;
+				util::sink sk{*sig};
+				sk.unbind<&EmitMutator::on_other>(*this);
+				++out;
+			}
+
+			void on_other(int& out) {
+				++otherCalls;
+				out += 100;
+			}
+		};
+
+		// Binding enough listeners to force darray reallocation during emit
+		{
+			util::signal<void(int&)> sig;
+			util::sink sk{sig};
+			EmitMutator mut{&sig};
+			sk.bind<&EmitMutator::on_bind_many>(mut);
+			int out = 0;
+			sig.emit(out);
+			CHECK(mut.selfCalls == 1);
+			CHECK(sig.size() == 17);
+			CHECK(out == 1 + 16 * 17 / 2);
+		}
+
+		// Unbinding the next listener during emit must neither read past end nor double-call
+		{
+			util::signal<void(int&)> sig;
+			util::sink sk{sig};
+			EmitMutator mut{&sig};
+			sk.bind<&EmitMutator::on_unbind_other>(mut);
+			sk.bind<&EmitMutator::on_other>(mut);
+			int out = 0;
+			sig.emit(out);
+			CHECK(mut.selfCalls == 1);
+			CHECK(mut.otherCalls == 0);
+			CHECK(out == 1);
+			CHECK(sig.size() == 1);
+		}
 	}
 }
 

@@ -26160,10 +26160,14 @@ namespace gaia {
 			}
 
 			//! Signals all listeners.
+			//! Listeners may bind or unbind during emission without invalidating iteration;
+			//! unbinding the currently running listener shifts remaining listeners left, skipping the next entry.
 			//! \param args Arguments to use to trigger listeners.
 			void emit(Args... args) {
-				for (auto&& call: std::as_const(m_listeners))
+				for (size_type i = 0; i < m_listeners.size(); ++i) {
+					const auto call = m_listeners[i];
 					call(args...);
+				}
 			}
 		};
 
