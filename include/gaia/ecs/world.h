@@ -91,10 +91,8 @@ namespace gaia {
 			inline static bool s_enableUniqueNameDuplicateAssert = true;
 
 		private:
-			friend CommandBufferST;
-			friend CommandBufferMT;
-			friend CommandBufferPlainST;
-			friend CommandBufferPlainMT;
+			template <typename, bool>
+			friend class detail::CommandBuffer;
 #if GAIA_OBSERVERS_ENABLED
 			friend class ObserverRegistry;
 			friend struct ObserverRuntimeData;
@@ -2451,10 +2449,8 @@ namespace gaia {
 			//! Applies structural and value changes to one entity.
 			struct EntityBuilder final {
 				friend class World;
-				friend CommandBufferST;
-				friend CommandBufferMT;
-				friend CommandBufferPlainST;
-				friend CommandBufferPlainMT;
+				template <typename, bool>
+				friend class detail::CommandBuffer;
 
 				//! World receiving the accumulated entity changes.
 				World& m_world;
