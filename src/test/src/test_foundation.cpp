@@ -1003,6 +1003,21 @@ TEST_CASE("Foundation - mt::SpinLock, mt::Semaphore(0), and mt::Futex") {
 		CHECK(acquired.load(std::memory_order_relaxed) == 4);
 	}
 
+	SUBCASE("Semaphore(N) with positive initial count can be consumed and destroyed") {
+		{
+			mt::Semaphore sem(3);
+			CHECK(sem.wait());
+			CHECK(sem.wait());
+			// Destroy with count (1) below initial count (3)
+		}
+		{
+			mt::Semaphore sem(2);
+			CHECK(sem.wait());
+			CHECK(sem.wait());
+			// Destroy with count (0) below initial count (2)
+		}
+	}
+
 	SUBCASE("Futex mismatch returns Change and selective mask/count wake") {
 		std::atomic_uint32_t word{1};
 		CHECK(mt::Futex::wait(&word, 2, 0x1) == mt::Futex::Result::Change);

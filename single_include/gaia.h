@@ -31197,8 +31197,10 @@ namespace gaia {
 				m_handle = ::CreateSemaphoreExW(nullptr, count, INT_MAX, nullptr, 0, win32::SemaphoreAllAccess);
 				GAIA_ASSERT(m_handle != nullptr);
 #elif GAIA_PLATFORM_APPLE
-				m_handle = dispatch_semaphore_create(count);
+				m_handle = dispatch_semaphore_create(0);
 				GAIA_ASSERT(m_handle != nullptr);
+				if (count > 0)
+					release(count);
 #else
 				[[maybe_unused]] int ret = sem_init(&m_handle, 0, (unsigned int)count);
 				GAIA_ASSERT(ret == 0);
