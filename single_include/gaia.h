@@ -23350,21 +23350,21 @@ namespace gaia {
 			//! Returns an iterator at an offset from the current position.
 			//! \param offset Number of positions to advance.
 			//! \return Offset iterator.
-			iterator operator[](size_type offset) const {
+			iterator operator[](difference_type offset) const {
 				return {m_pDense + offset, m_pPages};
 			}
 
 			//! Advances the iterator.
 			//! \param diff Number of positions to advance.
 			//! \return This iterator after advancing.
-			iterator& operator+=(size_type diff) {
+			iterator& operator+=(difference_type diff) {
 				m_pDense += diff;
 				return *this;
 			}
 			//! Moves the iterator backward.
 			//! \param diff Number of positions to retreat.
 			//! \return This iterator after retreating.
-			iterator& operator-=(size_type diff) {
+			iterator& operator-=(difference_type diff) {
 				m_pDense -= diff;
 				return *this;
 			}
@@ -23398,13 +23398,13 @@ namespace gaia {
 			//! Returns an iterator advanced by an offset.
 			//! \param offset Number of positions to advance.
 			//! \return Advanced iterator.
-			iterator operator+(size_type offset) const {
+			iterator operator+(difference_type offset) const {
 				return {m_pDense + offset, m_pPages};
 			}
 			//! Returns an iterator moved backward by an offset.
 			//! \param offset Number of positions to retreat.
 			//! \return Retreated iterator.
-			iterator operator-(size_type offset) const {
+			iterator operator-(difference_type offset) const {
 				return {m_pDense - offset, m_pPages};
 			}
 			//! Returns the distance from another iterator.
@@ -23503,21 +23503,21 @@ namespace gaia {
 			//! Returns an iterator at an offset from the current position.
 			//! \param offset Number of positions to advance.
 			//! \return Offset iterator.
-			iterator operator[](size_type offset) const {
+			iterator operator[](difference_type offset) const {
 				return {m_pDense + offset, m_pPages};
 			}
 
 			//! Advances the iterator.
 			//! \param diff Number of positions to advance.
 			//! \return This iterator after advancing.
-			iterator& operator+=(size_type diff) {
+			iterator& operator+=(difference_type diff) {
 				m_pDense += diff;
 				return *this;
 			}
 			//! Moves the iterator backward.
 			//! \param diff Number of positions to retreat.
 			//! \return This iterator after retreating.
-			iterator& operator-=(size_type diff) {
+			iterator& operator-=(difference_type diff) {
 				m_pDense -= diff;
 				return *this;
 			}
@@ -23551,13 +23551,13 @@ namespace gaia {
 			//! Returns an iterator advanced by an offset.
 			//! \param offset Number of positions to advance.
 			//! \return Advanced iterator.
-			iterator operator+(size_type offset) const {
+			iterator operator+(difference_type offset) const {
 				return {m_pDense + offset, m_pPages};
 			}
 			//! Returns an iterator moved backward by an offset.
 			//! \param offset Number of positions to retreat.
 			//! \return Retreated iterator.
-			iterator operator-(size_type offset) const {
+			iterator operator-(difference_type offset) const {
 				return {m_pDense - offset, m_pPages};
 			}
 			//! Returns the distance from another iterator.
@@ -23648,21 +23648,21 @@ namespace gaia {
 			//! Returns an iterator at an offset from the current position.
 			//! \param offset Number of positions to advance.
 			//! \return Offset iterator.
-			iterator operator[](size_type offset) const {
+			iterator operator[](difference_type offset) const {
 				return {m_pDense + offset};
 			}
 
 			//! Advances the iterator.
 			//! \param diff Number of positions to advance.
 			//! \return This iterator after advancing.
-			iterator& operator+=(size_type diff) {
+			iterator& operator+=(difference_type diff) {
 				m_pDense += diff;
 				return *this;
 			}
 			//! Moves the iterator backward.
 			//! \param diff Number of positions to retreat.
 			//! \return This iterator after retreating.
-			iterator& operator-=(size_type diff) {
+			iterator& operator-=(difference_type diff) {
 				m_pDense -= diff;
 				return *this;
 			}
@@ -23696,13 +23696,13 @@ namespace gaia {
 			//! Returns an iterator advanced by an offset.
 			//! \param offset Number of positions to advance.
 			//! \return Advanced iterator.
-			iterator operator+(size_type offset) const {
+			iterator operator+(difference_type offset) const {
 				return {m_pDense + offset};
 			}
 			//! Returns an iterator moved backward by an offset.
 			//! \param offset Number of positions to retreat.
 			//! \return Retreated iterator.
-			iterator operator-(size_type offset) const {
+			iterator operator-(difference_type offset) const {
 				return {m_pDense - offset};
 			}
 			//! Returns the distance from another iterator.
@@ -23793,21 +23793,21 @@ namespace gaia {
 			//! Returns an iterator at an offset from the current position.
 			//! \param offset Number of positions to advance.
 			//! \return Offset iterator.
-			iterator operator[](size_type offset) const {
+			iterator operator[](difference_type offset) const {
 				return {m_pDense + offset};
 			}
 
 			//! Advances the iterator.
 			//! \param diff Number of positions to advance.
 			//! \return This iterator after advancing.
-			iterator& operator+=(size_type diff) {
+			iterator& operator+=(difference_type diff) {
 				m_pDense += diff;
 				return *this;
 			}
 			//! Moves the iterator backward.
 			//! \param diff Number of positions to retreat.
 			//! \return This iterator after retreating.
-			iterator& operator-=(size_type diff) {
+			iterator& operator-=(difference_type diff) {
 				m_pDense -= diff;
 				return *this;
 			}
@@ -23841,13 +23841,13 @@ namespace gaia {
 			//! Returns an iterator advanced by an offset.
 			//! \param offset Number of positions to advance.
 			//! \return Advanced iterator.
-			iterator operator+(size_type offset) const {
+			iterator operator+(difference_type offset) const {
 				return {m_pDense + offset};
 			}
 			//! Returns an iterator moved backward by an offset.
 			//! \param offset Number of positions to retreat.
 			//! \return Retreated iterator.
-			iterator operator-(size_type offset) const {
+			iterator operator-(difference_type offset) const {
 				return {m_pDense - offset};
 			}
 			//! Returns the distance from another iterator.

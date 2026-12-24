@@ -1290,6 +1290,11 @@ TEST_CASE("Foundation - sparse_storage avoids 32-bit page index truncation") {
 		CHECK(storage.has(LowId));
 		CHECK(storage[LowId].value == 123U);
 		CHECK(storage.begin() - storage.end() == -1);
+		CHECK(storage.end() + (storage.begin() - storage.end()) == storage.begin());
+		auto it = storage.end();
+		it += (storage.begin() - storage.end());
+		CHECK(it == storage.begin());
+		CHECK(storage.end()[-1] == storage.begin());
 		static_assert(std::is_signed_v<typename cnt::sparse_storage<FoundSparseItem>::difference_type>);
 	}
 
@@ -1303,6 +1308,8 @@ TEST_CASE("Foundation - sparse_storage avoids 32-bit page index truncation") {
 		tags.del(AliasId);
 		CHECK(tags.size() == 1);
 		CHECK(tags.has(LowId));
+		CHECK(tags.end() + (tags.begin() - tags.end()) == tags.begin());
+		CHECK(tags.cend()[-1] == tags.cbegin());
 	}
 }
 
