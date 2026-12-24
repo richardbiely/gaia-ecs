@@ -6537,6 +6537,139 @@ TEST_CASE("ExecScope - overlapping default-pool scope avoids workOrder collision
 	}
 }
 
+TEST_CASE("ExecPool - mid-replay world lock parks remaining command slices in commit order") {
+	// 1. Two slices in one worker buffer (second using a temp entity); slice 0's OnAdd observer locks and commits Y.
+	{
+		TestWorld twld;
+		(void)wld.add<Acceleration>();
+		(void)wld.add<Rotation>();
+		const auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+
+		cnt::darray<float> seenPos;
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnSet)
+				.all<Position>()
+				.on_each([&](const Position& p) {
+					seenPos.push_back(p.x);
+				})
+				.entity();
+
+		ecs::ExecPool poolX(wld, 1);
+		ecs::ExecPool poolY(wld, 1);
+		auto qPos = wld.query().all<Position>();
+		bool armed = false;
+
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Acceleration>()
+				.on_each([&](const Acceleration&) {
+					if (!armed)
+						return;
+					armed = false;
+					ecs::lock(wld);
+					ecs::ExecScope scopeY(wld, {&poolY, false});
+					ecs::QueryWork workY;
+					CHECK(workY.prepare(qPos) == ecs::QueryJobStatus::Ready);
+					auto& wy = poolY.worker(0);
+					workY.run_range({0, workY.batch_cnt()}, wy, [&](ecs::Iter&) {
+						wy.cmd_buffer().set<Position>(e, {20.0f, 0.0f, 0.0f});
+					});
+					CHECK(scopeY.commit());
+				})
+				.entity();
+
+		wld.sync_queries();
+		armed = true;
+		{
+			ecs::ExecScope scopeX(wld, {&poolX, false});
+			auto& w0 = poolX.worker(0);
+			w0.begin_batch((1ULL << 32) | 0U);
+			w0.cmd_buffer().add<Acceleration>(e, {5.0f, 0.0f, 0.0f});
+			w0.begin_batch((1ULL << 32) | 1U);
+			auto& cb = w0.cmd_buffer();
+			const auto tmp = cb.add();
+			cb.add<Rotation>(tmp, {1.0f, 2.0f, 3.0f, 4.0f});
+			cb.set<Position>(e, {10.0f, 0.0f, 0.0f});
+			w0.end_batch();
+			CHECK(scopeX.commit());
+		}
+
+		// Slice 0 ran and locked the world; slice 1 and scope Y must both still be parked.
+		CHECK(ecs::locked(wld));
+		CHECK(wld.has<Acceleration>(e));
+		CHECK(wld.get<Position>(e).x == 1.0f);
+		CHECK(wld.query().all<Rotation>().count() == 0U);
+
+		ecs::unlock(wld);
+		ecs::commit_cmd_buffer_st(wld);
+
+		// Slice 1 (same commit as slice 0) must replay before scope Y, with its temp entity intact.
+		CHECK_FALSE(ecs::locked(wld));
+		CHECK(wld.get<Position>(e).x == 20.0f);
+		CHECK(seenPos.size() == 2U);
+		if (seenPos.size() == 2U) {
+			CHECK(seenPos[0] == 10.0f);
+			CHECK(seenPos[1] == 20.0f);
+		}
+		CHECK(wld.query().all<Rotation>().count() == 1U);
+	}
+
+	// 2. Slice 0's OnAdd observer leaves a live Query::job() holding the world lock; slice 1 waits until job.del().
+	{
+		TestWorld twld;
+		(void)wld.add<Acceleration>();
+		(void)wld.add<Rotation>();
+		const auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+
+		ecs::ExecPool poolX(wld, 1);
+		auto qHold = wld.query().all<Position>();
+		ecs::SchedJob heldJob;
+		bool armed = false;
+
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Acceleration>()
+				.on_each([&](const Acceleration&) {
+					if (!armed)
+						return;
+					armed = false;
+					heldJob = qHold.job([](const Position&) {});
+				})
+				.entity();
+
+		wld.sync_queries();
+		armed = true;
+		{
+			ecs::ExecScope scopeX(wld, {&poolX, false});
+			auto& w0 = poolX.worker(0);
+			w0.begin_batch((1ULL << 32) | 0U);
+			w0.cmd_buffer().add<Acceleration>(e, {5.0f, 0.0f, 0.0f});
+			w0.begin_batch((1ULL << 32) | 1U);
+			auto& cb = w0.cmd_buffer();
+			const auto tmp = cb.add();
+			cb.add<Rotation>(tmp, {1.0f, 2.0f, 3.0f, 4.0f});
+			cb.set<Position>(e, {15.0f, 0.0f, 0.0f});
+			w0.end_batch();
+			CHECK(scopeX.commit());
+		}
+
+		CHECK(heldJob.valid());
+		CHECK(ecs::locked(wld));
+		CHECK(wld.get<Position>(e).x == 1.0f);
+		CHECK(wld.query().all<Rotation>().count() == 0U);
+
+		heldJob.submit();
+		heldJob.wait();
+		heldJob.del();
+
+		CHECK_FALSE(ecs::locked(wld));
+		CHECK(wld.get<Position>(e).x == 15.0f);
+		CHECK(wld.query().all<Rotation>().count() == 1U);
+	}
+}
+
 TEST_CASE("Multithreading - set_max_workers priority split") {
 	auto& tp = mt::ThreadPool::get();
 	tp.set_max_workers(4, 2);

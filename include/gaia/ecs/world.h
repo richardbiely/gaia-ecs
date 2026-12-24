@@ -953,6 +953,7 @@ namespace gaia {
 			struct PendingCmdSlice {
 				uint64_t commitSeq;
 				uint64_t sortKey;
+				uint32_t poolOrder;
 				uint32_t seq;
 				CommandBufferST* pCmdBuf;
 				CommandBufferSlice slice;

@@ -73502,6 +73502,7 @@ namespace gaia {
 			struct PendingCmdSlice {
 				uint64_t commitSeq;
 				uint64_t sortKey;
+				uint32_t poolOrder;
 				uint32_t seq;
 				CommandBufferST* pCmdBuf;
 				CommandBufferSlice slice;
@@ -102138,6 +102139,10 @@ namespace gaia {
 			}
 
 			static void drain_pools_to_world(World& world, std::span<ExecPool* const> pools);
+			static bool replay_or_park_cmd_slices(
+					World& world, cnt::darray<World::PendingCmdSlice>& localCmdSlices,
+					cnt::darray<CommandBufferST*>& localCmdBufs);
+			static void recycle_or_destroy_cmd_bufs(cnt::darray<CommandBufferST*>& localCmdBufs, ExecPool* pRecyclePool);
 
 		public:
 			//! Creates an ExecPool bound to \a world.
@@ -102325,8 +102330,7 @@ namespace gaia {
 			//    that re-enter ExecScope or Query::each(..., Parallel) see completely clean worker arenas.
 			auto localCmdSlices = GAIA_MOV(m_drainCmdSlices);
 			auto localCmdBufs = GAIA_MOV(m_drainCmdBufs);
-			const bool hadParkedSlices = !world.m_pendingCmdSlices.empty();
-			if (hadParkedSlices) {
+			if (!world.m_pendingCmdSlices.empty()) {
 				for (const auto& s: world.m_pendingCmdSlices)
 					localCmdSlices.push_back(s);
 				for (auto* pBuf: world.m_pendingCmdBufs)
@@ -102335,7 +102339,6 @@ namespace gaia {
 				world.m_pendingCmdBufs.clear();
 			}
 			uint64_t drainCommitSeq = 0U;
-			bool hasUnstampedSlices = false;
 			forEachWorker([&](WorkerExecCtx& w) {
 				if (w.m_cmdSlices.empty())
 					return;
@@ -102346,15 +102349,11 @@ namespace gaia {
 				for (const auto& rec: w.m_cmdSlices) {
 					uint64_t commitSeq = rec.commitSeq;
 					if (commitSeq == 0U) {
-						if (hadParkedSlices) {
-							if (drainCommitSeq == 0U)
-								drainCommitSeq = ++world.m_execCommitSeq;
-							commitSeq = drainCommitSeq;
-						} else {
-							hasUnstampedSlices = true;
-						}
+						if (drainCommitSeq == 0U)
+							drainCommitSeq = ++world.m_execCommitSeq;
+						commitSeq = drainCommitSeq;
 					}
-					localCmdSlices.push_back({commitSeq, rec.sortKey, rec.seq, pBuf, rec.slice});
+					localCmdSlices.push_back({commitSeq, rec.sortKey, 0U, rec.seq, pBuf, rec.slice});
 				}
 				w.m_cmdSlices.clear();
 			});
@@ -102374,9 +102373,6 @@ namespace gaia {
 			});
 
 			if (!localOnSet.empty()) {
-				// Reserve this drain's commit sequence before observers can lock the world and commit newer scopes.
-				if (hasUnstampedSlices && drainCommitSeq == 0U)
-					drainCommitSeq = ++world.m_execCommitSeq;
 				if (localOnSet.size() > 1) {
 					core::sort(
 							localOnSet.begin(), localOnSet.end(),
@@ -102415,24 +102411,18 @@ namespace gaia {
 				return;
 			}
 
-			// Observer callbacks may have locked the world or prepared new work; defer command replay until unlocked.
-			if (world.locked()) {
-				for (auto& s: localCmdSlices) {
-					if (s.commitSeq == 0U) {
-						if (drainCommitSeq == 0U)
-							drainCommitSeq = ++world.m_execCommitSeq;
-						s.commitSeq = drainCommitSeq;
-					}
-					world.m_pendingCmdSlices.push_back(s);
-				}
-				for (auto* pBuf: localCmdBufs)
-					world.m_pendingCmdBufs.push_back(pBuf);
-				world.m_pendingExecDrain = true;
-				returnScratch();
-				return;
-			}
+			// 5. Deterministically replay command slices, parking remaining slices if an observer locks the world.
+			if (replay_or_park_cmd_slices(world, localCmdSlices, localCmdBufs))
+				recycle_or_destroy_cmd_bufs(localCmdBufs, this);
+			returnScratch();
+		}
 
-			// 5. Deterministically replay command slices in exact (commitSeq, workOrder, batchIdx, seq) order.
+		inline bool ExecPool::replay_or_park_cmd_slices(
+				World& world, cnt::darray<World::PendingCmdSlice>& localCmdSlices,
+				cnt::darray<CommandBufferST*>& localCmdBufs) {
+			if (localCmdSlices.empty())
+				return true;
+
 			if (localCmdSlices.size() > 1) {
 				core::sort(
 						localCmdSlices.begin(), localCmdSlices.end(),
@@ -102441,35 +102431,56 @@ namespace gaia {
 								return a.commitSeq < b.commitSeq;
 							if (a.sortKey != b.sortKey)
 								return a.sortKey < b.sortKey;
+							if (a.poolOrder != b.poolOrder)
+								return a.poolOrder < b.poolOrder;
 							return a.seq < b.seq;
 						});
 			}
-			for (const auto& item: localCmdSlices)
-				cmd_buffer_commit_slice(*item.pCmdBuf, item.slice);
 
-			// Clear and recycle detached command buffers back into empty worker slots, destroying surplus buffers.
+			for (uint32_t i = 0, cnt = (uint32_t)localCmdSlices.size(); i < cnt; ++i) {
+				if GAIA_UNLIKELY (world.locked()) {
+					// Append to existing world queues so work parked by a nested drain is preserved.
+					for (uint32_t j = i; j < cnt; ++j) {
+						GAIA_ASSERT(localCmdSlices[j].commitSeq != 0U);
+						world.m_pendingCmdSlices.push_back(localCmdSlices[j]);
+					}
+					for (auto* pBuf: localCmdBufs)
+						world.m_pendingCmdBufs.push_back(pBuf);
+					world.m_pendingExecDrain = true;
+					return false;
+				}
+				GAIA_ASSERT(localCmdSlices[i].commitSeq != 0U);
+				cmd_buffer_commit_slice(*localCmdSlices[i].pCmdBuf, localCmdSlices[i].slice);
+			}
+			return true;
+		}
+
+		inline void
+		ExecPool::recycle_or_destroy_cmd_bufs(cnt::darray<CommandBufferST*>& localCmdBufs, ExecPool* pRecyclePool) {
 			uint32_t workerSlot = 0;
 			uint32_t overflowSlot = 0;
 			for (auto* pBuf: localCmdBufs) {
 				cmd_buffer_clear(*pBuf);
-				while (workerSlot < m_workerCnt && m_pWorkers[workerSlot].m_pCmdBuf != nullptr)
-					++workerSlot;
-				if (workerSlot < m_workerCnt) {
-					m_pWorkers[workerSlot].m_pCmdBuf = pBuf;
-					++workerSlot;
-					continue;
-				}
-				while (overflowSlot < m_overflowWorkers.size() &&
-							 (m_overflowWorkers[overflowSlot] == nullptr || m_overflowWorkers[overflowSlot]->m_pCmdBuf != nullptr))
-					++overflowSlot;
-				if (overflowSlot < m_overflowWorkers.size()) {
-					m_overflowWorkers[overflowSlot]->m_pCmdBuf = pBuf;
-					++overflowSlot;
-					continue;
+				if (pRecyclePool != nullptr) {
+					while (workerSlot < pRecyclePool->m_workerCnt && pRecyclePool->m_pWorkers[workerSlot].m_pCmdBuf != nullptr)
+						++workerSlot;
+					if (workerSlot < pRecyclePool->m_workerCnt) {
+						pRecyclePool->m_pWorkers[workerSlot].m_pCmdBuf = pBuf;
+						++workerSlot;
+						continue;
+					}
+					while (overflowSlot < pRecyclePool->m_overflowWorkers.size() &&
+								 (pRecyclePool->m_overflowWorkers[overflowSlot] == nullptr ||
+									pRecyclePool->m_overflowWorkers[overflowSlot]->m_pCmdBuf != nullptr))
+						++overflowSlot;
+					if (overflowSlot < pRecyclePool->m_overflowWorkers.size()) {
+						pRecyclePool->m_overflowWorkers[overflowSlot]->m_pCmdBuf = pBuf;
+						++overflowSlot;
+						continue;
+					}
 				}
 				cmd_buffer_destroy(*pBuf);
 			}
-			returnScratch();
 		}
 
 		inline void ExecPool::drain_pools_to_world(World& world, std::span<ExecPool* const> pools) {
@@ -102528,23 +102539,17 @@ namespace gaia {
 			});
 
 			// 3. Detach pending command slices and buffers from all active pools before observers run.
-			struct MergedCmdSlice {
-				World::PendingCmdSlice item;
-				uint32_t poolOrder;
-			};
-			cnt::darray<MergedCmdSlice> localCmdSlices;
+			cnt::darray<World::PendingCmdSlice> localCmdSlices;
 			cnt::darray<CommandBufferST*> localCmdBufs;
-			const bool hadParkedSlices = !world.m_pendingCmdSlices.empty();
-			if (hadParkedSlices) {
+			if (!world.m_pendingCmdSlices.empty()) {
 				for (const auto& s: world.m_pendingCmdSlices)
-					localCmdSlices.push_back({s, 0U});
+					localCmdSlices.push_back(s);
 				for (auto* pBuf: world.m_pendingCmdBufs)
 					localCmdBufs.push_back(pBuf);
 				world.m_pendingCmdSlices.clear();
 				world.m_pendingCmdBufs.clear();
 			}
 			uint64_t drainCommitSeq = 0U;
-			bool hasUnstampedSlices = false;
 			forEachPoolWorker([&](uint32_t poolOrder, WorkerExecCtx& w) {
 				if (w.m_cmdSlices.empty())
 					return;
@@ -102555,15 +102560,11 @@ namespace gaia {
 				for (const auto& rec: w.m_cmdSlices) {
 					uint64_t commitSeq = rec.commitSeq;
 					if (commitSeq == 0U) {
-						if (hadParkedSlices) {
-							if (drainCommitSeq == 0U)
-								drainCommitSeq = ++world.m_execCommitSeq;
-							commitSeq = drainCommitSeq;
-						} else {
-							hasUnstampedSlices = true;
-						}
+						if (drainCommitSeq == 0U)
+							drainCommitSeq = ++world.m_execCommitSeq;
+						commitSeq = drainCommitSeq;
 					}
-					localCmdSlices.push_back({{commitSeq, rec.sortKey, rec.seq, pBuf, rec.slice}, poolOrder});
+					localCmdSlices.push_back({commitSeq, rec.sortKey, poolOrder, rec.seq, pBuf, rec.slice});
 				}
 				w.m_cmdSlices.clear();
 			});
@@ -102584,9 +102585,6 @@ namespace gaia {
 			});
 
 			if (!localOnSet.empty()) {
-				// Reserve this drain's commit sequence before observers can lock the world and commit newer scopes.
-				if (hasUnstampedSlices && drainCommitSeq == 0U)
-					drainCommitSeq = ++world.m_execCommitSeq;
 				if (localOnSet.size() > 1) {
 					core::sort(localOnSet.begin(), localOnSet.end(), [](const MergedOnSet& a, const MergedOnSet& b) {
 						if (a.rec.commitSeq != b.rec.commitSeq)
@@ -102611,63 +102609,11 @@ namespace gaia {
 			if (localCmdSlices.empty())
 				return;
 
-			// Observer callbacks may have locked the world; park detached slices until unlocked.
-			if (world.locked()) {
-				for (auto& entry: localCmdSlices) {
-					if (entry.item.commitSeq == 0U) {
-						if (drainCommitSeq == 0U)
-							drainCommitSeq = ++world.m_execCommitSeq;
-						entry.item.commitSeq = drainCommitSeq;
-					}
-					world.m_pendingCmdSlices.push_back(entry.item);
-				}
-				for (auto* pBuf: localCmdBufs)
-					world.m_pendingCmdBufs.push_back(pBuf);
-				world.m_pendingExecDrain = true;
-				return;
-			}
-
-			// 5. Replay command slices in global (commitSeq, sortKey, poolOrder, seq) order.
-			if (localCmdSlices.size() > 1) {
-				core::sort(localCmdSlices.begin(), localCmdSlices.end(), [](const MergedCmdSlice& a, const MergedCmdSlice& b) {
-					if (a.item.commitSeq != b.item.commitSeq)
-						return a.item.commitSeq < b.item.commitSeq;
-					if (a.item.sortKey != b.item.sortKey)
-						return a.item.sortKey < b.item.sortKey;
-					if (a.poolOrder != b.poolOrder)
-						return a.poolOrder < b.poolOrder;
-					return a.item.seq < b.item.seq;
-				});
-			}
-			for (const auto& entry: localCmdSlices)
-				cmd_buffer_commit_slice(*entry.item.pCmdBuf, entry.item.slice);
-
-			// Recycle buffers into the world's default pool (if present) and destroy surplus buffers so
-			// custom pools destroyed during observer callbacks cannot dangle.
-			auto* pRecyclePool = world.m_pDefaultExecPool;
-			uint32_t workerSlot = 0;
-			uint32_t overflowSlot = 0;
-			for (auto* pBuf: localCmdBufs) {
-				cmd_buffer_clear(*pBuf);
-				if (pRecyclePool != nullptr) {
-					while (workerSlot < pRecyclePool->m_workerCnt && pRecyclePool->m_pWorkers[workerSlot].m_pCmdBuf != nullptr)
-						++workerSlot;
-					if (workerSlot < pRecyclePool->m_workerCnt) {
-						pRecyclePool->m_pWorkers[workerSlot].m_pCmdBuf = pBuf;
-						++workerSlot;
-						continue;
-					}
-					while (overflowSlot < pRecyclePool->m_overflowWorkers.size() &&
-								 (pRecyclePool->m_overflowWorkers[overflowSlot] == nullptr ||
-									pRecyclePool->m_overflowWorkers[overflowSlot]->m_pCmdBuf != nullptr))
-						++overflowSlot;
-					if (overflowSlot < pRecyclePool->m_overflowWorkers.size()) {
-						pRecyclePool->m_overflowWorkers[overflowSlot]->m_pCmdBuf = pBuf;
-						++overflowSlot;
-						continue;
-					}
-				}
-				cmd_buffer_destroy(*pBuf);
+			// 5. Replay command slices in global order, parking remaining slices if an observer locks the world.
+			if (replay_or_park_cmd_slices(world, localCmdSlices, localCmdBufs)) {
+				// Recycle buffers into the world's default pool (if present) and destroy surplus buffers so
+				// custom pools destroyed during observer callbacks cannot dangle.
+				recycle_or_destroy_cmd_bufs(localCmdBufs, world.m_pDefaultExecPool);
 			}
 		}
 
@@ -102679,44 +102625,8 @@ namespace gaia {
 			auto localCmdSlices = GAIA_MOV(world.m_pendingCmdSlices);
 			auto localCmdBufs = GAIA_MOV(world.m_pendingCmdBufs);
 
-			if (localCmdSlices.size() > 1) {
-				core::sort(
-						localCmdSlices.begin(), localCmdSlices.end(),
-						[](const World::PendingCmdSlice& a, const World::PendingCmdSlice& b) {
-							if (a.commitSeq != b.commitSeq)
-								return a.commitSeq < b.commitSeq;
-							if (a.sortKey != b.sortKey)
-								return a.sortKey < b.sortKey;
-							return a.seq < b.seq;
-						});
-			}
-			for (const auto& item: localCmdSlices)
-				cmd_buffer_commit_slice(*item.pCmdBuf, item.slice);
-
-			uint32_t workerSlot = 0;
-			uint32_t overflowSlot = 0;
-			for (auto* pBuf: localCmdBufs) {
-				cmd_buffer_clear(*pBuf);
-				if (pRecyclePool != nullptr) {
-					while (workerSlot < pRecyclePool->m_workerCnt && pRecyclePool->m_pWorkers[workerSlot].m_pCmdBuf != nullptr)
-						++workerSlot;
-					if (workerSlot < pRecyclePool->m_workerCnt) {
-						pRecyclePool->m_pWorkers[workerSlot].m_pCmdBuf = pBuf;
-						++workerSlot;
-						continue;
-					}
-					while (overflowSlot < pRecyclePool->m_overflowWorkers.size() &&
-								 (pRecyclePool->m_overflowWorkers[overflowSlot] == nullptr ||
-									pRecyclePool->m_overflowWorkers[overflowSlot]->m_pCmdBuf != nullptr))
-						++overflowSlot;
-					if (overflowSlot < pRecyclePool->m_overflowWorkers.size()) {
-						pRecyclePool->m_overflowWorkers[overflowSlot]->m_pCmdBuf = pBuf;
-						++overflowSlot;
-						continue;
-					}
-				}
-				cmd_buffer_destroy(*pBuf);
-			}
+			if (replay_or_park_cmd_slices(world, localCmdSlices, localCmdBufs))
+				recycle_or_destroy_cmd_bufs(localCmdBufs, pRecyclePool);
 		}
 
 		//! \cond INTERNAL
