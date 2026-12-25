@@ -182,32 +182,9 @@ namespace gaia {
 			ops.invokeInherited = invokeInherited;
 			ops.needsInheritedArgIds = execState.needsInheritedArgIds;
 
-			struct RunHelper {
-				GAIA_NOINLINE static SchedJob run_deferred(Func& f, const SystemRuntimeData::RunArgs& args) {
-					auto& query = *args.pQuery;
-					if (args.mode == SystemRuntimeData::RunMode::DeferredJob)
-						return query.job(f, args.execType, args.pStatus);
-
-					auto& binding = *args.pWorkBinding;
-					const auto status = detail::system_prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
-					if (args.pStatus != nullptr)
-						*args.pStatus = status;
-					binding.pInvokeCtx = static_cast<void*>(&f);
-					binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
-						if constexpr (std::is_copy_constructible_v<Func>) {
-							auto callback = *static_cast<const Func*>(pCtx);
-							detail::system_run_query_work_range<Func>(work, range, workerCtx, callback);
-						} else {
-							detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
-						}
-					};
-					return SchedJob{};
-				}
-			};
-
 			runtime.on_each_func = [func, execState, ops](const SystemRuntimeData::RunArgs& args) mutable {
 				if GAIA_UNLIKELY (args.mode != SystemRuntimeData::RunMode::Immediate)
-					return RunHelper::run_deferred(func, args);
+					return detail::system_run_deferred(func, args);
 
 				args.pQuery->each_typed_erased(args.execType, &func, execState, ops);
 				return SchedJob{};

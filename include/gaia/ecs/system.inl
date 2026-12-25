@@ -16,6 +16,31 @@ namespace gaia {
 		util::str_view entity_name(const World& world, Entity entity);
 	#endif
 
+		namespace detail {
+			//! Shared cold-path handler for DeferredJob and PrepareWork modes in SystemBuilder::on_each.
+			template <typename Func>
+			GAIA_NOINLINE SchedJob system_run_deferred(Func& func, const SystemRuntimeData::RunArgs& args) {
+				auto& query = *args.pQuery;
+				if (args.mode == SystemRuntimeData::RunMode::DeferredJob)
+					return query.job(func, args.execType, args.pStatus);
+
+				auto& binding = *args.pWorkBinding;
+				const auto status = system_prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
+				if (args.pStatus != nullptr)
+					*args.pStatus = status;
+				binding.pInvokeCtx = static_cast<void*>(&func);
+				binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
+					if constexpr (std::is_copy_constructible_v<Func>) {
+						auto callback = *static_cast<const Func*>(pCtx);
+						system_run_query_work_range<Func>(work, range, workerCtx, callback);
+					} else {
+						system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
+					}
+				};
+				return SchedJob{};
+			}
+		} // namespace detail
+
 		//! Component payload stored on each Gaia-ECS system entity.
 		//!
 		//! A system owns a Query plus the execution mode used when the scheduler or user runs it. The callable itself is
@@ -735,28 +760,10 @@ namespace gaia {
 
 				auto& runtime = runtime_data();
 				runtime.on_each_func = [func](const SystemRuntimeData::RunArgs& args) mutable {
-					auto& query = *args.pQuery;
-					if (args.mode == SystemRuntimeData::RunMode::DeferredJob)
-						return query.job(func, args.execType, args.pStatus);
+					if GAIA_UNLIKELY (args.mode != SystemRuntimeData::RunMode::Immediate)
+						return detail::system_run_deferred(func, args);
 
-					if (args.mode == SystemRuntimeData::RunMode::PrepareWork) {
-						auto& binding = *args.pWorkBinding;
-						const auto status = detail::system_prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
-						if (args.pStatus != nullptr)
-							*args.pStatus = status;
-						binding.pInvokeCtx = static_cast<void*>(&func);
-						binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
-							if constexpr (std::is_copy_constructible_v<Func>) {
-								auto callback = *static_cast<const Func*>(pCtx);
-								detail::system_run_query_work_range<Func>(work, range, workerCtx, callback);
-							} else {
-								detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
-							}
-						};
-						return SchedJob{};
-					}
-
-					query.each_runtime_erased(
+					args.pQuery->each_runtime_erased(
 							args.execType, static_cast<void*>(&func), &detail::QueryImpl::template invoke_runtime_iter<Func, Iter>,
 							Constraints::EnabledOnly);
 					return SchedJob{};
