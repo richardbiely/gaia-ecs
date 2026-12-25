@@ -183,6 +183,10 @@ namespace gaia {
 		enum class ObserverExecMode : uint8_t {
 			//! Targets are already verified against the observer query.
 			PreMatched,
+			//! Targets are pre-matched at entry, revalidate subsequent targets if world or relation versions change.
+			PreMatchedRevalidateOnMutation,
+			//! Caller already snapshotted targets, revalidate subsequent targets if world or relation versions change.
+			PreMatchedSnapshottedRevalidateOnMutation,
 			//! Validate each target against the observer query after the caller snapshots multi-target spans.
 			ValidateSnapshottedTargets
 		};

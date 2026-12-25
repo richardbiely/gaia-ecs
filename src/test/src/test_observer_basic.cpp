@@ -2459,6 +2459,204 @@ TEST_CASE("Observer - self deletion, disable, and target deletion during multi-t
 		CHECK(wld.valid(seen[1]));
 		CHECK(wld.get<Position>(seen[1]).x == 6.0f);
 	}
+
+	SUBCASE("Two OnAdd observers where first moves or deletes targets across batch sizes") {
+		const uint32_t batchSizes[] = {1, 4, 33};
+		for (const uint32_t count: batchSizes) {
+			TestWorld twld;
+
+			const auto proto = wld.add();
+			wld.add<Position>(proto, {11.0f, 22.0f, 33.0f});
+			// Pre-populate a bystander in the same archetype so row-0 swap-remove moves a real entity into slot 0.
+			const auto bystander = wld.add();
+			wld.add<Position>(bystander, {99.0f, 99.0f, 99.0f});
+
+			cnt::darray<ecs::Entity> obs1Seen;
+			cnt::darray<ecs::Entity> obs2Seen;
+			wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Entity e, const Position& p) {
+				CHECK(p.x == 11.0f);
+				obs1Seen.push_back(e);
+				if (obs1Seen.size() == 1)
+					wld.del(e);
+				else if (obs1Seen.size() == 2)
+					wld.add<Acceleration>(e, {1.0f, 2.0f, 3.0f});
+			});
+			wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Entity e, const Position& p) {
+				CHECK(e != bystander);
+				CHECK(p.x == 11.0f);
+				obs2Seen.push_back(e);
+			});
+
+			wld.copy_ext_n(proto, count, [](ecs::Entity) {});
+			CHECK(obs1Seen.size() == count);
+			CHECK(obs2Seen.size() == count - 1);
+			CHECK_FALSE(core::has(obs2Seen, obs1Seen[0]));
+			for (uint32_t i = 1; i < count; ++i)
+				CHECK(core::has(obs2Seen, obs1Seen[i]));
+		}
+	}
+
+	SUBCASE("Two OnAdd observers where first removes sparse component read by second") {
+		TestWorld twld;
+
+		const auto proto = wld.add();
+		wld.add<PositionSparse>(proto, {7.0f, 8.0f, 9.0f});
+
+		cnt::darray<ecs::Entity> obs1Seen;
+		cnt::darray<ecs::Entity> obs2Seen;
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<PositionSparse>()
+				.on_each([&](ecs::Entity e, const PositionSparse& p) {
+					CHECK(p.x == 7.0f);
+					obs1Seen.push_back(e);
+					wld.del<PositionSparse>(e);
+				});
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<PositionSparse>()
+				.on_each([&](ecs::Entity e, const PositionSparse& p) {
+					(void)p;
+					obs2Seen.push_back(e);
+				});
+
+		wld.copy_ext_n(proto, 4, [](ecs::Entity) {});
+		CHECK(obs1Seen.size() == 4);
+		CHECK(obs2Seen.empty());
+	}
+
+	SUBCASE("Single OnAdd observer removing sparse component from sibling target skips sibling") {
+		TestWorld twld;
+
+		const auto proto = wld.add();
+		wld.add<PositionSparse>(proto, {4.0f, 5.0f, 6.0f});
+
+		cnt::darray<ecs::Entity> targets;
+		cnt::darray<ecs::Entity> seen;
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<PositionSparse>()
+				.on_each([&](ecs::Entity e, const PositionSparse& p) {
+					CHECK(p.x == 4.0f);
+					seen.push_back(e);
+					if (seen.size() == 1) {
+						// Find another live PositionSparse entity created in the same batch and strip it.
+						wld.query().all<PositionSparse>().each([&](ecs::Entity other) {
+							if (other != proto && other != e)
+								targets.push_back(other);
+						});
+						if (!targets.empty())
+							wld.del<PositionSparse>(targets[0]);
+					}
+				});
+
+		wld.copy_ext_n(proto, 3, [](ecs::Entity) {});
+		CHECK(targets.size() == 2);
+		CHECK(seen.size() == 2);
+		CHECK_FALSE(core::has(seen, targets[0]));
+	}
+
+	SUBCASE("Two OnSet observers on 1-row chunk write where first deletes target does not fire second on swapped row") {
+		TestWorld twld;
+
+		const auto rel = wld.add();
+		wld.add(rel, ecs::Exclusive);
+		wld.add(rel, ecs::DontFragment);
+		const auto target = wld.add();
+		const auto e0 = wld.add();
+		const auto e1 = wld.add();
+		wld.add<Position>(e0, {1.0f, 0.0f, 0.0f});
+		wld.add<Position>(e1, {2.0f, 0.0f, 0.0f});
+		// Adding a DontFragment relation only to e0 keeps e0 and e1 in the same chunk while matching only row 0.
+		wld.add(e0, ecs::Pair(rel, target));
+
+		uint32_t chunkCount = 0;
+		wld.query().all<Position>().each([&](ecs::Iter& it) {
+			++chunkCount;
+			CHECK(it.size() == 2U);
+		});
+		CHECK(chunkCount == 1U);
+
+		uint32_t obs1Hits = 0;
+		cnt::darray<ecs::Entity> obs2Seen;
+		wld.observer().event(ecs::ObserverEvent::OnSet).all<Position>().on_each([&](ecs::Entity e, const Position&) {
+			++obs1Hits;
+			if (e == e0)
+				wld.del(e0);
+		});
+		wld.observer().event(ecs::ObserverEvent::OnSet).all<Position>().on_each([&](ecs::Entity e, const Position&) {
+			obs2Seen.push_back(e);
+		});
+
+		// Query writes only row 0 (e0) and passes a live 1-row chunk slice into on_set.
+		wld.query().all<Position&>().all(ecs::Pair(rel, target)).each([&](Position& p) {
+			p.x = 10.0f;
+		});
+		CHECK(obs1Hits == 1);
+		CHECK(obs2Seen.empty());
+		CHECK(wld.valid(e1));
+	}
+
+	SUBCASE("First OnAdd observer disabling one target does not suppress or leak sibling targets in second observer") {
+		for (const uint32_t disableIdx: {0U, 1U}) {
+			TestWorld twld;
+
+			const auto proto = wld.add();
+			wld.add<Position>(proto, {5.0f, 6.0f, 7.0f});
+
+			cnt::darray<ecs::Entity> obs1Seen;
+			cnt::darray<ecs::Entity> obs2Seen;
+			wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Entity e, const Position&) {
+				if (obs1Seen.size() == disableIdx)
+					wld.enable(e, false);
+				obs1Seen.push_back(e);
+			});
+			wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Entity e, const Position&) {
+				obs2Seen.push_back(e);
+			});
+
+			wld.copy_ext_n(proto, 4, [](ecs::Entity) {});
+			CHECK(obs1Seen.size() == 4);
+			CHECK(obs2Seen.size() == 3);
+			CHECK_FALSE(core::has(obs2Seen, obs1Seen[disableIdx]));
+			for (uint32_t i = 0; i < 4; ++i) {
+				if (i != disableIdx)
+					CHECK(core::has(obs2Seen, obs1Seen[i]));
+			}
+		}
+	}
+
+	SUBCASE("First OnAdd observer deleting a target does not crash a second multi-term DirectQuery observer") {
+		TestWorld twld;
+
+		const auto proto = wld.add();
+		wld.add<Position>(proto, {1.0f, 2.0f, 3.0f});
+		wld.add<Acceleration>(proto, {4.0f, 5.0f, 6.0f});
+
+		cnt::darray<ecs::Entity> obs1Seen;
+		cnt::darray<ecs::Entity> obs2Seen;
+		wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Entity e, const Position&) {
+			obs1Seen.push_back(e);
+			if (obs1Seen.size() == 1)
+				wld.del(e);
+		});
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.all<Acceleration>()
+				.on_each([&](ecs::Entity e, const Position& p, const Acceleration& a) {
+					CHECK(p.x == 1.0f);
+					CHECK(a.x == 4.0f);
+					obs2Seen.push_back(e);
+				});
+
+		wld.copy_ext_n(proto, 4, [](ecs::Entity) {});
+		CHECK(obs1Seen.size() == 4);
+		CHECK(obs2Seen.size() == 3);
+		CHECK_FALSE(core::has(obs2Seen, obs1Seen[0]));
+		for (uint32_t i = 1; i < 4; ++i)
+			CHECK(core::has(obs2Seen, obs1Seen[i]));
+	}
 }
 
 TEST_CASE("Observer - EntityBuilder commit_move OnDel") {

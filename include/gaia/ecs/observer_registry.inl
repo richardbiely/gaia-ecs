@@ -420,6 +420,20 @@ namespace gaia {
 			cnt::darray_ext<Entity, 16> delta;
 			cnt::darray_ext<Entity, 16> monitorLeft;
 
+			const auto dispatchWorldVersion = world.world_version();
+			const auto dispatchRelVersion = world.rel_version(All);
+			const auto execDiffTargets = [&](ObserverRuntimeData& obs, EntitySpan diffTargets, ObserverEvent event) {
+				auto mode = ObserverExecMode::PreMatched;
+				if (event == ObserverEvent::OnAdd) {
+					const bool mutated =
+							world.world_version() != dispatchWorldVersion || world.rel_version(All) != dispatchRelVersion;
+					mode = mutated ? ObserverExecMode::ValidateSnapshottedTargets
+												 : ObserverExecMode::PreMatchedSnapshottedRevalidateOnMutation;
+				}
+				SharedDispatch::execute_targets_with_mode(
+						world, obs, SharedDispatch::ObserverDispatchDesc{diffTargets, event, mode});
+			};
+
 			for (auto& snapshot: ctx.observers) {
 				auto* pObs = world.m_observers.data_try(snapshot.observer);
 				const auto* pEcObs = pObs != nullptr ? world.try_live_record(snapshot.observer) : nullptr;
@@ -446,7 +460,7 @@ namespace gaia {
 				// Newly created entities have no meaningful before result. Every matching
 				// entity in the after snapshot is therefore an added match.
 				if (ctx.targetsAddedAfterPrepare && (snapshot.event == ObserverEvent::OnAdd || snapshot.monitorsQuery)) {
-					SharedDispatch::execute_targets(world, *pObs, EntitySpan{matchesAfter}, ObserverEvent::OnAdd);
+					execDiffTargets(*pObs, EntitySpan{matchesAfter}, ObserverEvent::OnAdd);
 					continue;
 				}
 
@@ -497,17 +511,16 @@ namespace gaia {
 				}
 
 				if (snapshot.monitorsQuery) {
-					SharedDispatch::execute_targets(world, *pObs, EntitySpan{delta.data(), delta.size()}, ObserverEvent::OnAdd);
+					execDiffTargets(*pObs, EntitySpan{delta.data(), delta.size()}, ObserverEvent::OnAdd);
 					if (!monitorLeft.empty()) {
 						pObs = world.m_observers.data_try(snapshot.observer);
 						pEcObs = pObs != nullptr ? world.try_live_record(snapshot.observer) : nullptr;
 						if (pEcObs != nullptr && world.enabled(*pEcObs)) {
-							SharedDispatch::execute_targets(
-									world, *pObs, EntitySpan{monitorLeft.data(), monitorLeft.size()}, ObserverEvent::OnDel);
+							execDiffTargets(*pObs, EntitySpan{monitorLeft.data(), monitorLeft.size()}, ObserverEvent::OnDel);
 						}
 					}
 				} else {
-					SharedDispatch::execute_targets(world, *pObs, EntitySpan{delta.data(), delta.size()}, snapshot.event);
+					execDiffTargets(*pObs, EntitySpan{delta.data(), delta.size()}, snapshot.event);
 				}
 			}
 		}
@@ -569,6 +582,39 @@ namespace gaia {
 				SharedDispatch::collect_for_inherited_terms(registry, world, map, target, matchStamp, relevantObservers);
 			}
 
+			// Snapshot targets when multiple observers can run because an earlier observer may
+			// move or delete a target and mutate live chunk storage behind targets.
+			Entity singleTargetCopy = EntityBad;
+			cnt::darray_ext<Entity, 32> targetSnapshot;
+			EntitySpan stableTargets = targets;
+			const bool targetsSnapshotted = relevantObservers.size() > 1 && !targets.empty();
+			if (targetsSnapshotted) {
+				if GAIA_LIKELY (targets.size() == 1) {
+					singleTargetCopy = targets[0];
+					stableTargets = EntitySpan{&singleTargetCopy, 1};
+				} else {
+					targetSnapshot.reserve((uint32_t)targets.size());
+					for (auto entity: targets)
+						targetSnapshot.push_back(entity);
+					stableTargets = EntitySpan{targetSnapshot.data(), targetSnapshot.size()};
+				}
+			}
+
+			[[maybe_unused]] uint32_t dispatchWorldVersion = 0;
+			[[maybe_unused]] uint32_t dispatchRelVersion = 0;
+			[[maybe_unused]] const bool trackDispatchMutation = Event == ObserverEvent::OnAdd && relevantObservers.size() > 1;
+			if constexpr (Event == ObserverEvent::OnAdd) {
+				if (trackDispatchMutation) {
+					dispatchWorldVersion = world.world_version();
+					dispatchRelVersion = world.rel_version(All);
+				}
+			}
+
+			cnt::darray_ext<Entity, 32> filteredTargets;
+			struct EmptyTargetScratch {};
+			[[maybe_unused]] std::conditional_t<Event == ObserverEvent::OnAdd, cnt::darray_ext<Entity, 32>, EmptyTargetScratch>
+					liveTargets;
+
 			// The index only identifies possible observers. The plan and query decide
 			// whether this archetype and these entities are actual matches.
 			for (auto* pObs: relevantObservers) {
@@ -591,20 +637,55 @@ namespace gaia {
 						continue;
 				}
 
-				EntitySpan dispatchTargets = targets;
-				cnt::darray_ext<Entity, 32> filteredTargets;
+				EntitySpan dispatchTargets = stableTargets;
+				bool dispatchTargetsSnapshotted = targetsSnapshotted;
 				if GAIA_UNLIKELY (hasSemanticIsEvent && SharedDispatch::obs_uses_semantic_is_or_inherit(world, obs)) {
-					SharedDispatch::filter_direct_is_targets({world, obs, terms}, targets, filteredTargets);
+					filteredTargets.clear();
+					SharedDispatch::filter_direct_is_targets({world, obs, terms}, stableTargets, filteredTargets);
 					if (filteredTargets.empty())
 						continue;
 					dispatchTargets = EntitySpan{filteredTargets.data(), filteredTargets.size()};
+					dispatchTargetsSnapshotted = true;
+				}
+
+				bool dispatchMutated = false;
+				if constexpr (Event == ObserverEvent::OnAdd) {
+					if (!obs.plan.hasNegativeTerm && trackDispatchMutation) {
+						dispatchMutated =
+								world.world_version() != dispatchWorldVersion || world.rel_version(All) != dispatchRelVersion;
+						if GAIA_UNLIKELY (dispatchMutated) {
+							liveTargets.clear();
+							liveTargets.reserve((uint32_t)dispatchTargets.size());
+							for (auto entity: dispatchTargets) {
+								if (world.try_live_record(entity) != nullptr)
+									liveTargets.push_back(entity);
+							}
+							if (liveTargets.empty())
+								continue;
+							dispatchTargets = EntitySpan{liveTargets.data(), liveTargets.size()};
+							dispatchTargetsSnapshotted = true;
+						}
+					}
 				}
 
 				if (SharedDispatch::matches_direct_targets(obs, archetype, dispatchTargets, pQueryInfo)) {
 					constexpr auto oppositeEvent =
 							Event == ObserverEvent::OnAdd ? ObserverEvent::OnDel : ObserverEvent::OnAdd;
 					const auto reportedEvent = obs.plan.hasNegativeTerm ? oppositeEvent : Event;
-					SharedDispatch::execute_targets(world, obs, dispatchTargets, reportedEvent);
+					auto mode = ObserverExecMode::PreMatched;
+					if constexpr (Event == ObserverEvent::OnAdd) {
+						if (!obs.plan.hasNegativeTerm) {
+							if (dispatchMutated) {
+								GAIA_ASSERT(dispatchTargetsSnapshotted || dispatchTargets.size() == 1);
+								mode = ObserverExecMode::ValidateSnapshottedTargets;
+							} else if (dispatchTargets.size() > 1) {
+								mode = dispatchTargetsSnapshotted ? ObserverExecMode::PreMatchedSnapshottedRevalidateOnMutation
+																									: ObserverExecMode::PreMatchedRevalidateOnMutation;
+							}
+						}
+					}
+					SharedDispatch::execute_targets_with_mode(
+							world, obs, SharedDispatch::ObserverDispatchDesc{dispatchTargets, reportedEvent, mode});
 				}
 			}
 		}
@@ -612,13 +693,19 @@ namespace gaia {
 		inline void ObserverRegistry::DirectDispatcher::on_add(
 				ObserverRegistry& registry, World& world, const Archetype& archetype, EntitySpan entsAdded,
 				EntitySpan targets) {
-			dispatch_structural<ObserverEvent::OnAdd>({registry, world, archetype, entsAdded, targets});
+			StructuralDispatchDesc desc{registry, world, archetype};
+			desc.terms = entsAdded;
+			desc.targets = targets;
+			dispatch_structural<ObserverEvent::OnAdd>(desc);
 		}
 
 		inline void ObserverRegistry::DirectDispatcher::on_del(
 				ObserverRegistry& registry, World& world, const Archetype& archetype, EntitySpan entsRemoved,
 				EntitySpan targets) {
-			dispatch_structural<ObserverEvent::OnDel>({registry, world, archetype, entsRemoved, targets});
+			StructuralDispatchDesc desc{registry, world, archetype};
+			desc.terms = entsRemoved;
+			desc.targets = targets;
+			dispatch_structural<ObserverEvent::OnDel>(desc);
 		}
 
 		inline void ObserverRegistry::DirectDispatcher::on_set(
@@ -672,14 +759,21 @@ namespace gaia {
 				return;
 
 			// OnSet is value based, so every target must still satisfy the complete query.
-			// Snapshot targets when dispatching multiple entities because targets may alias live chunk storage.
+			// Snapshot targets when dispatching multiple entities or multiple observers because
+			// targets may alias live chunk storage.
+			Entity singleTargetCopy = EntityBad;
 			cnt::darray_ext<Entity, 32> targetSnapshot;
 			EntitySpan dispatchTargets = targets;
-			if (targets.size() > 1) {
-				targetSnapshot.reserve((uint32_t)targets.size());
-				for (auto entity: targets)
-					targetSnapshot.push_back(entity);
-				dispatchTargets = EntitySpan{targetSnapshot.data(), targetSnapshot.size()};
+			if (targets.size() > 1 || relevantObservers.size() > 1) {
+				if GAIA_LIKELY (targets.size() == 1) {
+					singleTargetCopy = targets[0];
+					dispatchTargets = EntitySpan{&singleTargetCopy, 1};
+				} else {
+					targetSnapshot.reserve((uint32_t)targets.size());
+					for (auto entity: targets)
+						targetSnapshot.push_back(entity);
+					dispatchTargets = EntitySpan{targetSnapshot.data(), targetSnapshot.size()};
+				}
 			}
 
 			for (auto* pObs: relevantObservers) {

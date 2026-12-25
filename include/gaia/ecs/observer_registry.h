@@ -214,8 +214,8 @@ namespace gaia {
 					ObserverRegistry& registry;
 					World& world;
 					const Archetype& archetype;
-					EntitySpan terms;
-					EntitySpan targets;
+					EntitySpan terms{};
+					EntitySpan targets{};
 				};
 
 				//! Dispatches OnAdd observers that can be checked against the changed archetype.

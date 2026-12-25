@@ -72,10 +72,16 @@ namespace gaia {
 			for (const auto& term: terms)
 				termsByField[term.fieldIndex] = &term;
 
-			const bool validateTargets = mode != ObserverExecMode::PreMatched;
-			const bool matchesPrefabEntities = validateTargets && queryInfo.matches_prefab_entities();
+			const bool alwaysValidate = mode == ObserverExecMode::ValidateSnapshottedTargets;
+			const bool revalidateOnMutation =
+					targets.size() > 1 && (mode == ObserverExecMode::PreMatchedRevalidateOnMutation ||
+																 mode == ObserverExecMode::PreMatchedSnapshottedRevalidateOnMutation);
+			const bool alreadySnapshotted = mode == ObserverExecMode::ValidateSnapshottedTargets ||
+																			mode == ObserverExecMode::PreMatchedSnapshottedRevalidateOnMutation;
+			const bool mayValidate = alwaysValidate || revalidateOnMutation;
+			const bool matchesPrefabEntities = mayValidate && queryInfo.matches_prefab_entities();
 			const bool canCacheArchetypeMatch =
-					validateTargets && !queryInfo.has_entity_filter_terms() &&
+					mayValidate && !queryInfo.has_entity_filter_terms() && !queryInfo.has_potential_inherited_id_terms() &&
 					!queryInfo.ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasSourceTerms) &&
 					!queryInfo.ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasVariableTerms);
 
@@ -91,13 +97,18 @@ namespace gaia {
 				cachedIndices[i] = 0xFF;
 			}
 
-			const auto exec_one = [&](Entity e, bool allowDeleteRequested) {
+			const auto preWorldVersion = revalidateOnMutation ? pWorld->world_version() : 0U;
+			const auto preRelVersion = revalidateOnMutation ? pWorld->rel_version(All) : 0U;
+
+			const auto exec_one = [&](Entity e, bool allowDeleteRequested, bool needValidate) {
 				const auto* pEc = allowDeleteRequested ? pWorld->try_fetch_record(e) : pWorld->try_live_record(e);
 				if (pEc == nullptr || pEc->pArchetype == nullptr || pEc->pChunk == nullptr)
 					return;
 
 				const auto& ec = *pEc;
-				if (validateTargets) {
+				if (needValidate) {
+					if (!pWorld->enabled(ec))
+						return;
 					if (ec.pArchetype->has(Prefab) && !matchesPrefabEntities)
 						return;
 
@@ -183,15 +194,19 @@ namespace gaia {
 			if (targets.size() == 1) {
 				const auto e = targets[0];
 				const bool allowDeleteRequested = reportedEvent == ObserverEvent::OnDel && !pWorld->valid(e);
-				exec_one(e, allowDeleteRequested);
-			} else if (mode == ObserverExecMode::ValidateSnapshottedTargets) {
+				exec_one(e, allowDeleteRequested, alwaysValidate);
+			} else if (alreadySnapshotted) {
 				GAIA_EACH(targets) {
 					if (i > 0) {
 						const auto* pObsEc = pWorld->try_live_record(entity);
 						if (pObsEc == nullptr || !pWorld->enabled(*pObsEc))
 							break;
 					}
-					exec_one(targets[i], false);
+					const bool needValidate =
+							alwaysValidate ||
+							(i > 0 && revalidateOnMutation &&
+							 (pWorld->world_version() != preWorldVersion || pWorld->rel_version(All) != preRelVersion));
+					exec_one(targets[i], false, needValidate);
 				}
 			} else {
 				struct SnapshotTarget {
@@ -209,7 +224,10 @@ namespace gaia {
 						if (pObsEc == nullptr || !pWorld->enabled(*pObsEc))
 							break;
 					}
-					exec_one(targetSnapshot[i].entity, targetSnapshot[i].allowDeleteRequested);
+					const bool needValidate =
+							i > 0 && revalidateOnMutation &&
+							(pWorld->world_version() != preWorldVersion || pWorld->rel_version(All) != preRelVersion);
+					exec_one(targetSnapshot[i].entity, targetSnapshot[i].allowDeleteRequested, needValidate);
 				}
 			}
 	#if GAIA_OBSERVERS_ENABLED && GAIA_ASSERT_ENABLED

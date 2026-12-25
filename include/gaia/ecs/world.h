@@ -2255,8 +2255,11 @@ namespace gaia {
 					const Entity object = Pair(relation, target);
 					auto delDiffCtx =
 							m_observers.prepare_diff(*this, ObserverEvent::OnDel, EntitySpan{&object, 1}, EntitySpan{&source, 1});
-					if (nonfragmenting_relation_del(source, relation, target))
+					if (nonfragmenting_relation_del(source, relation, target)) {
+						lock();
 						m_observers.on_del(*this, *ec.pArchetype, EntitySpan{&object, 1}, EntitySpan{&source, 1});
+						unlock();
+					}
 					m_observers.finish_diff(*this, GAIA_MOV(delDiffCtx));
 				}
 			}
@@ -2718,8 +2721,11 @@ namespace gaia {
 						}
 
 #if GAIA_OBSERVERS_ENABLED
-						if (hasOnDelObservers)
+						if (hasOnDelObservers) {
+							m_world.lock();
 							m_world.m_observers.on_del(m_world, *m_pArchetypeSrc, EntitySpan{tl_del_comps}, EntitySpan{&m_entity, 1});
+							m_world.unlock();
+						}
 						flush_del_is_relations();
 						if (hasOnAddObservers)
 							m_world.m_observers.on_add(m_world, *m_pArchetypeSrc, EntitySpan{tl_new_comps}, EntitySpan{&m_entity, 1});
