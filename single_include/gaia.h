@@ -70863,6 +70863,15 @@ namespace gaia {
 			};
 
 			struct DirectDispatcher {
+				//! Inputs for unified direct structural observer dispatch.
+				struct StructuralDispatchDesc {
+					ObserverRegistry& registry;
+					World& world;
+					const Archetype& archetype;
+					EntitySpan terms;
+					EntitySpan targets;
+				};
+
 				//! Dispatches OnAdd observers that can be checked against the changed archetype.
 				//! \param registry Registry that owns the direct observer indexes.
 				//! \param world World containing the changed entities.
@@ -70889,6 +70898,10 @@ namespace gaia {
 				//! \param term Exact component or pair that was written.
 				//! \param targets Entities whose value was written.
 				static void on_set(ObserverRegistry& registry, World& world, Entity term, EntitySpan targets);
+
+			private:
+				template <ObserverEvent Event>
+				GAIA_FORCEINLINE static void dispatch_structural(const StructuralDispatchDesc& desc);
 			};
 
 			struct SharedDispatch {
@@ -92637,21 +92650,38 @@ namespace gaia {
 			}
 		}
 
-		inline void ObserverRegistry::DirectDispatcher::on_add(
-				ObserverRegistry& registry, World& world, const Archetype& archetype, EntitySpan entsAdded,
-				EntitySpan targets) {
+		template <ObserverEvent Event>
+		GAIA_FORCEINLINE void ObserverRegistry::DirectDispatcher::dispatch_structural(const StructuralDispatchDesc& desc) {
+			static_assert(Event == ObserverEvent::OnAdd || Event == ObserverEvent::OnDel);
+			auto& registry = desc.registry;
+			auto& world = desc.world;
+			const auto& archetype = desc.archetype;
+			const auto& map = [&]() -> const auto& {
+				if constexpr (Event == ObserverEvent::OnAdd)
+					return registry.m_observer_map_add;
+				else
+					return registry.m_observer_map_del;
+			}();
+			const auto& isMap = [&]() -> const auto& {
+				if constexpr (Event == ObserverEvent::OnAdd)
+					return registry.m_observer_map_add_is;
+				else
+					return registry.m_observer_map_del_is;
+			}();
+			const auto terms = desc.terms;
+			const auto targets = desc.targets;
+
 			if GAIA_UNLIKELY (world.tearing_down())
 				return;
 
 			// Most mutations have no observers. Archetype and registry flags make that
 			// common path return without building a candidate list.
-			if (!archetype.has_observed_terms() && registry.m_observer_map_add.empty() &&
-					registry.m_observer_map_add_is.empty())
+			if (!archetype.has_observed_terms() && map.empty() && isMap.empty())
 				return;
 
-			if (!archetype.has_observed_terms() && !SharedDispatch::has_terms(registry.m_observer_map_add, entsAdded) &&
-					!SharedDispatch::has_semantic_is_terms(world, registry.m_observer_map_add_is, entsAdded) &&
-					!SharedDispatch::has_inherited_terms(world, registry.m_observer_map_add, entsAdded))
+			if (!archetype.has_observed_terms() && !SharedDispatch::has_terms(map, terms) &&
+					!SharedDispatch::has_semantic_is_terms(world, isMap, terms) &&
+					!SharedDispatch::has_inherited_terms(world, map, terms))
 				return;
 
 			// Exact terms, semantic Is targets, and inherited terms can all lead to the
@@ -92661,9 +92691,8 @@ namespace gaia {
 			CandidateScope candidateScope(registry);
 			auto& relevantObservers = candidateScope.candidates();
 			const auto matchStamp = ++registry.m_current_match_stamp;
-			for (auto comp: entsAdded) {
-				SharedDispatch::collect_for_event_term(
-						registry, world, registry.m_observer_map_add, comp, matchStamp, relevantObservers);
+			for (auto comp: terms) {
+				SharedDispatch::collect_for_event_term(registry, world, map, comp, matchStamp, relevantObservers);
 				if (!is_semantic_is_term(comp))
 					continue;
 
@@ -92672,13 +92701,10 @@ namespace gaia {
 				if (!world.valid(target))
 					continue;
 
-				SharedDispatch::collect_for_is_target(
-						registry, world, registry.m_observer_map_add_is, target, matchStamp, relevantObservers);
+				SharedDispatch::collect_for_is_target(registry, world, isMap, target, matchStamp, relevantObservers);
 				for (auto inheritedTarget: world.as_targets_trav_cache(target))
-					SharedDispatch::collect_for_is_target(
-							registry, world, registry.m_observer_map_add_is, inheritedTarget, matchStamp, relevantObservers);
-				SharedDispatch::collect_for_inherited_terms(
-						registry, world, registry.m_observer_map_add, target, matchStamp, relevantObservers);
+					SharedDispatch::collect_for_is_target(registry, world, isMap, inheritedTarget, matchStamp, relevantObservers);
+				SharedDispatch::collect_for_inherited_terms(registry, world, map, target, matchStamp, relevantObservers);
 			}
 
 			// The index only identifies possible observers. The plan and query decide
@@ -92706,101 +92732,30 @@ namespace gaia {
 				EntitySpan dispatchTargets = targets;
 				cnt::darray_ext<Entity, 32> filteredTargets;
 				if GAIA_UNLIKELY (hasSemanticIsEvent && SharedDispatch::obs_uses_semantic_is_or_inherit(world, obs)) {
-					SharedDispatch::filter_direct_is_targets({world, obs, entsAdded}, targets, filteredTargets);
+					SharedDispatch::filter_direct_is_targets({world, obs, terms}, targets, filteredTargets);
 					if (filteredTargets.empty())
 						continue;
 					dispatchTargets = EntitySpan{filteredTargets.data(), filteredTargets.size()};
 				}
 
-				bool matches = SharedDispatch::matches_direct_targets(obs, archetype, dispatchTargets, pQueryInfo);
-				if (obs.plan.exec_kind() == ObserverPlan::ExecKind::DirectFast && obs.plan.is_fast_negative())
-					matches = true;
-
-				if (matches)
-					SharedDispatch::execute_targets(
-							world, obs, dispatchTargets, obs.plan.hasNegativeTerm ? ObserverEvent::OnDel : ObserverEvent::OnAdd);
+				if (SharedDispatch::matches_direct_targets(obs, archetype, dispatchTargets, pQueryInfo)) {
+					constexpr auto oppositeEvent = Event == ObserverEvent::OnAdd ? ObserverEvent::OnDel : ObserverEvent::OnAdd;
+					const auto reportedEvent = obs.plan.hasNegativeTerm ? oppositeEvent : Event;
+					SharedDispatch::execute_targets(world, obs, dispatchTargets, reportedEvent);
+				}
 			}
+		}
+
+		inline void ObserverRegistry::DirectDispatcher::on_add(
+				ObserverRegistry& registry, World& world, const Archetype& archetype, EntitySpan entsAdded,
+				EntitySpan targets) {
+			dispatch_structural<ObserverEvent::OnAdd>({registry, world, archetype, entsAdded, targets});
 		}
 
 		inline void ObserverRegistry::DirectDispatcher::on_del(
 				ObserverRegistry& registry, World& world, const Archetype& archetype, EntitySpan entsRemoved,
 				EntitySpan targets) {
-			if GAIA_UNLIKELY (world.tearing_down())
-				return;
-
-			if (!archetype.has_observed_terms() && registry.m_observer_map_del.empty() &&
-					registry.m_observer_map_del_is.empty())
-				return;
-
-			// OnDel uses the old archetype, so direct negative plans are known to have
-			// stopped matching even though their normal positive check returns false.
-			const bool archetypeIsPrefab = archetype.has(Prefab);
-			if (!archetype.has_observed_terms() && !SharedDispatch::has_terms(registry.m_observer_map_del, entsRemoved) &&
-					!SharedDispatch::has_semantic_is_terms(world, registry.m_observer_map_del_is, entsRemoved) &&
-					!SharedDispatch::has_inherited_terms(world, registry.m_observer_map_del, entsRemoved))
-				return;
-
-			bool hasSemanticIsEvent = false;
-			CandidateScope candidateScope(registry);
-			auto& relevantObservers = candidateScope.candidates();
-			const auto matchStamp = ++registry.m_current_match_stamp;
-			for (auto comp: entsRemoved) {
-				SharedDispatch::collect_for_event_term(
-						registry, world, registry.m_observer_map_del, comp, matchStamp, relevantObservers);
-				if (!is_semantic_is_term(comp))
-					continue;
-
-				hasSemanticIsEvent = true;
-				const auto target = world.get(comp.gen());
-				if (!world.valid(target))
-					continue;
-
-				SharedDispatch::collect_for_is_target(
-						registry, world, registry.m_observer_map_del_is, target, matchStamp, relevantObservers);
-				for (auto inheritedTarget: world.as_targets_trav_cache(target))
-					SharedDispatch::collect_for_is_target(
-							registry, world, registry.m_observer_map_del_is, inheritedTarget, matchStamp, relevantObservers);
-				SharedDispatch::collect_for_inherited_terms(
-						registry, world, registry.m_observer_map_del, target, matchStamp, relevantObservers);
-			}
-
-			for (auto* pObs: relevantObservers) {
-				if (pObs == nullptr)
-					continue;
-
-				const auto observer = pObs->entity;
-				const auto* pObsEc = world.try_live_record(observer);
-				if (pObsEc == nullptr || !world.enabled(*pObsEc))
-					continue;
-
-				auto& obs = *pObs;
-				if (!obs.plan.uses_direct_dispatch())
-					continue;
-
-				QueryInfo* pQueryInfo = nullptr;
-				if (archetypeIsPrefab) {
-					pQueryInfo = &obs.query.fetch();
-					if (!pQueryInfo->matches_prefab_entities())
-						continue;
-				}
-
-				EntitySpan dispatchTargets = targets;
-				cnt::darray_ext<Entity, 32> filteredTargets;
-				if GAIA_UNLIKELY (hasSemanticIsEvent && SharedDispatch::obs_uses_semantic_is_or_inherit(world, obs)) {
-					SharedDispatch::filter_direct_is_targets({world, obs, entsRemoved}, targets, filteredTargets);
-					if (filteredTargets.empty())
-						continue;
-					dispatchTargets = EntitySpan{filteredTargets.data(), filteredTargets.size()};
-				}
-
-				bool matches = SharedDispatch::matches_direct_targets(obs, archetype, dispatchTargets, pQueryInfo);
-				if (obs.plan.exec_kind() == ObserverPlan::ExecKind::DirectFast && obs.plan.is_fast_negative())
-					matches = true;
-
-				if (matches)
-					SharedDispatch::execute_targets(
-							world, obs, dispatchTargets, obs.plan.hasNegativeTerm ? ObserverEvent::OnAdd : ObserverEvent::OnDel);
-			}
+			dispatch_structural<ObserverEvent::OnDel>({registry, world, archetype, entsRemoved, targets});
 		}
 
 		inline void ObserverRegistry::DirectDispatcher::on_set(
@@ -93220,10 +93175,8 @@ namespace gaia {
 				ObserverRuntimeData& obs, const Archetype& archetype, EntitySpan targets, QueryInfo* pQueryInfo) {
 			switch (obs.plan.exec_kind()) {
 				case ObserverPlan::ExecKind::DirectFast:
-					if (obs.plan.is_fast_positive())
+					if (obs.plan.is_fast_positive() || obs.plan.is_fast_negative())
 						return true;
-					if (obs.plan.is_fast_negative())
-						return false;
 					break;
 				case ObserverPlan::ExecKind::DirectQuery:
 					break;

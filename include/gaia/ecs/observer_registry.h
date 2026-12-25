@@ -209,6 +209,15 @@ namespace gaia {
 			};
 
 			struct DirectDispatcher {
+				//! Inputs for unified direct structural observer dispatch.
+				struct StructuralDispatchDesc {
+					ObserverRegistry& registry;
+					World& world;
+					const Archetype& archetype;
+					EntitySpan terms;
+					EntitySpan targets;
+				};
+
 				//! Dispatches OnAdd observers that can be checked against the changed archetype.
 				//! \param registry Registry that owns the direct observer indexes.
 				//! \param world World containing the changed entities.
@@ -235,6 +244,10 @@ namespace gaia {
 				//! \param term Exact component or pair that was written.
 				//! \param targets Entities whose value was written.
 				static void on_set(ObserverRegistry& registry, World& world, Entity term, EntitySpan targets);
+
+			private:
+				template <ObserverEvent Event>
+				GAIA_FORCEINLINE static void dispatch_structural(const StructuralDispatchDesc& desc);
 			};
 
 			struct SharedDispatch {
