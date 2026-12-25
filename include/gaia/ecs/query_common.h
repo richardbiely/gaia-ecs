@@ -833,33 +833,8 @@ namespace gaia {
 			return (uint8_t)lhs.matchKind < (uint8_t)rhs.matchKind;
 		}
 
-		//! Canonicalizes terms for query identity hashing and equality.
-		//! \param terms Mutable query terms to normalize and sort.
-		inline void canonicalize_lookup_terms(std::span<QueryTerm> terms) {
-			const auto idsCnt = (uint32_t)terms.size();
-			if (idsCnt > 0) {
-				uint32_t orCnt = 0;
-				uint32_t orIdx = BadIndex;
-				GAIA_FOR(idsCnt) {
-					if (terms[i].op != QueryOpKind::Or)
-						continue;
-					++orCnt;
-					orIdx = i;
-					if (orCnt > 1)
-						break;
-				}
-
-				if (orCnt == 1)
-					terms[orIdx].op = QueryOpKind::All;
-			}
-
-			core::sort(terms.data(), terms.data() + idsCnt, [](const QueryTerm& left, const QueryTerm& right) {
-				return query_term_less_for_lookup(left, right);
-			});
-		}
-
-		//! Sorts changed-filter identifiers into canonical query-identity order.
-		//! \param changed Mutable changed-filter identifiers.
+		//! Sorts changed-filter or group-dependency identifiers into canonical query-identity order.
+		//! \param changed Mutable entity identifiers to sort.
 		inline void canonicalize_lookup_changed(std::span<Entity> changed) {
 			const auto changedCnt = (uint32_t)changed.size();
 			if (changedCnt > 1)
@@ -1158,16 +1133,6 @@ namespace gaia {
 					}
 				};
 
-				//! Cold canonical payload used exclusively by shared-query hashing and equality.
-				struct LookupIdentity {
-					//! Canonicalized lookup terms reused by hash/equality for shared query dedup.
-					cnt::sarray<QueryTerm, MAX_ITEMS_IN_QUERY> lookupTerms;
-					//! Canonicalized changed-filter ids reused by hash/equality for shared query dedup.
-					QueryEntityArray changed;
-					//! Canonicalized group dependency ids reused by hash/equality for shared query dedup.
-					QueryEntityArray groupDeps;
-				};
-
 				//! Array of queried ids
 				QueryEntityArray ids;
 				//! Array of terms
@@ -1241,8 +1206,6 @@ namespace gaia {
 				CreateArchetypeMatchKind createArchetypeMatchKind = CreateArchetypeMatchKind::Vm;
 				//! Dynamic-cache dependency shape derived from compiled query metadata.
 				DynamicCacheKind dynamicCacheKind = DynamicCacheKind::None;
-				//! Cold canonical shared-query identity payload.
-				LookupIdentity lookupIdentity;
 
 				//! Returns whether any term declares presence-only access.
 				//! \return True when the query contains QueryAccess::Match.
@@ -1275,9 +1238,10 @@ namespace gaia {
 				}
 
 				//! Returns canonicalized lookup terms used by shared query deduplication.
+				//! Canonical order is established by sort(QueryCtx&).
 				//! \return Read-only canonical term view.
 				GAIA_NODISCARD std::span<const QueryTerm> lookup_terms_view() const {
-					return {lookupIdentity.lookupTerms.data(), idsCnt};
+					return {terms.data(), idsCnt};
 				}
 
 				//! Returns whether canonical term access and field order define query identity.
@@ -1287,34 +1251,18 @@ namespace gaia {
 								 (idsCnt != 0 && lookup_terms_view().back().op == QueryOpKind::Any);
 				}
 
-				//! Returns mutable canonicalized lookup terms used by shared query deduplication.
-				//! \return Mutable canonical term view.
-				GAIA_NODISCARD std::span<QueryTerm> lookup_terms_view_mut() {
-					return {lookupIdentity.lookupTerms.data(), idsCnt};
-				}
-
 				//! Returns canonicalized changed-filter lookup ids used by shared query deduplication.
+				//! Canonical order is established by sort(QueryCtx&).
 				//! \return Read-only canonical changed-filter view.
 				GAIA_NODISCARD std::span<const Entity> changed_lookup_view() const {
-					return {lookupIdentity.changed.data(), changedCnt};
-				}
-
-				//! Returns mutable canonicalized changed-filter lookup ids used by shared query deduplication.
-				//! \return Mutable canonical changed-filter view.
-				GAIA_NODISCARD std::span<Entity> changed_lookup_view_mut() {
-					return {lookupIdentity.changed.data(), changedCnt};
+					return {changed.data(), changedCnt};
 				}
 
 				//! Returns canonicalized group dependency lookup ids used by shared query deduplication.
+				//! Canonical order is established by sort(QueryCtx&).
 				//! \return Read-only canonical grouping-dependency view.
 				GAIA_NODISCARD std::span<const Entity> group_deps_lookup_view() const {
-					return {lookupIdentity.groupDeps.data(), groupDepCnt};
-				}
-
-				//! Returns mutable canonicalized group dependency lookup ids used by shared query deduplication.
-				//! \return Mutable canonical grouping-dependency view.
-				GAIA_NODISCARD std::span<Entity> group_deps_lookup_view_mut() {
-					return {lookupIdentity.groupDeps.data(), groupDepCnt};
+					return {groupDeps.data(), groupDepCnt};
 				}
 
 				//! Adds a declared grouping invalidation dependency.
@@ -1417,16 +1365,6 @@ namespace gaia {
 
 					GAIA_ASSERT(false);
 					return false;
-				}
-
-				//! Refreshes canonical lookup arrays used by shared query deduplication.
-				void refresh_lookup_keys() {
-					GAIA_FOR(idsCnt) lookupIdentity.lookupTerms[i] = terms[i];
-					canonicalize_lookup_terms(lookup_terms_view_mut());
-					GAIA_FOR(changedCnt) lookupIdentity.changed[i] = changed[i];
-					canonicalize_lookup_changed(changed_lookup_view_mut());
-					GAIA_FOR(groupDepCnt) lookupIdentity.groupDeps[i] = groupDeps[i];
-					canonicalize_lookup_changed(group_deps_lookup_view_mut());
 				}
 
 				//! Returns true when canonical lookup arrays match another query context payload.
@@ -1984,9 +1922,6 @@ namespace gaia {
 				}
 
 				// Request recompilation of the query if the mask has changed
-				data.refresh_lookup_keys();
-
-				// Request recompilation of the query if the mask has changed
 				if (mask0_old != data.as_mask_0 || mask1_old != data.as_mask_1 ||
 						isComplex_old != (data.flags & QueryFlags::Complex) ||
 						hasSourceTerms_old != (data.flags & QueryFlags::HasSourceTerms) ||
@@ -2055,7 +1990,7 @@ namespace gaia {
 		};
 
 		//! Sorts internal component arrays
-		//! \param ctx Query context whose terms and changed filters are canonicalized.
+		//! \param ctx Query context whose terms, changed filters, and group dependencies are canonicalized.
 		inline void sort(QueryCtx& ctx) {
 			const uint32_t idsCnt = ctx.data.idsCnt;
 			const uint32_t changedCnt = ctx.data.changedCnt;
@@ -2108,11 +2043,10 @@ namespace gaia {
 			} else
 				ctxData.firstOr = ctxData.firstNot = ctxData.firstAny = 0;
 
-			// Canonicalize filter order. This enables monotonic component lookup in filter matching
-			// and keeps cache keys stable regardless of changed() call order.
-			if (changedCnt > 1) {
-				core::sort(ctxData.changed.data(), ctxData.changed.data() + changedCnt, SortComponentCond{});
-			}
+			// Canonicalize filter and group-dependency order. This enables monotonic component lookup
+			// in filter matching and keeps cache keys stable regardless of registration order.
+			canonicalize_lookup_changed({ctxData.changed.data(), changedCnt});
+			canonicalize_lookup_changed({ctxData.groupDeps.data(), ctxData.groupDepCnt});
 
 			GAIA_FOR(changedCnt) {
 				const auto comp = ctxData.changed[i];

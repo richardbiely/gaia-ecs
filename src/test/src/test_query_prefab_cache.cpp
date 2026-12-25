@@ -3909,3 +3909,47 @@ TEST_CASE("Query - inherited cached pointers invalidate when owner moves, swaps 
 		run_case(false);
 	}
 }
+
+TEST_CASE("Query - shared cache deduplicates reordered group_dep and terms") {
+	TestWorld twld;
+
+	const auto r0 = wld.add();
+	const auto r1 = wld.add();
+	const auto r2 = wld.add();
+
+	auto q0 = wld.query()
+								.scope(ecs::QueryCacheScope::Shared)
+								.all<Position>()
+								.all<Scale>()
+								.changed<Position>()
+								.changed<Scale>()
+								.group_dep(r0)
+								.group_dep(r1);
+	auto q1 = wld.query()
+								.scope(ecs::QueryCacheScope::Shared)
+								.all<Scale>()
+								.all<Position>()
+								.changed<Scale>()
+								.changed<Position>()
+								.group_dep(r1)
+								.group_dep(r0);
+	auto q2 = wld.query()
+								.scope(ecs::QueryCacheScope::Shared)
+								.all<Position>()
+								.all<Scale>()
+								.changed<Position>()
+								.changed<Scale>()
+								.group_dep(r0)
+								.group_dep(r2);
+
+	auto& info0 = q0.fetch();
+	auto& info1 = q1.fetch();
+	auto& info2 = q2.fetch();
+
+	CHECK(&info0 == &info1);
+	CHECK(&info0 != &info2);
+	CHECK(info0.ctx().hashLookup == info1.ctx().hashLookup);
+	CHECK(info0.ctx().data.group_deps_lookup_view().size() == 2);
+	CHECK(info0.ctx().data.group_deps_lookup_view()[0] == info1.ctx().data.group_deps_lookup_view()[0]);
+	CHECK(info0.ctx().data.group_deps_lookup_view()[1] == info1.ctx().data.group_deps_lookup_view()[1]);
+}
