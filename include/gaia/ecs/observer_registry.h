@@ -1099,6 +1099,13 @@ namespace gaia {
 			//! \param term Exact component or pair that was written.
 			//! \param targets Entities whose value was written.
 			void on_set(World& world, Entity term, EntitySpan targets);
+
+#if GAIA_ECS_TEST_HOOKS
+			//! Test hook exposing DiffDispatcher::same_query_ctx for regression tests.
+			GAIA_NODISCARD static bool test_same_query_ctx(const QueryCtx& left, const QueryCtx& right) {
+				return DiffDispatcher::same_query_ctx(left, right);
+			}
+#endif
 		};
 	} // namespace ecs
 } // namespace gaia

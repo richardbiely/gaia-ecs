@@ -93,32 +93,7 @@ namespace gaia {
 		}
 
 		inline bool ObserverRegistry::DiffDispatcher::same_query_ctx(const QueryCtx& left, const QueryCtx& right) {
-			// The hash rejects different queries quickly. The field comparisons below make
-			// cache sharing safe even if two different queries have the same hash.
-			if (left.hashLookup != right.hashLookup)
-				return false;
-
-			const auto& leftData = left.data;
-			const auto& rightData = right.data;
-			constexpr uint16_t RelevantFlagsMask = QueryCtx::QueryFlags::MatchPrefab | QueryCtx::QueryFlags::OrderGroups;
-			if (leftData.idsCnt != rightData.idsCnt || leftData.changedCnt != rightData.changedCnt ||
-					leftData.readWriteMask != rightData.readWriteMask || leftData.cacheSrcTrav != rightData.cacheSrcTrav ||
-					leftData.sortBy != rightData.sortBy || leftData.sortByFunc != rightData.sortByFunc ||
-					leftData.groupBy != rightData.groupBy || leftData.groupByFunc != rightData.groupByFunc ||
-					(leftData.flags & RelevantFlagsMask) != (rightData.flags & RelevantFlagsMask))
-				return false;
-
-			GAIA_FOR(leftData.idsCnt) {
-				if (leftData.terms[i] != rightData.terms[i])
-					return false;
-			}
-
-			GAIA_FOR(leftData.changedCnt) {
-				if (leftData.changed[i] != rightData.changed[i])
-					return false;
-			}
-
-			return true;
+			return QueryCtx::equals_no_handle_assumption(left, right);
 		}
 
 		template <typename TMatchCache>

@@ -3630,4 +3630,35 @@ TEST_CASE("Observer - copy_ext_n and add_n callback ordering and mutation safety
 	}
 }
 
+#if GAIA_ECS_TEST_HOOKS
+TEST_CASE("Observer - DiffDispatcher::same_query_ctx matches equivalent queries and distinguishes group_dep") {
+	TestWorld twld;
+
+	const auto relA = wld.add();
+	const auto relB = wld.add();
+	const auto src = wld.add();
+
+	auto q1 = wld.query().all<Position>().all<Acceleration>(ecs::QueryTermOptions{}.src(src));
+	auto q2 = wld.query().all<Position>().all<Acceleration>(ecs::QueryTermOptions{}.src(src));
+	auto qDepA = wld.query()
+									 .all<Position>()
+									 .all<Acceleration>(ecs::QueryTermOptions{}.src(src))
+									 .group_by(relA)
+									 .group_dep(relA);
+	auto qDepB = wld.query()
+									 .all<Position>()
+									 .all<Acceleration>(ecs::QueryTermOptions{}.src(src))
+									 .group_by(relA)
+									 .group_dep(relB);
+
+	const auto& ctx1 = q1.fetch().ctx();
+	const auto& ctx2 = q2.fetch().ctx();
+	const auto& ctxDepA = qDepA.fetch().ctx();
+	const auto& ctxDepB = qDepB.fetch().ctx();
+
+	CHECK(ecs::ObserverRegistry::test_same_query_ctx(ctx1, ctx2));
+	CHECK_FALSE(ecs::ObserverRegistry::test_same_query_ctx(ctxDepA, ctxDepB));
+}
+#endif
+
 #endif
