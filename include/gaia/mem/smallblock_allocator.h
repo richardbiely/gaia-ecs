@@ -408,8 +408,10 @@ namespace gaia {
 					void* pBlock = pPage->alloc_block();
 #endif
 				GAIA_PROF_ALLOC(pBlock, bytesWanted);
-				move_page(container, pPage, prevState, state_for(*pPage));
-				verify();
+				const auto nextState = state_for(*pPage);
+				move_page(container, pPage, prevState, nextState);
+				GAIA_ASSERT(pPage->m_sizeType == sizeType);
+				verify_page(*pPage, nextState, true);
 				return pBlock;
 			}
 
@@ -428,14 +430,27 @@ namespace gaia {
 				GAIA_ASSERT(header.m_requestedBytes > 0);
 #endif
 				auto* pPage = (SmallBlockPage*)pageAddr;
+				GAIA_ASSERT(pPage->m_sizeType < SmallBlockSizeTypeCount);
 				const auto prevState = state_for(*pPage);
 				auto& container = m_pages[pPage->m_sizeType];
+
+#if GAIA_ASSERT_ENABLED
+				if (prevState == SmallBlockPageState::Full) {
+					const auto res = container.pagesFull.has(pPage);
+					GAIA_ASSERT(res && "SmallBlock page couldn't be found among full pages");
+				} else if (prevState == SmallBlockPageState::Partial) {
+					const auto res = container.pagesPartial.has(pPage);
+					GAIA_ASSERT(res && "SmallBlock page couldn't be found among partial pages");
+				} else {
+					GAIA_ASSERT(false && "Allocated block can't belong to an empty page");
+				}
+#endif
 
 				GAIA_PROF_FREE(pBlock);
 				pPage->free_block(pBlock);
 				const auto nextState = state_for(*pPage);
 				move_page(container, pPage, prevState, nextState);
-				verify();
+				verify_page(*pPage, nextState, prevState != nextState);
 
 				if GAIA_UNLIKELY (m_isDone && nextState == SmallBlockPageState::Empty) {
 					container.pagesEmpty.unlink(pPage);
@@ -553,6 +568,19 @@ namespace gaia {
 				}
 			}
 
+			[[maybe_unused]] static const cnt::fwd_llist<SmallBlockPage>&
+			page_list(const SmallBlockPageContainer& container, SmallBlockPageState state) {
+				switch (state) {
+					case SmallBlockPageState::Empty:
+						return container.pagesEmpty;
+					case SmallBlockPageState::Partial:
+						return container.pagesPartial;
+					default:
+						GAIA_ASSERT(state == SmallBlockPageState::Full);
+						return container.pagesFull;
+				}
+			}
+
 			static void move_page(
 					SmallBlockPageContainer& container, SmallBlockPage* pPage, SmallBlockPageState fromState,
 					SmallBlockPageState toState) {
@@ -572,6 +600,22 @@ namespace gaia {
 				GAIA_ASSERT(page.m_sizeType == sizeType);
 				GAIA_ASSERT(state_for(page) == expectedState);
 				GAIA_ASSERT(page.get_fwd_llist_link().linked());
+			}
+
+			void verify_page(
+					[[maybe_unused]] const SmallBlockPage& page, //
+					[[maybe_unused]] SmallBlockPageState expectedState, //
+					[[maybe_unused]] bool expectHead //
+			) const {
+#if GAIA_ASSERT_ENABLED
+				GAIA_ASSERT(page.m_sizeType < SmallBlockSizeTypeCount);
+				verify_page_membership(page, page.m_sizeType, expectedState);
+				if (expectHead) {
+					const auto& list = page_list(m_pages[page.m_sizeType], expectedState);
+					GAIA_ASSERT(list.first == &page);
+				}
+				page.verify();
+#endif
 			}
 
 			static void verify_container(const SmallBlockPageContainer& container, uint32_t sizeType) {

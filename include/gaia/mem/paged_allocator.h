@@ -303,6 +303,8 @@ namespace gaia {
 				using Page = MemoryPage<T, RequestedBlockSize>;
 				using PageContainer = MemoryPageContainer<T, RequestedBlockSize>;
 
+				enum class MemoryPageState : uint8_t { Free, Full };
+
 				//! Container for pages storing various-sized chunks
 				PageContainer m_pages;
 				//! Release each page as soon as it becomes empty during teardown
@@ -341,14 +343,15 @@ namespace gaia {
 					pBlock = pPage->alloc_block();
 
 					// Handle full pages
-					if (pPage->full()) {
+					const bool isFull = pPage->full();
+					if (isFull) {
 						// Remove the page from the open list
 						m_pages.pagesFree.unlink(pPage);
 						// Move our page to the full list
 						m_pages.pagesFull.link(pPage);
 					}
 
-					verify();
+					verify_page(*pPage, isFull ? MemoryPageState::Full : MemoryPageState::Free, true);
 					return pBlock;
 				}
 
@@ -388,7 +391,7 @@ namespace gaia {
 						m_pages.pagesFree.link(pPage);
 					}
 
-					verify();
+					verify_page(*pPage, MemoryPageState::Free, wasFull);
 
 					if (m_isDone && pPage->empty()) {
 						m_pages.pagesFree.unlink(pPage);
@@ -449,6 +452,26 @@ namespace gaia {
 				}
 
 			private:
+				void verify_page(
+						[[maybe_unused]] const Page& page, //
+						[[maybe_unused]] MemoryPageState expectedState, //
+						[[maybe_unused]] bool expectHead //
+				) const {
+#if GAIA_ASSERT_ENABLED
+					GAIA_ASSERT(page.get_fwd_llist_link().linked());
+					if (expectedState == MemoryPageState::Full) {
+						GAIA_ASSERT(page.full());
+						if (expectHead)
+							GAIA_ASSERT(m_pages.pagesFull.first == &page);
+					} else {
+						GAIA_ASSERT(!page.full());
+						if (expectHead)
+							GAIA_ASSERT(m_pages.pagesFree.first == &page);
+					}
+					page.verify();
+#endif
+				}
+
 				static Page* alloc_page() {
 					const uint32_t size = Page::NBlocks * Page::MemoryBlockBytes;
 					auto* pPageData = mem::AllocHelper::alloc_alig<uint8_t>(&s_strPageData[0], MemoryBlockAlignment, size);
