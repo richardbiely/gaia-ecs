@@ -12633,6 +12633,11 @@ namespace gaia {
 
 				// Run garbage collector
 				gc();
+
+#if GAIA_SYSTEMS_ENABLED
+				// Release retired system runtime slots once active executions and commits have finished.
+				m_systems.release_retired();
+#endif
 			}
 
 			//! Marks the end of the current frame.
@@ -19983,6 +19988,7 @@ namespace gaia {
 			GAIA_NODISCARD inline SystemScheduleItem system_schedule_item(World& world, Entity systemEntity) {
 				SystemScheduleItem item{};
 				item.entity = systemEntity;
+				item.runtimeHandle = world.acc(systemEntity).get<System_>().runtimeHandle;
 				item.phase = system_phase(world, systemEntity);
 				item.hasPhase = item.phase != EntityBad;
 				return item;
@@ -20740,9 +20746,9 @@ namespace gaia {
 						 system_schedule_has_pred_in_batch(ctx.pMaxPredPos, ctx.batchStart, itemIdx)))
 					return false;
 
-				auto ss = world.acc_mut(systemEntity);
-				auto& sys = ss.smut<ecs::System_>();
-				if (!system_exec_uses_scheduler(sys.execType) || sys.query.main_thread_required())
+				auto* pRuntime = world.systems().data_try_by_handle(item.runtimeHandle);
+				if (pRuntime == nullptr || !system_exec_uses_scheduler(pRuntime->execType) ||
+						pRuntime->query.main_thread_required())
 					return false;
 
 				// Visibility conflicts (structural mutations, changed() filters, unmatched custom writes) require the
@@ -20750,22 +20756,21 @@ namespace gaia {
 				// and are ordered through sched.dep so independent systems continue to overlap.
 				depIndices.clear();
 				for (uint32_t i = 0; i < pending.size(); ++i) {
-					auto prevSs = world.acc_mut(pending[i].entity);
-					auto& prevSys = prevSs.smut<ecs::System_>();
-					if (prevSys.query.conflicts_for_visibility(sys.query))
+					auto& prevRuntime = *pending[i].pRuntime;
+					if (prevRuntime.query.conflicts_for_visibility(pRuntime->query))
 						return false;
-					if (prevSys.query.conflicts_with(sys.query))
+					if (prevRuntime.query.conflicts_with(pRuntime->query))
 						depIndices.push_back(i);
 				}
 
 				ctx.current = item;
 				ctx.hasCurrent = true;
 				QueryJobStatus status = QueryJobStatus::Ready;
-				auto job = sys.job(world, &status);
+				auto job = ecs::System_::job_runtime(*pRuntime, &status);
 				if (job.valid()) {
 					for (const uint32_t depIdx: depIndices)
 						job.dep(pending[depIdx].job);
-					pending.emplace_back(systemEntity, GAIA_MOV(job));
+					pending.emplace_back(pRuntime, GAIA_MOV(job));
 				} else {
 					GAIA_ASSERT(status == QueryJobStatus::Empty || status == QueryJobStatus::Ready);
 				}
@@ -20783,12 +20788,6 @@ namespace gaia {
 				if (ctx.pWorld == nullptr || ctx.pItems == nullptr)
 					return;
 				ctx.pItems->push_back(system_schedule_item(*ctx.pWorld, systemEntity));
-			}
-
-			//! Collects a system entity from the erased system-query callback path.
-			inline void collect_system_entity_erased(void* pCtx, Entity systemEntity) {
-				auto& out = *static_cast<cnt::darray<Entity>*>(pCtx);
-				out.push_back(systemEntity);
 			}
 
 			//! Collects enabled systems assigned to \a phase.
@@ -20814,10 +20813,15 @@ namespace gaia {
 			//! \param scratch Scheduler scratch owning ordered \a items, predecessor bounds, and reusable run buffers.
 			inline void run_system_schedule(World& world, SystemScheduleScratch& scratch) {
 				const auto& items = scratch.items;
+				if (items.empty())
+					return;
+
 				auto& pending = scratch.pendingJobs;
 				auto& depIndices = scratch.depIndices;
 				pending.clear();
 				depIndices.clear();
+
+				SystemRegistry::ExecScope execScope(world.systems());
 
 				SystemRunCtx ctx{};
 				ctx.pWorld = &world;
@@ -20828,7 +20832,8 @@ namespace gaia {
 
 				uint32_t next = 0;
 				while (next < items.size()) {
-					const auto entity = items[next].entity;
+					const auto& item = items[next];
+					const auto entity = item.entity;
 					if (!world.valid(entity) || !world.has(entity, System) || !world.enabled_hierarchy(entity, ChildOf)) {
 						++next;
 						continue;
@@ -20836,11 +20841,14 @@ namespace gaia {
 
 					// Serial callbacks must run outside the scope, with all earlier effects already committed.
 					{
-						auto ss = world.acc_mut(entity);
-						auto& sys = ss.smut<ecs::System_>();
-						if (!ctx.canScheduleSystems || !system_exec_uses_scheduler(sys.execType) ||
-								sys.query.main_thread_required()) {
-							sys.exec(world);
+						auto* pRuntime = world.systems().data_try_by_handle(item.runtimeHandle);
+						if (pRuntime == nullptr) {
+							++next;
+							continue;
+						}
+						if (!ctx.canScheduleSystems || !system_exec_uses_scheduler(pRuntime->execType) ||
+								pRuntime->query.main_thread_required()) {
+							ecs::System_::exec_runtime_in_scope(*pRuntime);
 							++next;
 							continue;
 						}
@@ -20862,12 +20870,12 @@ namespace gaia {
 								 system_schedule_has_pred_in_batch(ctx.pMaxPredPos, batchStart, probe)))
 							break;
 
-						auto probeSs = world.acc_mut(probeEntity);
-						auto& probeSys = probeSs.smut<ecs::System_>();
-						if (!system_exec_uses_scheduler(probeSys.execType) || probeSys.query.main_thread_required())
+						auto* pProbeRuntime = world.systems().data_try_by_handle(items[probe].runtimeHandle);
+						if (pProbeRuntime == nullptr || !system_exec_uses_scheduler(pProbeRuntime->execType) ||
+								pProbeRuntime->query.main_thread_required())
 							break;
 
-						const bool probeHasSortBy = probeSys.query.has_sort_by();
+						const bool probeHasSortBy = pProbeRuntime->query.has_sort_by();
 						if (batchHasSortBy || probeHasSortBy) {
 							bool conflicts = false;
 							for (uint32_t prev = next; prev < probe; ++prev) {
@@ -20875,9 +20883,8 @@ namespace gaia {
 								if (!world.valid(prevEntity) || !world.has(prevEntity, System) ||
 										!world.enabled_hierarchy(prevEntity, ChildOf))
 									continue;
-								auto prevSs = world.acc_mut(prevEntity);
-								auto& prevSys = prevSs.smut<ecs::System_>();
-								if (prevSys.query.conflicts_for_visibility(probeSys.query)) {
+								auto* pPrevRuntime = world.systems().data_try_by_handle(items[prev].runtimeHandle);
+								if (pPrevRuntime != nullptr && pPrevRuntime->query.conflicts_for_visibility(pProbeRuntime->query)) {
 									conflicts = true;
 									break;
 								}
@@ -20887,7 +20894,7 @@ namespace gaia {
 							batchHasSortBy |= probeHasSortBy;
 						}
 
-						(void)probeSys.query.compile();
+						(void)pProbeRuntime->query.compile();
 						probeEnd = probe + 1;
 					}
 
@@ -20901,10 +20908,9 @@ namespace gaia {
 							if (!world.valid(probeEntity) || !world.has(probeEntity, System) ||
 									!world.enabled_hierarchy(probeEntity, ChildOf))
 								continue;
-							auto probeSs = world.acc_mut(probeEntity);
-							auto& probeSys = probeSs.smut<ecs::System_>();
-							if (probeSys.query.has_sort_by())
-								probeSys.query.match_all(probeSys.query.fetch());
+							auto* pProbeRuntime = world.systems().data_try_by_handle(items[probe].runtimeHandle);
+							if (pProbeRuntime != nullptr && pProbeRuntime->query.has_sort_by())
+								pProbeRuntime->query.match_all(pProbeRuntime->query.fetch());
 						}
 					}
 					QueryJobScope batch(world);
@@ -21012,40 +21018,8 @@ namespace gaia {
 		}
 
 		inline void World::systems_done() {
-			cnt::darray<Entity> tmpEntities;
-			m_systemsQuery.each_entity(&tmpEntities, detail::collect_system_entity_erased, Constraints::AcceptAll);
-
-			// Wait for every outstanding system job before mutating any system runtime state.
-			// This keeps dependency chains intact while jobs are still live.
-			for (auto entity: tmpEntities) {
-				if (!valid(entity) || !has(entity, System))
-					continue;
-
-				auto ss = acc(entity);
-				const auto& sys = ss.get<ecs::System_>();
-				if (sys.jobHandle != (mt::JobHandle)mt::JobNull_t{}) {
-					auto& tp = mt::ThreadPool::get();
-					tp.wait_if_submitted(sys.jobHandle);
-				}
-			}
-
-			// With all system jobs complete we can release their runtime state safely.
-			for (auto entity: tmpEntities) {
-				if (!valid(entity) || !has(entity, System))
-					continue;
-
-				auto ss = acc_mut(entity);
-				auto& sys = ss.smut<ecs::System_>();
-				if (sys.jobHandle != (mt::JobHandle)mt::JobNull_t{}) {
-					auto& tp = mt::ThreadPool::get();
-					tp.del(sys.jobHandle);
-					sys.jobHandle = mt::JobNull;
-				}
-				sys.query = {};
-			}
-
+			m_systems.teardown();
 			m_systemsQuery = {};
-			tmpEntities.clear();
 		}
 
 		inline SystemBuilder World::system() {
@@ -21056,10 +21030,15 @@ namespace gaia {
 
 			auto ss = acc_mut(e);
 			auto& sys = ss.smut<System_>();
-			auto& sysRuntime = systems().data_add(e);
+			Entity runtimeHandle = EntityBad;
+			auto& sysRuntime = systems().data_add(e, &runtimeHandle);
 			{
 				sys.entity = e;
-				sys.query = query();
+				sys.runtimeHandle = runtimeHandle;
+				sysRuntime.entity = e;
+				sysRuntime.query = query();
+				sysRuntime.execType = QueryExecType::Default;
+				sysRuntime.jobHandle = mt::JobNull;
 				sysRuntime.on_each_func = {};
 			}
 			return SystemBuilder(*this, e);

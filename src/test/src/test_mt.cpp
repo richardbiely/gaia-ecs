@@ -2635,7 +2635,7 @@ TEST_CASE("Multithreading - System_ move copy relocation and unsubmitted job_han
 		CHECK(ran4 == 1U);
 	}
 
-	// Part 2: direct System_ copy/move semantics clear/transfer jobHandle safely.
+	// Part 2: direct System_ copy/move semantics leave the stable SystemRegistry jobHandle intact.
 	{
 		TestWorld twld;
 		const auto target = wld.add();
@@ -2650,15 +2650,18 @@ TEST_CASE("Multithreading - System_ move copy relocation and unsubmitted job_han
 		ecs::System_& liveSys = wld.acc_mut(sys.entity()).smut<ecs::System_>();
 		{
 			ecs::System_ copied(liveSys);
-			CHECK(copied.jobHandle == (mt::JobHandle)mt::JobNull_t{});
+			CHECK(copied.entity == ecs::EntityBad);
+			CHECK(copied.runtimeHandle == ecs::EntityBad);
 			ecs::System_ assigned;
 			assigned = liveSys;
-			CHECK(assigned.jobHandle == (mt::JobHandle)mt::JobNull_t{});
+			CHECK(assigned.entity == ecs::EntityBad);
+			CHECK(assigned.runtimeHandle == ecs::EntityBad);
 			// Intentional self-assignment coverage.
 			ecs::System_& selfRef = assigned;
 			assigned = selfRef;
 		}
-		CHECK(liveSys.jobHandle == handle);
+		CHECK(liveSys.entity == sys.entity());
+		CHECK(wld.systems().data(sys.entity()).jobHandle == handle);
 
 		tp.submit(handle);
 		tp.wait(handle);
@@ -5107,7 +5110,7 @@ TEST_CASE("Multithreading - Conflicting sort_by parallel systems and ExecGraph p
 														GAIA_EACH(it) ascObserved.push_back(pos[i].x);
 													})
 													.entity();
-	wld.acc_mut(sysAsc).smut<ecs::System_>().query.sort_by<Position>(sortAsc);
+	wld.acc_mut(sysAsc).smut<ecs::System_>().query(wld).sort_by<Position>(sortAsc);
 	const auto sysDesc = wld.system()
 													 .all<Position>()
 													 .mode(ecs::QueryExecType::Parallel)
@@ -5117,7 +5120,7 @@ TEST_CASE("Multithreading - Conflicting sort_by parallel systems and ExecGraph p
 														 GAIA_EACH(it) descObserved.push_back(pos[i].x);
 													 })
 													 .entity();
-	wld.acc_mut(sysDesc).smut<ecs::System_>().query.sort_by<Position>(sortDesc);
+	wld.acc_mut(sysDesc).smut<ecs::System_>().query(wld).sort_by<Position>(sortDesc);
 
 	// Run multiple ticks to verify both cold and already-compiled schedule paths.
 	for (uint32_t tick = 0; tick < 3U; ++tick) {

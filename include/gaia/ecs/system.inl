@@ -41,123 +41,154 @@ namespace gaia {
 			}
 		} // namespace detail
 
-		//! Component payload stored on each Gaia-ECS system entity.
+		//! Compact ECS-stored system header.
 		//!
-		//! A system owns a Query plus the execution mode used when the scheduler or user runs it. The callable itself is
-		//! kept in SystemRegistry so function objects stay out of component storage and serialization.
+		//! Runtime state (Query, execution mode, job handle, and callback) lives in stable SystemRegistry slots so
+		//! relocating or deleting a system entity during execution never invalidates active queries or deadlocks on
+		//! jobHandle destruction.
 		//! \see SystemBuilder
 		//! \see SystemRegistry
 		struct System_ {
 			//! Entity identifying the system
 			Entity entity = EntityBad;
-			//! Query associated with the system
-			Query query;
-			//! Execution type
-			QueryExecType execType = QueryExecType::Default;
-			//! Query job dependency handle
-			mt::JobHandle jobHandle = mt::JobNull;
+			//! Generational slot handle identifying this system in SystemRegistry
+			Entity runtimeHandle = EntityBad;
 
 			System_() = default;
 
-			System_(const System_& other):
-					entity(other.entity), query(other.query), execType(other.execType), jobHandle(mt::JobNull) {}
+			//! Copying a system produces an unbound header because runtime callbacks are move-only and
+			//! belong to the originating entity's SystemRegistry slot.
+			System_(const System_&) noexcept: entity(EntityBad), runtimeHandle(EntityBad) {}
 
-			System_& operator=(const System_& other) {
+			//! Copy-assigning a system produces an unbound header rather than aliasing the source slot.
+			System_& operator=(const System_& other) noexcept {
 				if (this == &other)
 					return *this;
-
-				reset_job_handle();
-				entity = other.entity;
-				query = other.query;
-				execType = other.execType;
+				entity = EntityBad;
+				runtimeHandle = EntityBad;
 				return *this;
 			}
 
-			System_(System_&& other) noexcept(std::is_nothrow_move_constructible_v<Query>):
-					entity(other.entity), query(GAIA_MOV(other.query)), execType(other.execType),
-					jobHandle(other.jobHandle) {
+			//! Moving a system preserves its SystemRegistry binding across chunk or row relocations.
+			System_(System_&& other) noexcept: entity(other.entity), runtimeHandle(other.runtimeHandle) {
 				other.entity = EntityBad;
-				other.execType = QueryExecType::Default;
-				other.jobHandle = mt::JobNull;
+				other.runtimeHandle = EntityBad;
 			}
 
-			System_& operator=(System_&& other) noexcept(std::is_nothrow_move_assignable_v<Query>) {
-				if (this == &other)
-					return *this;
-
-				reset_job_handle();
-				entity = other.entity;
-				query = GAIA_MOV(other.query);
-				execType = other.execType;
-				jobHandle = other.jobHandle;
-				other.entity = EntityBad;
-				other.execType = QueryExecType::Default;
-				other.jobHandle = mt::JobNull;
-				return *this;
-			}
-
-			//! Waits for and releases any outstanding manual-delete query job.
-			//!
-			//! Gaia-ECS query jobs store their handle here so the system can avoid destroying the query while a worker may
-			//! still access it. The destructor blocks only when a job handle was actually created.
-			~System_() {
-				reset_job_handle();
-			}
-
-			//! Waits for and deletes any outstanding manual-delete query job owned by this system.
-			void reset_job_handle() {
-				// If the query contains a job handle we can only
-				// destroy the query once the task associated with the handle is finished.
-				if (jobHandle != (mt::JobHandle)mt::JobNull_t{}) {
-					auto& tp = mt::ThreadPool::get();
-					tp.wait_if_submitted(jobHandle);
-					// Job handles created by queries are MANUAL_DELETE so delete it explicitly.
-					tp.del(jobHandle);
-					jobHandle = mt::JobNull;
+			//! Move-assigning a system transfers its SystemRegistry binding across chunk or row relocations.
+			System_& operator=(System_&& other) noexcept {
+				if (this != &other) {
+					entity = other.entity;
+					runtimeHandle = other.runtimeHandle;
+					other.entity = EntityBad;
+					other.runtimeHandle = EntityBad;
 				}
+				return *this;
 			}
 
-			//! Runs the system runtime callback against the stored query.
-			//!
-			//! The callback comes from SystemRegistry and receives this system's Query and QueryExecType. The query is
-			//! fetched before execution so cache state and profiler naming use the latest query metadata.
+			//! Returns this system's underlying mutable Query from SystemRegistry.
 			//! \param world World that owns the system runtime data.
-			//! \see SystemBuilder::on_each(Func)
-			//! \see QueryImpl::each_runtime_erased(QueryExecType, void*, detail::TQueryInvokeFunc, Constraints)
-			void exec(World& world) {
-				[[maybe_unused]] auto& queryInfo = query.fetch();
+			//! \return Mutable query owned by this system's runtime slot.
+			//! \warning Requires a bound system entity. Calling on an unbound copy asserts.
+			GAIA_NODISCARD Query& query(World& world) {
+				auto& runtime = world.systems().data_by_handle(runtimeHandle);
+				GAIA_ASSERT(runtime.entity == entity);
+				return runtime.query;
+			}
+
+			//! Returns this system's underlying immutable Query from SystemRegistry.
+			//! \param world World that owns the system runtime data.
+			//! \return Immutable query owned by this system's runtime slot.
+			//! \warning Requires a bound system entity. Calling on an unbound copy asserts.
+			GAIA_NODISCARD const Query& query(const World& world) const {
+				const auto& runtime = world.systems().data_by_handle(runtimeHandle);
+				GAIA_ASSERT(runtime.entity == entity);
+				return runtime.query;
+			}
+
+			//! Returns this system's configured execution mode from SystemRegistry.
+			//! \param world World that owns the system runtime data.
+			//! \return Query execution mode configured on this system.
+			//! \warning Requires a bound system entity. Calling on an unbound copy asserts.
+			GAIA_NODISCARD QueryExecType exec_type(const World& world) const {
+				const auto& runtime = world.systems().data_by_handle(runtimeHandle);
+				GAIA_ASSERT(runtime.entity == entity);
+				return runtime.execType;
+			}
+
+			//! Runs a resolved system runtime slot while the caller already holds a SystemRegistry::ExecScope.
+			//! \param runtime Resolved live runtime slot.
+			static void exec_runtime_in_scope(SystemRuntimeData& runtime) {
+				if (!runtime.on_each_func)
+					return;
+
+				[[maybe_unused]] auto& queryInfo = runtime.query.fetch();
 
 	#if GAIA_PROFILER_CPU
-				const auto name = entity_name(*queryInfo.world(), entity);
+				const auto name = entity_name(*queryInfo.world(), runtime.entity);
 				const char* pScopeName = !name.empty() ? name.data() : sc_system_query_func_str;
 				GAIA_PROF_SCOPE2(pScopeName);
 	#endif
 
-				auto* pRuntime = world.systems().data_try(entity);
-				GAIA_ASSERT(pRuntime != nullptr);
-				if (pRuntime == nullptr || !pRuntime->on_each_func)
-					return;
+				SystemRuntimeData::RunArgs args{};
+				args.pQuery = &runtime.query;
+				args.execType = runtime.execType;
+				args.mode = SystemRuntimeData::RunMode::Immediate;
+				static_cast<void>(runtime.on_each_func(args));
+			}
+
+			//! Prepares scheduler-agnostic deferred work directly from a resolved system runtime slot.
+			//! \param runtime Resolved live runtime slot.
+			//! \param pStatus Optional output receiving the underlying query-job preparation status.
+			//! \return Deferred scheduler job for this system execution, or an empty job when no callback is registered.
+			GAIA_NODISCARD static SchedJob job_runtime(SystemRuntimeData& runtime, QueryJobStatus* pStatus = nullptr) {
+				if (!runtime.on_each_func) {
+					if (pStatus != nullptr)
+						*pStatus = QueryJobStatus::Empty;
+					return {};
+				}
 
 				SystemRuntimeData::RunArgs args{};
-				args.pQuery = &query;
-				args.execType = execType;
-				args.mode = SystemRuntimeData::RunMode::Immediate;
-				static_cast<void>(pRuntime->on_each_func(args));
+				args.pQuery = &runtime.query;
+				args.execType = runtime.execType;
+				args.mode = SystemRuntimeData::RunMode::DeferredJob;
+				args.pStatus = pStatus;
+				return runtime.on_each_func(args);
+			}
+
+			//! Runs the system runtime callback against the stored query.
+			//!
+			//! The callback, query, and execution mode live in a stable SystemRegistry slot so self-deletion or chunk
+			//! relocation during execution cannot invalidate the active query or callback.
+			//! \param world World that owns the system runtime data.
+			//! \see SystemBuilder::on_each(Func)
+			//! \see QueryImpl::each_runtime_erased(QueryExecType, void*, detail::TQueryInvokeFunc, Constraints)
+			void exec(World& world) {
+				auto* pRuntime = world.systems().data_try_by_handle(runtimeHandle);
+				if (pRuntime == nullptr || pRuntime->entity != entity || !pRuntime->on_each_func)
+					return;
+
+				SystemRegistry::ExecScope execScope(world.systems());
+				exec_runtime_in_scope(*pRuntime);
 			}
 
 			//! Returns the job handle associated with the system.
 			//!
-			//! The handle is created lazily and wraps exec(World&). Gaia-ECS stores the job as ManualDelete because System_
-			//! owns the handle and releases it from the destructor once the job has completed.
+			//! The handle is created lazily on the stable SystemRegistry slot and wraps exec(World&). Gaia-ECS stores the
+			//! job as ManualDelete and releases it when the retired slot is reclaimed in frame_cleanup() or teardown().
 			//! \param world World that owns the system runtime data.
 			//! \return Job handle for the system execution job.
 			//! \see exec(World&)
 			GAIA_NODISCARD mt::JobHandle job_handle(World& world) {
-				if (jobHandle == (mt::JobHandle)mt::JobNull_t{}) {
-					GAIA_ASSERT(entity != EntityBad);
+				auto* pRuntime = world.systems().data_try_by_handle(runtimeHandle);
+				if (pRuntime == nullptr || pRuntime->entity != entity)
+					return mt::JobNull;
+
+				if (pRuntime->jobHandle == (mt::JobHandle)mt::JobNull_t{}) {
+					GAIA_ASSERT(pRuntime->entity != EntityBad);
 					auto& tp = mt::ThreadPool::get();
 					// Resolve the current System_ location by entity id so chunk or row relocations keep execution safe.
-					auto func = [systemEntity = entity, &world]() {
+					auto func = [systemEntity = pRuntime->entity, &world]() {
 						if (!world.valid(systemEntity) || !world.has_direct(systemEntity, System))
 							return;
 						world.acc_mut(systemEntity).smut<System_>().exec(world);
@@ -167,9 +198,9 @@ namespace gaia {
 					mt::Job syncJob;
 					syncJob.func = GAIA_MOV(func);
 					syncJob.flags = mt::JobCreationFlags::ManualDelete;
-					jobHandle = tp.add(GAIA_MOV(syncJob));
+					pRuntime->jobHandle = tp.add(GAIA_MOV(syncJob));
 				}
-				return jobHandle;
+				return pRuntime->jobHandle;
 			}
 
 			//! Prepares this system as scheduler-agnostic deferred work.
@@ -183,20 +214,14 @@ namespace gaia {
 			//! \see QueryImpl::job(Func, QueryExecType, QueryJobStatus*)
 			//! \see SchedJob
 			GAIA_NODISCARD SchedJob job(World& world, QueryJobStatus* pStatus = nullptr) {
-				auto* pRuntime = world.systems().data_try(entity);
-				GAIA_ASSERT(pRuntime != nullptr);
-				if (pRuntime == nullptr || !pRuntime->on_each_func) {
+				auto* pRuntime = world.systems().data_try_by_handle(runtimeHandle);
+				if (pRuntime == nullptr || pRuntime->entity != entity) {
 					if (pStatus != nullptr)
 						*pStatus = QueryJobStatus::Empty;
 					return {};
 				}
 
-				SystemRuntimeData::RunArgs args{};
-				args.pQuery = &query;
-				args.execType = execType;
-				args.mode = SystemRuntimeData::RunMode::DeferredJob;
-				args.pStatus = pStatus;
-				return pRuntime->on_each_func(args);
+				return job_runtime(*pRuntime, pStatus);
 			}
 
 			//! Prepares this system's underlying query into a reusable QueryWork snapshot for external pull schedulers.
@@ -208,15 +233,14 @@ namespace gaia {
 				binding.pInvokeCtx = nullptr;
 				binding.runRange = nullptr;
 
-				auto* pRuntime = world.systems().data_try(entity);
-				GAIA_ASSERT(pRuntime != nullptr);
-				if (pRuntime == nullptr || !pRuntime->on_each_func)
+				auto* pRuntime = world.systems().data_try_by_handle(runtimeHandle);
+				if (pRuntime == nullptr || pRuntime->entity != entity || !pRuntime->on_each_func)
 					return QueryJobStatus::Empty;
 
 				QueryJobStatus status = QueryJobStatus::Empty;
 				SystemRuntimeData::RunArgs args{};
-				args.pQuery = &query;
-				args.execType = execType;
+				args.pQuery = &pRuntime->query;
+				args.execType = pRuntime->execType;
 				args.mode = SystemRuntimeData::RunMode::PrepareWork;
 				args.pStatus = &status;
 				args.pWorkBinding = &binding;
@@ -242,9 +266,9 @@ namespace gaia {
 
 		//! Fluent builder used to configure a system entity and its underlying query.
 		//!
-		//! Most query-shaping calls forward directly to the embedded Query held by System_. The system-specific part of the
-		//! builder is registration of the runtime callback in SystemRegistry and the execution mode used when the system is
-		//! run.
+		//! Most query-shaping calls forward directly to the Query held in SystemRegistry for this system. The
+		//! system-specific part of the builder is registration of the runtime callback in SystemRegistry and the execution
+		//! mode used when the system is run.
 		//! \see World::system()
 		//! \see Query
 		class SystemBuilder {
@@ -303,7 +327,7 @@ namespace gaia {
 			//! \see QueryImpl::kind(QueryCacheKind)
 			SystemBuilder& kind(QueryCacheKind kind) {
 				validate();
-				data().query.kind(kind);
+				runtime_data().query.kind(kind);
 				return *this;
 			}
 
@@ -313,7 +337,7 @@ namespace gaia {
 			//! \see QueryImpl::scope(QueryCacheScope)
 			SystemBuilder& scope(QueryCacheScope scope) {
 				validate();
-				data().query.scope(scope);
+				runtime_data().query.scope(scope);
 				return *this;
 			}
 			//! \}
@@ -329,7 +353,7 @@ namespace gaia {
 			//! \see QueryImpl::add(QueryInput)
 			SystemBuilder& add(QueryInput item) {
 				validate();
-				data().query.add(item);
+				runtime_data().query.add(item);
 				return *this;
 			}
 
@@ -362,7 +386,7 @@ namespace gaia {
 			//! \return Self reference.
 			SystemBuilder& all(Entity entity, const QueryTermOptions& options = {}) {
 				validate();
-				data().query.all(entity, options);
+				runtime_data().query.all(entity, options);
 				return *this;
 			}
 
@@ -372,7 +396,7 @@ namespace gaia {
 			//! \return Self reference.
 			SystemBuilder& any(Entity entity, const QueryTermOptions& options = {}) {
 				validate();
-				data().query.any(entity, options);
+				runtime_data().query.any(entity, options);
 				return *this;
 			}
 
@@ -382,7 +406,7 @@ namespace gaia {
 			//! \return Self reference.
 			SystemBuilder& or_(Entity entity, const QueryTermOptions& options = {}) {
 				validate();
-				data().query.or_(entity, options);
+				runtime_data().query.or_(entity, options);
 				return *this;
 			}
 
@@ -392,7 +416,7 @@ namespace gaia {
 			//! \return Self reference.
 			SystemBuilder& no(Entity entity, const QueryTermOptions& options = {}) {
 				validate();
-				data().query.no(entity, options);
+				runtime_data().query.no(entity, options);
 				return *this;
 			}
 
@@ -400,7 +424,7 @@ namespace gaia {
 			//! \return Self reference.
 			SystemBuilder& match_prefab() {
 				validate();
-				data().query.match_prefab();
+				runtime_data().query.match_prefab();
 				return *this;
 			}
 
@@ -409,7 +433,7 @@ namespace gaia {
 			//! \return Self reference.
 			SystemBuilder& changed(Entity entity) {
 				validate();
-				data().query.changed(entity);
+				runtime_data().query.changed(entity);
 				return *this;
 			}
 
@@ -484,7 +508,7 @@ namespace gaia {
 			//! \return Self reference.
 			//! \see QueryImpl::depth_order(Entity)
 			SystemBuilder& depth_order(Entity relation = ChildOf) {
-				data().query.depth_order(relation);
+				runtime_data().query.depth_order(relation);
 				return *this;
 			}
 
@@ -502,7 +526,7 @@ namespace gaia {
 			//! \return Self reference.
 			//! \see QueryImpl::group_by(Entity, TGroupByFunc)
 			SystemBuilder& group_by(Entity entity, TGroupByFunc func = group_by_func_default) {
-				data().query.group_by(entity, func);
+				runtime_data().query.group_by(entity, func);
 				return *this;
 			}
 
@@ -528,7 +552,7 @@ namespace gaia {
 			//! \param relation Relation the group depends on.
 			//! \return Self reference.
 			SystemBuilder& group_dep(Entity relation) {
-				data().query.group_dep(relation);
+				runtime_data().query.group_dep(relation);
 				return *this;
 			}
 
@@ -545,7 +569,7 @@ namespace gaia {
 			//! \param groupId The group to iterate over.
 			//! \return Self reference.
 			SystemBuilder& group_id(GroupId groupId) {
-				data().query.group_id(groupId);
+				runtime_data().query.group_id(groupId);
 				return *this;
 			}
 
@@ -554,7 +578,7 @@ namespace gaia {
 			//! \return Self reference.
 			SystemBuilder& group_id(Entity entity) {
 				GAIA_ASSERT(!entity.pair());
-				data().query.group_id(entity.id());
+				runtime_data().query.group_id(entity.id());
 				return *this;
 			}
 
@@ -634,8 +658,8 @@ namespace gaia {
 			//! \param type Query execution mode, for example sequential or parallel execution.
 			//! \return Self reference.
 			SystemBuilder& mode(QueryExecType type) {
-				auto& ctx = data();
-				ctx.execType = type;
+				validate();
+				runtime_data().execType = type;
 				return *this;
 			}
 
@@ -658,7 +682,7 @@ namespace gaia {
 			//! \see writes(Entity)
 			SystemBuilder& ctx(void* pCtx) {
 				validate();
-				data().query.ctx(pCtx);
+				runtime_data().query.ctx(pCtx);
 				return *this;
 			}
 
@@ -666,7 +690,7 @@ namespace gaia {
 			//! \return Context pointer stored on the underlying query, or null when none was attached.
 			GAIA_NODISCARD void* ctx() const {
 				validate();
-				return data().query.ctx();
+				return runtime_data().query.ctx();
 			}
 			//! \}
 
@@ -678,7 +702,7 @@ namespace gaia {
 			//! \see QueryImpl::main_thread(bool)
 			SystemBuilder& main_thread(bool required = true) {
 				validate();
-				data().query.main_thread(required);
+				runtime_data().query.main_thread(required);
 				return *this;
 			}
 
@@ -688,7 +712,7 @@ namespace gaia {
 			//! \see QueryImpl::structural(bool)
 			SystemBuilder& structural(bool required = true) {
 				validate();
-				data().query.structural(required);
+				runtime_data().query.structural(required);
 				return *this;
 			}
 			//! \}
@@ -700,7 +724,7 @@ namespace gaia {
 			//! \return Self reference.
 			SystemBuilder& no_access() {
 				validate();
-				data().query.no_access();
+				runtime_data().query.no_access();
 				return *this;
 			}
 
@@ -711,7 +735,7 @@ namespace gaia {
 			//! \see QueryImpl::reads(Entity)
 			SystemBuilder& reads(Entity entity) {
 				validate();
-				data().query.reads(entity);
+				runtime_data().query.reads(entity);
 				return *this;
 			}
 
@@ -722,7 +746,7 @@ namespace gaia {
 			template <typename T>
 			SystemBuilder& reads() {
 				validate();
-				data().query.template reads<T>();
+				runtime_data().query.template reads<T>();
 				return *this;
 			}
 
@@ -733,7 +757,7 @@ namespace gaia {
 			//! \see QueryImpl::writes(Entity)
 			SystemBuilder& writes(Entity entity) {
 				validate();
-				data().query.writes(entity);
+				runtime_data().query.writes(entity);
 				return *this;
 			}
 
@@ -744,7 +768,7 @@ namespace gaia {
 			template <typename T>
 			SystemBuilder& writes() {
 				validate();
-				data().query.template writes<T>();
+				runtime_data().query.template writes<T>();
 				return *this;
 			}
 			//! \}

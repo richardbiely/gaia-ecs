@@ -14,26 +14,30 @@
 namespace gaia {
 	namespace ecs {
 		class World;
+		struct SystemRuntimeData;
 
 		namespace detail {
 			//! Pending scheduler-backed system job owned by World::systems_run().
 			struct PendingSystemJob {
-				//! System entity that created \a job.
-				Entity entity = EntityBad;
+				//! Stable runtime slot pointer owned by SystemRegistry for the duration of the schedule pass.
+				SystemRuntimeData* pRuntime = nullptr;
 				//! Deferred system work.
 				SchedJob job;
 
 				PendingSystemJob() = default;
-				//! Creates a pending entry for \a systemEntity.
-				//! \param systemEntity System entity that created \a systemJob.
+				//! Creates a pending entry for a system job.
+				//! \param pSystemRuntime Stable runtime slot pointer for the system.
 				//! \param systemJob Deferred system job moved into this entry.
-				PendingSystemJob(Entity systemEntity, SchedJob&& systemJob): entity(systemEntity), job(GAIA_MOV(systemJob)) {}
+				PendingSystemJob(SystemRuntimeData* pSystemRuntime, SchedJob&& systemJob):
+						pRuntime(pSystemRuntime), job(GAIA_MOV(systemJob)) {}
 			};
 
 			//! Scheduling key for one enabled system entity.
 			struct SystemScheduleItem {
 				//! System entity to run.
 				Entity entity = EntityBad;
+				//! Generational slot handle identifying \a entity in SystemRegistry.
+				Entity runtimeHandle = EntityBad;
 				//! Phase entity assigned with SystemBuilder::phase(), or EntityBad for unphased systems.
 				Entity phase = EntityBad;
 				//! Depth of \a phase in the phase DependsOn graph.

@@ -313,8 +313,8 @@ namespace gaia {
 #if GAIA_SYSTEMS_ENABLED
 				if (node.kind == ExecNodeKind::System && m_world.valid(node.systemEntity) &&
 						m_world.has(node.systemEntity, System)) {
-					auto ss = m_world.acc_mut(node.systemEntity);
-					return &ss.smut<System_>().query;
+					auto* pRuntime = m_world.systems().data_try(node.systemEntity);
+					return pRuntime != nullptr ? &pRuntime->query : nullptr;
 				}
 #endif
 				return nullptr;
@@ -326,8 +326,8 @@ namespace gaia {
 #if GAIA_SYSTEMS_ENABLED
 				if (node.kind == ExecNodeKind::System && m_world.valid(node.systemEntity) &&
 						m_world.has(node.systemEntity, System)) {
-					auto ss = m_world.acc(node.systemEntity);
-					return ss.get<System_>().execType;
+					const auto* pRuntime = m_world.systems().data_try(node.systemEntity);
+					return pRuntime != nullptr ? pRuntime->execType : node.execType;
 				}
 #endif
 				return node.execType;
@@ -616,6 +616,7 @@ namespace gaia {
 #if GAIA_SYSTEMS_ENABLED
 				if (node.kind == ExecNodeKind::System) {
 					if (!m_world.valid(node.systemEntity) || !m_world.has(node.systemEntity, System) ||
+							m_world.systems().data_try(node.systemEntity) == nullptr ||
 							!m_world.enabled_hierarchy(node.systemEntity, ChildOf))
 						return;
 					auto ss = m_world.acc_mut(node.systemEntity);
@@ -665,14 +666,15 @@ namespace gaia {
 #if GAIA_SYSTEMS_ENABLED
 					else if (node.kind == ExecNodeKind::System) {
 						outNode.pWork = node.pWork;
-						if (!m_world.valid(node.systemEntity) || !m_world.has(node.systemEntity, System) ||
+						auto* pRuntime = m_world.systems().data_try(node.systemEntity);
+						if (!m_world.valid(node.systemEntity) || !m_world.has(node.systemEntity, System) || pRuntime == nullptr ||
 								!m_world.enabled_hierarchy(node.systemEntity, ChildOf)) {
 							node.pWork->reset();
 							continue;
 						}
 						auto ss = m_world.acc_mut(node.systemEntity);
 						auto& sys = ss.smut<System_>();
-						outNode.execType = sys.execType;
+						outNode.execType = pRuntime->execType;
 						outRunner.sysBinding = {};
 						outRunner.sysBinding.pWork = node.pWork;
 						outRunner.sysBinding.prepareDesc = QueryPrepareDesc{};
@@ -967,7 +969,8 @@ namespace gaia {
 					}
 #if GAIA_SYSTEMS_ENABLED
 					else if (node.kind == ExecNodeKind::System) {
-						if (!m_world.valid(node.systemEntity) || !m_world.has(node.systemEntity, System))
+						if (!m_world.valid(node.systemEntity) || !m_world.has(node.systemEntity, System) ||
+								m_world.systems().data_try(node.systemEntity) == nullptr)
 							return Result::InvalidNode;
 						const auto mode = node_exec_type(node);
 						if (mode != QueryExecType::Default && mode != QueryExecType::Parallel &&

@@ -1,9 +1,15 @@
 #pragma once
 #include "gaia/config/config.h"
 
+#include <atomic>
+
+#include "gaia/cnt/darray.h"
+#include "gaia/cnt/ilist.h"
 #include "gaia/cnt/map.h"
 #include "gaia/ecs/id.h"
 #include "gaia/ecs/query.h"
+#include "gaia/mt/jobhandle.h"
+#include "gaia/mt/threadpool.h"
 #include "gaia/util/move_func.h"
 
 #if GAIA_SYSTEMS_ENABLED
@@ -21,11 +27,11 @@ namespace gaia {
 			QueryPrepareDesc prepareDesc{};
 		};
 
-		//! Runtime payload for systems kept outside ECS component storage.
+		//! Runtime payload for systems kept in stable SystemRegistry slots outside ECS component storage.
 		//!
-		//! System entities store their stable configuration in the ECS world, while the callable payload lives here so
-		//! non-trivial function objects do not become component data. The registry owns the callable and clears it during
-		//! teardown or deletion.
+		//! Keeping Query, execution mode, job handle, and callback in paged slots ensures system execution,
+		//! query version stamping, and deferred job handles remain valid even when a system deletes or relocates
+		//! itself or sibling systems during execution.
 		//! \see SystemRegistry
 		struct SystemRuntimeData {
 			//! Execution path requested from a system runtime callback.
@@ -58,36 +64,222 @@ namespace gaia {
 			//! \see Iter::ctx() const
 			using TSystemRunFunc = util::MoveFunc<SchedJob(const RunArgs&)>;
 
+			//! Entity identifying the system. Cleared to EntityBad when the slot is retired.
+			Entity entity = EntityBad;
+			//! Query associated with the system.
+			Query query;
+			//! Execution type configured on the system.
+			QueryExecType execType = QueryExecType::Default;
+			//! Query job dependency handle owned by this runtime slot.
+			mt::JobHandle jobHandle = mt::JobNull;
 			//! Called when the system runs immediately, is added as deferred scheduler work, or prepares pull work.
 			TSystemRunFunc on_each_func;
 		};
 
-		//! Runtime storage for system callbacks kept outside ECS component storage.
+		//! Runtime storage for system state kept in stable paged slots outside ECS component storage.
 		//!
-		//! The registry maps system entities to their callable runtime payload. It deliberately does not participate in
-		//! normal component serialization: systems are expected to be rebuilt by setup code after loading a world.
+		//! The registry maps system entities to stable runtime slots. Deleted slots are retired and released
+		//! during World::frame_cleanup() or teardown so active executions, deferred commits, and running job_handle()
+		//! jobs never observe use-after-free or deadlock waiting on their own job handle.
 		//! \see SystemRuntimeData
 		class SystemRegistry {
-			cnt::map<EntityLookupKey, SystemRuntimeData> m_system_data;
+			//! Stable paged slot containing one system runtime record.
+			struct SystemRuntimeSlot {
+				uint32_t idx = 0;
+				uint32_t gen = 0;
+				SystemRuntimeData runtime;
+
+				//! Constructs a slot with the index and generation assigned by the paged list.
+				//! \param index Slot index.
+				//! \param generation Slot generation.
+				SystemRuntimeSlot(uint32_t index, uint32_t generation): idx(index), gen(generation) {}
+
+				//! Creates a slot for paged-list allocation.
+				//! \param index Slot index.
+				//! \param generation Slot generation.
+				//! \param pContext Unused allocation context.
+				//! \return Newly initialized runtime slot.
+				GAIA_NODISCARD static SystemRuntimeSlot
+				create(uint32_t index, uint32_t generation, [[maybe_unused]] void* pContext) {
+					return SystemRuntimeSlot(index, generation);
+				}
+
+				//! Returns the internal handle identifying a runtime slot.
+				//! \param slot Runtime slot whose handle is requested.
+				//! \return Internal generational slot handle.
+				GAIA_NODISCARD static Entity handle(const SystemRuntimeSlot& slot) {
+					return Entity(slot.idx, slot.gen, false, false);
+				}
+			};
+
+			using SystemRuntimeSlots = cnt::paged_ilist<SystemRuntimeSlot, Entity>;
+
+			//! Stable runtime system slots addressed by internal generational handles.
+			SystemRuntimeSlots m_system_runtime_slots;
+			//! System entity to stable runtime-slot handle mapping.
+			cnt::map<EntityLookupKey, Entity> m_system_data;
+			//! Runtime slots removed via del() and released during frame_cleanup() or teardown().
+			cnt::darray<Entity> m_retired_system_data;
+			//! Number of active, possibly nested or concurrent system executions.
+			std::atomic<uint32_t> m_exec_depth{0};
 
 		public:
-			//! Clears all registered system callbacks.
+			//! Tracks an active system execution so retired slots are not freed mid-execution.
+			class ExecScope final {
+				SystemRegistry& m_registry;
+
+			public:
+				//! Enters a system execution scope.
+				//! \param registry Registry owning the executing system slot.
+				explicit ExecScope(SystemRegistry& registry) noexcept: m_registry(registry) {
+					m_registry.m_exec_depth.fetch_add(1U, std::memory_order_acq_rel);
+				}
+
+				//! Leaves a system execution scope.
+				~ExecScope() {
+					const auto prev = m_registry.m_exec_depth.fetch_sub(1U, std::memory_order_acq_rel);
+					GAIA_ASSERT(prev > 0U);
+					(void)prev;
+				}
+
+				ExecScope(ExecScope&&) = delete;
+				ExecScope(const ExecScope&) = delete;
+				ExecScope& operator=(ExecScope&&) = delete;
+				ExecScope& operator=(const ExecScope&) = delete;
+			};
+
+			//! Returns true while any system execution scope is active.
+			//! \return True when at least one system is currently executing.
+			GAIA_NODISCARD bool is_executing() const noexcept {
+				return m_exec_depth.load(std::memory_order_acquire) != 0U;
+			}
+
+			//! Releases retired system slots when no system is actively executing.
+			void release_retired() {
+				if (m_retired_system_data.empty() || is_executing())
+					return;
+
+				auto& tp = mt::ThreadPool::get();
+				// Drain into a local copy in a loop so reentrant system deletions triggered by
+				// destroying a callback cannot invalidate iteration or leave handles behind.
+				while (!m_retired_system_data.empty()) {
+					auto retired = GAIA_MOV(m_retired_system_data);
+					m_retired_system_data.clear();
+
+					// Wait for every outstanding retired job handle first so dependency chains stay intact.
+					for (const auto handle: retired) {
+						if (!m_system_runtime_slots.has(handle))
+							continue;
+						auto& runtime = m_system_runtime_slots[handle.id()].runtime;
+						if (runtime.jobHandle != (mt::JobHandle)mt::JobNull_t{})
+							tp.wait_if_submitted(runtime.jobHandle);
+					}
+
+					for (const auto handle: retired) {
+						if (!m_system_runtime_slots.has(handle))
+							continue;
+						auto& runtime = m_system_runtime_slots[handle.id()].runtime;
+						if (runtime.jobHandle != (mt::JobHandle)mt::JobNull_t{}) {
+							tp.del(runtime.jobHandle);
+							runtime.jobHandle = mt::JobNull;
+						}
+						runtime.on_each_func = {};
+						runtime.query = {};
+						runtime.entity = EntityBad;
+						m_system_runtime_slots.free(handle);
+					}
+				}
+			}
+
+			//! Waits for all live and retired system jobs and releases every runtime slot.
 			//!
-			//! Existing system entities/components are not removed from the world by this call. Only the callable
+			//! Existing system entities/components are not removed from the world by this call. Only the runtime
 			//! payload outside ECS component storage is released.
 			void teardown() {
-				for (auto& it: m_system_data) {
-					it.second.on_each_func = {};
+				auto& tp = mt::ThreadPool::get();
+				// Wait for every outstanding system job before mutating any system runtime state.
+				// This keeps dependency chains intact while jobs are still live.
+				for (auto& slot: m_system_runtime_slots) {
+					if (slot.runtime.jobHandle != (mt::JobHandle)mt::JobNull_t{})
+						tp.wait_if_submitted(slot.runtime.jobHandle);
+				}
+
+				for (auto& slot: m_system_runtime_slots) {
+					if (slot.runtime.jobHandle != (mt::JobHandle)mt::JobNull_t{}) {
+						tp.del(slot.runtime.jobHandle);
+						slot.runtime.jobHandle = mt::JobNull;
+					}
+					slot.runtime.on_each_func = {};
+					slot.runtime.query = {};
+					slot.runtime.entity = EntityBad;
 				}
 
 				m_system_data = {};
+				m_retired_system_data = {};
+				m_system_runtime_slots = {};
+				m_exec_depth.store(0U, std::memory_order_relaxed);
 			}
 
 			//! Creates or returns runtime data for a system entity.
 			//! \param system Entity carrying the System_ component.
+			//! \param pOutHandle Optional output receiving the generational slot handle for O(1) lookup.
 			//! \return Mutable runtime payload associated with \a system.
-			SystemRuntimeData& data_add(Entity system) {
-				return m_system_data[EntityLookupKey(system)];
+			SystemRuntimeData& data_add(Entity system, Entity* pOutHandle = nullptr) {
+				const auto key = EntityLookupKey(system);
+				const auto it = m_system_data.find(key);
+				if (it != m_system_data.end()) {
+					if (pOutHandle != nullptr)
+						*pOutHandle = it->second;
+					return m_system_runtime_slots[it->second.id()].runtime;
+				}
+
+				const auto handle = m_system_runtime_slots.alloc(nullptr);
+				m_system_data.emplace(key, handle);
+				if (pOutHandle != nullptr)
+					*pOutHandle = handle;
+				auto& runtime = m_system_runtime_slots[handle.id()].runtime;
+				runtime.entity = system;
+				return runtime;
+			}
+
+			//! Tries to find live runtime data directly by generational slot handle without hashing.
+			//! \param handle Generational handle returned by data_add().
+			//! \return Mutable runtime payload, or null when \a handle is unbound, retired, or stale.
+			GAIA_NODISCARD GAIA_FORCEINLINE SystemRuntimeData* data_try_by_handle(Entity handle) {
+				if (handle == EntityBad || !m_system_runtime_slots.has(handle))
+					return nullptr;
+				auto& runtime = m_system_runtime_slots[handle.id()].runtime;
+				return runtime.entity != EntityBad ? &runtime : nullptr;
+			}
+
+			//! Tries to find live runtime data directly by generational slot handle without hashing.
+			//! \param handle Generational handle returned by data_add().
+			//! \return Immutable runtime payload, or null when \a handle is unbound, retired, or stale.
+			GAIA_NODISCARD GAIA_FORCEINLINE const SystemRuntimeData* data_try_by_handle(Entity handle) const {
+				if (handle == EntityBad || !m_system_runtime_slots.has(handle))
+					return nullptr;
+				const auto& runtime = m_system_runtime_slots[handle.id()].runtime;
+				return runtime.entity != EntityBad ? &runtime : nullptr;
+			}
+
+			//! Returns live runtime data directly by generational slot handle without hashing.
+			//! \param handle Generational handle returned by data_add().
+			//! \return Mutable runtime payload associated with \a handle.
+			//! \warning Asserts if \a handle is unbound, retired, or stale.
+			GAIA_NODISCARD GAIA_FORCEINLINE SystemRuntimeData& data_by_handle(Entity handle) {
+				auto* pData = data_try_by_handle(handle);
+				GAIA_ASSERT(pData != nullptr);
+				return *pData;
+			}
+
+			//! Returns live runtime data directly by generational slot handle without hashing.
+			//! \param handle Generational handle returned by data_add().
+			//! \return Immutable runtime payload associated with \a handle.
+			//! \warning Asserts if \a handle is unbound, retired, or stale.
+			GAIA_NODISCARD GAIA_FORCEINLINE const SystemRuntimeData& data_by_handle(Entity handle) const {
+				const auto* pData = data_try_by_handle(handle);
+				GAIA_ASSERT(pData != nullptr);
+				return *pData;
 			}
 
 			//! Tries to find runtime data for a system entity.
@@ -95,9 +287,9 @@ namespace gaia {
 			//! \return Mutable runtime payload, or null when \a system has no registry entry.
 			GAIA_NODISCARD SystemRuntimeData* data_try(Entity system) {
 				const auto it = m_system_data.find(EntityLookupKey(system));
-				if (it == m_system_data.end())
+				if (it == m_system_data.end() || !m_system_runtime_slots.has(it->second))
 					return nullptr;
-				return &it->second;
+				return &m_system_runtime_slots[it->second.id()].runtime;
 			}
 
 			//! Tries to find runtime data for a system entity.
@@ -105,9 +297,9 @@ namespace gaia {
 			//! \return Immutable runtime payload, or null when \a system has no registry entry.
 			GAIA_NODISCARD const SystemRuntimeData* data_try(Entity system) const {
 				const auto it = m_system_data.find(EntityLookupKey(system));
-				if (it == m_system_data.end())
+				if (it == m_system_data.end() || !m_system_runtime_slots.has(it->second))
 					return nullptr;
-				return &it->second;
+				return &m_system_runtime_slots[it->second.id()].runtime;
 			}
 
 			//! Returns runtime data for a registered system entity.
@@ -130,11 +322,11 @@ namespace gaia {
 				return *pData;
 			}
 
-			//! Deletes runtime data for a system entity.
+			//! Unregisters runtime data for a system entity and defers slot release until frame_cleanup() or teardown().
 			//! \param system Entity carrying the System_ component.
 			//!
-			//! Missing entries are ignored. The callback is cleared before erasing the map entry so captured data is released
-			//! promptly.
+			//! Missing entries are ignored. Retiring instead of destroying immediately keeps active executions,
+			//! deferred commits, and running job_handle() workers valid without deadlocking on jobHandle.
 			void del(Entity system) {
 				if (m_system_data.empty())
 					return;
@@ -143,8 +335,13 @@ namespace gaia {
 				if (it == m_system_data.end())
 					return;
 
-				it->second.on_each_func = {};
+				const auto handle = it->second;
 				m_system_data.erase(it);
+				if (!m_system_runtime_slots.has(handle))
+					return;
+
+				m_system_runtime_slots[handle.id()].runtime.entity = EntityBad;
+				m_retired_system_data.push_back(handle);
 			}
 		};
 	} // namespace ecs

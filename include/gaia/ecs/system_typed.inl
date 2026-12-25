@@ -157,10 +157,9 @@ namespace gaia {
 		inline SystemBuilder& SystemBuilder::on_each(Func func) {
 			validate();
 
-			auto& ctx = data();
 			auto& runtime = runtime_data();
 			using InputArgs = decltype(core::func_args(&Func::operator()));
-			auto& queryInfo = ctx.query.fetch();
+			auto& queryInfo = runtime.query.fetch();
 			TypedQueryArgMeta metas[MAX_ITEMS_IN_QUERY]{};
 
 			const auto argCount = init_typed_query_arg_metas(metas, m_world, InputArgs{});

@@ -311,8 +311,8 @@ TEST_CASE("System - builder exposes kind and scope") {
 
 	auto ss = wld.acc(systemEntity);
 	const auto& sys = ss.get<ecs::System_>();
-	CHECK(sys.query.kind() == ecs::QueryCacheKind::All);
-	CHECK(sys.query.scope() == ecs::QueryCacheScope::Shared);
+	CHECK(sys.query(wld).kind() == ecs::QueryCacheKind::All);
+	CHECK(sys.query(wld).scope() == ecs::QueryCacheScope::Shared);
 }
 
 TEST_CASE("System - invalid kind reports reason") {
@@ -323,9 +323,9 @@ TEST_CASE("System - invalid kind reports reason") {
 
 	auto ss = wld.acc_mut(systemEntity);
 	auto& sys = ss.smut<ecs::System_>();
-	CHECK_FALSE(sys.query.valid());
-	CHECK(sys.query.kind_error() == ecs::QueryKindRes::AllNotIm);
-	CHECK(cstr_view(sys.query.kind_error_str()).find("immediate") != BadIndex);
+	CHECK_FALSE(sys.query(wld).valid());
+	CHECK(sys.query(wld).kind_error() == ecs::QueryKindRes::AllNotIm);
+	CHECK(cstr_view(sys.query(wld).kind_error_str()).find("immediate") != BadIndex);
 }
 
 TEST_CASE("System - builder context is visible from iterator callbacks") {
@@ -654,12 +654,13 @@ TEST_CASE("System - access declarations are stored on the underlying query") {
 			wld.system().all<const Position>().main_thread().reads<Acceleration>().writes<Scale>().on_each([](ecs::Iter&) {});
 	auto ss = wld.acc_mut(sys.entity());
 	auto& data = ss.smut<ecs::System_>();
+	auto& q = data.query(wld);
 
-	CHECK(data.query.custom_reads().size() == 1);
-	CHECK(data.query.custom_writes().size() == 1);
-	CHECK(data.query.main_thread_required());
-	CHECK(data.query.access(data.query.custom_reads()[0]) == ecs::QueryAccess::Read);
-	CHECK(data.query.access(data.query.custom_writes()[0]) == ecs::QueryAccess::Write);
+	CHECK(q.custom_reads().size() == 1);
+	CHECK(q.custom_writes().size() == 1);
+	CHECK(q.main_thread_required());
+	CHECK(q.access(q.custom_reads()[0]) == ecs::QueryAccess::Read);
+	CHECK(q.access(q.custom_writes()[0]) == ecs::QueryAccess::Write);
 }
 
 TEST_CASE("Query - presence-only terms preserve matching and sorted payload access") {
@@ -1084,8 +1085,8 @@ TEST_CASE("System - presence-only terms remove payload scheduling conflicts") {
 	auto writer = wld.system().all<Acceleration&>().on_each([](Acceleration& acc) {
 		acc.x += 1;
 	});
-	auto& matchQuery = wld.acc_mut(filtered.entity()).smut<ecs::System_>().query;
-	auto& writerQuery = wld.acc_mut(writer.entity()).smut<ecs::System_>().query;
+	auto& matchQuery = wld.acc_mut(filtered.entity()).smut<ecs::System_>().query(wld);
+	auto& writerQuery = wld.acc_mut(writer.entity()).smut<ecs::System_>().query(wld);
 	CHECK(matchQuery.access(acceleration) == ecs::QueryAccess::None);
 	CHECK(matchQuery.access(position) == ecs::QueryAccess::Write);
 	CHECK(matchQuery.can_run_parallel(writerQuery));
@@ -3523,4 +3524,292 @@ TEST_CASE("System - entity-only callback respects changed filter") {
 	hits = 0;
 	sys.exec();
 	CHECK(hits == 0U);
+}
+
+TEST_CASE("System - self-delete and relocation during execution") {
+	struct RelocSysTag {};
+
+	SUBCASE("Typed self-delete as last row via deferred command buffer") {
+		TestWorld twld;
+		const auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+
+		ecs::Entity selfEntity = ecs::EntityBad;
+		uint32_t hits = 0;
+		auto sys = wld.system().all<Position>().on_each([&](const Position&) {
+			++hits;
+			wld.cmd_buffer_st().del(selfEntity);
+		});
+		selfEntity = sys.entity();
+
+		wld.update();
+		CHECK(hits == 1U);
+		CHECK_FALSE(wld.valid(selfEntity));
+	}
+
+	SUBCASE("Non-last-row self-delete preserves changed filter of surviving sibling in same chunk") {
+		for (const bool useIter: {false, true}) {
+			TestWorld twld;
+			const auto e = wld.add();
+			wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+
+			ecs::Entity selfEntity = ecs::EntityBad;
+			uint32_t selfHits = 0;
+			uint32_t siblingHits = 0;
+
+			auto selfSys = wld.system().all<Position>();
+			selfEntity = selfSys.entity();
+			if (useIter) {
+				selfSys.on_each([&](ecs::Iter& it) {
+					selfHits += it.size();
+					wld.cmd_buffer_st().del(selfEntity);
+				});
+			} else {
+				selfSys.on_each([&](const Position&) {
+					++selfHits;
+					wld.cmd_buffer_st().del(selfEntity);
+				});
+			}
+
+			// Create sibling after selfSys so swap-erase moves sibling into selfSys's row.
+			auto siblingSys = wld.system().all<Position>().changed<Position>().on_each([&](const Position&) {
+				++siblingHits;
+			});
+
+			// Run only selfSys first: deleting selfSys swaps siblingSys into row 0.
+			// Before the fix, selfSys's post-commit stamp overwrote siblingSys's changedWorldVersion.
+			selfSys.exec();
+			CHECK(selfHits == 1U);
+			CHECK_FALSE(wld.valid(selfEntity));
+			CHECK(wld.valid(siblingSys.entity()));
+
+			// Sibling has never run yet and must still see the existing Position write.
+			siblingSys.exec();
+			CHECK(siblingHits == 1U);
+			wld.frame_cleanup();
+		}
+	}
+
+	SUBCASE("Adding a tag to self or deleting a neighboring system mid-exec stays safe") {
+		TestWorld twld;
+		(void)wld.add<RelocSysTag>();
+		const auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+
+		ecs::Entity neighborEntity = ecs::EntityBad;
+		ecs::Entity selfEntity = ecs::EntityBad;
+		uint32_t selfHits = 0;
+
+		auto neighbor = wld.system().all<Position>().on_each([](const Position&) {});
+		neighborEntity = neighbor.entity();
+
+		auto selfSys = wld.system().all<Position>();
+		selfEntity = selfSys.entity();
+		selfSys.on_each([&](const Position&) {
+			++selfHits;
+			wld.cmd_buffer_st().del(neighborEntity);
+			wld.cmd_buffer_st().add<RelocSysTag>(selfEntity);
+		});
+
+		wld.update();
+		CHECK(selfHits == 1U);
+		CHECK_FALSE(wld.valid(neighborEntity));
+		CHECK(wld.valid(selfEntity));
+		CHECK(wld.has<RelocSysTag>(selfEntity));
+	}
+
+	SUBCASE("Direct self-delete from sparse entity-seeded system callback") {
+		TestWorld twld;
+		const auto e = wld.add();
+		wld.add<PositionSparse>(e, {4.0f, 5.0f, 6.0f});
+
+		ecs::Entity selfEntity = ecs::EntityBad;
+		uint32_t hits = 0;
+		auto sys = wld.system().all<PositionSparse>();
+		selfEntity = sys.entity();
+		sys.on_each([&](const PositionSparse&) {
+			++hits;
+			wld.del(selfEntity);
+		});
+
+		wld.update();
+		CHECK(hits == 1U);
+		CHECK_FALSE(wld.valid(selfEntity));
+	}
+
+	SUBCASE("Standalone sys.job() self-delete via deferred command buffer") {
+		TestWorld twld;
+		const auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+
+		ecs::Entity selfEntity = ecs::EntityBad;
+		uint32_t hits = 0;
+		auto sys = wld.system().all<Position>();
+		selfEntity = sys.entity();
+		sys.on_each([&](const Position&) {
+			++hits;
+			wld.cmd_buffer_st().del(selfEntity);
+		});
+
+		auto job = sys.job();
+		CHECK(job.valid());
+		if (job.valid()) {
+			job.submit();
+			job.wait();
+		}
+		CHECK(hits == 1U);
+		CHECK_FALSE(wld.valid(selfEntity));
+		wld.frame_cleanup();
+	}
+
+	SUBCASE("job_handle() self-delete does not deadlock") {
+		TestWorld twld;
+		const auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+
+		ecs::Entity selfEntity = ecs::EntityBad;
+		uint32_t hits = 0;
+		auto sys = wld.system().all<Position>();
+		selfEntity = sys.entity();
+		sys.on_each([&](const Position&) {
+			++hits;
+			wld.cmd_buffer_st().del(selfEntity);
+		});
+
+		auto& tp = mt::ThreadPool::get();
+		const auto handle = sys.job_handle();
+		tp.submit(handle);
+		tp.wait(handle);
+		CHECK(hits == 1U);
+		CHECK_FALSE(wld.valid(selfEntity));
+		wld.frame_cleanup();
+	}
+
+	SUBCASE("Explicit command buffer commit and nested frame_cleanup inside system stay safe") {
+		TestWorld twld;
+		const auto e = wld.add();
+		wld.add<PositionSparse>(e, {1.0f, 2.0f, 3.0f});
+
+		ecs::Entity selfEntity = ecs::EntityBad;
+		uint32_t hits = 0;
+		auto sys = wld.system().all<PositionSparse>();
+		selfEntity = sys.entity();
+		sys.on_each([&](const PositionSparse&) {
+			++hits;
+			wld.cmd_buffer_st().del(selfEntity);
+			wld.cmd_buffer_st().commit();
+			wld.frame_cleanup();
+		});
+
+		wld.update();
+		CHECK(hits == 1U);
+		CHECK_FALSE(wld.valid(selfEntity));
+	}
+
+	SUBCASE("Copied system entity stays unbound and safe across systems_run, ExecGraph, and source deletion") {
+		TestWorld twld;
+		const auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+
+		uint32_t hits = 0;
+		auto orig = wld.system().all<Position>().on_each([&](const Position&) {
+			++hits;
+		});
+		const auto copied = wld.copy(orig.entity());
+		CHECK(wld.has<ecs::System_>(copied));
+		CHECK(wld.acc(copied).get<ecs::System_>().entity == ecs::EntityBad);
+		CHECK(wld.systems().data_try(copied) == nullptr);
+
+		// Running systems_run executes only the bound original system and ignores the unbound copy.
+		wld.systems_run();
+		CHECK(hits == 1U);
+
+		// ExecGraph rejects unbound copied system entities explicitly at compile time.
+		ecs::ExecGraph graph(wld);
+		(void)graph.add_system(copied);
+		CHECK(graph.compile() == ecs::ExecGraph::Result::InvalidNode);
+
+		// Deleting the original and invoking the copied System_ directly stays a safe no-op.
+		wld.del(orig.entity());
+		wld.frame_cleanup();
+		auto copySys = wld.acc_mut(copied).smut<ecs::System_>();
+		copySys.exec(wld);
+		CHECK(copySys.job_handle(wld) == (mt::JobHandle)mt::JobNull_t{});
+		ecs::QueryJobStatus status = ecs::QueryJobStatus::Ready;
+		CHECK_FALSE(copySys.job(wld, &status).valid());
+		CHECK(status == ecs::QueryJobStatus::Empty);
+		CHECK(hits == 1U);
+
+		wld.del(copied);
+		wld.frame_cleanup();
+	}
+
+	SUBCASE("Earlier system deleting a later system and running frame_cleanup in one systems_run stays safe") {
+		TestWorld twld;
+		const auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+
+		uint32_t firstHits = 0;
+		uint32_t secondHits = 0;
+		ecs::Entity secondEntity = ecs::EntityBad;
+
+		(void)wld.system().all<Position>().on_each([&](const Position&) {
+			++firstHits;
+			if (secondEntity != ecs::EntityBad && wld.valid(secondEntity)) {
+				wld.cmd_buffer_st().del(secondEntity);
+				wld.cmd_buffer_st().commit();
+				wld.frame_cleanup();
+			}
+		});
+		secondEntity = wld.system().all<Position>().on_each([&](const Position&) {
+			++secondHits;
+		}).entity();
+
+		wld.systems_run();
+		CHECK(firstHits == 1U);
+		CHECK(secondHits == 0U);
+		CHECK_FALSE(wld.valid(secondEntity));
+
+		wld.frame_cleanup();
+		uint32_t replacementHits = 0;
+		(void)wld.system().all<Position>().on_each([&](const Position&) {
+			++replacementHits;
+		});
+
+		wld.systems_run();
+		CHECK(firstHits == 2U);
+		CHECK(secondHits == 0U);
+		CHECK(replacementHits == 1U);
+	}
+
+	SUBCASE("Stale runtime handle is rejected after its slot is freed and reused") {
+		TestWorld twld;
+		const auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+
+		uint32_t oldHits = 0;
+		auto oldSys = wld.system().all<Position>().on_each([&](const Position&) {
+			++oldHits;
+		});
+		const auto staleHandle = wld.acc(oldSys.entity()).get<ecs::System_>().runtimeHandle;
+		CHECK(wld.systems().data_try_by_handle(staleHandle) != nullptr);
+
+		wld.del(oldSys.entity());
+		CHECK(wld.systems().data_try_by_handle(staleHandle) == nullptr);
+		wld.frame_cleanup();
+
+		uint32_t newHits = 0;
+		auto newSys = wld.system().all<Position>().on_each([&](const Position&) {
+			++newHits;
+		});
+		const auto newHandle = wld.acc(newSys.entity()).get<ecs::System_>().runtimeHandle;
+		CHECK(newHandle.id() == staleHandle.id());
+		CHECK(newHandle.gen() != staleHandle.gen());
+		CHECK(wld.systems().data_try_by_handle(staleHandle) == nullptr);
+		CHECK(wld.systems().data_try_by_handle(newHandle) != nullptr);
+
+		wld.systems_run();
+		CHECK(oldHits == 0U);
+		CHECK(newHits == 1U);
+	}
 }
