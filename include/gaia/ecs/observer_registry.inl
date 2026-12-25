@@ -525,6 +525,72 @@ namespace gaia {
 			}
 		}
 
+		bool ObserverRegistry::DirectDispatcher::matches_creation_state(
+				const StructuralDispatchDesc& desc, ObserverRuntimeData& obs, EntitySpan dispatchTargets,
+				QueryInfo*& pQueryInfo) {
+			if (pQueryInfo == nullptr)
+				pQueryInfo = &obs.query.fetch();
+			if (!obs.query.match_one(*pQueryInfo, desc.archetype, dispatchTargets))
+				return false;
+			if (!desc.termsAreCompleteCreationSet ||
+					(!pQueryInfo->has_entity_filter_terms() && !pQueryInfo->has_potential_inherited_id_terms()))
+				return true;
+
+			const auto& world = desc.world;
+			const auto& archetype = desc.archetype;
+			const auto archIds = archetype.ids_view();
+			const auto creationStateHasTerm = [&](const QueryTerm& term) -> bool {
+				if (archetype.has(term.id) || core::has(desc.terms, term.id) || core::has(desc.extraCreationTerms, term.id))
+					return true;
+
+				if (is_semantic_is_term(term.id, term.matchKind)) {
+					const auto targetBase = world.try_get(term.id.gen());
+					if (targetBase == EntityBad)
+						return false;
+					for (const auto id: archIds) {
+						if (!is_semantic_is_term(id))
+							continue;
+						const auto other = world.try_get(id.gen());
+						if (other != EntityBad && (other == targetBase || world.is(other, targetBase)))
+							return true;
+					}
+					return false;
+				}
+
+				if (!term_may_inherit(world, term.id, term.matchKind))
+					return false;
+
+				const bool inheritedPolicy = world.id_uses_inherit_policy(term.id);
+				for (const auto id: archIds) {
+					if (!is_semantic_is_term(id))
+						continue;
+					const auto other = world.try_get(id.gen());
+					if (other == EntityBad)
+						continue;
+					if (inheritedPolicy) {
+						if (world.has_inter(other, term.id, true))
+							return true;
+					} else {
+						const auto* pOtherEc = world.try_live_record(other);
+						if (pOtherEc != nullptr && pOtherEc->pArchetype != nullptr &&
+								world.archetype_lends_through_derived(*pOtherEc->pArchetype, term.id))
+							return true;
+						if (world.inherited_id_owner_through_derived(other, term.id) != EntityBad)
+							return true;
+					}
+				}
+				return false;
+			};
+
+			for (const auto& term: pQueryInfo->ctx().data.terms_view()) {
+				if (term.op != QueryOpKind::All || term.src != EntityBad || term.entTrav != EntityBad || is_wildcard(term.id))
+					continue;
+				if (!creationStateHasTerm(term))
+					return false;
+			}
+			return true;
+		}
+
 		template <ObserverEvent Event>
 		GAIA_FORCEINLINE void ObserverRegistry::DirectDispatcher::dispatch_structural(const StructuralDispatchDesc& desc) {
 			static_assert(Event == ObserverEvent::OnAdd || Event == ObserverEvent::OnDel);
@@ -602,9 +668,10 @@ namespace gaia {
 
 			[[maybe_unused]] uint32_t dispatchWorldVersion = 0;
 			[[maybe_unused]] uint32_t dispatchRelVersion = 0;
-			[[maybe_unused]] const bool trackDispatchMutation = Event == ObserverEvent::OnAdd && relevantObservers.size() > 1;
+			[[maybe_unused]] const bool trackDispatchMutation =
+					Event == ObserverEvent::OnAdd && (desc.targetsPreMutated || relevantObservers.size() > 1);
 			if constexpr (Event == ObserverEvent::OnAdd) {
-				if (trackDispatchMutation) {
+				if (relevantObservers.size() > 1) {
 					dispatchWorldVersion = world.world_version();
 					dispatchRelVersion = world.rel_version(All);
 				}
@@ -651,8 +718,8 @@ namespace gaia {
 				bool dispatchMutated = false;
 				if constexpr (Event == ObserverEvent::OnAdd) {
 					if (!obs.plan.hasNegativeTerm && trackDispatchMutation) {
-						dispatchMutated =
-								world.world_version() != dispatchWorldVersion || world.rel_version(All) != dispatchRelVersion;
+						dispatchMutated = desc.targetsPreMutated || world.world_version() != dispatchWorldVersion ||
+															world.rel_version(All) != dispatchRelVersion;
 						if GAIA_UNLIKELY (dispatchMutated) {
 							liveTargets.clear();
 							liveTargets.reserve((uint32_t)dispatchTargets.size());
@@ -664,6 +731,13 @@ namespace gaia {
 								continue;
 							dispatchTargets = EntitySpan{liveTargets.data(), liveTargets.size()};
 							dispatchTargetsSnapshotted = true;
+
+							// When a batch creation callback mutated the world before OnAdd ran, skip observers
+							// whose query did not already match the creation state so terms added inside the
+							// callback (which already fired their own OnAdd) do not cause duplicate delivery.
+							if (desc.targetsPreMutated && obs.plan.exec_kind() == ObserverPlan::ExecKind::DirectQuery &&
+									!matches_creation_state(desc, obs, dispatchTargets, pQueryInfo))
+								continue;
 						}
 					}
 				}
@@ -676,7 +750,7 @@ namespace gaia {
 					if constexpr (Event == ObserverEvent::OnAdd) {
 						if (!obs.plan.hasNegativeTerm) {
 							if (dispatchMutated) {
-								GAIA_ASSERT(dispatchTargetsSnapshotted || dispatchTargets.size() == 1);
+								GAIA_ASSERT(desc.targetsPreMutated || dispatchTargetsSnapshotted || dispatchTargets.size() == 1);
 								mode = ObserverExecMode::ValidateSnapshottedTargets;
 							} else if (dispatchTargets.size() > 1) {
 								mode = dispatchTargetsSnapshotted ? ObserverExecMode::PreMatchedSnapshottedRevalidateOnMutation
@@ -696,6 +770,10 @@ namespace gaia {
 			StructuralDispatchDesc desc{registry, world, archetype};
 			desc.terms = entsAdded;
 			desc.targets = targets;
+			dispatch_structural<ObserverEvent::OnAdd>(desc);
+		}
+
+		inline void ObserverRegistry::DirectDispatcher::on_add(const StructuralDispatchDesc& desc) {
 			dispatch_structural<ObserverEvent::OnAdd>(desc);
 		}
 
@@ -1779,6 +1857,17 @@ namespace gaia {
 		ObserverRegistry::on_add(World& world, const Archetype& archetype, EntitySpan entsAdded, EntitySpan targets) {
 			DispatchScope dispatchScope(*this);
 			DirectDispatcher::on_add(*this, world, archetype, entsAdded, targets);
+		}
+
+		inline void ObserverRegistry::on_add(const DirectOnAddDesc& desc) {
+			DispatchScope dispatchScope(*this);
+			DirectDispatcher::StructuralDispatchDesc dispatchDesc{*this, desc.world, desc.archetype};
+			dispatchDesc.terms = desc.entsAdded;
+			dispatchDesc.targets = desc.targets;
+			dispatchDesc.targetsPreMutated = desc.targetsPreMutated;
+			dispatchDesc.termsAreCompleteCreationSet = desc.termsAreCompleteCreationSet;
+			dispatchDesc.extraCreationTerms = desc.extraCreationTerms;
+			DirectDispatcher::on_add(dispatchDesc);
 		}
 
 		inline void

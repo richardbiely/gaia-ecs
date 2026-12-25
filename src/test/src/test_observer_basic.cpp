@@ -3134,4 +3134,500 @@ TEST_CASE("Observer - monitor disabling or deleting itself on OnAdd skips its On
 	run_case(true, true);
 }
 
+namespace {
+	struct ObserverBatchNonFragPayload {
+		GAIA_STORAGE(DontFragment);
+		int value = 0;
+	};
+
+#if GAIA_ENABLE_ADD_DEL_HOOKS
+	struct ObserverBatchPairPayloadHook {
+		int value = 0;
+	};
+
+	uint32_t g_observerBatchPairPayloadHookHits = 0;
+
+	void observer_batch_pair_payload_add_hook(const ecs::World&, const ecs::ComponentCacheItem&, ecs::Entity) {
+		++g_observerBatchPairPayloadHookHits;
+	}
+#endif
+} // namespace
+
+TEST_CASE("Observer - copy_ext_n and add_n callback ordering and mutation safety") {
+	SUBCASE("copy_ext_n CopyIter runs before OnAdd and survives observer deleting targets") {
+		TestWorld twld;
+
+		const auto proto = wld.add();
+		wld.add<Position>(proto, {1.0f, 2.0f, 3.0f});
+		const auto bystander = wld.add();
+		wld.add<Position>(bystander, {99.0f, 99.0f, 99.0f});
+
+		cnt::darray<ecs::Entity> obsSeen;
+		wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Entity e, const Position& p) {
+			CHECK(e != bystander);
+			CHECK(p.x == 77.0f);
+			obsSeen.push_back(e);
+			if (obsSeen.size() == 1)
+				wld.del(e);
+			else if (obsSeen.size() == 2)
+				wld.add<Acceleration>(e, {1.0f, 2.0f, 3.0f});
+		});
+
+		cnt::darray<ecs::Entity> cbSeen;
+		wld.copy_ext_n(proto, 4, [&](ecs::CopyIter& it) {
+			auto ev = it.view<ecs::Entity>();
+			auto pv = it.view_mut<Position>();
+			GAIA_EACH(it) {
+				CHECK(ev[i] != bystander);
+				pv[i].x = 77.0f;
+				cbSeen.push_back(ev[i]);
+			}
+		});
+
+		CHECK(cbSeen.size() == 4);
+		CHECK(obsSeen.size() == 4);
+		CHECK_FALSE(wld.valid(obsSeen[0]));
+		CHECK(wld.valid(obsSeen[1]));
+		CHECK(wld.has<Acceleration>(obsSeen[1]));
+	}
+
+	SUBCASE("copy_ext_n Entity callback mutating or deleting created entities visits all and stays safe") {
+		TestWorld twld;
+
+		const auto proto = wld.add();
+		wld.add<Position>(proto, {3.0f, 4.0f, 5.0f});
+
+		cnt::darray<ecs::Entity> obsSeen;
+		wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Entity e, const Position&) {
+			obsSeen.push_back(e);
+		});
+
+		cnt::darray<ecs::Entity> cbSeen;
+		wld.copy_ext_n(proto, 6, [&](ecs::Entity e) {
+			cbSeen.push_back(e);
+			if (cbSeen.size() == 1)
+				wld.del(e);
+			else if (cbSeen.size() == 2)
+				wld.del<Position>(e);
+			else if (cbSeen.size() == 3)
+				wld.add<Acceleration>(e, {1.0f, 2.0f, 3.0f});
+		});
+
+		CHECK(cbSeen.size() == 6);
+		CHECK(obsSeen.size() == 4);
+		CHECK_FALSE(core::has(obsSeen, cbSeen[0]));
+		CHECK_FALSE(core::has(obsSeen, cbSeen[1]));
+		for (uint32_t i = 2; i < 6; ++i)
+			CHECK(core::has(obsSeen, cbSeen[i]));
+	}
+
+	SUBCASE("add_n Entity callback mutating or deleting created entities visits all and stays safe") {
+		TestWorld twld;
+
+		const auto proto = wld.add();
+		wld.add<Position>(proto, {0.0f, 0.0f, 0.0f});
+
+		cnt::darray<ecs::Entity> obsSeen;
+		wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Entity e, const Position&) {
+			obsSeen.push_back(e);
+		});
+
+		cnt::darray<ecs::Entity> cbSeen;
+		wld.add_n(proto, 6, [&](ecs::Entity e) {
+			cbSeen.push_back(e);
+			if (cbSeen.size() == 1)
+				wld.del(e);
+			else if (cbSeen.size() == 2)
+				wld.del<Position>(e);
+			else if (cbSeen.size() == 3)
+				wld.add<Acceleration>(e, {1.0f, 2.0f, 3.0f});
+		});
+
+		CHECK(cbSeen.size() == 6);
+		CHECK(obsSeen.size() == 4);
+		CHECK_FALSE(core::has(obsSeen, cbSeen[0]));
+		CHECK_FALSE(core::has(obsSeen, cbSeen[1]));
+		for (uint32_t i = 2; i < 6; ++i)
+			CHECK(core::has(obsSeen, cbSeen[i]));
+	}
+
+	SUBCASE("copy_ext_n callback deleting entity does not crash multi-term DirectQuery observer") {
+		TestWorld twld;
+
+		const auto proto = wld.add();
+		wld.add<Position>(proto, {1.0f, 2.0f, 3.0f});
+		wld.add<Acceleration>(proto, {4.0f, 5.0f, 6.0f});
+
+		cnt::darray<ecs::Entity> obsSeen;
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.all<Acceleration>()
+				.on_each([&](ecs::Entity e, const Position&, const Acceleration&) {
+					obsSeen.push_back(e);
+				});
+
+		cnt::darray<ecs::Entity> cbSeen;
+		wld.copy_ext_n(proto, 4, [&](ecs::Entity e) {
+			cbSeen.push_back(e);
+			if (cbSeen.size() == 1)
+				wld.del(e);
+		});
+
+		CHECK(cbSeen.size() == 4);
+		CHECK(obsSeen.size() == 3);
+		CHECK_FALSE(core::has(obsSeen, cbSeen[0]));
+		for (uint32_t i = 1; i < 4; ++i)
+			CHECK(core::has(obsSeen, cbSeen[i]));
+	}
+
+	SUBCASE("copy_ext_n callback adding component matching two-term observer fires OnAdd only once") {
+		TestWorld twld;
+
+		const auto proto = wld.add();
+		wld.add<Position>(proto, {1.0f, 2.0f, 3.0f});
+
+		uint32_t densePairHits = 0;
+		uint32_t nonFragPairHits = 0;
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.all<Acceleration>()
+				.on_each([&](ecs::Entity, const Position&, const Acceleration&) {
+					++densePairHits;
+				});
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.all<ObserverBatchNonFragPayload>()
+				.on_each([&](ecs::Entity, const Position&, const ObserverBatchNonFragPayload&) {
+					++nonFragPairHits;
+				});
+
+		wld.copy_ext_n(proto, 4, [&](ecs::Entity e) {
+			wld.add<Acceleration>(e, {7.0f, 8.0f, 9.0f});
+			wld.add<ObserverBatchNonFragPayload>(e, {42});
+		});
+
+		CHECK(densePairHits == 4U);
+		CHECK(nonFragPairHits == 4U);
+	}
+
+	SUBCASE("instantiate_n callback mutation preserves OnAdd for inherited and semantic-Is observers") {
+		TestWorld twld;
+
+		const auto animal = wld.add();
+		const auto accComp = wld.add<Acceleration>().entity;
+		wld.add(accComp, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto wolf = wld.prefab();
+		wld.add<Position>(wolf, {1.0f, 2.0f, 3.0f});
+		wld.add<Acceleration>(wolf, {10.0f, 20.0f, 30.0f});
+		wld.add(wolf, ecs::Pair(ecs::Is, animal));
+
+		uint32_t inheritedHits = 0;
+		uint32_t semanticIsHits = 0;
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.all<Acceleration>()
+				.on_each([&](ecs::Entity, const Position& p, const Acceleration& a) {
+					CHECK(p.x == doctest::Approx(9.0f));
+					CHECK(a.x == doctest::Approx(10.0f));
+					++inheritedHits;
+				});
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all(ecs::Pair(ecs::Is, animal))
+				.on_each([&](ecs::Entity) {
+					++semanticIsHits;
+				});
+
+		wld.instantiate_n(wolf, 3, [&](ecs::Entity e) {
+			wld.set<Position>(e) = {9.0f, 2.0f, 3.0f};
+		});
+
+		CHECK(inheritedHits == 3U);
+		CHECK(semanticIsHits == 3U);
+	}
+
+	SUBCASE("add_n from parented source preserves OnAdd with and without callback mutation") {
+		TestWorld twld;
+
+		const auto parent = wld.add();
+		const auto child = wld.add();
+		wld.add<Position>(child, {1.0f, 2.0f, 3.0f});
+		wld.parent(child, parent);
+
+		uint32_t hits = 0;
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.all(ecs::Pair(ecs::Parent, parent))
+				.on_each([&](ecs::Entity) {
+					++hits;
+				});
+
+		wld.add_n(child, 3);
+		CHECK(hits == 3U);
+
+		wld.add_n(child, 2, [&](ecs::Entity e) {
+			wld.set<Position>(e) = {5.0f, 6.0f, 7.0f};
+		});
+		CHECK(hits == 5U);
+	}
+
+	SUBCASE("Parented non-prefab instantiate_n callback adding terms fires direct and monitor OnAdd once") {
+		TestWorld twld;
+
+		const auto scene = wld.add();
+		const auto src = wld.add();
+		wld.add<Position>(src, {1.0f, 2.0f, 3.0f});
+
+		uint32_t directHits = 0;
+		uint32_t monitorHits = 0;
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all(ecs::Pair(ecs::Parent, scene))
+				.all<ObserverBatchNonFragPayload>()
+				.on_each([&](ecs::Entity, const ObserverBatchNonFragPayload&) {
+					++directHits;
+				});
+		wld.observer()
+				.monitor()
+				.all(ecs::Pair(ecs::Parent, scene))
+				.all<Acceleration>()
+				.on_each([&](ecs::Entity, const Acceleration&) {
+					++monitorHits;
+				});
+
+		wld.instantiate_n(src, scene, 3, [&](ecs::Entity e) {
+			wld.add<ObserverBatchNonFragPayload>(e, {7});
+			wld.add<Acceleration>(e, {1.0f, 2.0f, 3.0f});
+		});
+
+		CHECK(directHits == 3U);
+		CHECK(monitorHits == 3U);
+	}
+
+#if GAIA_ENABLE_ADD_DEL_HOOKS
+	SUBCASE("add_n fires pair-payload add hook after callback mutation") {
+		TestWorld twld;
+
+		const auto tag = wld.add();
+		const auto& payloadItem = wld.add<ObserverBatchPairPayloadHook>();
+		g_observerBatchPairPayloadHookHits = 0;
+		ecs::ComponentCache::hooks(payloadItem).func_add = &observer_batch_pair_payload_add_hook;
+
+		const auto proto = wld.add();
+		wld.add<Position>(proto, {1.0f, 2.0f, 3.0f});
+		wld.add(proto, ecs::Pair(tag, payloadItem.entity));
+		CHECK(g_observerBatchPairPayloadHookHits == 1U);
+
+		g_observerBatchPairPayloadHookHits = 0;
+		wld.add_n(proto, 3, [&](ecs::Entity e) {
+			wld.set<Position>(e) = {4.0f, 5.0f, 6.0f};
+		});
+		CHECK(g_observerBatchPairPayloadHookHits == 3U);
+	}
+#endif
+
+	SUBCASE("Parent observer deleting first target skips dead entity in callbacks and hooks") {
+		// Entity callback
+		{
+			TestWorld twld;
+			const auto scene = wld.add();
+			const auto src = wld.add();
+			wld.add<Position>(src, {1.0f, 2.0f, 3.0f});
+
+			ecs::Entity deleted = ecs::EntityBad;
+			wld.observer().event(ecs::ObserverEvent::OnAdd).all(ecs::Pair(ecs::Parent, scene)).on_each([&](ecs::Entity e) {
+				if (deleted == ecs::EntityBad) {
+					deleted = e;
+					wld.del(e);
+				}
+			});
+
+			cnt::darray<ecs::Entity> seen;
+			wld.instantiate_n(src, scene, 3, [&](ecs::Entity e) {
+				CHECK(wld.valid(e));
+				seen.push_back(e);
+			});
+			CHECK(deleted != ecs::EntityBad);
+			CHECK(seen.size() == 2U);
+			CHECK_FALSE(core::has(seen, deleted));
+		}
+
+		// CopyIter callback
+		{
+			TestWorld twld;
+			const auto scene = wld.add();
+			const auto src = wld.add();
+			wld.add<Position>(src, {1.0f, 2.0f, 3.0f});
+
+			ecs::Entity deleted = ecs::EntityBad;
+			wld.observer().event(ecs::ObserverEvent::OnAdd).all(ecs::Pair(ecs::Parent, scene)).on_each([&](ecs::Entity e) {
+				if (deleted == ecs::EntityBad) {
+					deleted = e;
+					wld.del(e);
+				}
+			});
+
+			cnt::darray<ecs::Entity> seen;
+			wld.instantiate_n(src, scene, 3, [&](ecs::CopyIter& it) {
+				auto ev = it.view<ecs::Entity>();
+				GAIA_EACH(it) {
+					CHECK(wld.valid(ev[i]));
+					seen.push_back(ev[i]);
+				}
+			});
+			CHECK(deleted != ecs::EntityBad);
+			CHECK(seen.size() == 2U);
+			CHECK_FALSE(core::has(seen, deleted));
+		}
+
+#if GAIA_ENABLE_ADD_DEL_HOOKS
+		// No-op callback with pair-payload add hook
+		{
+			TestWorld twld;
+			const auto scene = wld.add();
+			const auto tag = wld.add();
+			const auto& payloadItem = wld.add<ObserverBatchPairPayloadHook>();
+			g_observerBatchPairPayloadHookHits = 0;
+			ecs::ComponentCache::hooks(payloadItem).func_add = &observer_batch_pair_payload_add_hook;
+
+			const auto src = wld.add();
+			wld.add<Position>(src, {1.0f, 2.0f, 3.0f});
+			wld.add(src, ecs::Pair(tag, payloadItem.entity));
+			CHECK(g_observerBatchPairPayloadHookHits == 1U);
+
+			ecs::Entity deleted = ecs::EntityBad;
+			wld.observer().event(ecs::ObserverEvent::OnAdd).all(ecs::Pair(ecs::Parent, scene)).on_each([&](ecs::Entity e) {
+				if (deleted == ecs::EntityBad) {
+					deleted = e;
+					wld.del(e);
+				}
+			});
+
+			g_observerBatchPairPayloadHookHits = 0;
+			wld.instantiate_n(src, scene, 3);
+			CHECK(deleted != ecs::EntityBad);
+			CHECK(g_observerBatchPairPayloadHookHits == 2U);
+		}
+#endif
+	}
+
+	SUBCASE("Batch entity callback deleting a later sibling skips the deleted sibling") {
+		// copy_ext_n
+		{
+			TestWorld twld;
+
+			const auto proto = wld.add();
+			wld.add<Position>(proto, {1.0f, 2.0f, 3.0f});
+
+			ecs::Entity victim = ecs::EntityBad;
+			cnt::darray<ecs::Entity> seen;
+			wld.copy_ext_n(proto, 4, [&](ecs::Entity e) {
+				CHECK(wld.valid(e));
+				seen.push_back(e);
+				if (seen.size() == 1U) {
+					wld.query().all<Position>().each([&](ecs::Entity cand) {
+						if (victim == ecs::EntityBad && cand != proto && cand != e)
+							victim = cand;
+					});
+					CHECK(victim != ecs::EntityBad);
+					wld.del(victim);
+				}
+			});
+			CHECK(seen.size() == 3U);
+			CHECK_FALSE(core::has(seen, victim));
+		}
+
+		// add_n
+		{
+			TestWorld twld;
+
+			const auto proto = wld.add();
+			wld.add<Position>(proto, {1.0f, 2.0f, 3.0f});
+
+			ecs::Entity victim = ecs::EntityBad;
+			cnt::darray<ecs::Entity> seen;
+			wld.add_n(proto, 4, [&](ecs::Entity e) {
+				CHECK(wld.valid(e));
+				seen.push_back(e);
+				if (seen.size() == 1U) {
+					wld.query().all<Position>().each([&](ecs::Entity cand) {
+						if (victim == ecs::EntityBad && cand != proto && cand != e)
+							victim = cand;
+					});
+					CHECK(victim != ecs::EntityBad);
+					wld.del(victim);
+				}
+			});
+			CHECK(seen.size() == 3U);
+			CHECK_FALSE(core::has(seen, victim));
+		}
+	}
+
+	SUBCASE("copy_ext_n callback adding inheritable or semantic-Is term fires OnAdd only once") {
+		TestWorld twld;
+
+		const auto animal = wld.add();
+		const auto accComp = wld.add<Acceleration>().entity;
+		wld.add(accComp, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto proto = wld.add();
+		wld.add<Position>(proto, {1.0f, 2.0f, 3.0f});
+
+		uint32_t inheritPairHits = 0;
+		uint32_t semanticIsPairHits = 0;
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.all<Acceleration>()
+				.on_each([&](ecs::Entity, const Position&, const Acceleration&) {
+					++inheritPairHits;
+				});
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.all(ecs::Pair(ecs::Is, animal))
+				.on_each([&](ecs::Entity) {
+					++semanticIsPairHits;
+				});
+
+		wld.copy_ext_n(proto, 4, [&](ecs::Entity e) {
+			wld.add<Acceleration>(e, {1.0f, 2.0f, 3.0f});
+			wld.as(e, animal);
+		});
+
+		CHECK(inheritPairHits == 4U);
+		CHECK(semanticIsPairHits == 4U);
+	}
+
+	SUBCASE("add_n from parented source with callback adding DontFragment term fires OnAdd only once") {
+		TestWorld twld;
+
+		const auto parent = wld.add();
+		const auto child = wld.add();
+		wld.add<Position>(child, {1.0f, 2.0f, 3.0f});
+		wld.parent(child, parent);
+
+		uint32_t hits = 0;
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.all<ObserverBatchNonFragPayload>()
+				.on_each([&](ecs::Entity, const Position&, const ObserverBatchNonFragPayload&) {
+					++hits;
+				});
+
+		wld.add_n(child, 3, [&](ecs::Entity e) {
+			wld.add<ObserverBatchNonFragPayload>(e, {9});
+		});
+
+		CHECK(hits == 3U);
+	}
+}
+
 #endif

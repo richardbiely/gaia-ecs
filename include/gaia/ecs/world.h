@@ -5267,12 +5267,12 @@ namespace gaia {
 					return;
 				}
 
-				add_entity_n(*pDstArchetype, count, [&](Entity dstEntity) {
-					apply_add_n_non_table_type(
-							entity, dstEntity, EntitySpan{nonfragmentingPairs}, EntitySpan{nonFragSparseIds},
-							EntitySpan{fragSparseIds});
-					func(dstEntity);
-				});
+				AddEntityNonTableDesc nonTableDesc{};
+				nonTableDesc.srcEntity = entity;
+				nonTableDesc.nonfragmentingPairs = EntitySpan{nonfragmentingPairs};
+				nonTableDesc.nonFragSparseIds = EntitySpan{nonFragSparseIds};
+				nonTableDesc.fragSparseIds = EntitySpan{fragSparseIds};
+				add_entity_n(*pDstArchetype, count, func, &nonTableDesc);
 			}
 
 			//! Creates \a count ordinary entities with the same type as an exact pair record.
@@ -5724,7 +5724,10 @@ namespace gaia {
 				copy_nonfragmenting_relation_pairs(dstEntity, EntitySpan{nonfragmentingPairs});
 				if GAIA_UNLIKELY (pDstArchetype->pairs_is() != 0)
 					link_archetype_is_relations(EntitySpan{&dstEntity, 1}, *pDstArchetype);
-				trigger_copy_add_hooks(EntitySpan{&dstEntity, 1}, EntitySpan{addHookIds});
+				CopyAddHooksDesc hooksDesc{};
+				hooksDesc.entities = EntitySpan{&dstEntity, 1};
+				hooksDesc.hookIds = EntitySpan{addHookIds};
+				trigger_copy_add_hooks(hooksDesc);
 
 				return dstEntity;
 			}
@@ -5813,7 +5816,10 @@ namespace gaia {
 				copy_nonfragmenting_relation_pairs(dstEntity, EntitySpan{nonfragmentingPairs});
 				if GAIA_UNLIKELY (pDstArchetype->pairs_is() != 0)
 					link_archetype_is_relations(EntitySpan{&dstEntity, 1}, *pDstArchetype);
-				trigger_copy_add_hooks(EntitySpan{&dstEntity, 1}, EntitySpan{addHookIds});
+				CopyAddHooksDesc hooksDesc{};
+				hooksDesc.entities = EntitySpan{&dstEntity, 1};
+				hooksDesc.hookIds = EntitySpan{addHookIds};
+				trigger_copy_add_hooks(hooksDesc);
 				m_observers.add_diff_targets(*this, addDiffCtx, EntitySpan{&dstEntity, 1});
 
 				m_observers.on_add(*this, *pDstArchetype, EntitySpan{pAddedIds, observedIdCount}, EntitySpan{&dstEntity, 1});
@@ -5878,26 +5884,56 @@ namespace gaia {
 #endif
 
 		private:
+			//! Inputs for invoking a batch creation or copy callback.
+			struct CopyBatchCallbackDesc {
+				Archetype* pDstArchetype = nullptr;
+				Chunk* pDstChunk = nullptr;
+				uint32_t originalChunkSize = 0;
+				uint32_t toCreate = 0;
+				EntitySpan createdEntities{};
+				//! True when CopyIter must regroup live snapshotted entities instead of using the raw chunk range.
+				bool checkCopyIterLiveness = false;
+			};
+
+			//! Returns true when \a func is the default no-op entity callback.
+			template <typename Func>
+			GAIA_NODISCARD static bool is_noop_entity_callback(const Func& func) {
+				if constexpr (std::is_same_v<std::decay_t<Func>, void (*)(Entity)>)
+					return func == &func_void_with_entity;
+				else {
+					(void)func;
+					return false;
+				}
+			}
+
 			//! Invokes a copy callback for one contiguous destination batch.
 			//! \tparam Func Callback type.
 			//! \param func Callback to invoke.
-			//! \param pDstArchetype Destination archetype.
-			//! \param pDstChunk Destination chunk.
-			//! \param originalChunkSize First copied row.
-			//! \param toCreate Number of copied entities.
+			//! \param desc Destination chunk range and snapshotted entity span.
 			template <typename Func>
-			void invoke_copy_batch_callback(
-					Func& func, Archetype* pDstArchetype, Chunk* pDstChunk, uint32_t originalChunkSize, uint32_t toCreate) {
+			void invoke_copy_batch_callback(Func& func, const CopyBatchCallbackDesc& desc) {
 				if constexpr (std::is_invocable_v<Func, CopyIter&>) {
+					if GAIA_UNLIKELY (desc.checkCopyIterLiveness) {
+						CopyIterGroupState group{};
+						for (const auto entity: desc.createdEntities)
+							push_copy_iter_group(func, group, entity);
+						flush_copy_iter_group(func, group);
+						return;
+					}
 					CopyIter it;
 					it.set_world(this);
-					it.set_archetype(pDstArchetype);
-					it.set_chunk(pDstChunk);
-					it.set_range((uint16_t)originalChunkSize, (uint16_t)toCreate);
+					it.set_archetype(desc.pDstArchetype);
+					it.set_chunk(desc.pDstChunk);
+					it.set_range((uint16_t)desc.originalChunkSize, (uint16_t)desc.toCreate);
 					func(it);
 				} else {
-					auto entities = pDstChunk->entity_view();
-					GAIA_FOR2(originalChunkSize, pDstChunk->size()) func(entities[i]);
+					if (is_noop_entity_callback(func))
+						return;
+					for (const auto entity: desc.createdEntities) {
+						if (try_live_record(entity) == nullptr)
+							continue;
+						func(entity);
+					}
 				}
 			}
 
@@ -5926,18 +5962,23 @@ namespace gaia {
 			//! \param instance Instance to append.
 			template <typename Func>
 			void push_copy_iter_group(Func& func, CopyIterGroupState& group, Entity instance) {
-				const auto& ec = fetch(instance);
+				const auto* pEc = try_live_record(instance);
+				if (pEc == nullptr)
+					return;
 
-				if (group.count != 0 && ec.pArchetype == group.pArchetype && ec.pChunk == group.pChunk &&
-						ec.row == uint16_t(group.startRow + group.count)) {
+				if (group.count != 0 && pEc->pArchetype == group.pArchetype && pEc->pChunk == group.pChunk &&
+						pEc->row == uint16_t(group.startRow + group.count)) {
 					++group.count;
 					return;
 				}
 
 				flush_copy_iter_group(func, group);
-				group.pArchetype = ec.pArchetype;
-				group.pChunk = ec.pChunk;
-				group.startRow = ec.row;
+				pEc = try_live_record(instance);
+				if (pEc == nullptr)
+					return;
+				group.pArchetype = pEc->pArchetype;
+				group.pChunk = pEc->pChunk;
+				group.startRow = pEc->row;
 				group.count = 1;
 			}
 
@@ -5973,73 +6014,40 @@ namespace gaia {
 				EntityBuilder::set_flag(ecParent.flags, EntityContainerFlags::OnDeleteTarget_Delete, true);
 			}
 
-			//! Assigns one parent to a contiguous batch of newly created entities.
+			//! Assigns one parent to a batch of newly created entities without dispatching observers.
 			//! \param parentEntity Parent target.
-			//! \param archetype Destination archetype.
-			//! \param chunk Destination chunk.
-			//! \param originalChunkSize First new row.
-			//! \param toCreate Number of new entities.
-			void parent_batch(
-					Entity parentEntity, Archetype& archetype, Chunk& chunk, uint32_t originalChunkSize, uint32_t toCreate) {
+			//! \param children Newly created child entities.
+			void parent_batch_apply(Entity parentEntity, EntitySpan children) {
 				GAIA_ASSERT(valid(parentEntity));
-#if !GAIA_OBSERVERS_ENABLED
-				(void)archetype;
-#endif
-
-				if (toCreate == 0)
+				if (children.empty())
 					return;
 
 				auto& parentStore = nonfragmenting_relation_store_mut(Parent);
 				prepare_parent_batch(parentEntity, parentStore);
 
-				auto entities = chunk.entity_view();
-				auto applyBatchParent = [&]() {
-					bool anyChanged = false;
-					const bool checkSrcVersions = !m_srcEntityVersions.empty() && !tearing_down();
-					const bool checkAsRelations = !m_entityToAsRelations.empty();
-					const Entity parentPairVal = Pair(Parent, parentEntity);
-					const bool checkInherit = checkAsRelations && id_uses_inherit_policy(parentPairVal);
-					bool invalidatedInherited = false;
+				bool anyChanged = false;
+				const bool checkSrcVersions = !m_srcEntityVersions.empty() && !tearing_down();
+				const bool checkAsRelations = !m_entityToAsRelations.empty();
+				const Entity parentPairVal = Pair(Parent, parentEntity);
+				const bool checkInherit = checkAsRelations && id_uses_inherit_policy(parentPairVal);
+				bool invalidatedInherited = false;
 
-					GAIA_FOR2_(originalChunkSize, originalChunkSize + toCreate, rowIdx) {
-						const auto child = entities[rowIdx];
-						if (!parentStore.set(child, parentEntity))
-							continue;
-						anyChanged = true;
-						if GAIA_UNLIKELY (checkSrcVersions)
-							bump_src_entity_versions_for_mutation(child);
-						if GAIA_UNLIKELY (
-								checkInherit && !invalidatedInherited &&
-								m_entityToAsRelations.find(EntityLookupKey(child)) != m_entityToAsRelations.end()) {
-							invalidate_queries_for_inherited_term(parentPairVal);
-							invalidatedInherited = true;
-						}
+				for (const auto child: children) {
+					if (!parentStore.set(child, parentEntity))
+						continue;
+					anyChanged = true;
+					if GAIA_UNLIKELY (checkSrcVersions)
+						bump_src_entity_versions_for_mutation(child);
+					if GAIA_UNLIKELY (
+							checkInherit && !invalidatedInherited &&
+							m_entityToAsRelations.find(EntityLookupKey(child)) != m_entityToAsRelations.end()) {
+						invalidate_queries_for_inherited_term(parentPairVal);
+						invalidatedInherited = true;
 					}
-
-					if (anyChanged)
-						invalidate_relation_caches(Parent);
-				};
-
-#if GAIA_OBSERVERS_ENABLED
-				if (!m_observers.has_on_add_observers()) {
-					applyBatchParent();
-					return;
 				}
 
-				const Entity parentPair = Pair(Parent, parentEntity);
-				auto addDiffCtx = m_observers.prepare_diff(
-						*this, ObserverEvent::OnAdd, EntitySpan{&parentPair, 1},
-						EntitySpan{entities.data() + originalChunkSize, toCreate});
-#endif
-				applyBatchParent();
-
-#if GAIA_OBSERVERS_ENABLED
-				lock();
-				m_observers.on_add(
-						*this, archetype, EntitySpan{&parentPair, 1}, EntitySpan{entities.data() + originalChunkSize, toCreate});
-				m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
-				unlock();
-#endif
+				if (anyChanged)
+					invalidate_relation_caches(Parent);
 			}
 
 			//! Assigns a direct non-fragmenting Parent relation.
@@ -6515,26 +6523,25 @@ namespace gaia {
 			) {
 				GAIA_ASSERT(valid(entity));
 				GAIA_ASSERT(parentInstance == EntityBad || valid(parentInstance));
-#if !GAIA_OBSERVERS_ENABLED
+#if GAIA_OBSERVERS_ENABLED
+				GAIA_ASSERT(addedIds.empty() || pAddDiffCtx != nullptr);
+				GAIA_ASSERT(addedIds.empty() || parentInstance == EntityBad);
+#else
 				(void)addedIds;
 #endif
 
 				if (count == 0U)
 					return;
 
-#if GAIA_OBSERVERS_ENABLED
-				const bool useLocalAddDiff = !addedIds.empty() && pAddDiffCtx == nullptr;
-				ObserverRegistry::DiffDispatchCtx addDiffCtx{};
-				if (useLocalAddDiff)
-					addDiffCtx = m_observers.prepare_diff_add_new(*this, EntitySpan{addedIds});
-#endif
-
 				auto& ec = cont(entity);
 
 				GAIA_ASSERT(ec.pChunk != nullptr);
 				GAIA_ASSERT(ec.pArchetype != nullptr);
 
+				// Read source chunk and row before prepare_parent_batch because pair records live
+				// in a flat map that adding a new Parent pair can rehash.
 				auto* pSrcChunk = ec.pChunk;
+				const auto srcRow = ec.row;
 				auto* pDstArchetype = ec.pArchetype;
 				const auto hasEntityDesc = pDstArchetype->has<EntityDesc>();
 				if (hasEntityDesc)
@@ -6543,10 +6550,10 @@ namespace gaia {
 				if (parentInstance != EntityBad)
 					prepare_parent_batch(parentInstance);
 
-				// Entities array might get reallocated after m_recs.entities.alloc
-				// so instead of fetching the container again we simply cache the row
-				// of our source entity.
-				const auto srcRow = ec.row;
+#if GAIA_OBSERVERS_ENABLED
+				const Entity parentPair = parentInstance != EntityBad ? Pair(Parent, parentInstance) : EntityBad;
+				const bool notifyParent = parentInstance != EntityBad && m_observers.has_on_add_observers();
+#endif
 
 				// Collect eligible sparse stores for the source entity once so copy_n_inter does not
 				// scan every sparse store in the world for each created copy.
@@ -6556,6 +6563,14 @@ namespace gaia {
 						srcSparseStores.push_back(&store);
 				}
 
+				const bool hasEntityCb = !std::is_invocable_v<Func, CopyIter&> && !is_noop_entity_callback(func);
+				const bool needSnapshot = hasEntityCb || !addHookIds.empty()
+#if GAIA_OBSERVERS_ENABLED
+																	|| (!addedIds.empty() && m_observers.has_on_add_observers()) || notifyParent
+#endif
+						;
+				cnt::darray_ext<Entity, 128> createdSnapshot;
+
 				EntityContainerCtx ctx{true, false};
 
 				uint32_t left = count;
@@ -6564,6 +6579,12 @@ namespace gaia {
 					const uint32_t originalChunkSize = pDstChunk->size();
 					const uint32_t freeSlotsInChunk = pDstChunk->capacity() - originalChunkSize;
 					const uint32_t toCreate = core::get_min(freeSlotsInChunk, left);
+
+#if GAIA_OBSERVERS_ENABLED
+					ObserverRegistry::DiffDispatchCtx parentDiffCtx{};
+					if (notifyParent && !tearing_down())
+						parentDiffCtx = m_observers.prepare_diff_add_new(*this, EntitySpan{&parentPair, 1});
+#endif
 
 					GAIA_FOR(toCreate) {
 						const auto entityNew = m_recs.entities.alloc(&ctx);
@@ -6598,37 +6619,70 @@ namespace gaia {
 						}
 					}
 
-					pDstChunk->update_versions();
 					auto entities = pDstChunk->entity_view();
-					const auto createdEntities = EntitySpan{entities.data() + originalChunkSize, toCreate};
+					const auto rawCreated = EntitySpan{entities.data() + originalChunkSize, toCreate};
 					if GAIA_UNLIKELY (pDstArchetype->pairs_is() != 0)
-						link_archetype_is_relations(createdEntities, *pDstArchetype);
-					trigger_copy_add_hooks(createdEntities, EntitySpan{addHookIds});
+						link_archetype_is_relations(rawCreated, *pDstArchetype);
+					if (parentInstance != EntityBad)
+						parent_batch_apply(parentInstance, rawCreated);
 
+					EntitySpan createdEntities = rawCreated;
+					if (needSnapshot) {
+						createdSnapshot.resize(toCreate);
+						GAIA_FOR(toCreate)
+						createdSnapshot[i] = rawCreated[i];
+						createdEntities = EntitySpan{createdSnapshot.data(), createdSnapshot.size()};
+					}
+
+					const auto preCbWorldVersion = m_worldVersion;
+					const auto preCbRelVersion = m_allRelationVersion;
+					bool mutatedInParentObs = false;
 #if GAIA_OBSERVERS_ENABLED
-					if (!addedIds.empty()) {
-						if (pAddDiffCtx != nullptr)
-							m_observers.add_diff_targets(
-									*this, *pAddDiffCtx, EntitySpan{entities.data() + originalChunkSize, toCreate});
-						else if (useLocalAddDiff)
-							m_observers.add_diff_targets(
-									*this, addDiffCtx, EntitySpan{entities.data() + originalChunkSize, toCreate});
-						m_observers.on_add(
-								*this, *pDstArchetype, addedIds, EntitySpan{entities.data() + originalChunkSize, toCreate});
+					if (notifyParent && !tearing_down()) {
+						lock();
+						m_observers.add_diff_targets(*this, parentDiffCtx, createdEntities);
+						ObserverRegistry::DirectOnAddDesc parentOnAddDesc{*this, *pDstArchetype};
+						parentOnAddDesc.entsAdded = EntitySpan{&parentPair, 1};
+						parentOnAddDesc.targets = createdEntities;
+						m_observers.on_add(parentOnAddDesc);
+						m_observers.finish_diff(*this, GAIA_MOV(parentDiffCtx));
+						unlock();
+						mutatedInParentObs = m_worldVersion != preCbWorldVersion || m_allRelationVersion != preCbRelVersion;
 					}
 #endif
 
-					if (parentInstance != EntityBad)
-						parent_batch(parentInstance, *pDstArchetype, *pDstChunk, originalChunkSize, toCreate);
+					CopyBatchCallbackDesc cbDesc{};
+					cbDesc.pDstArchetype = pDstArchetype;
+					cbDesc.pDstChunk = pDstChunk;
+					cbDesc.originalChunkSize = originalChunkSize;
+					cbDesc.toCreate = toCreate;
+					cbDesc.createdEntities = createdEntities;
+					cbDesc.checkCopyIterLiveness = mutatedInParentObs;
+					invoke_copy_batch_callback(func, cbDesc);
+					[[maybe_unused]] const bool mutatedInCb =
+							m_worldVersion != preCbWorldVersion || m_allRelationVersion != preCbRelVersion;
+					pDstChunk->update_versions();
 
-					invoke_copy_batch_callback(func, pDstArchetype, pDstChunk, originalChunkSize, toCreate);
+					CopyAddHooksDesc hooksDesc{};
+					hooksDesc.entities = createdEntities;
+					hooksDesc.hookIds = EntitySpan{addHookIds};
+					hooksDesc.checkLiveness = mutatedInCb;
+					trigger_copy_add_hooks(hooksDesc);
+
+#if GAIA_OBSERVERS_ENABLED
+					if (!addedIds.empty()) {
+						m_observers.add_diff_targets(*this, *pAddDiffCtx, createdEntities);
+						ObserverRegistry::DirectOnAddDesc addDesc{*this, *pDstArchetype};
+						addDesc.entsAdded = addedIds;
+						addDesc.targets = createdEntities;
+						addDesc.targetsPreMutated = mutatedInCb;
+						addDesc.termsAreCompleteCreationSet = true;
+						m_observers.on_add(addDesc);
+					}
+#endif
 
 					left -= toCreate;
 				} while (left > 0);
-#if GAIA_OBSERVERS_ENABLED
-				if (useLocalAddDiff)
-					m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
-#endif
 			}
 
 			//! Resolves the effective instantiation policy target for \a id.
@@ -7172,29 +7226,50 @@ namespace gaia {
 #endif
 			}
 
-			//! Runs component add hooks for copied entities after their payloads are initialized.
-			//! \param entities Copied entities.
-			//! \param hookIds Copied ids with configured add hooks.
-			void trigger_copy_add_hooks(EntitySpan entities, EntitySpan hookIds) {
+			//! Inputs for triggering add hooks after a copy or batch-creation pass.
+			struct CopyAddHooksDesc {
+				//! Copied or newly created entities.
+				EntitySpan entities{};
+				//! Copied ids with configured add hooks.
+				EntitySpan hookIds{};
+				//! True when per-entity validity and direct membership must be checked before firing hooks.
+				bool checkLiveness = false;
+			};
+
+			//! Invokes add hooks for copied entities and hook ids.
+			//! \param desc Target entities, hook ids, and whether per-entity liveness must be checked.
+			void trigger_copy_add_hooks(const CopyAddHooksDesc& desc) {
 #if GAIA_ENABLE_ADD_DEL_HOOKS
-				if (hookIds.empty() || tearing_down())
+				if (desc.hookIds.empty() || desc.entities.empty() || tearing_down())
 					return;
 
 				lock();
-				for (const auto id: hookIds) {
-					for (const auto entity: entities) {
-						const auto* pItem = component_item(entity, id);
+				for (const auto id: desc.hookIds) {
+					if (!desc.checkLiveness) {
+						const auto* pItem = component_item(desc.entities[0], id);
 						if (pItem == nullptr)
 							continue;
 						const auto& hooks = pItem->hooks();
-						if (hooks.func_add != nullptr)
+						if (hooks.func_add == nullptr)
+							continue;
+						for (const auto entity: desc.entities)
 							hooks.func_add(*this, *pItem, entity);
+					} else {
+						for (const auto entity: desc.entities) {
+							if (!valid(entity) || !has_direct(entity, id))
+								continue;
+							const auto* pItem = component_item(entity, id);
+							if (pItem == nullptr)
+								continue;
+							const auto& hooks = pItem->hooks();
+							if (hooks.func_add != nullptr)
+								hooks.func_add(*this, *pItem, entity);
+						}
 					}
 				}
 				unlock();
 #else
-				(void)entities;
-				(void)hookIds;
+				(void)desc;
 #endif
 			}
 
@@ -7612,13 +7687,33 @@ namespace gaia {
 				GAIA_ASSERT(valid(prefabEntity));
 				GAIA_ASSERT(has_direct(prefabEntity, Prefab));
 				GAIA_ASSERT(pDstArchetype != nullptr);
-#if GAIA_OBSERVERS_ENABLED
-				auto addDiffCtx = m_observers.prepare_diff_add_new(*this, EntitySpan{addedIds});
-#endif
+				GAIA_ASSERT(parentInstance == EntityBad || valid(parentInstance));
 
 				auto& ecSrc = cont(prefabEntity);
 				GAIA_ASSERT(ecSrc.pArchetype != nullptr);
 				GAIA_ASSERT(ecSrc.pChunk != nullptr);
+
+				// Read source chunk and row before prepare_parent_batch because pair prefabs live
+				// in a flat map that adding a new Parent pair can rehash.
+				auto* pSrcChunk = ecSrc.pChunk;
+				const auto srcRow = ecSrc.row;
+				if (parentInstance != EntityBad)
+					prepare_parent_batch(parentInstance);
+
+#if GAIA_OBSERVERS_ENABLED
+				EntitySpan observedIds = addedIds;
+				cnt::darray_ext<Entity, 32> observedIdsBuf;
+				if (parentInstance != EntityBad) {
+					const Entity parentPair = Pair(Parent, parentInstance);
+					observedIdsBuf.reserve((uint32_t)addedIds.size() + 1U);
+					for (const auto id: addedIds)
+						observedIdsBuf.push_back(id);
+					if (!core::has(observedIdsBuf, parentPair))
+						observedIdsBuf.push_back(parentPair);
+					observedIds = EntitySpan{observedIdsBuf.data(), observedIdsBuf.size()};
+				}
+				auto addDiffCtx = m_observers.prepare_diff_add_new(*this, observedIds);
+#endif
 
 				EntityContainerCtx ctx{true, false};
 				const auto instance = m_recs.entities.alloc(&ctx);
@@ -7626,7 +7721,7 @@ namespace gaia {
 				auto* pDstChunk = pDstArchetype->foc_free_chunk();
 				store_entity(ecDst, instance, pDstArchetype, pDstChunk);
 				pDstArchetype->try_update_free_chunk_idx();
-				Chunk::copy_foreign_entity_data(ecSrc.pChunk, ecSrc.row, pDstChunk, ecDst.row);
+				Chunk::copy_foreign_entity_data(pSrcChunk, srcRow, pDstChunk, ecDst.row);
 				pDstChunk->update_versions();
 
 				if (!prefabEntity.pair())
@@ -7636,9 +7731,6 @@ namespace gaia {
 				// fragmenting sparse payloads must still be copied here even though their id is
 				// already present in the destination archetype and therefore absent from addedIds tail.
 				(void)copy_sparse_entity_data(prefabEntity, instance, copiedSparseIds);
-#if GAIA_OBSERVERS_ENABLED
-				m_observers.add_diff_targets(*this, addDiffCtx, EntitySpan{&instance, 1});
-#endif
 
 				if (!prefabEntity.pair()) {
 					invalidate_relation_caches(Is);
@@ -7651,6 +7743,9 @@ namespace gaia {
 					m_entityToAsRelationsTravCache = {};
 					invalidate_queries_for_entity({Is, prefabEntity});
 				}
+
+				if (parentInstance != EntityBad)
+					parent_batch_apply(parentInstance, EntitySpan{&instance, 1});
 
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 				if GAIA_UNLIKELY (tearing_down()) {
@@ -7670,19 +7765,14 @@ namespace gaia {
 	#endif
 
 	#if GAIA_OBSERVERS_ENABLED
-					m_observers.on_add(*this, *pDstArchetype, addedIds, EntitySpan{&instance, 1});
+					m_observers.add_diff_targets(*this, addDiffCtx, EntitySpan{&instance, 1});
+					m_observers.on_add(*this, *pDstArchetype, observedIds, EntitySpan{&instance, 1});
+					m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
 	#endif
 
 					unlock();
 				}
 #endif
-
-#if GAIA_OBSERVERS_ENABLED
-				m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
-#endif
-
-				if (parentInstance != EntityBad)
-					parent_direct(instance, parentInstance);
 
 				return instance;
 			}
@@ -7715,21 +7805,36 @@ namespace gaia {
 					const PrefabInstantiatePlanNode& node, Entity parentInstance, uint32_t count, Func& func) {
 				GAIA_ASSERT(node.prefab != EntityBad);
 				GAIA_ASSERT(node.pDstArchetype != nullptr);
+				GAIA_ASSERT(parentInstance == EntityBad || valid(parentInstance));
 
 				if (count == 0U)
 					return;
-#if GAIA_OBSERVERS_ENABLED
-				auto addDiffCtx = m_observers.prepare_diff_add_new(*this, EntitySpan{node.addedIds});
-#endif
 
 				auto& ecSrc = cont(node.prefab);
 				GAIA_ASSERT(ecSrc.pChunk != nullptr);
 
+				// Read source chunk and row before prepare_parent_batch because pair prefabs live
+				// in a flat map that adding a new Parent pair can rehash.
+				const auto srcRow = ecSrc.row;
+				auto* pSrcChunk = ecSrc.pChunk;
 				if (parentInstance != EntityBad)
 					prepare_parent_batch(parentInstance);
 
-				const auto srcRow = ecSrc.row;
-				auto* pSrcChunk = ecSrc.pChunk;
+#if GAIA_OBSERVERS_ENABLED
+				EntitySpan observedIds = EntitySpan{node.addedIds};
+				cnt::darray_ext<Entity, 32> observedIdsBuf;
+				if (parentInstance != EntityBad) {
+					const Entity parentPair = Pair(Parent, parentInstance);
+					observedIdsBuf.reserve((uint32_t)node.addedIds.size() + 1U);
+					for (const auto id: node.addedIds)
+						observedIdsBuf.push_back(id);
+					if (!core::has(observedIdsBuf, parentPair))
+						observedIdsBuf.push_back(parentPair);
+					observedIds = EntitySpan{observedIdsBuf.data(), observedIdsBuf.size()};
+				}
+				auto addDiffCtx = m_observers.prepare_diff_add_new(*this, observedIds);
+#endif
+
 				auto* pDstArchetype = node.pDstArchetype;
 				const bool bindIs = !node.prefab.pair();
 				const auto prefabKey = EntityLookupKey(node.prefab);
@@ -7739,6 +7844,15 @@ namespace gaia {
 					m_entityToAsTargets.reserve(m_entityToAsTargets.size() + count);
 					asRelations.reserve(asRelations.size() + count);
 				}
+
+				const bool hasEntityCb = !std::is_invocable_v<Func, CopyIter&> && !is_noop_entity_callback(func);
+				const bool hasUserCb = std::is_invocable_v<Func, CopyIter&> || hasEntityCb;
+				const bool needSnapshot = hasEntityCb || !node.addHookIds.empty()
+#if GAIA_OBSERVERS_ENABLED
+																	|| m_observers.has_on_add_observers()
+#endif
+						;
+				cnt::darray_ext<Entity, 128> createdSnapshot;
 
 				bool needsIsInvalidate = bindIs;
 				uint32_t left = count;
@@ -7760,13 +7874,12 @@ namespace gaia {
 
 					pDstArchetype->try_update_free_chunk_idx();
 					Chunk::copy_foreign_entity_data_n(pSrcChunk, srcRow, pDstChunk, originalChunkSize, toCreate);
-					pDstChunk->update_versions();
 
 					auto entities = pDstChunk->entity_view();
+					const auto rawCreated = EntitySpan{entities.data() + originalChunkSize, toCreate};
 					if (bindIs) {
 						auto& asRelations = m_entityToAsRelations[prefabKey];
-						GAIA_FOR2_(originalChunkSize, originalChunkSize + toCreate, rowIdx) {
-							const auto instance = entities[rowIdx];
+						for (const auto instance: rawCreated) {
 							m_entityToAsTargets[EntityLookupKey(instance)].insert(prefabKey);
 							asRelations.insert(EntityLookupKey(instance));
 						}
@@ -7781,51 +7894,100 @@ namespace gaia {
 						}
 					}
 
+					if (parentInstance != EntityBad)
+						parent_batch_apply(parentInstance, rawCreated);
+
+					EntitySpan createdEntities = rawCreated;
+					if (needSnapshot) {
+						createdSnapshot.resize(toCreate);
+						GAIA_FOR(toCreate)
+						createdSnapshot[i] = rawCreated[i];
+						createdEntities = EntitySpan{createdSnapshot.data(), createdSnapshot.size()};
+					}
+
+					const auto preCbWorldVersion = m_worldVersion;
+					const auto preCbRelVersion = m_allRelationVersion;
+					if (hasUserCb) {
+						if (bindIs)
+							needsIsInvalidate = true;
+						CopyBatchCallbackDesc cbDesc{};
+						cbDesc.pDstArchetype = pDstArchetype;
+						cbDesc.pDstChunk = pDstChunk;
+						cbDesc.originalChunkSize = originalChunkSize;
+						cbDesc.toCreate = toCreate;
+						cbDesc.createdEntities = createdEntities;
+						invoke_copy_batch_callback(func, cbDesc);
+					}
+					[[maybe_unused]] const bool mutatedInCb =
+							m_worldVersion != preCbWorldVersion || m_allRelationVersion != preCbRelVersion;
+					pDstChunk->update_versions();
+
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
-					if GAIA_UNLIKELY (tearing_down()) {
-						(void)entities;
-						(void)originalChunkSize;
-						(void)toCreate;
-					} else {
+					bool hasHooksOrObservers = false;
+	#if GAIA_ENABLE_ADD_DEL_HOOKS
+					hasHooksOrObservers = hasHooksOrObservers || !node.addHookIds.empty();
+	#endif
+	#if GAIA_OBSERVERS_ENABLED
+					const bool hasOnAddObservers = m_observers.has_on_add_observers();
+					hasHooksOrObservers = hasHooksOrObservers || hasOnAddObservers;
+	#endif
+					if GAIA_UNLIKELY (hasHooksOrObservers && !tearing_down()) {
 						lock();
 
 	#if GAIA_ENABLE_ADD_DEL_HOOKS
 						if (!node.addHookIds.empty())
 							needsIsInvalidate = bindIs;
 						for (const auto id: node.addHookIds) {
-							const auto* pItem = component_item(entities[originalChunkSize], id);
-							GAIA_ASSERT(pItem != nullptr);
-							const auto& hooks = pItem->hooks();
-							GAIA_ASSERT(hooks.func_add != nullptr);
-
-							GAIA_FOR2_(originalChunkSize, originalChunkSize + toCreate, rowIdx) {
-								hooks.func_add(*this, *pItem, entities[rowIdx]);
+							if (!mutatedInCb) {
+								const auto* pItem = component_item(createdEntities[0], id);
+								GAIA_ASSERT(pItem != nullptr);
+								const auto& hooks = pItem->hooks();
+								GAIA_ASSERT(hooks.func_add != nullptr);
+								for (const auto instance: createdEntities)
+									hooks.func_add(*this, *pItem, instance);
+							} else {
+								for (const auto instance: createdEntities) {
+									if (!valid(instance) || !has_direct(instance, id))
+										continue;
+									const auto* pItem = component_item(instance, id);
+									if (pItem == nullptr)
+										continue;
+									const auto& hooks = pItem->hooks();
+									GAIA_ASSERT(hooks.func_add != nullptr);
+									hooks.func_add(*this, *pItem, instance);
+								}
 							}
 						}
 	#endif
 
 	#if GAIA_OBSERVERS_ENABLED
-						if (m_observers.has_on_add_observers())
+						if (hasOnAddObservers) {
 							needsIsInvalidate = bindIs;
-						m_observers.add_diff_targets(*this, addDiffCtx, EntitySpan{entities.data() + originalChunkSize, toCreate});
-						m_observers.on_add(
-								*this, *pDstArchetype, EntitySpan{node.addedIds},
-								EntitySpan{entities.data() + originalChunkSize, toCreate});
+							m_observers.add_diff_targets(*this, addDiffCtx, createdEntities);
+							ObserverRegistry::DirectOnAddDesc addDesc{*this, *pDstArchetype};
+							addDesc.entsAdded = observedIds;
+							addDesc.targets = createdEntities;
+							addDesc.targetsPreMutated = mutatedInCb;
+							addDesc.termsAreCompleteCreationSet = true;
+							m_observers.on_add(addDesc);
+						}
 	#endif
 
 						unlock();
+					} else {
+						(void)createdEntities;
+						(void)mutatedInCb;
 					}
 #endif
-
-					if (parentInstance != EntityBad)
-						parent_batch(parentInstance, *pDstArchetype, *pDstChunk, originalChunkSize, toCreate);
-
-					invoke_copy_batch_callback(func, pDstArchetype, pDstChunk, originalChunkSize, toCreate);
 
 					left -= toCreate;
 				} while (left > 0);
 #if GAIA_OBSERVERS_ENABLED
-				m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
+				if GAIA_UNLIKELY (!addDiffCtx.observers.empty() && !tearing_down()) {
+					lock();
+					m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
+					unlock();
+				}
 #endif
 			}
 
@@ -8108,19 +8270,26 @@ namespace gaia {
 
 					const auto parentOffset = plan[planIdx].parentIdx * count;
 					GAIA_FOR_(count, instanceIdx) {
-						attach_prefab_child_instance(
-								spawned[nodeOffset + instanceIdx], plan[planIdx].parentRelation, spawned[parentOffset + instanceIdx]);
+						const auto childEntity = spawned[nodeOffset + instanceIdx];
+						const auto parentEntity = spawned[parentOffset + instanceIdx];
+						if (!valid(childEntity) || !valid(parentEntity))
+							continue;
+						attach_prefab_child_instance(childEntity, plan[planIdx].parentRelation, parentEntity);
 					}
 				}
 
 				if constexpr (std::is_invocable_v<Func, CopyIter&>) {
 					CopyIterGroupState group;
 					GAIA_FOR_(count, idx) {
+						if (!valid(spawned[idx]))
+							continue;
 						push_copy_iter_group(func, group, spawned[idx]);
 					}
 					flush_copy_iter_group(func, group);
 				} else {
 					GAIA_FOR_(count, idx) {
+						if (!valid(spawned[idx]))
+							continue;
 						func(spawned[idx]);
 					}
 				}
@@ -18455,23 +18624,41 @@ namespace gaia {
 				return entity;
 			}
 
+			//! Non-table source metadata applied during add_entity_n before user callbacks run.
+			struct AddEntityNonTableDesc {
+				//! Source entity or exact pair record.
+				Entity srcEntity = EntityBad;
+				//! Exact out-of-archetype relation pairs copied to each destination.
+				EntitySpan nonfragmentingPairs{};
+				//! DontFragment sparse ids whose payloads are copied to each destination.
+				EntitySpan nonFragSparseIds{};
+				//! Fragmenting sparse ids that receive a default payload on each destination.
+				EntitySpan fragSparseIds{};
+			};
+
 			//! Creates multiple entity of a given archetype at once.
 			//! More efficient than creating entities individually.
 			//! \param archetype Archetype the entity should inherit.
 			//! \param count Number of entities to create.
 			//! \param func void(Entity) functor executed for each added entity.
+			//! \param pNonTable Optional non-table source ids applied before \a func runs.
 			template <typename Func>
-			void add_entity_n(Archetype& archetype, uint32_t count, Func func) {
+			void add_entity_n(
+					Archetype& archetype, uint32_t count, Func func, const AddEntityNonTableDesc* pNonTable = nullptr) {
 				if (count == 0)
 					return;
 
 				EntityContainerCtx ctx{true, false};
 #if GAIA_ENABLE_ADD_DEL_HOOKS
-				cnt::darray_ext<const ComponentCacheItem*, 8> addHookItems;
+				struct AddHookEntry {
+					Entity id;
+					const ComponentCacheItem* pItem;
+				};
+				cnt::darray_ext<AddHookEntry, 8> addHookItems;
 				for (const auto id: archetype.ids_view()) {
 					const auto* pItem = id.pair() ? comp_cache().find_pair_payload(id) : comp_cache().find(id);
 					if (pItem != nullptr && pItem->hooks().func_add != nullptr)
-						addHookItems.push_back(pItem);
+						addHookItems.push_back({id, pItem});
 				}
 #endif
 #if GAIA_OBSERVERS_ENABLED
@@ -18487,7 +18674,25 @@ namespace gaia {
 				ObserverRegistry::DiffDispatchCtx addDiffCtx{};
 				if (!addedIds.empty())
 					addDiffCtx = m_observers.prepare_diff_add_new(*this, addedIds);
+				cnt::darray_ext<Entity, 16> extraCreationIds;
+				if (pNonTable != nullptr) {
+					for (const auto pair: pNonTable->nonfragmentingPairs)
+						extraCreationIds.push_back(pair);
+					for (const auto id: pNonTable->nonFragSparseIds)
+						extraCreationIds.push_back(id);
+				}
 #endif
+
+				const bool hasUserCb = !is_noop_entity_callback(func);
+				const bool needSnapshot = hasUserCb
+#if GAIA_ENABLE_ADD_DEL_HOOKS
+																	|| !addHookItems.empty()
+#endif
+#if GAIA_OBSERVERS_ENABLED
+																	|| (!addedIds.empty() && m_observers.has_on_add_observers())
+#endif
+						;
+				cnt::darray_ext<Entity, 128> createdSnapshot;
 
 				uint32_t left = count;
 				do {
@@ -18514,39 +18719,67 @@ namespace gaia {
 					// Call constructors for components on the newly added entity if necessary
 					pChunk->call_ctors(originalChunkSize, toCreate);
 
-					if GAIA_UNLIKELY (archetype.pairs_is() != 0) {
-						auto entities = pChunk->entity_view();
-						link_archetype_is_relations(EntitySpan{entities.data() + originalChunkSize, toCreate}, archetype);
+					auto entities = pChunk->entity_view();
+					const auto rawCreated = EntitySpan{entities.data() + originalChunkSize, toCreate};
+					if GAIA_UNLIKELY (archetype.pairs_is() != 0)
+						link_archetype_is_relations(rawCreated, archetype);
+					if GAIA_UNLIKELY (pNonTable != nullptr) {
+						for (const auto targetEntity: rawCreated) {
+							apply_add_n_non_table_type(
+									pNonTable->srcEntity, targetEntity, pNonTable->nonfragmentingPairs, pNonTable->nonFragSparseIds,
+									pNonTable->fragSparseIds);
+						}
 					}
 
-					// Call functors
-					{
-						auto entities = pChunk->entity_view();
-						GAIA_FOR2(originalChunkSize, pChunk->size()) func(entities[i]);
+					EntitySpan createdEntities = rawCreated;
+					if (needSnapshot) {
+						createdSnapshot.resize(toCreate);
+						GAIA_FOR(toCreate)
+						createdSnapshot[i] = rawCreated[i];
+						createdEntities = EntitySpan{createdSnapshot.data(), createdSnapshot.size()};
 					}
+
+					const auto preCbWorldVersion = m_worldVersion;
+					const auto preCbRelVersion = m_allRelationVersion;
+					if (hasUserCb) {
+						for (const auto targetEntity: createdEntities) {
+							if (try_live_record(targetEntity) == nullptr)
+								continue;
+							func(targetEntity);
+						}
+					}
+					[[maybe_unused]] const bool mutatedInCb =
+							m_worldVersion != preCbWorldVersion || m_allRelationVersion != preCbRelVersion;
 
 					pChunk->update_versions();
 
 #if GAIA_ENABLE_ADD_DEL_HOOKS
 					if GAIA_UNLIKELY (!addHookItems.empty() && !tearing_down()) {
 						lock();
-						auto entities = pChunk->entity_view();
-						GAIA_FOR2(originalChunkSize, pChunk->size()) {
-							const auto targetEntity = entities[i];
-							for (const auto* pItem: addHookItems)
-								pItem->hooks().func_add(*this, *pItem, targetEntity);
+						for (const auto targetEntity: createdEntities) {
+							if (mutatedInCb && !valid(targetEntity))
+								continue;
+							for (const auto& entry: addHookItems) {
+								if (mutatedInCb && !has_direct(targetEntity, entry.id))
+									continue;
+								entry.pItem->hooks().func_add(*this, *entry.pItem, targetEntity);
+							}
 						}
 						unlock();
 					}
 #endif
 
 #if GAIA_OBSERVERS_ENABLED
-					if (!addedIds.empty()) {
+					if GAIA_UNLIKELY (!addedIds.empty() && m_observers.has_on_add_observers()) {
 						lock();
-						auto entities = pChunk->entity_view();
-						const auto targets = EntitySpan{entities.data() + originalChunkSize, toCreate};
-						m_observers.add_diff_targets(*this, addDiffCtx, targets);
-						m_observers.on_add(*this, archetype, addedIds, targets);
+						m_observers.add_diff_targets(*this, addDiffCtx, createdEntities);
+						ObserverRegistry::DirectOnAddDesc addDesc{*this, archetype};
+						addDesc.entsAdded = addedIds;
+						addDesc.targets = createdEntities;
+						addDesc.targetsPreMutated = mutatedInCb;
+						addDesc.termsAreCompleteCreationSet = true;
+						addDesc.extraCreationTerms = EntitySpan{extraCreationIds};
+						m_observers.on_add(addDesc);
 						unlock();
 					}
 #endif
@@ -18555,7 +18788,7 @@ namespace gaia {
 				} while (left > 0);
 
 #if GAIA_OBSERVERS_ENABLED
-				if (!addedIds.empty()) {
+				if GAIA_UNLIKELY (!addedIds.empty() && !addDiffCtx.observers.empty()) {
 					lock();
 					m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
 					unlock();

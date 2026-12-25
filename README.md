@@ -1170,6 +1170,8 @@ w.copy_ext_n(e, 1000, [](ecs::CopyIter& it) {
 });
 ```
 
+For single-entity batch creation (`add_n`, `copy_n`, `copy_ext_n`, and single-node prefab `instantiate_n`), Gaia-ECS materializes components and any parent relation first, invokes the user callback per chunk batch, and then fires add hooks and `OnAdd` observers so callback writes are visible to observers (for non-prefab parented `instantiate_n`, `Parent` observers run before the callback as part of parent attachment). For multi-node prefabs with child subtrees, `instantiate_n` instantiates and notifies each node and links child hierarchy relations before invoking the root callback so `find_prefab_instance()` observes the complete subtree.
+
 ### Entity lifespan
 
 Every entity in the world is reference counted. When an entity is created, the value of this counter is 1. When `ecs::World::del` is called the value of this counter is decremented. When it reaches zero, the entity is deleted. However, the lifetime of entities can be extended. Calling `ecs::World::del` any number of times on the same entity is safe because the reference counter is decremented only on the first attempt. Any further attempts are ignored.

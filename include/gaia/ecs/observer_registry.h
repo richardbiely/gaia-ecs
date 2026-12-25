@@ -211,12 +211,33 @@ namespace gaia {
 			struct DirectDispatcher {
 				//! Inputs for unified direct structural observer dispatch.
 				struct StructuralDispatchDesc {
+					//! Registry that owns the direct observer indexes.
 					ObserverRegistry& registry;
+					//! World containing the changed entities.
 					World& world;
+					//! Archetype after add or before delete.
 					const Archetype& archetype;
+					//! Terms added or removed by the mutation.
 					EntitySpan terms{};
+					//! Entities affected by the mutation.
 					EntitySpan targets{};
+					//! True when a caller callback may have mutated targets before OnAdd ran.
+					bool targetsPreMutated = false;
+					//! True when terms, extraCreationTerms, archetype ids, and bases cover the full creation set.
+					bool termsAreCompleteCreationSet = false;
+					//! Additional non-table ids already present at creation time that are not listed in terms.
+					EntitySpan extraCreationTerms{};
 				};
+
+				//! Checks whether an observer query matched the creation state prior to callback mutations.
+				//! \param desc Structural dispatch inputs describing the creation state.
+				//! \param obs Candidate direct-query observer.
+				//! \param dispatchTargets Live target entities being evaluated.
+				//! \param pQueryInfo Optional cached QueryInfo pointer, populated if null.
+				//! \return True when \a obs already matched the creation state.
+				GAIA_NODISCARD GAIA_NOINLINE static inline bool matches_creation_state(
+						const StructuralDispatchDesc& desc, ObserverRuntimeData& obs, EntitySpan dispatchTargets,
+						QueryInfo*& pQueryInfo);
 
 				//! Dispatches OnAdd observers that can be checked against the changed archetype.
 				//! \param registry Registry that owns the direct observer indexes.
@@ -227,6 +248,10 @@ namespace gaia {
 				static void on_add(
 						ObserverRegistry& registry, World& world, const Archetype& archetype, EntitySpan entsAdded,
 						EntitySpan targets);
+
+				//! Dispatches OnAdd observers with caller-provided dispatch options.
+				//! \param desc Dispatch descriptor. When targetsPreMutated is true, targets must be a caller-owned snapshot.
+				static void on_add(const StructuralDispatchDesc& desc);
 
 				//! Dispatches OnDel observers that can be checked against the previous archetype.
 				//! \param registry Registry that owns the direct observer indexes.
@@ -1033,12 +1058,34 @@ namespace gaia {
 			//! \param term Observer entity or observed term being removed.
 			void del(World& world, Entity term);
 
+			//! Descriptor for direct OnAdd dispatch with optional pre-mutation revalidation.
+			struct DirectOnAddDesc {
+				//! World containing the changed entities.
+				World& world;
+				//! Archetype after the terms were added.
+				const Archetype& archetype;
+				//! Terms added by the mutation.
+				EntitySpan entsAdded{};
+				//! Entities that received the terms.
+				EntitySpan targets{};
+				//! True when a caller callback may have mutated targets before OnAdd ran.
+				bool targetsPreMutated = false;
+				//! True when entsAdded, extraCreationTerms, archetype ids, and bases cover the full creation set.
+				bool termsAreCompleteCreationSet = false;
+				//! Additional non-table ids already present at creation time that are not listed in entsAdded.
+				EntitySpan extraCreationTerms{};
+			};
+
 			//! Dispatches a direct add event.
 			//! \param world World containing the changed entities.
 			//! \param archetype Archetype after the terms were added.
 			//! \param entsAdded Terms added by the mutation.
 			//! \param targets Entities that received the terms.
 			void on_add(World& world, const Archetype& archetype, EntitySpan entsAdded, EntitySpan targets);
+
+			//! Dispatches a direct add event with caller-provided revalidation options.
+			//! \param desc Dispatch descriptor. When targetsPreMutated is true, targets must be a caller-owned snapshot.
+			void on_add(const DirectOnAddDesc& desc);
 
 			//! Dispatches a direct delete event.
 			//! \param world World containing the changed entities.

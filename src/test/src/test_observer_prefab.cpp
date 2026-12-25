@@ -1602,4 +1602,81 @@ TEST_CASE("Observer - DirectDispatcher prevents duplicate/spurious inherited and
 	}
 }
 
+TEST_CASE("Observer - parented prefab instantiate and instantiate_n diff observer fires once") {
+	TestWorld twld;
+
+	const auto scene = wld.add();
+	wld.add<Acceleration>(scene, {1.0f, 2.0f, 3.0f});
+
+	const auto prefab = wld.prefab();
+	wld.add<Position>(prefab, {10.0f, 20.0f, 30.0f});
+
+	cnt::darray<ecs::Entity> observed;
+	wld.observer()
+			.event(ecs::ObserverEvent::OnAdd)
+			.all<Position>()
+			.all(ecs::Pair(ecs::Parent, scene))
+			.all<Acceleration>(ecs::QueryTermOptions{}.src(scene))
+			.on_each([&](ecs::Iter& it) {
+				auto ev = it.view<ecs::Entity>();
+				GAIA_EACH(it) {
+					observed.push_back(ev[i]);
+				}
+			});
+
+	const auto single = wld.instantiate(prefab, scene);
+	CHECK(wld.has(single, ecs::Pair(ecs::Parent, scene)));
+	CHECK(observed.size() == 1);
+	CHECK(observed[0] == single);
+
+	observed.clear();
+	cnt::darray<ecs::Entity> batchRoots;
+	wld.instantiate_n(prefab, scene, 3, [&](ecs::Entity root) {
+		CHECK(wld.has(root, ecs::Pair(ecs::Parent, scene)));
+		batchRoots.push_back(root);
+	});
+	CHECK(batchRoots.size() == 3);
+	CHECK(observed.size() == 3);
+	for (const auto root: batchRoots)
+		CHECK(core::has(observed, root));
+}
+
+TEST_CASE("Observer - instantiate_n with OnAdd observer mutating targets keeps callback intact") {
+	TestWorld twld;
+
+	const auto scene = wld.add();
+	const auto prefab = wld.prefab();
+	wld.add<Position>(prefab, {5.0f, 6.0f, 7.0f});
+
+	// Pre-populate a bystander in the destination archetype.
+	const auto bystander = wld.instantiate(prefab);
+
+	cnt::darray<ecs::Entity> obsSeen;
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Entity e, const Position& p) {
+		CHECK(wld.has(e, ecs::Pair(ecs::Parent, scene)));
+		CHECK(p.x == 42.0f);
+		obsSeen.push_back(e);
+		if (obsSeen.size() == 1)
+			wld.del(e);
+	});
+
+	cnt::darray<ecs::Entity> callbackSeen;
+	wld.instantiate_n(prefab, scene, 4, [&](ecs::CopyIter& it) {
+		auto ev = it.view<ecs::Entity>();
+		auto pv = it.view_mut<Position>();
+		GAIA_EACH(it) {
+			CHECK(ev[i] != bystander);
+			CHECK(wld.has(ev[i], ecs::Pair(ecs::Parent, scene)));
+			pv[i].x = 42.0f;
+			callbackSeen.push_back(ev[i]);
+		}
+	});
+
+	CHECK(callbackSeen.size() == 4);
+	CHECK(obsSeen.size() == 4);
+	CHECK_FALSE(wld.valid(obsSeen[0]));
+	for (uint32_t i = 1; i < 4; ++i)
+		CHECK(wld.valid(obsSeen[i]));
+}
+
 #endif
