@@ -49,7 +49,9 @@ namespace gaia {
 			auto* pWorld = iter.world();
 			ObserverRegistry::DispatchScope dispatchScope(pWorld->observers());
 
+#if GAIA_PROFILER_CPU
 			const auto obsEntity = entity;
+#endif
 			auto& queryInfo = query.fetch();
 			iter.set_query_access(&queryInfo.ctx().data);
 
@@ -185,9 +187,8 @@ namespace gaia {
 			} else if (mode == ObserverExecMode::ValidateSnapshottedTargets) {
 				GAIA_EACH(targets) {
 					if (i > 0) {
-						const auto* pObsEc = pWorld->try_live_record(obsEntity);
-						if (pObsEc == nullptr || !pWorld->enabled(*pObsEc) ||
-								pWorld->observers().data_try(obsEntity) == nullptr)
+						const auto* pObsEc = pWorld->try_live_record(entity);
+						if (pObsEc == nullptr || !pWorld->enabled(*pObsEc))
 							break;
 					}
 					exec_one(targets[i], false);
@@ -204,9 +205,8 @@ namespace gaia {
 
 				GAIA_EACH(targetSnapshot) {
 					if (i > 0) {
-						const auto* pObsEc = pWorld->try_live_record(obsEntity);
-						if (pObsEc == nullptr || !pWorld->enabled(*pObsEc) ||
-								pWorld->observers().data_try(obsEntity) == nullptr)
+						const auto* pObsEc = pWorld->try_live_record(entity);
+						if (pObsEc == nullptr || !pWorld->enabled(*pObsEc))
 							break;
 					}
 					exec_one(targetSnapshot[i].entity, targetSnapshot[i].allowDeleteRequested);

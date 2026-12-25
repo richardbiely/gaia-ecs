@@ -71194,6 +71194,7 @@ namespace gaia {
 			//! \param handle Runtime slot removed from the live lookup map.
 			void retire_observer_data(Entity handle) {
 				GAIA_ASSERT(m_observer_runtime_slots.has(handle));
+				m_observer_runtime_slots[handle.id()].runtime.entity = EntityBad;
 				if (m_dispatch_depth == 0)
 					m_observer_runtime_slots.free(handle);
 				else
@@ -92834,7 +92835,7 @@ namespace gaia {
 
 				const auto obsEntity = pObs->entity;
 				const auto* pObsEc = world.try_live_record(obsEntity);
-				if (pObsEc == nullptr || !world.enabled(*pObsEc) || registry.data_try(obsEntity) == nullptr)
+				if (pObsEc == nullptr || !world.enabled(*pObsEc))
 					continue;
 
 				SharedDispatch::execute_targets_with_mode(
@@ -93894,7 +93895,9 @@ namespace gaia {
 			auto* pWorld = iter.world();
 			ObserverRegistry::DispatchScope dispatchScope(pWorld->observers());
 
+	#if GAIA_PROFILER_CPU
 			const auto obsEntity = entity;
+	#endif
 			auto& queryInfo = query.fetch();
 			iter.set_query_access(&queryInfo.ctx().data);
 
@@ -94030,8 +94033,8 @@ namespace gaia {
 			} else if (mode == ObserverExecMode::ValidateSnapshottedTargets) {
 				GAIA_EACH(targets) {
 					if (i > 0) {
-						const auto* pObsEc = pWorld->try_live_record(obsEntity);
-						if (pObsEc == nullptr || !pWorld->enabled(*pObsEc) || pWorld->observers().data_try(obsEntity) == nullptr)
+						const auto* pObsEc = pWorld->try_live_record(entity);
+						if (pObsEc == nullptr || !pWorld->enabled(*pObsEc))
 							break;
 					}
 					exec_one(targets[i], false);
@@ -94048,8 +94051,8 @@ namespace gaia {
 
 				GAIA_EACH(targetSnapshot) {
 					if (i > 0) {
-						const auto* pObsEc = pWorld->try_live_record(obsEntity);
-						if (pObsEc == nullptr || !pWorld->enabled(*pObsEc) || pWorld->observers().data_try(obsEntity) == nullptr)
+						const auto* pObsEc = pWorld->try_live_record(entity);
+						if (pObsEc == nullptr || !pWorld->enabled(*pObsEc))
 							break;
 					}
 					exec_one(targetSnapshot[i].entity, targetSnapshot[i].allowDeleteRequested);
@@ -94696,16 +94699,12 @@ namespace gaia {
 			GAIA_ASSERT(typed_query_args_match_query(queryInfo, InputArgs{}));
 		#endif
 
-			ctx.on_each_func = [e = m_entity, func, execState, runDirectChunk, runMappedChunk,
+			ctx.on_each_func = [pQuery = &ctx.query, func, execState, runDirectChunk, runMappedChunk,
 													invokeInherited](Iter& it) mutable {
-				auto* pObs = it.world()->observers().data_try(e);
-				if (pObs == nullptr)
-					return;
-				auto& obs = *pObs;
 				auto& world = *it.world();
-				const auto entity = it.view<Entity>()[0];
-				auto& queryInfo = obs.query.fetch();
 				if (execState.hasDynamicSrcTerms) {
+					const auto entity = it.view<Entity>()[0];
+					auto& queryInfo = pQuery->fetch();
 					auto resolvedState = execState;
 					resolve_dynamic_src_entities(world, queryInfo.ctx().data, entity, resolvedState);
 					invokeInherited(world, entity, resolvedState, &func);
@@ -94713,15 +94712,16 @@ namespace gaia {
 					return;
 				}
 				if (execState.hasFixedSrcTerms || execState.hasInheritedTerms) {
+					const auto entity = it.view<Entity>()[0];
 					invokeInherited(world, entity, execState, &func);
 					finish_typed_query_args_by_id(world, entity, execState);
 					return;
 				}
 
 				if (execState.canUseDirectChunkEval)
-					runDirectChunk(obs.query, it, &func, execState);
+					runDirectChunk(*pQuery, it, &func, execState);
 				else
-					runMappedChunk(obs.query, queryInfo, it, &func, execState);
+					runMappedChunk(*pQuery, pQuery->fetch(), it, &func, execState);
 			};
 
 			return *this;

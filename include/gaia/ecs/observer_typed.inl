@@ -95,16 +95,12 @@ namespace gaia {
 			GAIA_ASSERT(typed_query_args_match_query(queryInfo, InputArgs{}));
 	#endif
 
-			ctx.on_each_func = [e = m_entity, func, execState, runDirectChunk, runMappedChunk,
+			ctx.on_each_func = [pQuery = &ctx.query, func, execState, runDirectChunk, runMappedChunk,
 													invokeInherited](Iter& it) mutable {
-				auto* pObs = it.world()->observers().data_try(e);
-				if (pObs == nullptr)
-					return;
-				auto& obs = *pObs;
 				auto& world = *it.world();
-				const auto entity = it.view<Entity>()[0];
-				auto& queryInfo = obs.query.fetch();
 				if (execState.hasDynamicSrcTerms) {
+					const auto entity = it.view<Entity>()[0];
+					auto& queryInfo = pQuery->fetch();
 					auto resolvedState = execState;
 					resolve_dynamic_src_entities(world, queryInfo.ctx().data, entity, resolvedState);
 					invokeInherited(world, entity, resolvedState, &func);
@@ -112,15 +108,16 @@ namespace gaia {
 					return;
 				}
 				if (execState.hasFixedSrcTerms || execState.hasInheritedTerms) {
+					const auto entity = it.view<Entity>()[0];
 					invokeInherited(world, entity, execState, &func);
 					finish_typed_query_args_by_id(world, entity, execState);
 					return;
 				}
 
 				if (execState.canUseDirectChunkEval)
-					runDirectChunk(obs.query, it, &func, execState);
+					runDirectChunk(*pQuery, it, &func, execState);
 				else
-					runMappedChunk(obs.query, queryInfo, it, &func, execState);
+					runMappedChunk(*pQuery, pQuery->fetch(), it, &func, execState);
 			};
 
 			return *this;

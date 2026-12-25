@@ -575,6 +575,7 @@ namespace gaia {
 			//! \param handle Runtime slot removed from the live lookup map.
 			void retire_observer_data(Entity handle) {
 				GAIA_ASSERT(m_observer_runtime_slots.has(handle));
+				m_observer_runtime_slots[handle.id()].runtime.entity = EntityBad;
 				if (m_dispatch_depth == 0)
 					m_observer_runtime_slots.free(handle);
 				else

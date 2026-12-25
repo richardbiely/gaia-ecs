@@ -745,7 +745,7 @@ namespace gaia {
 
 				const auto obsEntity = pObs->entity;
 				const auto* pObsEc = world.try_live_record(obsEntity);
-				if (pObsEc == nullptr || !world.enabled(*pObsEc) || registry.data_try(obsEntity) == nullptr)
+				if (pObsEc == nullptr || !world.enabled(*pObsEc))
 					continue;
 
 				SharedDispatch::execute_targets_with_mode(
