@@ -70705,30 +70705,18 @@ namespace gaia {
 				}
 			};
 
-			struct PropagatedTargetCacheKey {
+			struct PropagatedTargetCacheShape {
 				Entity bindingRelation = EntityBad;
 				Entity traversalRelation = EntityBad;
-				Entity rootTarget = EntityBad;
 				QueryTravKind travKind = QueryTravKind::None;
 				uint8_t travDepth = QueryTermOptions::TravDepthUnlimited;
 
-				//! Combines every field that identifies a propagated target cache entry.
-				//! \return Hash used by the propagated target cache.
-				GAIA_NODISCARD size_t hash() const {
-					size_t seed = EntityLookupKey(bindingRelation).hash();
-					seed ^= EntityLookupKey(traversalRelation).hash() + 0x9e3779b9u + (seed << 6u) + (seed >> 2u);
-					seed ^= EntityLookupKey(rootTarget).hash() + 0x9e3779b9u + (seed << 6u) + (seed >> 2u);
-					seed ^= size_t(travKind) + 0x9e3779b9u + (seed << 6u) + (seed >> 2u);
-					seed ^= size_t(travDepth) + 0x9e3779b9u + (seed << 6u) + (seed >> 2u);
-					return seed;
-				}
-
-				//! Compares two propagated target cache keys.
-				//! \param other Key to compare with this key.
-				//! \return True when both keys describe the same propagation request.
-				GAIA_NODISCARD bool operator==(const PropagatedTargetCacheKey& other) const {
+				//! Compares two propagated target cache shapes.
+				//! \param other Shape to compare with this shape.
+				//! \return True when both shapes describe the same propagation plan.
+				GAIA_NODISCARD bool operator==(const PropagatedTargetCacheShape& other) const {
 					return bindingRelation == other.bindingRelation && traversalRelation == other.traversalRelation &&
-								 rootTarget == other.rootTarget && travKind == other.travKind && travDepth == other.travDepth;
+								 travKind == other.travKind && travDepth == other.travDepth;
 				}
 			};
 
@@ -70737,6 +70725,11 @@ namespace gaia {
 				uint32_t traversalRelationVersion = 0;
 				bool initialized = false;
 				cnt::darray<Entity> targets;
+			};
+
+			struct PropagatedTargetCacheRecord {
+				PropagatedTargetCacheShape shape;
+				PropagatedTargetCacheEntry entry;
 			};
 
 		public:
@@ -71192,8 +71185,8 @@ namespace gaia {
 			DiffObserverIndex m_diff_index_add;
 			//! OnDel diff observer dependency index.
 			DiffObserverIndex m_diff_index_del;
-			//! Cached propagated observer targets keyed by supported traversal/source diff shape and changed source.
-			cnt::map<PropagatedTargetCacheKey, PropagatedTargetCacheEntry> m_propagated_target_cache;
+			//! Cached propagated observer targets keyed by changed source root entity for O(1) eviction.
+			cnt::map<EntityLookupKey, cnt::darray_ext<PropagatedTargetCacheRecord, 2>> m_propagated_target_cache;
 			//! Monotonically increasing stamp used for O(1) deduplication.
 			uint64_t m_current_match_stamp = 0;
 
@@ -71752,6 +71745,19 @@ namespace gaia {
 			//! \param targets Entities that lost the terms.
 			void on_del(World& world, const Archetype& archetype, EntitySpan entsRemoved, EntitySpan targets);
 
+			//! Cold-path helper evicting cached propagated observer targets keyed by \a entity.
+			//! \param entity Entity being finalized and removed from the world.
+			GAIA_NOINLINE void evict_propagated_target_cache_slow(Entity entity) {
+				m_propagated_target_cache.erase(EntityLookupKey(entity));
+			}
+
+			//! Evicts cached propagated observer targets keyed by \a entity.
+			//! \param entity Entity being finalized and removed from the world.
+			GAIA_FORCEINLINE void evict_propagated_target_cache(Entity entity) {
+				if GAIA_UNLIKELY (!m_propagated_target_cache.empty())
+					evict_propagated_target_cache_slow(entity);
+			}
+
 			//! Dispatches a component write event.
 			//! \param world World containing the written component.
 			//! \param term Exact component or pair that was written.
@@ -71762,6 +71768,11 @@ namespace gaia {
 			//! Test hook exposing DiffDispatcher::same_query_ctx for regression tests.
 			GAIA_NODISCARD static bool test_same_query_ctx(const QueryCtx& left, const QueryCtx& right) {
 				return DiffDispatcher::same_query_ctx(left, right);
+			}
+
+			//! Test hook returning the number of root keys currently retained in the propagated target cache.
+			GAIA_NODISCARD uint32_t test_propagated_target_cache_size() const {
+				return (uint32_t)m_propagated_target_cache.size();
 			}
 	#endif
 		};
@@ -91084,6 +91095,9 @@ namespace gaia {
 			//! Invalidates the entity record, effectively deleting it.
 			//! \param entity Entity to delete
 			void invalidate_entity(Entity entity) {
+#if GAIA_OBSERVERS_ENABLED
+				m_observers.evict_propagated_target_cache(entity);
+#endif
 				del_graph_edges(entity);
 				del_pair_data_for_entity(entity);
 			}
@@ -94031,11 +94045,24 @@ namespace gaia {
 
 		inline ObserverRegistry::PropagatedTargetCacheEntry& ObserverRegistry::ensure_propagated_targets_cached(
 				ObserverRegistry& registry, World& world, const ObserverRuntimeData& obs, Entity changedSource) {
-			const PropagatedTargetCacheKey key{
-					obs.plan.diff.bindingRelation, obs.plan.diff.traversalRelation, changedSource, obs.plan.diff.travKind,
+			const PropagatedTargetCacheShape shape{
+					obs.plan.diff.bindingRelation, obs.plan.diff.traversalRelation, obs.plan.diff.travKind,
 					obs.plan.diff.travDepth};
 
-			auto& entry = registry.m_propagated_target_cache[key];
+			auto& records = registry.m_propagated_target_cache[EntityLookupKey(changedSource)];
+			PropagatedTargetCacheEntry* pEntry = nullptr;
+			for (auto& record: records) {
+				if (record.shape == shape) {
+					pEntry = &record.entry;
+					break;
+				}
+			}
+			if (pEntry == nullptr) {
+				records.push_back(PropagatedTargetCacheRecord{shape, {}});
+				pEntry = &records.back().entry;
+			}
+
+			auto& entry = *pEntry;
 			const auto bindingRelationVersion = world.rel_version(obs.plan.diff.bindingRelation);
 			const auto traversalRelationVersion = world.rel_version(obs.plan.diff.traversalRelation);
 			// Relation versions let this cache survive unrelated world mutations.
@@ -94429,6 +94456,8 @@ namespace gaia {
 			if (itData != m_observer_data.end()) {
 				erasedData = itData->second;
 				m_observer_data.erase(itData);
+				if (m_observer_data.empty() && !m_propagated_target_cache.empty())
+					m_propagated_target_cache.clear();
 			}
 			const auto erasedOnAdd = m_observer_map_add.erase(termKey);
 			const auto erasedOnDel = m_observer_map_del.erase(termKey);

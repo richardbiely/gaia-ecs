@@ -18120,6 +18120,9 @@ namespace gaia {
 			//! Invalidates the entity record, effectively deleting it.
 			//! \param entity Entity to delete
 			void invalidate_entity(Entity entity) {
+#if GAIA_OBSERVERS_ENABLED
+				m_observers.evict_propagated_target_cache(entity);
+#endif
 				del_graph_edges(entity);
 				del_pair_data_for_entity(entity);
 			}

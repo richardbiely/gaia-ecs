@@ -1396,11 +1396,24 @@ namespace gaia {
 
 		inline ObserverRegistry::PropagatedTargetCacheEntry& ObserverRegistry::ensure_propagated_targets_cached(
 				ObserverRegistry& registry, World& world, const ObserverRuntimeData& obs, Entity changedSource) {
-			const PropagatedTargetCacheKey key{
-					obs.plan.diff.bindingRelation, obs.plan.diff.traversalRelation, changedSource, obs.plan.diff.travKind,
+			const PropagatedTargetCacheShape shape{
+					obs.plan.diff.bindingRelation, obs.plan.diff.traversalRelation, obs.plan.diff.travKind,
 					obs.plan.diff.travDepth};
 
-			auto& entry = registry.m_propagated_target_cache[key];
+			auto& records = registry.m_propagated_target_cache[EntityLookupKey(changedSource)];
+			PropagatedTargetCacheEntry* pEntry = nullptr;
+			for (auto& record: records) {
+				if (record.shape == shape) {
+					pEntry = &record.entry;
+					break;
+				}
+			}
+			if (pEntry == nullptr) {
+				records.push_back(PropagatedTargetCacheRecord{shape, {}});
+				pEntry = &records.back().entry;
+			}
+
+			auto& entry = *pEntry;
 			const auto bindingRelationVersion = world.rel_version(obs.plan.diff.bindingRelation);
 			const auto traversalRelationVersion = world.rel_version(obs.plan.diff.traversalRelation);
 			// Relation versions let this cache survive unrelated world mutations.
@@ -1794,6 +1807,8 @@ namespace gaia {
 			if (itData != m_observer_data.end()) {
 				erasedData = itData->second;
 				m_observer_data.erase(itData);
+				if (m_observer_data.empty() && !m_propagated_target_cache.empty())
+					m_propagated_target_cache.clear();
 			}
 			const auto erasedOnAdd = m_observer_map_add.erase(termKey);
 			const auto erasedOnDel = m_observer_map_del.erase(termKey);

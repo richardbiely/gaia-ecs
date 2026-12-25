@@ -1866,4 +1866,52 @@ TEST_CASE("Observer - fixed source writes emit OnSet for the source") {
 	}
 }
 
+#if GAIA_ECS_TEST_HOOKS
+TEST_CASE("Observer - propagated target cache evicts deleted entities and clears when last observer is removed") {
+	TestWorld twld;
+
+	const auto rel = wld.add();
+	uint32_t delHits = 0;
+	const auto obs = wld.observer()
+											 .event(ecs::ObserverEvent::OnDel)
+											 .all<Position>()
+											 .all(ecs::Pair(rel, ecs::Var0))
+											 .all<Acceleration>(ecs::QueryTermOptions{}.src(ecs::Var0).trav_self_parent(ecs::ChildOf))
+											 .on_each([&](ecs::Iter& it) {
+												 delHits += it.size();
+											 })
+											 .entity();
+
+	constexpr uint32_t ChurnCnt = 1000;
+	GAIA_FOR(ChurnCnt) {
+		const auto root = wld.add();
+		wld.add<Acceleration>(root, {1.0f, 0.0f, 0.0f});
+		const auto child = wld.add();
+		wld.add<Position>(child, {1.0f, 0.0f, 0.0f});
+		wld.add(child, ecs::Pair(rel, root));
+		wld.del(root);
+		wld.del(child);
+	}
+
+	CHECK(delHits == ChurnCnt);
+	CHECK(wld.observers().test_propagated_target_cache_size() > 0U);
+
+	// Finalizing deleted entities must evict all dead root entries from the cache.
+	wld.update();
+	CHECK(wld.observers().test_propagated_target_cache_size() == 0U);
+
+	// Populate a live entry, then delete the last observer and verify the cache clears.
+	const auto liveRoot = wld.add();
+	wld.add<Acceleration>(liveRoot, {2.0f, 0.0f, 0.0f});
+	const auto liveChild = wld.add();
+	wld.add<Position>(liveChild, {2.0f, 0.0f, 0.0f});
+	wld.add(liveChild, ecs::Pair(rel, liveRoot));
+	wld.del<Acceleration>(liveRoot);
+	CHECK(wld.observers().test_propagated_target_cache_size() > 0U);
+
+	wld.del(obs);
+	CHECK(wld.observers().test_propagated_target_cache_size() == 0U);
+}
+#endif
+
 #endif
