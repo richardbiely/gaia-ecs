@@ -136,6 +136,9 @@ namespace gaia {
 			//! Missing entries are ignored. The callback is cleared before erasing the map entry so captured data is released
 			//! promptly.
 			void del(Entity system) {
+				if (m_system_data.empty())
+					return;
+
 				const auto it = m_system_data.find(EntityLookupKey(system));
 				if (it == m_system_data.end())
 					return;

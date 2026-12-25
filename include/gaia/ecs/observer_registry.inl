@@ -1695,6 +1695,8 @@ namespace gaia {
 
 		inline void ObserverRegistry::del(World& world, Entity term) {
 			GAIA_ASSERT(world.valid(term));
+			if (m_observer_data.empty())
+				return;
 
 			// First remove entries keyed directly by this entity. When term is an observer
 			// entity, its runtime data tells us whether the broader indexes must be scanned.

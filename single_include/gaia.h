@@ -72517,6 +72517,9 @@ namespace gaia {
 			//! Missing entries are ignored. The callback is cleared before erasing the map entry so captured data is released
 			//! promptly.
 			void del(Entity system) {
+				if (m_system_data.empty())
+					return;
+
 				const auto it = m_system_data.find(EntityLookupKey(system));
 				if (it == m_system_data.end())
 					return;
@@ -93780,6 +93783,8 @@ namespace gaia {
 
 		inline void ObserverRegistry::del(World& world, Entity term) {
 			GAIA_ASSERT(world.valid(term));
+			if (m_observer_data.empty())
+				return;
 
 			// First remove entries keyed directly by this entity. When term is an observer
 			// entity, its runtime data tells us whether the broader indexes must be scanned.
