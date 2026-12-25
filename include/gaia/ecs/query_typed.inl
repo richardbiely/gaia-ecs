@@ -1309,56 +1309,6 @@ namespace gaia {
 				m_changedWorldVersion = *m_worldVersion;
 			}
 
-			inline void QueryImpl::run_query_on_chunks_direct_iter(
-					QueryInfo& queryInfo, const QueryPlan& plan, const TypedQueryExecState& state, void* pFunc,
-					void (*runChunk)(QueryImpl&, Iter& it, void*, const TypedQueryExecState&)) {
-				auto& world = *queryInfo.world();
-				GAIA_ASSERT(plan.mode == QueryPlanMode::DirectDense);
-				GAIA_ASSERT(!queryInfo.has_filters());
-				auto cacheView = queryInfo.cache_archetype_view();
-				if (plan.idxFrom >= plan.idxTo)
-					return;
-
-				if (state.hasWriteArgs)
-					if (!frozen(*m_storage.world()))
-						::gaia::ecs::update_version(*m_worldVersion);
-
-				lock(*m_storage.world());
-				Iter it;
-				it.init_query_state(queryInfo.world(), Constraints::EnabledOnly, false);
-				it.set_query_access(&queryInfo.ctx().data);
-				const Archetype* pLastArchetype = nullptr;
-				for (uint32_t i = plan.idxFrom; i < plan.idxTo; ++i) {
-					const auto* pArchetype = cacheView[i];
-					if GAIA_UNLIKELY (!can_process_archetype_inter(queryInfo, *pArchetype, Constraints::EnabledOnly))
-						continue;
-
-					const auto& chunks = pArchetype->chunks();
-					for (auto* pChunk: chunks) {
-						const auto from = Iter::start_index(pChunk);
-						const auto to = Iter::end_index(pChunk);
-						if GAIA_UNLIKELY (from == to)
-							continue;
-
-						GAIA_PROF_SCOPE(query_func);
-						if (pArchetype != pLastArchetype) {
-							it.set_archetype(pArchetype);
-							pLastArchetype = pArchetype;
-						}
-						it.set_chunk(pChunk, from, to);
-						it.set_group_id(0);
-						it.ctx(m_ctx);
-						runChunk(*this, it, pFunc, state);
-						finish_typed_chunk_state(world, pChunk, from, to, state);
-					}
-				}
-
-				unlock(*m_storage.world());
-				commit_cmd_buffer_st(*m_storage.world());
-				commit_cmd_buffer_mt(*m_storage.world());
-				m_changedWorldVersion = *m_worldVersion;
-			}
-
 			inline void QueryImpl::run_query_on_chunks_direct(
 					QueryInfo& queryInfo, const QueryPlan& plan, const TypedQueryExecState& state, void* pFunc,
 					void (*runChunk)(QueryImpl&, Iter& it, void*, const TypedQueryExecState&)) {
@@ -1547,62 +1497,6 @@ namespace gaia {
 						break;
 					default:
 						each_typed_inter<QueryExecType::Default>(queryInfo, func);
-						break;
-				}
-			}
-
-			template <QueryExecType ExecType>
-			inline void QueryImpl::each_iter_inter_erased(
-					QueryInfo& queryInfo, const QueryPlan& plan, void* pFunc, const TypedQueryExecState& state,
-					void (*runDirectFastChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&),
-					void (*runMappedChunk)(QueryImpl&, const QueryInfo&, Iter&, void*, const TypedQueryExecState&)) {
-				TypedIterErasedCallback cb{this, pFunc, &state, runDirectFastChunk, runMappedChunk};
-
-				if (plan.mode == QueryPlanMode::Empty)
-					return;
-
-				if (plan.mode == QueryPlanMode::EntitySeed) {
-					each_direct_iter_inter(queryInfo, Constraints::EnabledOnly, cb);
-					return;
-				}
-
-				if constexpr (ExecType == QueryExecType::Default) {
-					if (plan.mode == QueryPlanMode::DirectDense) {
-						run_query_on_chunks_direct_iter(queryInfo, plan, state, pFunc, runDirectFastChunk);
-						return;
-					}
-				}
-
-				run_query_on_chunks<ExecType, IterModeEnabled>(queryInfo, cb);
-			}
-
-			inline void QueryImpl::each_iter_erased(
-					QueryExecType execType, void* pFunc, const TypedQueryExecState& state,
-					void (*runDirectFastChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&),
-					void (*runMappedChunk)(QueryImpl&, const QueryInfo&, Iter&, void*, const TypedQueryExecState&)) {
-#if GAIA_ASSERT_ENABLED
-				const QueryExecScope execScope(m_execTracker);
-#endif
-				auto& queryInfo = fetch();
-				match_all(queryInfo);
-				const auto plan = prepare_query_plan(queryInfo, state);
-
-				switch (execType) {
-					case QueryExecType::Parallel:
-						each_iter_inter_erased<QueryExecType::Parallel>(
-								queryInfo, plan, pFunc, state, runDirectFastChunk, runMappedChunk);
-						break;
-					case QueryExecType::ParallelPerf:
-						each_iter_inter_erased<QueryExecType::ParallelPerf>(
-								queryInfo, plan, pFunc, state, runDirectFastChunk, runMappedChunk);
-						break;
-					case QueryExecType::ParallelEff:
-						each_iter_inter_erased<QueryExecType::ParallelEff>(
-								queryInfo, plan, pFunc, state, runDirectFastChunk, runMappedChunk);
-						break;
-					default:
-						each_iter_inter_erased<QueryExecType::Default>(
-								queryInfo, plan, pFunc, state, runDirectFastChunk, runMappedChunk);
 						break;
 				}
 			}
@@ -2004,20 +1898,6 @@ namespace gaia {
 				const auto state = build_typed_query_exec_state(*it.world(), queryInfo, metas, argCount);
 				it.ctx(m_ctx);
 				each_iter_dispatch(queryInfo, it, func, state, InputArgs{});
-			}
-
-			inline void QueryImpl::each_iter_erased(
-					Iter& it, void* pFunc, const TypedQueryExecState& state,
-					void (*runDirectFastChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&),
-					void (*runMappedChunk)(QueryImpl&, const QueryInfo&, Iter&, void*, const TypedQueryExecState&)) {
-				auto& queryInfo = fetch();
-				it.ctx(m_ctx);
-				it.set_query_access(&queryInfo.ctx().data);
-				if (state.canUseDirectChunkEval) {
-					runDirectFastChunk(*this, it, pFunc, state);
-					finish_typed_chunk_state(*it.world(), const_cast<Chunk*>(it.chunk()), it.row_begin(), it.row_end(), state);
-				} else
-					runMappedChunk(*this, queryInfo, it, pFunc, state);
 			}
 
 			inline void QueryImpl::each_direct_inter(

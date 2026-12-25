@@ -3489,3 +3489,38 @@ TEST_CASE("System - memoized depth, Kahn min-heap, cycle safety, and predecessor
 		CHECK(indepHits.load() == 1U);
 	}
 }
+
+TEST_CASE("System - entity-only callback respects changed filter") {
+	TestWorld twld;
+	cnt::darr<ecs::Entity> ents;
+	GAIA_FOR(10) {
+		const auto e = wld.add();
+		wld.add<Position>(e, {(float)i, 0.0f, 0.0f});
+		ents.push_back(e);
+	}
+
+	uint32_t hits = 0;
+	auto sys = wld.system().all<Position>().changed<Position>().on_each([&](ecs::Entity) {
+		++hits;
+	});
+
+	// First run observes the initial component writes.
+	sys.exec();
+	CHECK(hits == 10U);
+
+	// Second run with no changes must visit zero entities.
+	hits = 0;
+	sys.exec();
+	CHECK(hits == 0U);
+
+	// Mutating one entity marks its chunk changed and visits the changed chunk.
+	wld.set<Position>(ents[0]) = {99.0f, 0.0f, 0.0f};
+	hits = 0;
+	sys.exec();
+	CHECK(hits == 10U);
+
+	// Subsequent unchanged run visits zero entities again.
+	hits = 0;
+	sys.exec();
+	CHECK(hits == 0U);
+}

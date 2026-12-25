@@ -182,62 +182,36 @@ namespace gaia {
 			ops.invokeInherited = invokeInherited;
 			ops.needsInheritedArgIds = execState.needsInheritedArgIds;
 
-			const bool needsTypedEntityAccess =
-					execState.hasInheritedTerms || execState.hasFixedSrcTerms || execState.hasSparseArgs;
-			if (needsTypedEntityAccess) {
-				runtime.on_each_func = [func, execState, ops](const SystemRuntimeData::RunArgs& args) mutable {
+			struct RunHelper {
+				GAIA_NOINLINE static SchedJob run_deferred(Func& f, const SystemRuntimeData::RunArgs& args) {
 					auto& query = *args.pQuery;
 					if (args.mode == SystemRuntimeData::RunMode::DeferredJob)
-						return query.job(func, args.execType, args.pStatus);
+						return query.job(f, args.execType, args.pStatus);
 
-					if (args.mode == SystemRuntimeData::RunMode::PrepareWork) {
-						auto& binding = *args.pWorkBinding;
-						const auto status = detail::system_prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
-						if (args.pStatus != nullptr)
-							*args.pStatus = status;
-						binding.pInvokeCtx = static_cast<void*>(&func);
-						binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
-							if constexpr (std::is_copy_constructible_v<Func>) {
-								auto callback = *static_cast<const Func*>(pCtx);
-								detail::system_run_query_work_range<Func>(work, range, workerCtx, callback);
-							} else {
-								detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
-							}
-						};
-						return SchedJob{};
-					}
-
-					query.each_typed_erased(args.execType, &func, execState, ops);
+					auto& binding = *args.pWorkBinding;
+					const auto status = detail::system_prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
+					if (args.pStatus != nullptr)
+						*args.pStatus = status;
+					binding.pInvokeCtx = static_cast<void*>(&f);
+					binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
+						if constexpr (std::is_copy_constructible_v<Func>) {
+							auto callback = *static_cast<const Func*>(pCtx);
+							detail::system_run_query_work_range<Func>(work, range, workerCtx, callback);
+						} else {
+							detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
+						}
+					};
 					return SchedJob{};
-				};
-			} else {
-				runtime.on_each_func = [func, execState, runDirectFastChunk,
-																runMappedChunk](const SystemRuntimeData::RunArgs& args) mutable {
-					auto& query = *args.pQuery;
-					if (args.mode == SystemRuntimeData::RunMode::DeferredJob)
-						return query.job(func, args.execType, args.pStatus);
+				}
+			};
 
-					if (args.mode == SystemRuntimeData::RunMode::PrepareWork) {
-						auto& binding = *args.pWorkBinding;
-						const auto status = detail::system_prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
-						if (args.pStatus != nullptr)
-							*args.pStatus = status;
-						binding.pInvokeCtx = static_cast<void*>(&func);
-						binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
-							if constexpr (std::is_copy_constructible_v<Func>) {
-								auto callback = *static_cast<const Func*>(pCtx);
-								detail::system_run_query_work_range<Func>(work, range, workerCtx, callback);
-							} else {
-								detail::system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
-							}
-						};
-						return SchedJob{};
-					}
+			runtime.on_each_func = [func, execState, ops](const SystemRuntimeData::RunArgs& args) mutable {
+				if GAIA_UNLIKELY (args.mode != SystemRuntimeData::RunMode::Immediate)
+					return RunHelper::run_deferred(func, args);
 
-					query.each_iter_erased(args.execType, &func, execState, runDirectFastChunk, runMappedChunk);
-					return SchedJob{};
-				};
-			}
+				args.pQuery->each_typed_erased(args.execType, &func, execState, ops);
+				return SchedJob{};
+			};
 
 			return *this;
 		}

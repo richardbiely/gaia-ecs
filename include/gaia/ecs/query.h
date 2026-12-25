@@ -4431,10 +4431,6 @@ namespace gaia {
 						QueryInfo& queryInfo, const QueryPlan& plan, const TypedQueryExecState& state, void* pFunc,
 						void (*runChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&));
 
-				void run_query_on_chunks_direct_iter(
-						QueryInfo& queryInfo, const QueryPlan& plan, const TypedQueryExecState& state, void* pFunc,
-						void (*runChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&));
-
 				struct TypedQueryErasedOps {
 					void (*runSparsePlan)(QueryImpl&, QueryInfo&, const QueryPlan&, void*, const TypedQueryExecState&) = nullptr;
 					void (*runDirectFastChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&) = nullptr;
@@ -4454,12 +4450,6 @@ namespace gaia {
 
 				template <QueryExecType ExecType, typename Func>
 				void each_typed_inter(QueryInfo& queryInfo, Func func);
-
-				template <QueryExecType ExecType>
-				void each_iter_inter_erased(
-						QueryInfo& queryInfo, const QueryPlan& plan, void* pFunc, const TypedQueryExecState& state,
-						void (*runDirectFastChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&),
-						void (*runMappedChunk)(QueryImpl&, const QueryInfo&, Iter&, void*, const TypedQueryExecState&));
 
 				void each_walk_inter(
 						QueryInfo& queryInfo, std::span<const Entity> entities, Constraints constraints, void* pFunc,
@@ -4712,20 +4702,6 @@ namespace gaia {
 						it.ctx(pSelf->ctx());
 						it.set_query_access(&pQueryInfo->ctx().data);
 						runChunk(*pSelf, *pQueryInfo, it, pFunc, *pState);
-					}
-				};
-
-				struct TypedIterErasedCallback {
-					QueryImpl* pSelf;
-					void* pFunc;
-					const TypedQueryExecState* pState;
-					void (*runDirect)(QueryImpl&, Iter&, void*, const TypedQueryExecState&);
-					void (*runChunk)(QueryImpl&, const QueryInfo&, Iter&, void*, const TypedQueryExecState&);
-
-					void operator()(Iter& it) const {
-						GAIA_PROF_SCOPE(query_func);
-						it.ctx(pSelf->ctx());
-						pSelf->each_iter_erased(it, pFunc, *pState, runDirect, runChunk);
 					}
 				};
 				//! \endcond
@@ -7380,18 +7356,6 @@ namespace gaia {
 				//! \param func Callback to invoke.
 				template <typename Func>
 				void each_iter(Iter& it, Func func);
-
-				//! \cond INTERNAL
-				void each_iter_erased(
-						QueryExecType execType, void* pFunc, const TypedQueryExecState& state,
-						void (*runDirectFastChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&),
-						void (*runMappedChunk)(QueryImpl&, const QueryInfo&, Iter&, void*, const TypedQueryExecState&));
-
-				void each_iter_erased(
-						Iter& it, void* pFunc, const TypedQueryExecState& state,
-						void (*runDirectFastChunk)(QueryImpl&, Iter&, void*, const TypedQueryExecState&),
-						void (*runMappedChunk)(QueryImpl&, const QueryInfo&, Iter&, void*, const TypedQueryExecState&));
-				//! \endcond
 
 				//------------------------------------------------
 
