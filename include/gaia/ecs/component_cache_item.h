@@ -221,30 +221,54 @@ namespace gaia {
 			//! Runtime symbolic constant metadata registered for this enum/bitmask type.
 			cnt::darray<RuntimeConstantDesc> m_constants;
 
+			//! Parameters for type-erased element copy and move fallbacks.
+			struct ElementCopyDesc {
+				//! Destination component storage base pointer.
+				void* pDst = nullptr;
+				//! Source component storage base pointer.
+				const void* pSrc = nullptr;
+				//! Destination value index.
+				uint32_t idxDst = 0;
+				//! Source value index.
+				uint32_t idxSrc = 0;
+				//! Destination storage capacity.
+				uint32_t capDst = 0;
+				//! Source storage capacity.
+				uint32_t capSrc = 0;
+			};
+
 			//! Moves the bytes of one type-erased SoA value between storage blocks.
-			//! \param pDst Destination SoA storage base.
-			//! \param pSrc Source SoA storage base.
-			//! \param idxDst Destination value index.
-			//! \param idxSrc Source value index.
-			//! \param capDst Number of values reserved in each destination field array.
-			//! \param capSrc Number of values reserved in each source field array.
-			void move_soa_element(
-					void* pDst, const void* pSrc, uint32_t idxDst, uint32_t idxSrc, uint32_t capDst,
-					uint32_t capSrc) const noexcept {
+			//! \param desc Source and destination storage descriptors.
+			void move_soa_element(const ElementCopyDesc& desc) const noexcept {
 				const uint32_t alig = comp.alig();
 				const uint32_t fieldCnt = comp.soa();
-				auto dstAddr = (uintptr_t)pDst;
-				auto srcAddr = (uintptr_t)pSrc;
+				auto dstAddr = (uintptr_t)desc.pDst;
+				auto srcAddr = (uintptr_t)desc.pSrc;
 				GAIA_FOR(fieldCnt) {
 					const uint32_t fieldSz = soaSizes[i];
 					dstAddr += mem::padding(dstAddr, alig);
 					srcAddr += mem::padding(srcAddr, alig);
-					auto* pD = (uint8_t*)dstAddr + ((uintptr_t)fieldSz * idxDst);
-					const auto* pS = (const uint8_t*)srcAddr + ((uintptr_t)fieldSz * idxSrc);
+					auto* pD = (uint8_t*)dstAddr + ((uintptr_t)fieldSz * desc.idxDst);
+					const auto* pS = (const uint8_t*)srcAddr + ((uintptr_t)fieldSz * desc.idxSrc);
 					memmove(pD, pS, fieldSz);
-					dstAddr += (uintptr_t)fieldSz * capDst;
-					srcAddr += (uintptr_t)fieldSz * capSrc;
+					dstAddr += (uintptr_t)fieldSz * desc.capDst;
+					srcAddr += (uintptr_t)fieldSz * desc.capSrc;
 				}
+			}
+
+			//! Copies one trivial AoS or SoA element when no lifecycle callback is registered.
+			//! \param desc Source and destination storage descriptors.
+			GAIA_FORCEINLINE void copy_element_fallback(const ElementCopyDesc& desc) const noexcept {
+				if (comp.soa() != 0) {
+					move_soa_element(desc);
+					return;
+				}
+				if (comp.size() == 0)
+					return;
+
+				auto* pD = (uint8_t*)desc.pDst + ((uintptr_t)comp.size() * desc.idxDst);
+				const auto* pS = (const uint8_t*)desc.pSrc + ((uintptr_t)comp.size() * desc.idxSrc);
+				memmove((void*)pD, (const void*)pS, comp.size());
 			}
 
 			//! Swaps the bytes of two type-erased SoA values between storage blocks.
@@ -312,16 +336,7 @@ namespace gaia {
 					return;
 				}
 
-				if (comp.soa() != 0) {
-					move_soa_element(pDst, pSrc, idxDst, idxSrc, sizeDst, sizeSrc);
-					return;
-				}
-				if (comp.size() == 0)
-					return;
-
-				auto* pD = (uint8_t*)pDst + ((uintptr_t)comp.size() * idxDst);
-				auto* pS = (uint8_t*)pSrc + ((uintptr_t)comp.size() * idxSrc);
-				memmove((void*)pD, (const void*)pS, comp.size());
+				copy_element_fallback({pDst, pSrc, idxDst, idxSrc, sizeDst, sizeSrc});
 			}
 
 			//! Copy-constructs one component value from another value.
@@ -340,16 +355,7 @@ namespace gaia {
 					return;
 				}
 
-				if (comp.soa() != 0) {
-					move_soa_element(pDst, pSrc, idxDst, idxSrc, sizeDst, sizeSrc);
-					return;
-				}
-				if (comp.size() == 0)
-					return;
-
-				auto* pD = (uint8_t*)pDst + ((uintptr_t)comp.size() * idxDst);
-				auto* pS = (const uint8_t*)pSrc + ((uintptr_t)comp.size() * idxSrc);
-				memcpy((void*)pD, (const void*)pS, comp.size());
+				copy_element_fallback({pDst, pSrc, idxDst, idxSrc, sizeDst, sizeSrc});
 			}
 
 			//! Destroys one component value when a destructor callback is registered.
@@ -375,16 +381,7 @@ namespace gaia {
 					return;
 				}
 
-				if (comp.soa() != 0) {
-					move_soa_element(pDst, pSrc, idxDst, idxSrc, sizeDst, sizeSrc);
-					return;
-				}
-				if (comp.size() == 0)
-					return;
-
-				auto* pD = (uint8_t*)pDst + ((uintptr_t)comp.size() * idxDst);
-				auto* pS = (const uint8_t*)pSrc + ((uintptr_t)comp.size() * idxSrc);
-				memcpy((void*)pD, (const void*)pS, comp.size());
+				copy_element_fallback({pDst, pSrc, idxDst, idxSrc, sizeDst, sizeSrc});
 			}
 
 			//! Moves one existing component value into another value.
@@ -402,16 +399,7 @@ namespace gaia {
 					return;
 				}
 
-				if (comp.soa() != 0) {
-					move_soa_element(pDst, pSrc, idxDst, idxSrc, sizeDst, sizeSrc);
-					return;
-				}
-				if (comp.size() == 0)
-					return;
-
-				auto* pD = (uint8_t*)pDst + ((uintptr_t)comp.size() * idxDst);
-				auto* pS = (uint8_t*)pSrc + ((uintptr_t)comp.size() * idxSrc);
-				memmove((void*)pD, (const void*)pS, comp.size());
+				copy_element_fallback({pDst, pSrc, idxDst, idxSrc, sizeDst, sizeSrc});
 			}
 
 			//! Swaps two component values.
