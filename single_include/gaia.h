@@ -50515,6 +50515,7 @@ namespace gaia {
 #include <atomic>
 #include <cstdarg>
 #include <cstdint>
+#include <new>
 #include <type_traits>
 
 #include <cstdint>
@@ -62740,6 +62741,8 @@ namespace gaia {
 					Entity termIds[ChunkHeader::MAX_COMPONENTS];
 				};
 
+				GAIA_MSVC_WARNING_PUSH()
+				GAIA_MSVC_WARNING_DISABLE(4324)
 				template <typename Func, typename TMode>
 				struct QueryJobCtx {
 					QueryImpl* pSelf = nullptr;
@@ -62755,8 +62758,38 @@ namespace gaia {
 					//! Compiled query access metadata used to resolve fixed-source terms on workers.
 					const QueryCtx::Data* pQueryAccess = nullptr;
 
-					GAIA_USE_SMALLBLOCK(QueryJobCtx)
+					static void* operator new(size_t size) {
+						if constexpr (
+								sizeof(QueryJobCtx) <= mem::SmallBlockMaxSize && alignof(QueryJobCtx) <= mem::SmallBlockAlignment)
+							return mem::SmallBlockAllocator::get().alloc((uint32_t)size);
+						else if constexpr (alignof(QueryJobCtx) > mem::SmallBlockAlignment)
+							return mem::mem_alloc_alig("QueryJobCtx", size, alignof(QueryJobCtx));
+						else
+							return mem::mem_alloc("QueryJobCtx", size);
+					}
+
+					static void operator delete(void* p) noexcept {
+						if (p == nullptr)
+							return;
+						if constexpr (
+								sizeof(QueryJobCtx) <= mem::SmallBlockMaxSize && alignof(QueryJobCtx) <= mem::SmallBlockAlignment)
+							mem::SmallBlockAllocator::get().free(p);
+						else if constexpr (alignof(QueryJobCtx) > mem::SmallBlockAlignment)
+							mem::mem_free_alig("QueryJobCtx", p);
+						else
+							mem::mem_free("QueryJobCtx", p);
+					}
+
+					static void* operator new(size_t size, std::align_val_t alig) {
+						return mem::mem_alloc_alig("QueryJobCtx", size, (size_t)alig);
+					}
+
+					static void operator delete(void* p, std::align_val_t) noexcept {
+						if (p != nullptr)
+							mem::mem_free_alig("QueryJobCtx", p);
+					}
 				};
+				GAIA_MSVC_WARNING_POP()
 
 				//! Executes only already-matched batches with hoisted Iter, archetype caching, and prefetch.
 				//! Field mappings and callback state are immutable.

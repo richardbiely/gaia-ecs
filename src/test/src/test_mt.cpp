@@ -7385,3 +7385,169 @@ TEST_CASE("Multithreading - JobQueue empty fast-path, wrap-around, and concurren
 		tp.set_max_workers(prevWorkers, prevWorkers);
 	}
 }
+
+GAIA_MSVC_WARNING_PUSH()
+GAIA_MSVC_WARNING_DISABLE(4324)
+TEST_CASE("Multithreading - Query::job handles oversized and over-aligned callback captures") {
+	struct LargeCapture {
+		uint64_t values[8]{1, 2, 3, 4, 5, 6, 7, 8};
+	};
+	struct VeryLargeCapture {
+		uint64_t values[64]{};
+	};
+	struct alignas(16) Aligned16Capture {
+		uint64_t a = 11;
+		uint64_t b = 22;
+		std::atomic_bool* pAlignedOk = nullptr;
+
+		Aligned16Capture() = default;
+		explicit Aligned16Capture(std::atomic_bool* pOk): pAlignedOk(pOk) {}
+		Aligned16Capture(const Aligned16Capture& other): a(other.a), b(other.b), pAlignedOk(other.pAlignedOk) {
+			const volatile uintptr_t srcAddr = reinterpret_cast<uintptr_t>(&other);
+			if (pAlignedOk != nullptr && (srcAddr & 15U) != 0U)
+				pAlignedOk->store(false, std::memory_order_relaxed);
+		}
+		Aligned16Capture(Aligned16Capture&& other) noexcept: a(other.a), b(other.b), pAlignedOk(other.pAlignedOk) {
+			const volatile uintptr_t srcAddr = reinterpret_cast<uintptr_t>(&other);
+			if (pAlignedOk != nullptr && (srcAddr & 15U) != 0U)
+				pAlignedOk->store(false, std::memory_order_relaxed);
+		}
+	};
+	struct alignas(32) Aligned32Capture {
+		uint64_t a = 33;
+		uint64_t b = 44;
+		std::atomic_bool* pAlignedOk = nullptr;
+
+		Aligned32Capture() = default;
+		explicit Aligned32Capture(std::atomic_bool* pOk): pAlignedOk(pOk) {}
+		Aligned32Capture(const Aligned32Capture& other): a(other.a), b(other.b), pAlignedOk(other.pAlignedOk) {
+			const volatile uintptr_t srcAddr = reinterpret_cast<uintptr_t>(&other);
+			if (pAlignedOk != nullptr && (srcAddr & 31U) != 0U)
+				pAlignedOk->store(false, std::memory_order_relaxed);
+		}
+		Aligned32Capture(Aligned32Capture&& other) noexcept: a(other.a), b(other.b), pAlignedOk(other.pAlignedOk) {
+			const volatile uintptr_t srcAddr = reinterpret_cast<uintptr_t>(&other);
+			if (pAlignedOk != nullptr && (srcAddr & 31U) != 0U)
+				pAlignedOk->store(false, std::memory_order_relaxed);
+		}
+	};
+
+	TestWorld twld;
+	GAIA_FOR(16U) {
+		const auto e = wld.add();
+		wld.add<Position>(e, {(float)i, 0.0f, 0.0f});
+	}
+
+	// 1. Typed Query::job with a 64B capture exceeds SmallBlockMaxSize once combined with TypedQueryExecState.
+	{
+		LargeCapture cap{};
+		std::atomic_uint64_t sum{0};
+		auto q = wld.query().all<Position>();
+		ecs::QueryJobStatus status = ecs::QueryJobStatus::Empty;
+		auto job = q.job(
+				[cap, &sum](const Position& pos) {
+					sum.fetch_add(cap.values[0] + cap.values[7] + (uint64_t)pos.x, std::memory_order_relaxed);
+				},
+				ecs::QueryExecType::Parallel, &status);
+		CHECK(status == ecs::QueryJobStatus::Ready);
+		CHECK(job.valid());
+		if (job.valid()) {
+			job.submit();
+			job.wait();
+			job.del();
+		}
+		CHECK(sum.load() == 16U * 9U + 120U);
+	}
+
+	// 2. Iter& Query::job with a 512B capture exceeds SmallBlockMaxSize directly.
+	{
+		VeryLargeCapture cap{};
+		cap.values[0] = 3;
+		cap.values[63] = 7;
+		std::atomic_uint64_t sum{0};
+		auto q = wld.query().all<Position>();
+		ecs::QueryJobStatus status = ecs::QueryJobStatus::Empty;
+		auto job = q.job(
+				[cap, &sum](ecs::Iter& it) {
+					sum.fetch_add((cap.values[0] + cap.values[63]) * it.size(), std::memory_order_relaxed);
+				},
+				ecs::QueryExecType::Parallel, &status);
+		CHECK(status == ecs::QueryJobStatus::Ready);
+		CHECK(job.valid());
+		if (job.valid()) {
+			job.submit();
+			job.wait();
+			job.del();
+		}
+		CHECK(sum.load() == 160U);
+	}
+
+	// 3. Over-aligned captures (16B-only on Iter& and 32B on typed) verify heap QueryJobCtx alignment on copy-out.
+	{
+		std::atomic_bool alignedOk{true};
+		Aligned16Capture cap16(&alignedOk);
+		std::atomic_uint64_t sum{0};
+		auto q = wld.query().all<Position>();
+		auto job = q.job(
+				[cap16, &sum](ecs::Iter& it) {
+					sum.fetch_add((cap16.a + cap16.b) * it.size(), std::memory_order_relaxed);
+				},
+				ecs::QueryExecType::Parallel);
+		CHECK(job.valid());
+		if (job.valid()) {
+			job.submit();
+			job.wait();
+			job.del();
+		}
+		CHECK(alignedOk.load());
+		CHECK(sum.load() == 16U * 33U);
+	}
+	{
+		std::atomic_bool alignedOk{true};
+		Aligned16Capture cap16(&alignedOk);
+		Aligned32Capture cap32(&alignedOk);
+		std::atomic_uint64_t sum{0};
+		auto q = wld.query().all<Position>();
+		auto job = q.job(
+				[cap16, cap32, &sum](const Position&) {
+					sum.fetch_add(cap16.a + cap16.b + cap32.a + cap32.b, std::memory_order_relaxed);
+				},
+				ecs::QueryExecType::Parallel);
+		CHECK(job.valid());
+		if (job.valid()) {
+			job.submit();
+			job.wait();
+			job.del();
+		}
+		CHECK(alignedOk.load());
+		CHECK(sum.load() == 16U * 110U);
+	}
+
+#if GAIA_SYSTEMS_ENABLED
+	// 4. Parallel typed system with a 64B capture exercises the Query::job path via systems_run() and sys.job().
+	{
+		LargeCapture cap{};
+		std::atomic_uint64_t sum{0};
+		auto sys = wld.system()
+									 .all<Position>()
+									 .mode(ecs::QueryExecType::Parallel)
+									 .on_each([cap, &sum](const Position& pos) {
+										 sum.fetch_add(cap.values[1] + cap.values[6] + (uint64_t)pos.x, std::memory_order_relaxed);
+									 });
+		wld.systems_run();
+		CHECK(sum.load() == 16U * 9U + 120U);
+
+		sum.store(0, std::memory_order_relaxed);
+		auto job = sys.job();
+		CHECK(job.valid());
+		if (job.valid()) {
+			job.submit();
+			job.wait();
+			job.del();
+		}
+		CHECK(sum.load() == 16U * 9U + 120U);
+		wld.del(sys.entity());
+	}
+#endif
+}
+GAIA_MSVC_WARNING_POP()
