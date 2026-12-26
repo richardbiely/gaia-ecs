@@ -248,6 +248,11 @@ namespace gaia {
 			struct has_serializer_tell<T, std::void_t<decltype(std::declval<const T&>().tell())>>: std::true_type {};
 
 			template <typename T, typename = void>
+			struct has_serializer_resize: std::false_type {};
+			template <typename T>
+			struct has_serializer_resize<T, std::void_t<decltype(std::declval<T&>().resize(uint32_t{}))>>: std::true_type {};
+
+			template <typename T, typename = void>
 			struct has_serializer_has_bytes: std::false_type {};
 			template <typename T>
 			struct has_serializer_has_bytes<
@@ -463,6 +468,21 @@ namespace gaia {
 				} else
 					static_assert(!sizeof(U), "Type is not supported for serialization, yet");
 			}
+
+#if GAIA_ASSERT_ENABLED
+			//! Verifies that serializing and deserializing \a arg at \a pos0 advances \a s identically without failing.
+			//! Calls save_dispatch and load_dispatch directly to avoid backend recursion.
+			template <typename Serializer, typename T>
+			inline void check_roundtrip_at(Serializer& s, const T& arg, uint32_t pos0) {
+				T tmp{};
+				save_dispatch(s, arg);
+				const auto pos1 = s.tell();
+				s.seek(pos0);
+				load_dispatch(s, tmp);
+				GAIA_ASSERT(!serializer_failed(s));
+				GAIA_ASSERT(s.tell() == pos1);
+			}
+#endif
 			//! \endcond
 		} // namespace detail
 	} // namespace ser

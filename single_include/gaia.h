@@ -16279,6 +16279,11 @@ namespace gaia {
 			struct has_serializer_tell<T, std::void_t<decltype(std::declval<const T&>().tell())>>: std::true_type {};
 
 			template <typename T, typename = void>
+			struct has_serializer_resize: std::false_type {};
+			template <typename T>
+			struct has_serializer_resize<T, std::void_t<decltype(std::declval<T&>().resize(uint32_t{}))>>: std::true_type {};
+
+			template <typename T, typename = void>
 			struct has_serializer_has_bytes: std::false_type {};
 			template <typename T>
 			struct has_serializer_has_bytes<
@@ -16494,6 +16499,21 @@ namespace gaia {
 				} else
 					static_assert(!sizeof(U), "Type is not supported for serialization, yet");
 			}
+
+	#if GAIA_ASSERT_ENABLED
+			//! Verifies that serializing and deserializing \a arg at \a pos0 advances \a s identically without failing.
+			//! Calls save_dispatch and load_dispatch directly to avoid backend recursion.
+			template <typename Serializer, typename T>
+			inline void check_roundtrip_at(Serializer& s, const T& arg, uint32_t pos0) {
+				T tmp{};
+				save_dispatch(s, arg);
+				const auto pos1 = s.tell();
+				s.seek(pos0);
+				load_dispatch(s, tmp);
+				GAIA_ASSERT(!serializer_failed(s));
+				GAIA_ASSERT(s.tell() == pos1);
+			}
+	#endif
 			//! \endcond
 		} // namespace detail
 	} // namespace ser
@@ -16796,30 +16816,15 @@ namespace gaia {
 		namespace detail {
 			//! \cond INTERNAL
 	#if GAIA_ASSERT_ENABLED
-			template <typename T, typename = void>
-			struct has_bytes_and_resize: std::false_type {};
-			template <typename T>
-			struct has_bytes_and_resize<
-					T, std::void_t<decltype(std::declval<const T&>().bytes()), decltype(std::declval<T&>().resize(uint32_t{}))>>:
-					std::true_type {};
-
 			template <typename Writer, typename T>
 			void check_one(Writer& s, const T& arg) {
-				T tmp{};
-
 				// Make sure that we write just as many bytes as we read.
 				// If the positions are the same there is a good chance that save and load match.
-				if constexpr (has_bytes_and_resize<Writer>::value) {
+				if constexpr (has_serializer_bytes<Writer>::value && has_serializer_resize<Writer>::value) {
 					const auto pos0 = s.tell();
 					const auto bytes0 = (uint32_t)s.bytes();
 					if (pos0 >= bytes0) {
-						save_dispatch(s, arg);
-						const auto pos1 = s.tell();
-						s.seek(pos0);
-						load_dispatch(s, tmp);
-						if constexpr (has_serializer_failed<Writer>::value)
-							GAIA_ASSERT(!s.failed());
-						GAIA_ASSERT(s.tell() == pos1);
+						check_roundtrip_at(s, arg, pos0);
 
 						// Return back to the original cursor and byte count so check bytes do not leak.
 						s.seek(pos0);
@@ -16829,12 +16834,7 @@ namespace gaia {
 				}
 
 				ser_buffer_binary scratch;
-				save_dispatch(scratch, arg);
-				const auto pos1 = scratch.tell();
-				scratch.seek(0);
-				load_dispatch(scratch, tmp);
-				GAIA_ASSERT(!scratch.failed());
-				GAIA_ASSERT(scratch.tell() == pos1);
+				check_roundtrip_at(scratch, arg, 0U);
 			}
 	#endif
 
@@ -27068,35 +27068,9 @@ namespace gaia {
 			struct has_reset_fn<T, std::void_t<decltype(std::declval<T&>().reset())>>: std::true_type {};
 
 			template <typename T, typename = void>
-			struct has_tell_fn: std::false_type {};
-			template <typename T>
-			struct has_tell_fn<T, std::void_t<decltype(std::declval<const T&>().tell())>>: std::true_type {};
-
-			template <typename T, typename = void>
-			struct has_bytes_fn: std::false_type {};
-			template <typename T>
-			struct has_bytes_fn<T, std::void_t<decltype(std::declval<const T&>().bytes())>>: std::true_type {};
-
-			template <typename T, typename = void>
 			struct has_seek_fn: std::false_type {};
 			template <typename T>
 			struct has_seek_fn<T, std::void_t<decltype(std::declval<T&>().seek(uint32_t{}))>>: std::true_type {};
-
-			template <typename T, typename = void>
-			struct has_resize_fn: std::false_type {};
-			template <typename T>
-			struct has_resize_fn<T, std::void_t<decltype(std::declval<T&>().resize(uint32_t{}))>>: std::true_type {};
-
-			template <typename T, typename = void>
-			struct has_failed_fn: std::false_type {};
-			template <typename T>
-			struct has_failed_fn<T, std::void_t<decltype(static_cast<bool>(std::declval<const T&>().failed()))>>:
-					std::true_type {};
-
-			template <typename T, typename = void>
-			struct has_fail_fn: std::false_type {};
-			template <typename T>
-			struct has_fail_fn<T, std::void_t<decltype(std::declval<T&>().fail())>>: std::true_type {};
 		} // namespace detail
 
 		//! Runtime serializer type-erased handle.
@@ -27158,21 +27132,13 @@ namespace gaia {
 #if GAIA_ASSERT_ENABLED
 			template <typename T>
 			void check(const T& arg) {
-				T tmp{};
-
 				// Make sure that we write just as many bytes as we read.
 				// If positions are the same there is a good chance that save and load match.
-				const auto pos0 = tell();
 				if (m_ctx.resize != nullptr && has_bytes()) {
+					const auto pos0 = tell();
 					const auto bytes0 = bytes();
 					if (pos0 >= bytes0) {
-						save(arg);
-						const auto pos1 = tell();
-						seek(pos0);
-						load(tmp);
-						const auto pos2 = tell();
-						GAIA_ASSERT(!failed());
-						GAIA_ASSERT(pos2 == pos1);
+						detail::check_roundtrip_at(*this, arg, pos0);
 
 						// Return back to the original cursor and byte count so unused check bytes do not leak.
 						seek(pos0);
@@ -27184,13 +27150,7 @@ namespace gaia {
 				// Fall back to an isolated scratch buffer when the backend cannot shrink or has unread trailing bytes.
 				ser_buffer_binary scratch;
 				auto scratchSer = serializer::bind(scratch);
-				scratchSer.save(arg);
-				const auto pos1 = scratchSer.tell();
-				scratchSer.seek(0);
-				scratchSer.load(tmp);
-				const auto pos2 = scratchSer.tell();
-				GAIA_ASSERT(!scratchSer.failed());
-				GAIA_ASSERT(pos2 == pos1);
+				detail::check_roundtrip_at(scratchSer, arg, 0U);
 			}
 #endif
 
@@ -27292,7 +27252,7 @@ namespace gaia {
 			static serializer_ctx bind_ctx(TSerializer& obj) {
 				static_assert(detail::has_save_raw_ptr<TSerializer>::value, "Serializer must expose save_raw(ptr,size,id)");
 				static_assert(detail::has_load_raw_ptr<TSerializer>::value, "Serializer must expose load_raw(ptr,size,id)");
-				static_assert(detail::has_tell_fn<TSerializer>::value, "Serializer must expose tell()");
+				static_assert(detail::has_serializer_tell<TSerializer>::value, "Serializer must expose tell()");
 				static_assert(detail::has_seek_fn<TSerializer>::value, "Serializer must expose seek(pos)");
 
 				serializer_ctx ctx;
@@ -27325,7 +27285,7 @@ namespace gaia {
 					return (uint32_t)s.tell();
 				};
 
-				if constexpr (detail::has_bytes_fn<TSerializer>::value) {
+				if constexpr (detail::has_serializer_bytes<TSerializer>::value) {
 					ctx.bytes = [](const void* ctx) {
 						const auto& s = *reinterpret_cast<const TSerializer*>(ctx);
 						return (uint32_t)s.bytes();
@@ -27337,21 +27297,21 @@ namespace gaia {
 					s.seek(pos);
 				};
 
-				if constexpr (detail::has_resize_fn<TSerializer>::value) {
+				if constexpr (detail::has_serializer_resize<TSerializer>::value) {
 					ctx.resize = [](void* ctx, uint32_t size) {
 						auto& s = *reinterpret_cast<TSerializer*>(ctx);
 						s.resize(size);
 					};
 				}
 
-				if constexpr (detail::has_failed_fn<TSerializer>::value) {
+				if constexpr (detail::has_serializer_failed<TSerializer>::value) {
 					ctx.failed = [](const void* ctx) {
 						const auto& s = *reinterpret_cast<const TSerializer*>(ctx);
 						return (bool)s.failed();
 					};
 				}
 
-				if constexpr (detail::has_fail_fn<TSerializer>::value) {
+				if constexpr (detail::has_serializer_fail<TSerializer>::value) {
 					ctx.fail = [](void* ctx) {
 						auto& s = *reinterpret_cast<TSerializer*>(ctx);
 						s.fail();
