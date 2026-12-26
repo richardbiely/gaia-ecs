@@ -3213,10 +3213,6 @@ namespace gaia {
 				}
 #endif
 
-				//! Applies add policies and required ids before attaching an id.
-				//! \param entity Id being attached.
-				//! \param relationPath Storage path selected for a pair id.
-				//! \return True when add processing may continue.
 				//! Checks whether \a id is already present on m_entity in either pending archetype or non-fragmenting storage.
 				//! \param id Component, tag, or pair to check.
 				//! \return True when \a id is currently present on m_entity.
@@ -3394,6 +3390,10 @@ namespace gaia {
 					return true;
 				}
 
+				//! Applies add policies and required ids before attaching an id.
+				//! \param entity Id being attached.
+				//! \param relationPath Storage path selected for a pair id.
+				//! \return True when add processing may continue.
 				bool handle_add_entity(Entity entity, RelationMutationPath relationPath) {
 					const bool isPair = entity.pair();
 					GAIA_ASSERT(isPair || relationPath == RelationMutationPath::Fragmenting);
