@@ -98625,6 +98625,23 @@ namespace gaia {
 				return false;
 			}
 
+			//! Formats a 64-bit hash as 16 lowercase hexadecimal characters.
+			//! \param out Destination 17-byte NUL-terminated buffer.
+			//! \param value 64-bit hash value to format.
+			inline void runtime_schema_format_hex64(char (&out)[17], uint64_t value) noexcept {
+				(void)snprintf(out, sizeof(out), "%016llx", (unsigned long long)value);
+			}
+
+			//! Writes a `"stableId"` member formatted as 16 lowercase hexadecimal characters.
+			//! \param writer JSON writer receiving the member.
+			//! \param value 64-bit stable hash value.
+			inline void runtime_schema_write_stable_id(ser::ser_json& writer, uint64_t value) {
+				char stableId[17]{};
+				runtime_schema_format_hex64(stableId, value);
+				writer.key("stableId");
+				writer.value_string(stableId, 16);
+			}
+
 			//! Writes a stable manifest reference to a registered type.
 			//! \param writer JSON writer receiving the reference.
 			//! \param cache Component metadata cache used to resolve \a type.
@@ -98639,10 +98656,7 @@ namespace gaia {
 				writer.key("symbol");
 				const auto typeSymbol = pType->symbol_name();
 				writer.value_string(typeSymbol.data(), typeSymbol.size());
-				char stableId[17]{};
-				(void)snprintf(stableId, sizeof(stableId), "%016llx", (unsigned long long)pType->hashLookup.hash);
-				writer.key("stableId");
-				writer.value_string(stableId);
+				runtime_schema_write_stable_id(writer, pType->hashLookup.hash);
 				writer.end_object();
 			}
 
@@ -98706,10 +98720,7 @@ namespace gaia {
 				writer.value_string(name.data(), name.size());
 				writer.key("path");
 				writer.value_string(path.data(), path.size());
-				char stableId[17]{};
-				(void)snprintf(stableId, sizeof(stableId), "%016llx", (unsigned long long)stableHash);
-				writer.key("stableId");
-				writer.value_string(stableId);
+				runtime_schema_write_stable_id(writer, stableHash);
 				writer.end_object();
 			}
 
@@ -98805,10 +98816,7 @@ namespace gaia {
 					writer.value_int(item.entity.gen());
 					writer.end_object();
 				}
-				char stableId[17]{};
-				(void)snprintf(stableId, sizeof(stableId), "%016llx", (unsigned long long)item.hashLookup.hash);
-				writer.key("stableId");
-				writer.value_string(stableId);
+				runtime_schema_write_stable_id(writer, item.hashLookup.hash);
 				writer.key("kind");
 				writer.value_string(runtime_schema_kind_name(item.typeKind));
 				const auto typeDescription = item.type_description();
@@ -98953,7 +98961,7 @@ namespace gaia {
 
 		inline bool World::save_runtime_schema_json(ser::ser_json& writer) const {
 			char hash[17]{};
-			(void)snprintf(hash, sizeof(hash), "%016llx", (unsigned long long)runtime_schema_hash());
+			detail::runtime_schema_format_hex64(hash, runtime_schema_hash());
 			return write_runtime_schema_json(writer, hash, true);
 		}
 
