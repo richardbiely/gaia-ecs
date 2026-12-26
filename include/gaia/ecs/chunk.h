@@ -171,21 +171,8 @@ namespace gaia {
 				if constexpr (std::is_same_v<core::raw_t<T>, Entity>) {
 					GAIA_ASSERT(to <= m_header.count);
 					return {(const uint8_t*)&m_records.pEntities[from], to - from};
-				} else if constexpr (is_pair<T>::value) {
-					using TT = typename T::type;
-					using U = typename component_type_t<TT>::Type;
-					static_assert(!std::is_empty_v<U>, "Attempting to get value of an empty component");
-
-					if constexpr (mem::is_soa_layout_v<U>) {
-						GAIA_ASSERT(from == 0);
-						GAIA_ASSERT(to == capacity());
-						return {comp_ptr(compIdx), to};
-					} else {
-						GAIA_ASSERT(to <= m_header.count);
-						return {comp_ptr(compIdx, from), to - from};
-					}
 				} else {
-					using U = typename component_type_t<T>::Type;
+					using U = typename actual_type_t<T>::Type;
 					static_assert(!std::is_empty_v<U>, "Attempting to get value of an empty component");
 
 					if constexpr (mem::is_soa_layout_v<U>) {
@@ -210,14 +197,8 @@ namespace gaia {
 					-> decltype(std::span<const uint8_t>{}) {
 				if constexpr (std::is_same_v<core::raw_t<T>, Entity>)
 					return view_inter_idx<T>(BadIndex, from, to);
-				else if constexpr (is_pair<T>::value) {
-					const auto rel = m_header.cc->get<typename T::rel>().entity;
-					const auto tgt = m_header.cc->get<typename T::tgt>().entity;
-					return view_inter_idx<T>(comp_idx((Entity)Pair(rel, tgt)), from, to);
-				} else {
-					const auto comp = m_header.cc->get<T>().entity;
-					return view_inter_idx<T>(comp_idx_t<T>(comp), from, to);
-				}
+				else
+					return view_inter_idx<T>(comp_idx_t<T>(comp_entity<T>()), from, to);
 			}
 
 			//! Returns a read-write span of the component data. Also updates the world version for the component.
@@ -233,67 +214,34 @@ namespace gaia {
 					-> decltype(std::span<uint8_t>{}) {
 				static_assert(!std::is_same_v<core::raw_t<T>, Entity>, "view_mut can't be used to modify Entity");
 
-				if constexpr (is_pair<T>::value) {
-					using TT = typename T::type;
-					using U = typename component_type_t<TT>::Type;
-					static_assert(!std::is_empty_v<U>, "view_mut can't be used to modify tag components");
+				using U = typename actual_type_t<T>::Type;
+				static_assert(!std::is_empty_v<U>, "view_mut can't be used to modify tag components");
 
-					// Update version number if necessary so we know RW access was used on the chunk
-					if constexpr (WorldVersionUpdateWanted) {
-						update_world_version(compIdx);
+				// Update version number if necessary so we know RW access was used on the chunk
+				if constexpr (WorldVersionUpdateWanted) {
+					update_world_version(compIdx);
 
 #if GAIA_ENABLE_SET_HOOKS
-						const auto& rec = m_records.pRecords[compIdx];
-						if GAIA_UNLIKELY (rec.pItem->comp_hooks.func_set != nullptr)
-							rec.pItem->comp_hooks.func_set(*m_header.world, rec, *this);
+					const auto& rec = m_records.pRecords[compIdx];
+					if GAIA_UNLIKELY (rec.pItem->comp_hooks.func_set != nullptr)
+						rec.pItem->comp_hooks.func_set(*m_header.world, rec, *this);
 #endif
-					}
+				}
 
-					if constexpr (mem::is_soa_layout_v<U>) {
-						GAIA_ASSERT(from == 0);
-						GAIA_ASSERT(to == capacity());
-						return {comp_ptr_mut(compIdx), to};
-					} else {
-						GAIA_ASSERT(to <= m_header.count);
-						return {comp_ptr_mut(compIdx, from), to - from};
-					}
+				if constexpr (mem::is_soa_layout_v<U>) {
+					GAIA_ASSERT(from == 0);
+					GAIA_ASSERT(to == capacity());
+					return {comp_ptr_mut(compIdx), to};
 				} else {
-					using U = typename component_type_t<T>::Type;
-					static_assert(!std::is_empty_v<U>, "view_mut can't be used to modify tag components");
-
-					// Update version number if necessary so we know RW access was used on the chunk
-					if constexpr (WorldVersionUpdateWanted) {
-						update_world_version(compIdx);
-
-#if GAIA_ENABLE_SET_HOOKS
-						const auto& rec = m_records.pRecords[compIdx];
-						if GAIA_UNLIKELY (rec.pItem->comp_hooks.func_set != nullptr)
-							rec.pItem->comp_hooks.func_set(*m_header.world, rec, *this);
-#endif
-					}
-
-					if constexpr (mem::is_soa_layout_v<U>) {
-						GAIA_ASSERT(from == 0);
-						GAIA_ASSERT(to == capacity());
-						return {comp_ptr_mut(compIdx), to};
-					} else {
-						GAIA_ASSERT(to <= m_header.count);
-						return {comp_ptr_mut(compIdx, from), to - from};
-					}
+					GAIA_ASSERT(to <= m_header.count);
+					return {comp_ptr_mut(compIdx, from), to - from};
 				}
 			}
 
 			template <typename T, bool WorldVersionUpdateWanted>
 			GAIA_NODISCARD GAIA_FORCEINLINE auto view_mut_inter(uint32_t from, uint32_t to) //
 					-> decltype(std::span<uint8_t>{}) {
-				if constexpr (is_pair<T>::value) {
-					const auto rel = m_header.cc->get<typename T::rel>().entity;
-					const auto tgt = m_header.cc->get<typename T::tgt>().entity;
-					return view_mut_inter_idx<T, WorldVersionUpdateWanted>(comp_idx((Entity)Pair(rel, tgt)), from, to);
-				} else {
-					const auto comp = m_header.cc->get<T>().entity;
-					return view_mut_inter_idx<T, WorldVersionUpdateWanted>(comp_idx_t<T>(comp), from, to);
-				}
+				return view_mut_inter_idx<T, WorldVersionUpdateWanted>(comp_idx_t<T>(comp_entity<T>()), from, to);
 			}
 
 			//! Parameters for merging columns across chunks of different archetypes.
@@ -857,43 +805,21 @@ namespace gaia {
 			GAIA_FORCEINLINE void modify() {
 				static_assert(!std::is_same_v<core::raw_t<T>, Entity>, "mod can't be used to modify Entity");
 
-				if constexpr (is_pair<T>::value) {
-					using TT = typename T::type;
-					using U = typename component_type_t<TT>::Type;
-					static_assert(!std::is_empty_v<U>, "mut can't be used to modify tag components");
+				using U = typename actual_type_t<T>::Type;
+				static_assert(!std::is_empty_v<U>, "mut can't be used to modify tag components");
 
-					const auto rel = m_header.cc->get<typename T::rel>().entity;
-					const auto tgt = m_header.cc->get<typename T::tgt>().entity;
-					const auto compIdx = comp_idx((Entity)Pair(rel, tgt));
+				const auto compIdx = comp_idx_t<T>(comp_entity<T>());
 
-					// Update version number if necessary so we know RW access was used on the chunk
-					update_world_version(compIdx);
+				// Update version number if necessary so we know RW access was used on the chunk
+				update_world_version(compIdx);
 
 #if GAIA_ENABLE_SET_HOOKS
-					if constexpr (TriggerSetHooks) {
-						const auto& rec = m_records.pRecords[compIdx];
-						if GAIA_UNLIKELY (rec.pItem->comp_hooks.func_set != nullptr)
-							rec.pItem->comp_hooks.func_set(*m_header.world, rec, *this);
-					}
-#endif
-				} else {
-					using U = typename component_type_t<T>::Type;
-					static_assert(!std::is_empty_v<U>, "mut can't be used to modify tag components");
-
-					const auto comp = m_header.cc->get<T>().entity;
-					const auto compIdx = comp_idx_t<T>(comp);
-
-					// Update version number if necessary so we know RW access was used on the chunk
-					update_world_version(compIdx);
-
-#if GAIA_ENABLE_SET_HOOKS
-					if constexpr (TriggerSetHooks) {
-						const auto& rec = m_records.pRecords[compIdx];
-						if GAIA_UNLIKELY (rec.pItem->comp_hooks.func_set != nullptr)
-							rec.pItem->comp_hooks.func_set(*m_header.world, rec, *this);
-					}
-#endif
+				if constexpr (TriggerSetHooks) {
+					const auto& rec = m_records.pRecords[compIdx];
+					if GAIA_UNLIKELY (rec.pItem->comp_hooks.func_set != nullptr)
+						rec.pItem->comp_hooks.func_set(*m_header.world, rec, *this);
 				}
+#endif
 			}
 
 			//! Returns either a mutable or immutable entity/component view based on the requested type.
@@ -1639,7 +1565,7 @@ namespace gaia {
 			//! \tparam T Component or pair.
 			//! \return Component identifier of the archetype term.
 			template <typename T>
-			GAIA_NODISCARD Entity comp_entity() const {
+			GAIA_NODISCARD GAIA_FORCEINLINE Entity comp_entity() const {
 				if constexpr (is_pair<T>::value) {
 					const auto rel = m_header.cc->get<typename T::rel>().entity;
 					const auto tgt = m_header.cc->get<typename T::tgt>().entity;
@@ -1684,7 +1610,7 @@ namespace gaia {
 			//! \param comp Component id of \a T.
 			//! \return Column index.
 			template <typename T>
-			GAIA_NODISCARD uint32_t comp_idx_t(Entity comp) const {
+			GAIA_NODISCARD GAIA_FORCEINLINE uint32_t comp_idx_t(Entity comp) const {
 				if constexpr (uses_ct_inheritable_v<T> && !is_pair<T>::value)
 					return comp_idx_any(comp);
 				else
