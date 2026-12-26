@@ -2977,6 +2977,16 @@ namespace gaia {
 					uint32_t argOffset = 0;
 				};
 
+				//! Outcome of coordinator-side prepared batch collection and inherited-override validation.
+				struct PreparedBatchCollectResult {
+					QueryJobStatus status = QueryJobStatus::Ready;
+					bool allTypedDirect = false;
+				};
+
+				//! Collects matched batches into m_batches and rejects missing writable inherited overrides.
+				GAIA_NODISCARD PreparedBatchCollectResult collect_prepared_job_batches(
+						QueryInfo& queryInfo, const QueryPlan& plan, Constraints constraints, const TypedQueryExecState* typedState);
+
 				//! Owned field mapping used only by cache-free entity-seeded ranges.
 				struct QueryJobFieldMapping {
 					uint8_t indices[ChunkHeader::MAX_COMPONENTS];

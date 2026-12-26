@@ -62735,6 +62735,17 @@ namespace gaia {
 					uint32_t argOffset = 0;
 				};
 
+				//! Outcome of coordinator-side prepared batch collection and inherited-override validation.
+				struct PreparedBatchCollectResult {
+					QueryJobStatus status = QueryJobStatus::Ready;
+					bool allTypedDirect = false;
+				};
+
+				//! Collects matched batches into m_batches and rejects missing writable inherited overrides.
+				GAIA_NODISCARD PreparedBatchCollectResult collect_prepared_job_batches(
+						QueryInfo& queryInfo, const QueryPlan& plan, Constraints constraints,
+						const TypedQueryExecState* typedState);
+
 				//! Owned field mapping used only by cache-free entity-seeded ranges.
 				struct QueryJobFieldMapping {
 					uint8_t indices[ChunkHeader::MAX_COMPONENTS];
@@ -69926,6 +69937,70 @@ namespace gaia {
 				run_job_typed_args(it, func, args, types, std::index_sequence_for<T...>{});
 			}
 
+			inline QueryImpl::PreparedBatchCollectResult QueryImpl::collect_prepared_job_batches(
+					QueryInfo& queryInfo, const QueryPlan& plan, Constraints constraints, const TypedQueryExecState* typedState) {
+				auto& world = *m_storage.world();
+				m_batches.clear();
+
+				if (plan.mode == QueryPlanMode::EntitySeed) {
+					DirectQueryScratchScope scratchScope;
+					const auto seedInfo = build_direct_entity_seed(world, queryInfo, scratchScope.scratch);
+					for (auto entity: scratchScope.scratch.entities) {
+						if (!match_direct_entity_constraints(world, queryInfo, entity, constraints))
+							continue;
+						if (!match_direct_entity_terms(world, entity, queryInfo, seedInfo))
+							continue;
+
+						const auto& ec = ::gaia::ecs::fetch(world, entity);
+						// Preserve seed order while joining adjacent typed rows from the same chunk.
+						if (typedState != nullptr && !m_batches.empty()) {
+							auto& previous = m_batches.back();
+							if (previous.pChunk == ec.pChunk && previous.to == ec.row) {
+								previous.to = (uint16_t)(ec.row + 1);
+								continue;
+							}
+						}
+						m_batches.push_back(
+								{ec.pArchetype, ec.pChunk, nullptr, queryInfo.inherited_data_view(ec.pArchetype), 0, ec.row,
+								 (uint16_t)(ec.row + 1)});
+					}
+				} else if ((plan.flags & QueryPlanFlag_Filtered) != 0)
+					collect_runtime_parallel_batches<true>(queryInfo, plan, constraints);
+				else
+					collect_runtime_parallel_batches<false>(queryInfo, plan, constraints);
+
+				// Fast path: when every typed argument lives directly as a dense chunk column on every matched archetype,
+				// skip the O(entities) override scan and per-batch inherited arg bindings completely.
+				const bool allTypedDirect =
+						typedState != nullptr && !m_batches.empty() &&
+						batches_have_all_typed_args_direct(
+								world, *typedState, std::span<const ChunkBatch>{m_batches.data(), m_batches.size()});
+
+				// Missing writable inherited overrides are rejected for both table and sparse storage.
+				// Preparation may run while sibling jobs already pin chunks, so materializing
+				// overrides here would invalidate their bindings (or reallocate sparse stores).
+				if (!allTypedDirect && typedState != nullptr && typedState->hasInheritedTerms && typedState->hasWriteArgs) {
+					for (const auto& batch: m_batches) {
+						const auto entities = batch.pChunk->entity_view();
+						for (uint32_t row = batch.from; row < batch.to; ++row) {
+							const auto entity = entities[row];
+							for (uint32_t i = 0; i < typedState->argCount; ++i) {
+								if (typedState->writeFlags[i]) {
+									const Entity ownerCheck =
+											typedState->srcEntities[i] != EntityBad ? typedState->srcEntities[i] : entity;
+									if (!world_has_entity_term_direct(world, ownerCheck, typedState->argIds[i])) {
+										m_batches.clear();
+										return {QueryJobStatus::MissingOverride, false};
+									}
+								}
+							}
+						}
+					}
+				}
+
+				return {QueryJobStatus::Ready, allTypedDirect};
+			}
+
 			template <typename Func>
 			inline SchedJob QueryImpl::job(Func func, QueryExecType execType, QueryJobStatus* status) {
 #if GAIA_ASSERT_ENABLED
@@ -69965,66 +70040,14 @@ namespace gaia {
 
 					if (!frozen(*m_storage.world()))
 						::gaia::ecs::update_version(*m_worldVersion);
-					m_batches.clear();
 
-					if (plan.mode == QueryPlanMode::EntitySeed) {
-						DirectQueryScratchScope scratchScope;
-						auto& world = *m_storage.world();
-						const auto seedInfo = build_direct_entity_seed(world, queryInfo, scratchScope.scratch);
-						for (auto entity: scratchScope.scratch.entities) {
-							if (!match_direct_entity_constraints(world, queryInfo, entity, Constraints::EnabledOnly))
-								continue;
-							if (!match_direct_entity_terms(world, entity, queryInfo, seedInfo))
-								continue;
-
-							const auto& ec = ::gaia::ecs::fetch(world, entity);
-							// Preserve seed order while joining adjacent typed rows from the same chunk.
-							if (typedState != nullptr && !m_batches.empty()) {
-								auto& previous = m_batches.back();
-								if (previous.pChunk == ec.pChunk && previous.to == ec.row) {
-									previous.to = (uint16_t)(ec.row + 1);
-									continue;
-								}
-							}
-							m_batches.push_back(
-									{ec.pArchetype, ec.pChunk, nullptr, queryInfo.inherited_data_view(ec.pArchetype), 0, ec.row,
-									 (uint16_t)(ec.row + 1)});
-						}
-					} else if ((plan.flags & QueryPlanFlag_Filtered) != 0)
-						collect_runtime_parallel_batches<true>(queryInfo, plan, Constraints::EnabledOnly);
-					else
-						collect_runtime_parallel_batches<false>(queryInfo, plan, Constraints::EnabledOnly);
-
-					// Fast path: when all typed arguments live directly as dense chunk columns on every matched archetype,
-					// skip the O(entities) override scan and per-batch inherited arg bindings completely.
-					const bool allTypedDirect =
-							typedState != nullptr && !m_batches.empty() &&
-							batches_have_all_typed_args_direct(
-									*m_storage.world(), *typedState, std::span<const ChunkBatch>{m_batches.data(), m_batches.size()});
-					auto* effectivePrepareArgs = allTypedDirect ? nullptr : prepareArgs;
-
-					// Missing inherited overrides are rejected for both table and sparse storage.
-					// Preparation may run while sibling jobs already pin chunks, so materializing
-					// overrides here would invalidate their bindings (or reallocate sparse stores).
-					if (!allTypedDirect && typedState != nullptr && typedState->hasInheritedTerms && typedState->hasWriteArgs) {
-						for (const auto& batch: m_batches) {
-							for (uint32_t row = batch.from; row < batch.to; ++row) {
-								const auto entity = batch.pChunk->entity_view()[row];
-								for (uint32_t i = 0; i < typedState->argCount; ++i) {
-									if (typedState->writeFlags[i]) {
-										const Entity ownerCheck =
-												typedState->srcEntities[i] != EntityBad ? typedState->srcEntities[i] : entity;
-										if (!world_has_entity_term_direct(*m_storage.world(), ownerCheck, typedState->argIds[i])) {
-											m_batches.clear();
-											if (status != nullptr)
-												*status = QueryJobStatus::MissingOverride;
-											return {};
-										}
-									}
-								}
-							}
-						}
+					const auto collected = collect_prepared_job_batches(queryInfo, plan, Constraints::EnabledOnly, typedState);
+					if (collected.status != QueryJobStatus::Ready) {
+						if (status != nullptr)
+							*status = collected.status;
+						return {};
 					}
+					auto* effectivePrepareArgs = collected.allTypedDirect ? nullptr : prepareArgs;
 
 					const bool empty = m_batches.empty();
 					SchedJob out;
@@ -103847,61 +103870,10 @@ namespace gaia {
 				if (!m_pWorld->frozen())
 					::gaia::ecs::update_version(*query.m_worldVersion);
 
-				query.m_batches.clear();
-				if (plan.mode == QueryImpl::QueryPlanMode::EntitySeed) {
-					QueryImpl::DirectQueryScratchScope scratchScope;
-					const auto seedInfo = query.build_direct_entity_seed(*m_pWorld, queryInfo, scratchScope.scratch);
-					for (auto entity: scratchScope.scratch.entities) {
-						if (!query.match_direct_entity_constraints(*m_pWorld, queryInfo, entity, desc.constraints))
-							continue;
-						if (!query.match_direct_entity_terms(*m_pWorld, entity, queryInfo, seedInfo))
-							continue;
-
-						const auto& ec = ::gaia::ecs::fetch(*m_pWorld, entity);
-						if (typedState != nullptr && !query.m_batches.empty()) {
-							auto& previous = query.m_batches.back();
-							if (previous.pChunk == ec.pChunk && previous.to == ec.row) {
-								previous.to = (uint16_t)(ec.row + 1);
-								continue;
-							}
-						}
-						query.m_batches.push_back(
-								{ec.pArchetype, ec.pChunk, nullptr, queryInfo.inherited_data_view(ec.pArchetype), 0, ec.row,
-								 (uint16_t)(ec.row + 1)});
-					}
-				} else if ((plan.flags & QueryImpl::QueryPlanFlag_Filtered) != 0)
-					query.template collect_runtime_parallel_batches<true>(queryInfo, plan, desc.constraints);
-				else
-					query.template collect_runtime_parallel_batches<false>(queryInfo, plan, desc.constraints);
-
-				// Fast path: when every typed argument lives directly as a dense chunk column on every matched archetype,
-				// skip the O(entities) override scan and per-batch inherited arg bindings completely.
-				const bool allTypedDirect =
-						typedState != nullptr && !query.m_batches.empty() &&
-						detail::batches_have_all_typed_args_direct(
-								*m_pWorld, *typedState,
-								std::span<const QueryImpl::ChunkBatch>{query.m_batches.data(), query.m_batches.size()});
-				auto* effectivePrepareArgs = allTypedDirect ? nullptr : prepareArgs;
-
-				// Missing writable inherited overrides are rejected before workers start.
-				if (!allTypedDirect && typedState != nullptr && typedState->hasInheritedTerms && typedState->hasWriteArgs) {
-					for (const auto& batch: query.m_batches) {
-						const auto entities = batch.pChunk->entity_view();
-						for (uint32_t row = batch.from; row < batch.to; ++row) {
-							const auto entity = entities[row];
-							for (uint32_t i = 0; i < typedState->argCount; ++i) {
-								if (typedState->writeFlags[i]) {
-									const Entity ownerCheck =
-											typedState->srcEntities[i] != EntityBad ? typedState->srcEntities[i] : entity;
-									if (!world_has_entity_term_direct(*m_pWorld, ownerCheck, typedState->argIds[i])) {
-										query.m_batches.clear();
-										return QueryJobStatus::MissingOverride;
-									}
-								}
-							}
-						}
-					}
-				}
+				const auto collected = query.collect_prepared_job_batches(queryInfo, plan, desc.constraints, typedState);
+				if (collected.status != QueryJobStatus::Ready)
+					return collected.status;
+				auto* effectivePrepareArgs = collected.allTypedDirect ? nullptr : prepareArgs;
 
 				if (query.m_batches.empty()) {
 					query.m_changedWorldVersion = *query.m_worldVersion;
