@@ -5235,9 +5235,18 @@ TEST_CASE("meta::reflection - aggregate member count without brace elision") {
 		CHECK(visits == 1U);
 		CHECK(a1.v[1] == doctest::Approx(9.0f));
 
+		auto tupEmpty = meta::struct_to_tuple(ReflEmpty{});
+		static_assert(std::is_same_v<decltype(tupEmpty), std::tuple<>>);
+		(void)tupEmpty;
+
 		auto tup1 = meta::struct_to_tuple(a1);
-		static_assert(std::tuple_size_v<decltype(tup1)> == 1);
+		static_assert(std::is_same_v<decltype(tup1), std::tuple<float*>>);
 		CHECK(std::get<0>(tup1)[1] == doctest::Approx(9.0f));
+
+		const ReflArr1 ca1 = a1;
+		auto tup1Const = meta::struct_to_tuple(ca1);
+		static_assert(std::is_same_v<decltype(tup1Const), std::tuple<const float*>>);
+		CHECK(std::get<0>(tup1Const)[1] == doctest::Approx(9.0f));
 
 		ReflArr2D a2{{{1.0f, 2.0f}, {3.0f, 4.0f}}};
 		visits = 0;
@@ -5249,6 +5258,10 @@ TEST_CASE("meta::reflection - aggregate member count without brace elision") {
 		CHECK(visits == 1U);
 
 		ReflArrAndScalar combined{{10.0f, 20.0f, 30.0f}, 42};
+		auto tupCombined = meta::struct_to_tuple(combined);
+		static_assert(std::is_same_v<decltype(tupCombined), std::tuple<float*, int>>);
+		CHECK(std::get<0>(tupCombined)[2] == doctest::Approx(30.0f));
+		CHECK(std::get<1>(tupCombined) == 42);
 		meta::each_member(combined, [&](auto& arr, auto& hp) {
 			static_assert(std::is_same_v<std::remove_reference_t<decltype(arr)>, float[3]>);
 			static_assert(std::is_same_v<std::remove_reference_t<decltype(hp)>, int>);
@@ -5256,6 +5269,12 @@ TEST_CASE("meta::reflection - aggregate member count without brace elision") {
 			CHECK(arr[2] == doctest::Approx(30.0f));
 			CHECK(hp == 42);
 		});
+
+		ReflMax15 m15{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+		auto tup15 = meta::struct_to_tuple(m15);
+		static_assert(std::tuple_size_v<decltype(tup15)> == 15);
+		CHECK(std::get<0>(tup15) == 1);
+		CHECK(std::get<14>(tup15) == 15);
 
 		ReflNested nested{{1.0f, 2.0f, 3.0f}, 99};
 		meta::each_member(nested, [&](auto& inner, auto& b) {

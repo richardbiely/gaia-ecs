@@ -8250,3 +8250,201 @@ TEST_CASE("Serialization - bulk contiguous containers and C-arrays match element
 		CHECK(serHandle.failed());
 	}
 }
+
+namespace {
+	struct SaveOnlyCtWriter {
+		uint32_t totalBytes = 0;
+		uint32_t calls = 0;
+
+		template <typename T>
+		void save(const T&) {
+			totalBytes += (uint32_t)sizeof(T);
+			++calls;
+		}
+	};
+
+	struct NonAggregateSerPayload {
+		int32_t a = 0;
+		float b = 0.0f;
+
+		NonAggregateSerPayload() = default;
+		NonAggregateSerPayload(int32_t x, float y): a(x), b(y) {}
+	};
+} // namespace
+
+TEST_CASE("Serialization - compile-time save-only writer, non-aggregate, and check cursor preservation") {
+	static_assert(!std::is_aggregate_v<NonAggregateSerPayload>);
+
+	// Save-only compile-time writer without load() or save_raw() works across scalars, arrays, and containers.
+	{
+		SaveOnlyCtWriter w;
+		uint32_t arr[3] = {1U, 2U, 3U};
+		cnt::darray<uint16_t> vec;
+		vec.push_back(10U);
+		vec.push_back(20U);
+		ser::save(w, (uint64_t)7U);
+		ser::save(w, arr);
+		ser::save(w, vec);
+		CHECK(w.totalBytes == sizeof(uint64_t) + sizeof(arr) + sizeof(vec.size()) + 2U * sizeof(uint16_t));
+		CHECK(w.calls == 1U + 3U + 1U + 2U);
+	}
+
+	// Non-aggregate all-public payload still round-trips through ser_buffer_binary and bin_stream.
+	{
+		const NonAggregateSerPayload src(42, 3.5f);
+		ser::ser_buffer_binary buf;
+		ser::save(buf, src);
+#if GAIA_ASSERT_ENABLED
+		ser::check(buf, src);
+		// Mid-buffer check exercises the scratch-buffer fallback without altering bytes or cursor.
+		buf.seek(0);
+		ser::check(buf, src);
+		CHECK(buf.tell() == 0U);
+#endif
+		buf.seek(0);
+		NonAggregateSerPayload dst;
+		ser::load(buf, dst);
+		CHECK_FALSE(buf.failed());
+		CHECK(dst.a == 42);
+		CHECK(dst.b == doctest::Approx(3.5f));
+
+		ser::bin_stream bs;
+		auto s = ser::make_serializer(bs);
+		s.save(src);
+#if GAIA_ASSERT_ENABLED
+		s.check(src);
+		s.seek(0);
+		s.check(src);
+		CHECK(s.tell() == 0U);
+#endif
+		s.seek(0);
+		NonAggregateSerPayload dst2;
+		s.load(dst2);
+		CHECK_FALSE(s.failed());
+		CHECK(dst2.a == 42);
+		CHECK(dst2.b == doctest::Approx(3.5f));
+	}
+}
+
+#if GAIA_JSON_ENABLED
+TEST_CASE("JSON - trailing commas, stableId formatting, and range/missing diagnostic reasons") {
+	// 1. Trailing commas must be rejected by ser_json primitives.
+	{
+		const char* badInputs[] = {"{\"a\":1,}", "[1,2,]", "{\"a\":[1,]}"};
+		for (const char* text: badInputs) {
+			ser::ser_json r(text, (uint32_t)strlen(text));
+			CHECK_FALSE(r.skip_value());
+		}
+
+		const char* badBytes = "[1,2,]";
+		ser::ser_json br(badBytes, (uint32_t)strlen(badBytes));
+		ser::ser_buffer_binary sink;
+		CHECK_FALSE(ser::detail::parse_json_byte_array(br, sink));
+	}
+
+	// 2. Trailing commas must be rejected across World::load_json container loops.
+	{
+		const char* badWorlds[] = {
+				"{\"format\":1,\"archetypes\":[],}",
+				"{\"format\":1,\"archetypes\":[{},]}",
+				"{\"format\":1,\"archetypes\":[{\"entities\":[{},]}]}",
+				"{\"format\":1,\"archetypes\":[{\"entities\":[{\"entity\":{\"name\":\"e\",},\"components\":{}}]}]}",
+				"{\"format\":1,\"archetypes\":[{\"entities\":[{\"entity\":{\"name\":\"e\"},\"components\":{\"X\":1,}}]}]}"};
+		for (const char* text: badWorlds) {
+			ecs::World w;
+			ser::JsonDiagnostics diag;
+			CHECK_FALSE(w.load_json(text, (uint32_t)strlen(text), diag));
+		}
+	}
+
+	// 3. Exact 16-char lowercase hex stableId formatting and runtime range/bitmask/missing diagnostics.
+	{
+		struct CharTestComp {
+			int32_t value = 10;
+			uint32_t flags = 0;
+		};
+
+		ecs::World w;
+		const ecs::RuntimeConstantInit flagConsts[] = {
+				{util::str_view("A"), 1}, {util::str_view("B"), 2}};
+		ecs::ComponentDesc flagDesc{};
+		flagDesc.name = util::str_view("CharTestFlags");
+		flagDesc.size = sizeof(uint32_t);
+		flagDesc.alig = alignof(uint32_t);
+		flagDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Bitmask;
+		flagDesc.runtimeType.underlyingType = ecs::U32;
+		flagDesc.runtimeType.constants = flagConsts;
+		flagDesc.runtimeType.constantCount = 2;
+		const auto& flagCI = w.add(flagDesc);
+
+		ecs::RuntimeFieldInit fields[2]{};
+		fields[0].name = util::str_view("value");
+		fields[0].type = ecs::S32;
+		fields[0].offset = (uint32_t)offsetof(CharTestComp, value);
+		fields[0].flags = ecs::RuntimeFieldFlag_HasMinimum | ecs::RuntimeFieldFlag_HasMaximum;
+		fields[0].minimum = 0.0;
+		fields[0].maximum = 100.0;
+		fields[1].name = util::str_view("flags");
+		fields[1].type = flagCI.entity;
+		fields[1].offset = (uint32_t)offsetof(CharTestComp, flags);
+
+		ecs::ComponentDesc compDesc{};
+		compDesc.name = util::str_view("CharTestComp");
+		compDesc.size = sizeof(CharTestComp);
+		compDesc.alig = alignof(CharTestComp);
+		compDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Struct;
+		compDesc.runtimeType.fields = fields;
+		compDesc.runtimeType.fieldCount = 2;
+		const auto& compCI = w.add(compDesc);
+
+		// Verify exact lowercase 16-hex stableId matches hashLookup.hash.
+		const auto schemaJson = w.save_runtime_schema_json();
+		char expectedStableId[32]{};
+		const int stableLen = snprintf(
+				expectedStableId, sizeof(expectedStableId), "\"stableId\":\"%016llx\"",
+				(unsigned long long)compCI.hashLookup.hash);
+		CHECK(stableLen == 29);
+		CHECK(schemaJson.find(util::str_view(expectedStableId, (uint32_t)stableLen)) != BadIndex);
+
+		// Trailing comma in component object and symbolic bitmask array must fail.
+		CharTestComp out{};
+		ser::RuntimeJsonPolicy policy;
+		policy.symbolicBitmasks = true;
+		policy.requireAllFields = true;
+		policy.enforceRanges = true;
+
+		{
+			const char* trailingObj = "{\"value\":5,\"flags\":[\"A\"],}";
+			ser::ser_json r(trailingObj, (uint32_t)strlen(trailingObj));
+			ser::JsonDiagnostics diag;
+			CHECK_FALSE(ecs::json_to_component(compCI, &out, r, diag, policy));
+		}
+		{
+			const char* trailingMask = "{\"value\":5,\"flags\":[\"A\",]}";
+			ser::ser_json r(trailingMask, (uint32_t)strlen(trailingMask));
+			ser::JsonDiagnostics diag;
+			CHECK_FALSE(ecs::json_to_component(compCI, &out, r, diag, policy));
+		}
+
+		// Out-of-range value reports RangeViolation and leaves field unchanged, missing field reports MissingField.
+		{
+			out.value = 10;
+			const char* outOfRange = "{\"value\":500}";
+			ser::ser_json r(outOfRange, (uint32_t)strlen(outOfRange));
+			ser::JsonDiagnostics diag;
+			CHECK(ecs::json_to_component(compCI, &out, r, diag, policy));
+			CHECK(out.value == 10);
+			bool sawRange = false;
+			bool sawMissing = false;
+			for (const auto& item: diag.items) {
+				if (item.reason == ser::JsonDiagReason::RangeViolation)
+					sawRange = true;
+				if (item.reason == ser::JsonDiagReason::MissingField)
+					sawMissing = true;
+			}
+			CHECK(sawRange);
+			CHECK(sawMissing);
+		}
+	}
+}
+#endif
