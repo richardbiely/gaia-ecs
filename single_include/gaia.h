@@ -44641,12 +44641,6 @@ namespace gaia {
 				QueryEntityArray ids;
 				//! Array of terms
 				cnt::sarray<QueryTerm, MAX_ITEMS_IN_QUERY> terms;
-				//! Index of the last checked archetype in the component-to-archetype map
-				QueryArchetypeCacheIndexMap lastMatchedArchetypeIdx_All;
-				//! Incremental lookup cursors for OR selector terms.
-				QueryArchetypeCacheIndexMap lastMatchedArchetypeIdx_Or;
-				//! Incremental lookup cursors for NOT selector terms.
-				QueryArchetypeCacheIndexMap lastMatchedArchetypeIdx_Not;
 				//! Number of valid ids and terms in the fixed-capacity query arrays.
 				uint8_t idsCnt = 0;
 				//! Number of valid changed-filter ids and field mappings.
@@ -54305,6 +54299,12 @@ namespace gaia {
 				//! Runtime snapshots used to validate reusable dynamic caches.
 				DynamicCacheState dynamic;
 
+				//! Incremental lookup cursors for ALL selector terms.
+				QueryArchetypeCacheIndexMap lastMatchedArchetypeIdx_All;
+				//! Incremental lookup cursors for OR selector terms.
+				QueryArchetypeCacheIndexMap lastMatchedArchetypeIdx_Or;
+				//! Incremental lookup cursors for NOT selector terms.
+				QueryArchetypeCacheIndexMap lastMatchedArchetypeIdx_Not;
 				//! Id of the last archetype in the world we checked
 				ArchetypeId lastArchetypeId{};
 				//! Bumped when the result archetype membership changes.
@@ -54350,6 +54350,9 @@ namespace gaia {
 				void reset() {
 					clear_cache();
 					dynamic.clear_input_snapshots();
+					lastMatchedArchetypeIdx_All = {};
+					lastMatchedArchetypeIdx_Or = {};
+					lastMatchedArchetypeIdx_Not = {};
 					lastArchetypeId = 0;
 					dirtyFlags = DirtyFlags::AllDirty;
 				}
@@ -54406,11 +54409,6 @@ namespace gaia {
 					mark_result_cache_membership_changed();
 
 				m_state.reset();
-
-				auto& ctxData = m_plan.ctx.data;
-				ctxData.lastMatchedArchetypeIdx_All = {};
-				ctxData.lastMatchedArchetypeIdx_Or = {};
-				ctxData.lastMatchedArchetypeIdx_Not = {};
 			}
 
 			//! Clears only the final result cache while keeping structural seed matches intact.
@@ -55065,9 +55063,9 @@ namespace gaia {
 				ctx.pMatchesArr = &matchScratch.matchesArr;
 				ctx.pMatchesStampByArchetypeId = &matchScratch.matchStamps;
 				ctx.matchesVersion = matchScratch.next_match_version();
-				ctx.pLastMatchedArchetypeIdx_All = &ctxData.lastMatchedArchetypeIdx_All;
-				ctx.pLastMatchedArchetypeIdx_Or = &ctxData.lastMatchedArchetypeIdx_Or;
-				ctx.pLastMatchedArchetypeIdx_Not = &ctxData.lastMatchedArchetypeIdx_Not;
+				ctx.pLastMatchedArchetypeIdx_All = &m_state.lastMatchedArchetypeIdx_All;
+				ctx.pLastMatchedArchetypeIdx_Or = &m_state.lastMatchedArchetypeIdx_Or;
+				ctx.pLastMatchedArchetypeIdx_Not = &m_state.lastMatchedArchetypeIdx_Not;
 				ctx.queryMask = ctxData.queryMask;
 				ctx.as_mask_0 = ctxData.as_mask_0;
 				ctx.as_mask_1 = ctxData.as_mask_1;

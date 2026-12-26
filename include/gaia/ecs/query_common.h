@@ -1137,12 +1137,6 @@ namespace gaia {
 				QueryEntityArray ids;
 				//! Array of terms
 				cnt::sarray<QueryTerm, MAX_ITEMS_IN_QUERY> terms;
-				//! Index of the last checked archetype in the component-to-archetype map
-				QueryArchetypeCacheIndexMap lastMatchedArchetypeIdx_All;
-				//! Incremental lookup cursors for OR selector terms.
-				QueryArchetypeCacheIndexMap lastMatchedArchetypeIdx_Or;
-				//! Incremental lookup cursors for NOT selector terms.
-				QueryArchetypeCacheIndexMap lastMatchedArchetypeIdx_Not;
 				//! Number of valid ids and terms in the fixed-capacity query arrays.
 				uint8_t idsCnt = 0;
 				//! Number of valid changed-filter ids and field mappings.

@@ -3203,6 +3203,7 @@ TEST_CASE("Query - cached local and shared query state is immediately updated by
 }
 
 TEST_CASE("Query - cached cursor resets after lookup bucket revision changes") {
+	static_assert(std::is_trivially_destructible_v<ecs::QueryCtx>);
 	ecs::QueryArchetypeCacheIndexMap cursors;
 	const auto key = ecs::EntityLookupKey(ecs::Entity(42, 0));
 
