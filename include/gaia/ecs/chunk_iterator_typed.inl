@@ -230,7 +230,7 @@ namespace gaia {
 			}
 
 			template <typename T, bool TrackWrite>
-			auto ChunkIterTypedOps::view_any_mut_impl(ChunkIterImpl& self) {
+			auto ChunkIterTypedOps::view_any_mut(ChunkIterImpl& self) {
 #if GAIA_ASSERT_ENABLED
 				self.assert_term_access(ChunkIterTypedOps::template term_desc<T>(self).termId);
 #endif
@@ -382,39 +382,50 @@ namespace gaia {
 				}
 			}
 
-			template <typename T>
-			auto ChunkIterTypedOps::view_any_mut(ChunkIterImpl& self) {
-				return view_any_mut_impl<T, true>(self);
-			}
-
-			template <typename T>
+			template <typename T, bool TrackWrite>
 			auto ChunkIterTypedOps::view_mut(ChunkIterImpl& self) {
 #if GAIA_ASSERT_ENABLED
 				self.assert_term_access(ChunkIterTypedOps::template term_desc<T>(self).termId);
 #endif
 				using U = typename actual_type_t<T>::Type;
 				static_assert(!std::is_same_v<U, Entity>, "Modifying chunk entities via view_mut is forbidden");
-				const auto desc = ChunkIterTypedOps::template term_desc<T>(self);
-				const bool tracked = self.touch_term_desc(desc);
+				if constexpr (TrackWrite) {
+					const auto desc = ChunkIterTypedOps::template term_desc<T>(self);
+					if (!self.touch_term_desc(desc)) {
+						if constexpr (mem::is_soa_layout_v<U>)
+							return SoATermViewSetPointer<U>{};
+						else
+							return EntityTermViewSetPointer<U>{};
+					}
+				}
 				if constexpr (mem::is_soa_layout_v<U>) {
-					if (!tracked)
-						return SoATermViewSetPointer<U>{};
-					auto view = self.m_writeIm ? self.m_pChunk->template view_mut<T>(self.from(), self.to())
-																		 : self.m_pChunk->template sview_mut<T>(self.from(), self.to());
-					return SoATermViewSetPointer<U>{(uint8_t*)view.data(), (uint32_t)view.size(), self.from(), self.size()};
+					if constexpr (TrackWrite) {
+						auto view = self.m_writeIm ? self.m_pChunk->template view_mut<T>(self.from(), self.to())
+																			 : self.m_pChunk->template sview_mut<T>(self.from(), self.to());
+						return SoATermViewSetPointer<U>{(uint8_t*)view.data(), (uint32_t)view.size(), self.from(), self.size()};
+					} else {
+						auto view = self.m_pChunk->template sview_mut<T>(self.from(), self.to());
+						return SoATermViewSetPointer<U>{(uint8_t*)view.data(), (uint32_t)view.size(), self.from(), self.size()};
+					}
 				} else {
-					if (!tracked)
-						return EntityTermViewSetPointer<U>{};
-					const auto chunkView = self.m_writeIm ? self.m_pChunk->template view_mut<T>(self.from(), self.to())
-																								: self.m_pChunk->template sview_mut<T>(self.from(), self.to());
-					EntityTermViewSetPointer<U> view{reinterpret_cast<U*>(chunkView.data()), self.size()};
-					if constexpr (mem::is_strided_aos_v<U>)
-						view.stride = (uint16_t)chunkView.stride();
-					return view;
+					if constexpr (TrackWrite) {
+						const auto chunkView = self.m_writeIm ? self.m_pChunk->template view_mut<T>(self.from(), self.to())
+																									: self.m_pChunk->template sview_mut<T>(self.from(), self.to());
+						EntityTermViewSetPointer<U> view{reinterpret_cast<U*>(chunkView.data()), self.size()};
+						if constexpr (mem::is_strided_aos_v<U>)
+							view.stride = (uint16_t)chunkView.stride();
+						return view;
+					} else {
+						const auto chunkView = self.m_pChunk->template sview_mut<T>(self.from(), self.to());
+						EntityTermViewSetPointer<U> view{reinterpret_cast<U*>(chunkView.data()), self.size()};
+						if constexpr (mem::is_strided_aos_v<U>)
+							view.stride = (uint16_t)chunkView.stride();
+						return view;
+					}
 				}
 			}
 
-			template <typename T>
+			template <typename T, bool TrackWrite>
 			auto ChunkIterTypedOps::view_mut(ChunkIterImpl& self, uint32_t termIdx) {
 #if GAIA_ASSERT_ENABLED
 				self.assert_term_access(termIdx, ChunkIterTypedOps::template term_desc<T>(self).termId);
@@ -423,16 +434,16 @@ namespace gaia {
 				static_assert(!std::is_same_v<U, Entity>, "Modifying chunk entities via view_mut is forbidden");
 				const auto compIdx = self.m_pCompIndices[termIdx];
 				GAIA_ASSERT(compIdx != 0xFF);
-				self.touch_comp_idx(compIdx);
-
-				if constexpr (mem::is_soa_layout_v<U>) {
+				if constexpr (TrackWrite) {
+					self.touch_comp_idx(compIdx);
 					if (self.m_writeIm)
 						self.m_pChunk->update_world_version(compIdx);
+				}
+
+				if constexpr (mem::is_soa_layout_v<U>) {
 					return SoATermViewSetPointer<U>{
 							self.m_pChunk->comp_ptr_mut(compIdx), self.m_pChunk->capacity(), self.from(), self.size()};
 				} else {
-					if (self.m_writeIm)
-						self.m_pChunk->update_world_version(compIdx);
 					auto* pData = reinterpret_cast<U*>(self.m_pChunk->comp_ptr_mut(compIdx, self.from()));
 					EntityTermViewSetPointer<U> view{pData, self.size()};
 					if constexpr (mem::is_strided_aos_v<U>)
@@ -441,7 +452,7 @@ namespace gaia {
 				}
 			}
 
-			template <typename T>
+			template <typename T, bool TrackWrite>
 			auto ChunkIterTypedOps::view_any_mut(ChunkIterImpl& self, uint32_t termIdx) {
 #if GAIA_ASSERT_ENABLED
 				self.assert_term_access(termIdx, ChunkIterTypedOps::template term_desc<T>(self).termId);
@@ -449,30 +460,37 @@ namespace gaia {
 				using U = typename actual_type_t<T>::Type;
 
 				if constexpr (mem::is_soa_layout_v<U>) {
+					const bool writeIm = TrackWrite ? self.m_writeIm : false;
 					const auto fixedSrc = self.resolve_fixed_term_src_at(termIdx);
 					if (fixedSrc.src != EntityBad) {
 						const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
 						const auto termId = ChunkIterImpl::resolve_fixed_term_id(fixedSrc, desc.termId);
 						GAIA_ASSERT(termId != EntityBad);
-						if (!self.touch_term(termId))
-							return self.template entity_soa_view_set_empty<U>(self.m_writeIm);
+						if constexpr (TrackWrite) {
+							if (!self.touch_term(termId))
+								return self.template entity_soa_view_set_empty<U>(writeIm);
+						}
 						return SoATermViewSet<U>{
-								nullptr, 0, nullptr, self.world(), termId, 0, self.size(), self.m_writeIm, fixedSrc.src};
+								nullptr, 0, nullptr, self.world(), termId, 0, self.size(), writeIm, fixedSrc.src};
 					}
 
 					const auto compIdx = self.m_pCompIndices[termIdx];
 					if (compIdx == 0xFF) {
 						const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
 						GAIA_ASSERT(desc.termId != EntityBad);
-						if (!self.touch_term(desc.termId))
-							return self.template entity_soa_view_set_empty<U>(self.m_writeIm);
-						return self.template entity_soa_view_set<U>(desc.termId, self.m_writeIm);
+						if constexpr (TrackWrite) {
+							if (!self.touch_term(desc.termId))
+								return self.template entity_soa_view_set_empty<U>(writeIm);
+						}
+						return self.template entity_soa_view_set<U>(desc.termId, writeIm);
 					}
 
-					GAIA_ASSERT(compIdx < self.m_pChunk->comp_rec_view().size());
-					self.touch_comp_idx(compIdx);
-					if (self.m_writeIm)
-						self.m_pChunk->update_world_version(compIdx);
+					GAIA_ASSERT(compIdx < self.m_pChunk->ids_view().size());
+					if constexpr (TrackWrite) {
+						self.touch_comp_idx(compIdx);
+						if (self.m_writeIm)
+							self.m_pChunk->update_world_version(compIdx);
+					}
 					return SoATermViewSet<U>{
 							self.m_pChunk->comp_ptr_mut(compIdx),
 							self.m_pChunk->capacity(),
@@ -481,142 +499,17 @@ namespace gaia {
 							EntityBad,
 							self.from(),
 							self.size(),
-							self.m_writeIm};
+							writeIm};
 				} else if constexpr (uses_ct_sparse_storage_v<T>) {
 					const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
 					const auto fixedSrc = self.resolve_fixed_term_src_at(termIdx);
 					const auto termId = fixedSrc.src != EntityBad ? ChunkIterImpl::resolve_fixed_term_id(fixedSrc, desc.termId)
 																												: desc.termId;
-					if (!self.touch_term(termId))
-						return EntityTermViewSetSparse<U>{};
-					auto* pWorld = const_cast<World*>(self.world());
-					return EntityTermViewSetSparse<U>{
-							fixedSrc.src != EntityBad ? nullptr : self.entity_snapshot(),
-							pWorld,
-							world_typed_sparse_store_ptr<U>(*pWorld, termId),
-							termId,
-							self.size(),
-							fixedSrc.src};
-				} else {
-					const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
-					const auto fixedSrc = self.resolve_fixed_term_src_at(termIdx);
-					if (fixedSrc.src != EntityBad) {
-						const auto termId = ChunkIterImpl::resolve_fixed_term_id(fixedSrc, desc.termId);
-						GAIA_ASSERT(termId != EntityBad);
+					if constexpr (TrackWrite) {
 						if (!self.touch_term(termId))
-							return self.template entity_view_set_empty<U>(self.m_writeIm);
-						auto* pWorld = const_cast<World*>(self.world());
-						auto* pData = self.m_writeIm ? &world_query_entity_arg_by_id<U&>(*pWorld, fixedSrc.src, termId)
-																				 : &world_query_entity_arg_by_id_raw<U&>(*pWorld, fixedSrc.src, termId);
-						return EntityTermViewSet<U>::single(pData, self.size());
+							return EntityTermViewSetSparse<U>{};
 					}
-
-					const auto compIdx = self.m_pCompIndices[termIdx];
-					if (desc.usesSparseStorage || compIdx == 0xFF) {
-						GAIA_ASSERT(desc.termId != EntityBad);
-						if (!self.touch_term(desc.termId))
-							return self.template entity_view_set_empty<U>(self.m_writeIm);
-						return self.template entity_view_set<U>(desc.termId, self.m_writeIm);
-					}
-					GAIA_ASSERT(compIdx < self.m_pChunk->comp_rec_view().size());
-
-					self.touch_comp_idx(compIdx);
-					if (self.m_writeIm)
-						self.m_pChunk->update_world_version(compIdx);
-
-					auto* pData = reinterpret_cast<U*>(self.m_pChunk->comp_ptr_mut(compIdx, self.from()));
-					auto view = EntityTermViewSet<U>::pointer(pData, self.size());
-					if constexpr (mem::is_strided_aos_v<U>)
-						view.stride = self.m_pChunk->comp_stride(compIdx);
-					return view;
-				}
-			}
-
-			template <typename T>
-			auto ChunkIterTypedOps::sview_any_mut(ChunkIterImpl& self) {
-				return view_any_mut_impl<T, false>(self);
-			}
-
-			template <typename T>
-			auto ChunkIterTypedOps::sview_mut(ChunkIterImpl& self) {
-#if GAIA_ASSERT_ENABLED
-				self.assert_term_access(ChunkIterTypedOps::template term_desc<T>(self).termId);
-#endif
-				using U = typename actual_type_t<T>::Type;
-				static_assert(!std::is_same_v<U, Entity>, "Modifying chunk entities via sview_mut is forbidden");
-				if constexpr (mem::is_soa_layout_v<U>) {
-					auto view = self.m_pChunk->template sview_mut<T>(self.from(), self.to());
-					return SoATermViewSetPointer<U>{(uint8_t*)view.data(), (uint32_t)view.size(), self.from(), self.size()};
-				} else {
-					const auto chunkView = self.m_pChunk->template sview_mut<T>(self.from(), self.to());
-					EntityTermViewSetPointer<U> view{reinterpret_cast<U*>(chunkView.data()), self.size()};
-					if constexpr (mem::is_strided_aos_v<U>)
-						view.stride = (uint16_t)chunkView.stride();
-					return view;
-				}
-			}
-
-			template <typename T>
-			auto ChunkIterTypedOps::sview_mut(ChunkIterImpl& self, uint32_t termIdx) {
-#if GAIA_ASSERT_ENABLED
-				self.assert_term_access(termIdx, ChunkIterTypedOps::template term_desc<T>(self).termId);
-#endif
-				using U = typename actual_type_t<T>::Type;
-				static_assert(!std::is_same_v<U, Entity>, "Modifying chunk entities via sview_mut is forbidden");
-				const auto compIdx = self.m_pCompIndices[termIdx];
-				GAIA_ASSERT(compIdx != 0xFF);
-
-				if constexpr (mem::is_soa_layout_v<U>)
-					return SoATermViewSetPointer<U>{
-							self.m_pChunk->comp_ptr_mut(compIdx), self.m_pChunk->capacity(), self.from(), self.size()};
-				else {
-					auto* pData = reinterpret_cast<U*>(self.m_pChunk->comp_ptr_mut(compIdx, self.from()));
-					EntityTermViewSetPointer<U> view{pData, self.size()};
-					if constexpr (mem::is_strided_aos_v<U>)
-						view.stride = self.m_pChunk->comp_stride(compIdx);
-					return view;
-				}
-			}
-
-			template <typename T>
-			auto ChunkIterTypedOps::sview_any_mut(ChunkIterImpl& self, uint32_t termIdx) {
-#if GAIA_ASSERT_ENABLED
-				self.assert_term_access(termIdx, ChunkIterTypedOps::template term_desc<T>(self).termId);
-#endif
-				using U = typename actual_type_t<T>::Type;
-
-				if constexpr (mem::is_soa_layout_v<U>) {
-					const auto fixedSrc = self.resolve_fixed_term_src_at(termIdx);
-					if (fixedSrc.src != EntityBad) {
-						const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
-						const auto termId = ChunkIterImpl::resolve_fixed_term_id(fixedSrc, desc.termId);
-						GAIA_ASSERT(termId != EntityBad);
-						return SoATermViewSet<U>{nullptr, 0, nullptr, self.world(), termId, 0, self.size(), false, fixedSrc.src};
-					}
-
-					const auto compIdx = self.m_pCompIndices[termIdx];
-					if (compIdx == 0xFF) {
-						const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
-						GAIA_ASSERT(desc.termId != EntityBad);
-						return self.template entity_soa_view_set<U>(desc.termId, false);
-					}
-
-					GAIA_ASSERT(compIdx < self.m_pChunk->ids_view().size());
-					return SoATermViewSet<U>{
-							self.m_pChunk->comp_ptr_mut(compIdx),
-							self.m_pChunk->capacity(),
-							nullptr,
-							self.world(),
-							EntityBad,
-							self.from(),
-							self.size(),
-							false};
-				} else if constexpr (uses_ct_sparse_storage_v<T>) {
-					const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
-					const auto fixedSrc = self.resolve_fixed_term_src_at(termIdx);
-					const auto termId = fixedSrc.src != EntityBad ? ChunkIterImpl::resolve_fixed_term_id(fixedSrc, desc.termId)
-																												: desc.termId;
-					auto* pWorld = const_cast<World*>(self.world());
+					auto* pWorld = self.world();
 					return EntityTermViewSetSparse<U>{
 							fixedSrc.src != EntityBad ? nullptr : self.entity_snapshot(),
 							pWorld,
@@ -625,22 +518,38 @@ namespace gaia {
 							self.size(),
 							fixedSrc.src};
 				} else {
+					const bool writeIm = TrackWrite ? self.m_writeIm : false;
 					const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
 					const auto fixedSrc = self.resolve_fixed_term_src_at(termIdx);
 					if (fixedSrc.src != EntityBad) {
 						const auto termId = ChunkIterImpl::resolve_fixed_term_id(fixedSrc, desc.termId);
 						GAIA_ASSERT(termId != EntityBad);
-						auto* pWorld = const_cast<World*>(self.world());
-						auto* pData = &world_query_entity_arg_by_id_raw<U&>(*pWorld, fixedSrc.src, termId);
+						if constexpr (TrackWrite) {
+							if (!self.touch_term(termId))
+								return self.template entity_view_set_empty<U>(writeIm);
+						}
+						auto* pWorld = self.world();
+						auto* pData = writeIm ? &world_query_entity_arg_by_id<U&>(*pWorld, fixedSrc.src, termId)
+																	: &world_query_entity_arg_by_id_raw<U&>(*pWorld, fixedSrc.src, termId);
 						return EntityTermViewSet<U>::single(pData, self.size());
 					}
 
 					const auto compIdx = self.m_pCompIndices[termIdx];
 					if (desc.usesSparseStorage || compIdx == 0xFF) {
 						GAIA_ASSERT(desc.termId != EntityBad);
-						return self.template entity_view_set<U>(desc.termId, false);
+						if constexpr (TrackWrite) {
+							if (!self.touch_term(desc.termId))
+								return self.template entity_view_set_empty<U>(writeIm);
+						}
+						return self.template entity_view_set<U>(desc.termId, writeIm);
 					}
 					GAIA_ASSERT(compIdx < self.m_pChunk->ids_view().size());
+
+					if constexpr (TrackWrite) {
+						self.touch_comp_idx(compIdx);
+						if (self.m_writeIm)
+							self.m_pChunk->update_world_version(compIdx);
+					}
 
 					auto* pData = reinterpret_cast<U*>(self.m_pChunk->comp_ptr_mut(compIdx, self.from()));
 					auto view = EntityTermViewSet<U>::pointer(pData, self.size());

@@ -104,28 +104,18 @@ namespace gaia {
 				static auto view(const ChunkIterImpl& self);
 				template <typename T>
 				static auto view(const ChunkIterImpl& self, uint32_t termIdx);
-				template <typename T>
+				template <typename T, bool TrackWrite>
 				static auto view_any_mut(ChunkIterImpl& self);
-				template <typename T>
+				template <typename T, bool TrackWrite>
 				static auto view_mut(ChunkIterImpl& self);
-				template <typename T>
+				template <typename T, bool TrackWrite>
 				static auto view_mut(ChunkIterImpl& self, uint32_t termIdx);
-				template <typename T>
+				template <typename T, bool TrackWrite>
 				static auto view_any_mut(ChunkIterImpl& self, uint32_t termIdx);
-				template <typename T>
-				static auto sview_any_mut(ChunkIterImpl& self);
-				template <typename T>
-				static auto sview_mut(ChunkIterImpl& self);
-				template <typename T>
-				static auto sview_mut(ChunkIterImpl& self, uint32_t termIdx);
-				template <typename T>
-				static auto sview_any_mut(ChunkIterImpl& self, uint32_t termIdx);
 
 			private:
 				template <typename T>
 				static auto view_any_mapped_impl(const ChunkIterImpl& self, uint32_t termIdx, const IterTermDesc& desc);
-				template <typename T, bool TrackWrite>
-				static auto view_any_mut_impl(ChunkIterImpl& self);
 			};
 
 			struct BfsChunkRun {
@@ -1879,7 +1869,7 @@ namespace gaia {
 				//! \return Entity or component view with read-write access
 				template <typename T>
 				GAIA_NODISCARD auto view_any_mut() {
-					return ChunkIterTypedOps::template view_any_mut<T>(*this);
+					return ChunkIterTypedOps::template view_any_mut<T, true>(*this);
 				}
 
 				//! Returns a mutable entity or component view for the owned chunk-backed fast path.
@@ -1889,7 +1879,7 @@ namespace gaia {
 				//! \return Direct entity or component view with read-write access
 				template <typename T>
 				GAIA_NODISCARD auto view_mut() {
-					return ChunkIterTypedOps::template view_mut<T>(*this);
+					return ChunkIterTypedOps::template view_mut<T, true>(*this);
 				}
 
 				//! Returns a mutable entity or component view for a query-term owned chunk-backed term.
@@ -1901,7 +1891,7 @@ namespace gaia {
 				//! \return Direct entity or component view with read-write access
 				template <typename T>
 				GAIA_NODISCARD auto view_mut(uint32_t termIdx) {
-					return ChunkIterTypedOps::template view_mut<T>(*this, termIdx);
+					return ChunkIterTypedOps::template view_mut<T, true>(*this, termIdx);
 				}
 
 				//! Returns a mutable entity or component view for a query-term index that can resolve sparse storage,
@@ -1915,7 +1905,7 @@ namespace gaia {
 				//! \return Entity or component view with read-write access
 				template <typename T>
 				GAIA_NODISCARD auto view_any_mut(uint32_t termIdx) {
-					return ChunkIterTypedOps::template view_any_mut<T>(*this, termIdx);
+					return ChunkIterTypedOps::template view_any_mut<T, true>(*this, termIdx);
 				}
 
 				//! Returns a mutable component view that can resolve sparse storage or inherited data.
@@ -1927,7 +1917,7 @@ namespace gaia {
 				//! \return Component view with read-write access
 				template <typename T>
 				GAIA_NODISCARD auto sview_any_mut() {
-					return ChunkIterTypedOps::template sview_any_mut<T>(*this);
+					return ChunkIterTypedOps::template view_any_mut<T, false>(*this);
 				}
 
 				//! Returns a mutable component view for the owned chunk-backed fast path.
@@ -1937,7 +1927,7 @@ namespace gaia {
 				//! \return Direct component view with read-write access
 				template <typename T>
 				GAIA_NODISCARD auto sview_mut() {
-					return ChunkIterTypedOps::template sview_mut<T>(*this);
+					return ChunkIterTypedOps::template view_mut<T, false>(*this);
 				}
 
 				//! Returns a mutable component view for a query-term owned chunk-backed term.
@@ -1949,7 +1939,7 @@ namespace gaia {
 				//! \return Direct component view with read-write access
 				template <typename T>
 				GAIA_NODISCARD auto sview_mut(uint32_t termIdx) {
-					return ChunkIterTypedOps::template sview_mut<T>(*this, termIdx);
+					return ChunkIterTypedOps::template view_mut<T, false>(*this, termIdx);
 				}
 
 				//! Returns a mutable component view for a query-term index that can resolve sparse storage,
@@ -1963,7 +1953,7 @@ namespace gaia {
 				//! \return Component view with read-write access
 				template <typename T>
 				GAIA_NODISCARD auto sview_any_mut(uint32_t termIdx) {
-					return ChunkIterTypedOps::template sview_any_mut<T>(*this, termIdx);
+					return ChunkIterTypedOps::template view_any_mut<T, false>(*this, termIdx);
 				}
 
 				//! Marks the component \a T as modified. Best used with sview to manually trigger
