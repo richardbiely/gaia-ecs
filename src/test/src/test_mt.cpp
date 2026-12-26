@@ -6840,6 +6840,70 @@ TEST_CASE("Multithreading - set_max_workers priority split") {
 	tp.wait(h2);
 	CHECK(highRuns.load() == 1);
 	CHECK(lowRuns.load() == 1);
+
+	// Re-splitting priorities and background workers keeps worker counts and execution intact.
+	tp.set_background_workers(1);
+	CHECK(tp.workers() == 3);
+	CHECK(tp.background_workers() == 1);
+	CHECK(tp.total_workers() == 5);
+
+	auto verify_two_concurrent_workers = [&](mt::JobPriority prio) {
+		std::atomic_uint32_t entered{0};
+		std::atomic_uint32_t done{0};
+		std::atomic_bool abortBarrier{false};
+
+		auto makeJob = [&]() {
+			mt::Job j{};
+			j.priority = prio;
+			j.func = [&]() {
+				entered.fetch_add(1, std::memory_order_acq_rel);
+				while (entered.load(std::memory_order_acquire) < 2 && !abortBarrier.load(std::memory_order_acquire))
+					std::this_thread::yield();
+				done.fetch_add(1, std::memory_order_release);
+			};
+			return j;
+		};
+
+		const auto hA = tp.add(makeJob());
+		const auto hB = tp.add(makeJob());
+		tp.submit(hA);
+		tp.submit(hB);
+
+		// Poll without calling wait() so the main thread does not help execute the jobs.
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+		while (done.load(std::memory_order_acquire) < 2 && std::chrono::steady_clock::now() < deadline)
+			std::this_thread::yield();
+		const bool met = done.load(std::memory_order_acquire) == 2;
+		if (!met)
+			abortBarrier.store(true, std::memory_order_release);
+
+		tp.wait(hA);
+		tp.wait(hB);
+		CHECK(met);
+	};
+
+	tp.set_workers_low_prio(2);
+	CHECK(tp.workers() == 3);
+	CHECK(tp.background_workers() == 1);
+	verify_two_concurrent_workers(mt::JobPriority::Low);
+
+	tp.set_workers_high_prio(2);
+	CHECK(tp.workers() == 3);
+	CHECK(tp.background_workers() == 1);
+	verify_two_concurrent_workers(mt::JobPriority::High);
+
+	std::atomic_uint32_t bgRuns{0};
+	mt::Job bgJob{};
+	bgJob.flags = mt::JobCreationFlags::Background;
+	bgJob.func = [&]() {
+		bgRuns.fetch_add(1, std::memory_order_relaxed);
+	};
+	const auto hBg = tp.sched(GAIA_MOV(bgJob));
+	tp.wait(hBg);
+	CHECK(bgRuns.load() == 1);
+
+	tp.set_background_workers(0);
+	CHECK(tp.background_workers() == 0);
 }
 
 TEST_CASE("Multithreading - default scheduler startGate orders fan-in parallel dependencies via submit and submit_n") {

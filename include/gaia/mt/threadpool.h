@@ -217,6 +217,41 @@ namespace gaia {
 			}
 
 		private:
+			//! Controls whether restart_workers keeps or reallocates the worker storage arrays.
+			//! Reuse keeps m_workersCtx in place so a former main thread's thread-local context pointer
+			//! cannot dangle across priority or hook updates that preserve the total slot count.
+			enum class WorkerStorageAction : uint8_t { Reuse, Reallocate };
+
+			void bind_main_worker_context() {
+				if (m_workersCtxCnt != 0) {
+					detail::tl_workerCtx = &m_workersCtx[0];
+					m_workersCtx[0].tp = this;
+					m_workersCtx[0].workerIdx = 0;
+					m_workersCtx[0].prio = JobPriority::High;
+				}
+			}
+
+			void restart_workers(JobPriority splitPrio, uint32_t splitCount, WorkerStorageAction storageAction) {
+				if (storageAction == WorkerStorageAction::Reallocate) {
+					alloc_worker_storage(m_frameWorkersCnt + 1U + m_backgroundWorkersCnt);
+				} else {
+					GAIA_FOR(m_workersCtxCnt) m_workersCtx[i].reset();
+					GAIA_FOR(m_workersArrCnt) m_workers[i] = {};
+				}
+
+				// First worker is considered the main thread.
+				// It is also assigned high priority, though the main thread can steal both high and low priority jobs.
+				bind_main_worker_context();
+
+				// Create a new set of high and low priority frame threads, then append background threads.
+				uint32_t workerIdx = 1;
+				if (splitPrio == JobPriority::High)
+					set_workers_high_prio_inter(workerIdx, splitCount);
+				else
+					set_workers_low_prio_inter(workerIdx, splitCount);
+				create_background_worker_threads(workerIdx);
+			}
+
 			void free_worker_storage() {
 				if (m_workers != nullptr) {
 					core::call_dtor_n(m_workers, m_workersArrCnt);
@@ -362,19 +397,7 @@ namespace gaia {
 				reset();
 
 				m_workerHooks = hooks;
-
-				if (m_workersCtxCnt != 0) {
-					GAIA_FOR(m_workersCtxCnt) m_workersCtx[i].reset();
-					detail::tl_workerCtx = &m_workersCtx[0];
-					m_workersCtx[0].tp = this;
-					m_workersCtx[0].workerIdx = 0;
-					m_workersCtx[0].prio = JobPriority::High;
-				}
-				GAIA_FOR(m_workersArrCnt) m_workers[i] = {};
-
-				uint32_t workerIdx = 1;
-				set_workers_high_prio_inter(workerIdx, highWorkersCntOld);
-				create_background_worker_threads(workerIdx);
+				restart_workers(JobPriority::High, highWorkersCntOld, WorkerStorageAction::Reuse);
 			}
 
 			//! Set the maximum number of frame execution contexts for this system.
@@ -392,23 +415,7 @@ namespace gaia {
 				reset();
 
 				m_frameWorkersCnt = workersCnt - 1;
-
-				// The main thread uses context 0. Frame workers follow, and
-				// background workers are appended after them.
-				alloc_worker_storage(workersCnt + m_backgroundWorkersCnt);
-
-				// First worker is considered the main thread.
-				// It is also assigned high priority but it doesn't really matter.
-				// The main thread can steal any jobs, both low and high priority.
-				detail::tl_workerCtx = &m_workersCtx[0];
-				m_workersCtx[0].tp = this;
-				m_workersCtx[0].workerIdx = 0;
-				m_workersCtx[0].prio = JobPriority::High;
-
-				// Create a new set of high and low priority threads (if any)
-				uint32_t workerIdx = 1;
-				set_workers_high_prio_inter(workerIdx, countHighPrio);
-				create_background_worker_threads(workerIdx);
+				restart_workers(JobPriority::High, countHighPrio, WorkerStorageAction::Reallocate);
 			}
 
 			//! Updates the number of worker threads participating at high priority workloads.
@@ -448,18 +455,7 @@ namespace gaia {
 			void set_workers_high_prio(uint32_t count) {
 				// Stop all threads first
 				reset();
-				if (m_workersCtxCnt != 0) {
-					GAIA_FOR(m_workersCtxCnt) m_workersCtx[i].reset();
-					detail::tl_workerCtx = &m_workersCtx[0];
-					m_workersCtx[0].tp = this;
-					m_workersCtx[0].workerIdx = 0;
-					m_workersCtx[0].prio = JobPriority::High;
-				}
-				GAIA_FOR(m_workersArrCnt) m_workers[i] = {};
-
-				uint32_t workerIdx = 1;
-				set_workers_high_prio_inter(workerIdx, count);
-				create_background_worker_threads(workerIdx);
+				restart_workers(JobPriority::High, count, WorkerStorageAction::Reuse);
 			}
 
 			//! Updates the number of worker threads participating at low priority workloads
@@ -467,18 +463,7 @@ namespace gaia {
 			void set_workers_low_prio(uint32_t count) {
 				// Stop all threads first
 				reset();
-				if (m_workersCtxCnt != 0) {
-					GAIA_FOR(m_workersCtxCnt) m_workersCtx[i].reset();
-					detail::tl_workerCtx = &m_workersCtx[0];
-					m_workersCtx[0].tp = this;
-					m_workersCtx[0].workerIdx = 0;
-					m_workersCtx[0].prio = JobPriority::High;
-				}
-				GAIA_FOR(m_workersArrCnt) m_workers[i] = {};
-
-				uint32_t workerIdx = 1;
-				set_workers_low_prio_inter(workerIdx, count);
-				create_background_worker_threads(workerIdx);
+				restart_workers(JobPriority::Low, count, WorkerStorageAction::Reuse);
 			}
 
 			//! Updates the number of worker threads dedicated to background jobs.
@@ -501,16 +486,7 @@ namespace gaia {
 				const auto maxFrameWorkers = MaxWorkers - m_backgroundWorkersCnt - 1;
 				m_frameWorkersCnt = core::get_min(frameWorkersCntOld, maxFrameWorkers);
 
-				alloc_worker_storage(m_frameWorkersCnt + 1U + m_backgroundWorkersCnt);
-
-				detail::tl_workerCtx = &m_workersCtx[0];
-				m_workersCtx[0].tp = this;
-				m_workersCtx[0].workerIdx = 0;
-				m_workersCtx[0].prio = JobPriority::High;
-
-				uint32_t workerIdx = 1;
-				set_workers_high_prio_inter(workerIdx, highWorkersCntOld);
-				create_background_worker_threads(workerIdx);
+				restart_workers(JobPriority::High, highWorkersCntOld, WorkerStorageAction::Reallocate);
 			}
 
 			//! Makes \a jobSecond depend on \a jobFirst.
