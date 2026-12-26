@@ -7051,32 +7051,32 @@ namespace gaia {
 			//! \param pData Backing buffer.
 			//! \param cap Buffer capacity in values.
 			//! \param count Number of live values.
-			static void mem_add_block(void* pData, size_t cap, size_t count) {
-				meta::each_member(ValueType{}, [&](auto&&... item) {
-					auto address = mem::align<Alignment>((uintptr_t)pData);
-					((
-							 //
-							 GAIA_MEM_SANI_ADD_BLOCK(sizeof(item), (void*)address, cap, count),
-							 // Skip towards the next element and make sure the address is aligned properly
-							 address = mem::align<Alignment>(address + (sizeof(item) * cap))),
-					 ...);
-				});
+			static void
+			mem_add_block([[maybe_unused]] void* pData, [[maybe_unused]] size_t cap, [[maybe_unused]] size_t count) {
+#if GAIA_USE_MEM_SANI
+				for_each_field_inter(
+						pData, cap,
+						[cap, count](size_t fieldSize, void* pField) {
+							GAIA_MEM_SANI_ADD_BLOCK(fieldSize, pField, cap, count);
+						},
+						std::make_index_sequence<TTupleItems>{});
+#endif
 			}
 
 			//! Unregisters an SoA range from the memory sanitizer.
 			//! \param pData Backing buffer.
 			//! \param cap Buffer capacity in values.
 			//! \param count Number of live values.
-			static void mem_del_block(void* pData, size_t cap, size_t count) {
-				meta::each_member(ValueType{}, [&](auto&&... item) {
-					auto address = mem::align<Alignment>((uintptr_t)pData);
-					((
-							 //
-							 GAIA_MEM_SANI_DEL_BLOCK(sizeof(item), (void*)address, cap, count),
-							 // Skip towards the next element and make sure the address is aligned properly
-							 address = mem::align<Alignment>(address + (sizeof(item) * cap))),
-					 ...);
-				});
+			static void
+			mem_del_block([[maybe_unused]] void* pData, [[maybe_unused]] size_t cap, [[maybe_unused]] size_t count) {
+#if GAIA_USE_MEM_SANI
+				for_each_field_inter(
+						pData, cap,
+						[cap, count](size_t fieldSize, void* pField) {
+							GAIA_MEM_SANI_DEL_BLOCK(fieldSize, pField, cap, count);
+						},
+						std::make_index_sequence<TTupleItems>{});
+#endif
 			}
 
 			//! Makes newly appended SoA values addressable by the memory sanitizer.
@@ -7084,16 +7084,17 @@ namespace gaia {
 			//! \param cap Buffer capacity in values.
 			//! \param count Current number of live values.
 			//! \param n Number of values being appended.
-			static void mem_push_block(void* pData, size_t cap, size_t count, size_t n) {
-				meta::each_member(ValueType{}, [&](auto&&... item) {
-					auto address = mem::align<Alignment>((uintptr_t)pData);
-					((
-							 //
-							 GAIA_MEM_SANI_PUSH_N(sizeof(item), (void*)address, cap, count, n),
-							 // Skip towards the next element and make sure the address is aligned properly
-							 address = mem::align<Alignment>(address + (sizeof(item) * cap))),
-					 ...);
-				});
+			static void mem_push_block(
+					[[maybe_unused]] void* pData, [[maybe_unused]] size_t cap, [[maybe_unused]] size_t count,
+					[[maybe_unused]] size_t n) {
+#if GAIA_USE_MEM_SANI
+				for_each_field_inter(
+						pData, cap,
+						[cap, count, n](size_t fieldSize, void* pField) {
+							GAIA_MEM_SANI_PUSH_N(fieldSize, pField, cap, count, n);
+						},
+						std::make_index_sequence<TTupleItems>{});
+#endif
 			}
 
 			//! Poisons removed SoA values for the memory sanitizer.
@@ -7101,16 +7102,17 @@ namespace gaia {
 			//! \param cap Buffer capacity in values.
 			//! \param count Current number of live values.
 			//! \param n Number of values being removed.
-			static void mem_pop_block(void* pData, size_t cap, size_t count, size_t n) {
-				meta::each_member(ValueType{}, [&](auto&&... item) {
-					auto address = mem::align<Alignment>((uintptr_t)pData);
-					((
-							 //
-							 GAIA_MEM_SANI_POP_N(sizeof(item), (void*)address, cap, count, n),
-							 // Skip towards the next element and make sure the address is aligned properly
-							 address = mem::align<Alignment>(address + (sizeof(item) * cap))),
-					 ...);
-				});
+			static void mem_pop_block(
+					[[maybe_unused]] void* pData, [[maybe_unused]] size_t cap, [[maybe_unused]] size_t count,
+					[[maybe_unused]] size_t n) {
+#if GAIA_USE_MEM_SANI
+				for_each_field_inter(
+						pData, cap,
+						[cap, count, n](size_t fieldSize, void* pField) {
+							GAIA_MEM_SANI_POP_N(fieldSize, pField, cap, count, n);
+						},
+						std::make_index_sequence<TTupleItems>{});
+#endif
 			}
 
 			//! Reconstructs a value from its SoA fields.
@@ -7118,7 +7120,7 @@ namespace gaia {
 			//! \param idx Value index.
 			//! \return Reconstructed value.
 			GAIA_NODISCARD constexpr static ValueType get(std::span<const uint8_t> s, size_t idx) noexcept {
-				return get_inter(meta::struct_to_tuple(ValueType{}), s, idx, std::make_index_sequence<TTupleItems>());
+				return get_inter(s, idx, std::make_index_sequence<TTupleItems>{});
 			}
 
 			//! Returns a read-only span over one SoA field starting at \a idx.
@@ -7204,9 +7206,7 @@ namespace gaia {
 				//! Reconstructs the selected value.
 				//! \return Reconstructed value.
 				GAIA_NODISCARD constexpr operator ValueType() const noexcept {
-					return get_inter(
-							meta::struct_to_tuple(ValueType{}), {(const uint8_t*)m_data.data(), m_data.size()}, m_idx,
-							std::make_index_sequence<TTupleItems>());
+					return get({(const uint8_t*)m_data.data(), m_data.size()}, m_idx);
 				}
 			};
 
@@ -7276,17 +7276,29 @@ namespace gaia {
 				return pCastData[idx];
 			}
 
-			template <typename Tup, size_t... Ids>
-			GAIA_NODISCARD constexpr static ValueType
-			get_inter(Tup&& t, std::span<const uint8_t> s, size_t idx, std::index_sequence<Ids...> /*no_name*/) noexcept {
-				auto address = mem::align<Alignment>((uintptr_t)s.data());
-				((
-						 // Put the value at the address into our tuple. Data is aligned so we can read directly.
-						 std::get<Ids>(t) = get_ref<value_type<Ids>>((const uint8_t*)address, idx),
-						 // Skip towards the next element and make sure the address is aligned properly
-						 address = mem::align<Alignment>(address + (sizeof(value_type<Ids>) * s.size()))),
+#if GAIA_USE_MEM_SANI
+			template <size_t... Ids, typename Func>
+			static void for_each_field_inter(void* pData, size_t cap, Func&& fn, std::index_sequence<Ids...> /*no_name*/) {
+				[[maybe_unused]] auto address = mem::align<Alignment>((uintptr_t)pData);
+				((fn(sizeof(value_type<Ids>), (void*)address),
+					address = mem::align<Alignment>(address + (sizeof(value_type<Ids>) * cap))),
 				 ...);
-				return meta::tuple_to_struct<ValueType, TTuple>(GAIA_FWD(t));
+			}
+#endif
+
+			template <size_t Id>
+			GAIA_NODISCARD constexpr static value_type<Id>
+			read_field_and_advance(uintptr_t& address, std::span<const uint8_t> s, size_t idx) noexcept {
+				const auto val = get_ref<const value_type<Id>>((const uint8_t*)address, idx);
+				address = mem::align<Alignment>(address + (sizeof(value_type<Id>) * s.size()));
+				return val;
+			}
+
+			template <size_t... Ids>
+			GAIA_NODISCARD constexpr static ValueType
+			get_inter(std::span<const uint8_t> s, size_t idx, std::index_sequence<Ids...> /*no_name*/) noexcept {
+				[[maybe_unused]] auto address = mem::align<Alignment>((uintptr_t)s.data());
+				return ValueType{read_field_and_advance<Ids>(address, s, idx)...};
 			}
 
 			template <typename Tup, size_t... Ids>

@@ -2993,6 +2993,48 @@ TEST_CASE("Data layout - erased SoA field addressing matches typed policy") {
 			(const uint8_t*)&w[Row]);
 }
 
+namespace {
+	struct NonDefaultSoAField {
+		int v;
+		NonDefaultSoAField() = delete;
+		constexpr explicit NonDefaultSoAField(int x): v(x) {}
+	};
+	struct NonDefaultSoA {
+		GAIA_LAYOUT(SoA);
+		NonDefaultSoAField a;
+		float b;
+		uint8_t c;
+	};
+} // namespace
+
+TEST_CASE("Data layout - SoA policy works without default-constructing values") {
+	static_assert(!std::is_default_constructible_v<NonDefaultSoA>);
+
+	constexpr uint32_t Capacity = 8;
+	using Policy = mem::auto_view_policy<NonDefaultSoA>;
+	constexpr uint32_t Bytes = Policy::get_min_byte_size(0, Capacity);
+	mem::raw_data_holder<NonDefaultSoA, Bytes> storage{};
+	std::span<uint8_t> span{storage.data, Capacity};
+	std::span<const uint8_t> cspan{storage.data, Capacity};
+
+	Policy::mem_add_block(storage.data, Capacity, 0);
+	Policy::mem_push_block(storage.data, Capacity, 0, 2);
+	Policy::set(span, 0) = NonDefaultSoA{NonDefaultSoAField{11}, 2.5f, 7};
+	Policy::set(span, 1) = NonDefaultSoA{NonDefaultSoAField{22}, -3.25f, 9};
+
+	const NonDefaultSoA v0 = Policy::get(cspan, 0);
+	const NonDefaultSoA v1 = Policy::set(span, 1);
+	CHECK(v0.a.v == 11);
+	CHECK(v0.b == 2.5f);
+	CHECK(v0.c == 7);
+	CHECK(v1.a.v == 22);
+	CHECK(v1.b == -3.25f);
+	CHECK(v1.c == 9);
+
+	Policy::mem_pop_block(storage.data, Capacity, 2, 1);
+	Policy::mem_del_block(storage.data, Capacity, 1);
+}
+
 TEST_CASE("Containers - sringbuffer") {
 	{
 		auto makeWrapped = [](cnt::sringbuffer<uint32_t, 5>& arr) {
