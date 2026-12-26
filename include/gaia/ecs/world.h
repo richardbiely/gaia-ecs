@@ -1947,6 +1947,43 @@ namespace gaia {
 				return m_nonFragmentingRelationsByRel[EntityLookupKey(relation)];
 			}
 
+		private:
+			//! Inputs for invalidating caches after a single non-fragmenting relation change.
+			struct NonFragmentingRelationChangeDesc {
+				//! Source entity whose relation binding changed.
+				Entity source = EntityBad;
+				//! Non-fragmenting relation entity.
+				Entity relation = EntityBad;
+				//! Displaced target entity, or EntityBad.
+				Entity prevTarget = EntityBad;
+				//! Newly bound target entity, or EntityBad.
+				Entity nextTarget = EntityBad;
+			};
+
+			//! Invalidates relation caches, source versions, and inherited queries after a non-fragmenting relation change.
+			//! \param desc Source, relation, and displaced/new targets.
+			GAIA_FORCEINLINE void on_nonfragmenting_relation_changed(const NonFragmentingRelationChangeDesc& desc) {
+				invalidate_relation_caches(desc.relation);
+				bump_src_entity_versions_for_mutation(desc.source);
+				if GAIA_UNLIKELY (desc.relation == OnInstantiate)
+					m_queryCache.refresh_queries_for_inherit_policy(desc.source);
+				else if GAIA_UNLIKELY (
+						!m_entityToAsRelations.empty() &&
+						m_entityToAsRelations.find(EntityLookupKey(desc.source)) != m_entityToAsRelations.end()) {
+					if (desc.prevTarget != EntityBad) {
+						const Entity prevPair = Pair(desc.relation, desc.prevTarget);
+						if (id_uses_inherit_policy(prevPair))
+							invalidate_queries_for_inherited_term(prevPair);
+					}
+					if (desc.nextTarget != EntityBad) {
+						const Entity pair = Pair(desc.relation, desc.nextTarget);
+						if (id_uses_inherit_policy(pair))
+							invalidate_queries_for_inherited_term(pair);
+					}
+				}
+			}
+
+		public:
 			//! Sets an exclusive non-fragmenting relation target in an existing store.
 			//! \param store Relation store to update.
 			//! \param source Source entity whose target is replaced.
@@ -1956,24 +1993,8 @@ namespace gaia {
 			nonfragmenting_relation_set(NonFragmentingRelationStore& store, Entity source, Entity relation, Entity target) {
 				GAIA_ASSERT(relation_uses_non_fragmenting_storage(relation));
 				Entity prevTarget = EntityBad;
-				if (store.set(source, target, &prevTarget)) {
-					invalidate_relation_caches(relation);
-					bump_src_entity_versions_for_mutation(source);
-					if GAIA_UNLIKELY (relation == OnInstantiate)
-						m_queryCache.refresh_queries_for_inherit_policy(source);
-					else if GAIA_UNLIKELY (
-							!m_entityToAsRelations.empty() &&
-							m_entityToAsRelations.find(EntityLookupKey(source)) != m_entityToAsRelations.end()) {
-						if (prevTarget != EntityBad) {
-							const Entity prevPair = Pair(relation, prevTarget);
-							if (id_uses_inherit_policy(prevPair))
-								invalidate_queries_for_inherited_term(prevPair);
-						}
-						const Entity pair = Pair(relation, target);
-						if (id_uses_inherit_policy(pair))
-							invalidate_queries_for_inherited_term(pair);
-					}
-				}
+				if (store.set(source, target, &prevTarget))
+					on_nonfragmenting_relation_changed({source, relation, prevTarget, target});
 			}
 
 			//! Sets an exclusive non-fragmenting relation target, creating its store when necessary.
@@ -2003,18 +2024,7 @@ namespace gaia {
 				if (store.empty())
 					m_nonFragmentingRelationsByRel.erase(itStore);
 
-				invalidate_relation_caches(relation);
-				bump_src_entity_versions_for_mutation(source);
-				if GAIA_UNLIKELY (relation == OnInstantiate)
-					m_queryCache.refresh_queries_for_inherit_policy(source);
-				else if GAIA_UNLIKELY (
-						prevTarget != EntityBad && !m_entityToAsRelations.empty() &&
-						m_entityToAsRelations.find(EntityLookupKey(source)) != m_entityToAsRelations.end()) {
-					const Entity pair = Pair(relation, prevTarget);
-					if (id_uses_inherit_policy(pair))
-						invalidate_queries_for_inherited_term(pair);
-				}
-
+				on_nonfragmenting_relation_changed({source, relation, prevTarget, EntityBad});
 				return true;
 			}
 
