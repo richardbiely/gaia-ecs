@@ -64,13 +64,16 @@ namespace gaia {
 		} // namespace detail
 		//! \endcond
 
+		GAIA_MSVC_WARNING_PUSH()
+		GAIA_MSVC_WARNING_DISABLE(4324)
+
 		//! Move-only type-erased callable owned by a job.
 		//! Callables of up to InlineSize bytes are stored inline. Larger ones are allocated with mem::AllocHelper.
 		//! The storage never comes from the process-wide arena allocators (mem::SmallBlockAllocator and friends),
 		//! so a job callable can be destroyed on whichever thread finishes with the job.
 		//! \tparam TArg Type passed by const reference to the callable, or void for a callable taking no arguments.
 		template <typename TArg>
-		class JobCallable {
+		class alignas(std::max_align_t) JobCallable {
 		public:
 			//! Size in bytes of the inline callable storage.
 			static constexpr uint32_t InlineSize = 24;
@@ -79,8 +82,8 @@ namespace gaia {
 			enum class Op : uint8_t { Invoke, Finish, Destroy, Move };
 			using OpFn = void (*)(Op op, JobCallable* dst, JobCallable* src, const void* pArg);
 
+			uint8_t m_storage[InlineSize];
 			OpFn m_func = nullptr;
-			alignas(std::max_align_t) uint8_t m_storage[InlineSize];
 
 			//! Operations on heap storage whose callable finish() already destroyed. Only the storage is left.
 			static void op_storage(Op op, JobCallable* dst, JobCallable* src, [[maybe_unused]] const void* pArg) {
@@ -330,6 +333,8 @@ namespace gaia {
 				return m_func != nullptr;
 			}
 		};
+
+		GAIA_MSVC_WARNING_POP()
 
 		//! Callable of a single job.
 		using JobFunc = JobCallable<void>;

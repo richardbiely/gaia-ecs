@@ -14,16 +14,19 @@
 
 namespace gaia {
 	namespace util {
+		GAIA_MSVC_WARNING_PUSH()
+		GAIA_MSVC_WARNING_DISABLE(4324)
+
 		//! Move-only function wrapper with inline storage for small callables.
 		//! Callables too large for the inline buffer use SmallBlockAllocator when GAIA_FUNC_WRAPPER_SMALLBLOCK is enabled.
-		class SmallFunc {
+		class alignas(std::max_align_t) SmallFunc {
 			static constexpr uint32_t BufferSize = 24;
 
 			enum class Op : uint8_t { Invoke, Destroy, Move };
 			using OpFn = void (*)(Op op, SmallFunc* dst, SmallFunc* src);
 
+			uint8_t m_storage[BufferSize]{};
 			OpFn m_func = nullptr;
-			alignas(std::max_align_t) uint8_t m_storage[BufferSize]{};
 
 #if GAIA_FUNC_WRAPPER_SMALLBLOCK
 			template <typename Fn>
@@ -224,6 +227,8 @@ namespace gaia {
 				return m_func != nullptr;
 			}
 		};
+
+		GAIA_MSVC_WARNING_POP()
 
 #if __cplusplus < 202002L
 	#define CreateSmallFunc(x)                                                                                           \

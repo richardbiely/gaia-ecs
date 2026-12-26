@@ -1744,6 +1744,46 @@ TEST_CASE("MoveFunc") {
 		CHECK(largeDtors == 1);
 		CHECK(func(9, 4) == 5);
 	}
+
+	SUBCASE("compact 32-byte layout and const invocation of mutable callables") {
+#if UINTPTR_MAX == UINT64_MAX
+		static_assert(sizeof(util::MoveFunc<void()>) == 32);
+		static_assert(sizeof(util::SmallFunc) == 32);
+		static_assert(sizeof(mt::JobCallable<void>) == 32);
+		static_assert(sizeof(mt::JobArgsFunc) == 32);
+#endif
+		// Inline mutable lambda invoked through a const MoveFunc.
+		const util::MoveFunc<int32_t(int32_t)> inlineMutable = [acc = 10](int32_t delta) mutable {
+			acc += delta;
+			return acc;
+		};
+		CHECK(inlineMutable(5) == 15);
+		CHECK(inlineMutable(7) == 22);
+
+		// Spilled SmallBlock mutable lambda invoked through a const MoveFunc.
+		struct MediumState {
+			uint64_t pad[8]{};
+			int32_t acc = 100;
+		};
+		const util::MoveFunc<int32_t(int32_t)> spilledMutable = [state = MediumState{}](int32_t delta) mutable {
+			state.acc += delta;
+			return state.acc;
+		};
+		CHECK(spilledMutable(4) == 104);
+		CHECK(spilledMutable(6) == 110);
+
+		// Heap-spilled mutable lambda invoked through a const MoveFunc.
+		struct HugeState {
+			uint64_t pad[80]{};
+			int32_t acc = 1000;
+		};
+		const util::MoveFunc<int32_t(int32_t)> heapMutable = [state = HugeState{}](int32_t delta) mutable {
+			state.acc += delta;
+			return state.acc;
+		};
+		CHECK(heapMutable(3) == 1003);
+		CHECK(heapMutable(9) == 1012);
+	}
 }
 
 TEST_CASE("JobArgsFunc") {

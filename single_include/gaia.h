@@ -25088,14 +25088,24 @@ namespace gaia {
 		template <typename Signature>
 		class MoveFunc;
 
+		GAIA_MSVC_WARNING_PUSH()
+		GAIA_MSVC_WARNING_DISABLE(4324)
+
 		//! Move-only function wrapper with inline storage for small callables.
 		//! Callables too large for the inline buffer use SmallBlockAllocator when GAIA_FUNC_WRAPPER_SMALLBLOCK is enabled.
 		template <typename R, typename... Args>
-		class MoveFunc<R(Args...)> {
+		class alignas(std::max_align_t) MoveFunc<R(Args...)> {
 			static constexpr uint32_t BufferSize = 24;
 
-			using InvokeFn = R (*)(const void*, Args&&...);
-			using DestroyFn = void (*)(void*);
+			union Storage {
+				uint8_t inlineData[BufferSize];
+				void* pHeap;
+
+				constexpr Storage(): pHeap(nullptr) {}
+			};
+
+			using InvokeFn = R (*)(Storage&, Args&&...);
+			using DestroyFn = void (*)(Storage&);
 			using MoveFn = void (*)(MoveFunc&, MoveFunc&) noexcept;
 
 			struct Ops {
@@ -25104,36 +25114,17 @@ namespace gaia {
 				MoveFn move;
 			};
 
-			union Storage {
-				alignas(std::max_align_t) uint8_t inlineData[BufferSize];
-				void* pHeap;
-
-				constexpr Storage(): pHeap(nullptr) {}
-			};
-
-			void* m_ptr = nullptr;
+			mutable Storage m_storage;
 			const Ops* m_ops = nullptr;
-			Storage m_storage;
 
 			template <typename Fn>
-			static Fn* inline_ptr(MoveFunc& func) {
-				return reinterpret_cast<Fn*>(func.m_ptr);
+			static Fn* inline_ptr(Storage& storage) {
+				return reinterpret_cast<Fn*>(storage.inlineData);
 			}
 
 			template <typename Fn>
-			static const Fn* inline_ptr(const MoveFunc& func) {
-				return reinterpret_cast<const Fn*>(func.m_ptr);
-			}
-
-			template <typename Fn>
-			static Fn* ptr(const void* p) {
-				return reinterpret_cast<Fn*>(const_cast<void*>(p));
-			}
-
-			template <typename Fn>
-			static R invoke_inline(const void* p, Args&&... args) {
-				auto* pFn = ptr<Fn>(p);
-				GAIA_ASSERT(pFn != nullptr);
+			static R invoke_inline(Storage& storage, Args&&... args) {
+				auto* pFn = inline_ptr<Fn>(storage);
 				if constexpr (std::is_void_v<R>) {
 					gaia::invoke(*pFn, GAIA_FWD(args)...);
 					return;
@@ -25142,28 +25133,25 @@ namespace gaia {
 			}
 
 			template <typename Fn>
-			static void destroy_inline(void* p) {
-				auto* pFn = ptr<Fn>(p);
-				GAIA_ASSERT(pFn != nullptr);
+			static void destroy_inline(Storage& storage) {
+				auto* pFn = inline_ptr<Fn>(storage);
 				if constexpr (!std::is_trivially_destructible_v<Fn>)
 					pFn->~Fn();
 			}
 
 			template <typename Fn>
 			static void move_inline(MoveFunc& dst, MoveFunc& src) noexcept {
-				auto* pSrcFn = inline_ptr<Fn>(src);
-				GAIA_ASSERT(pSrcFn != nullptr);
+				auto* pSrcFn = inline_ptr<Fn>(src.m_storage);
 				new (dst.m_storage.inlineData) Fn(GAIA_MOV(*pSrcFn));
-				pSrcFn->~Fn();
-				dst.m_ptr = dst.m_storage.inlineData;
+				if constexpr (!std::is_trivially_destructible_v<Fn>)
+					pSrcFn->~Fn();
 				dst.m_ops = src.m_ops;
-				src.m_ptr = nullptr;
 				src.m_ops = nullptr;
 			}
 
 			template <typename Fn>
-			static R invoke_heap(const void* p, Args&&... args) {
-				auto* pFn = ptr<Fn>(p);
+			static R invoke_heap(Storage& storage, Args&&... args) {
+				auto* pFn = static_cast<Fn*>(storage.pHeap);
 				GAIA_ASSERT(pFn != nullptr);
 				if constexpr (std::is_void_v<R>) {
 					gaia::invoke(*pFn, GAIA_FWD(args)...);
@@ -25173,30 +25161,32 @@ namespace gaia {
 			}
 
 			template <typename Fn>
-			static void destroy_heap(void* p) {
-				auto* pFn = ptr<Fn>(p);
+			static void destroy_heap(Storage& storage) {
+				auto* pFn = static_cast<Fn*>(storage.pHeap);
 				GAIA_ASSERT(pFn != nullptr);
 				if constexpr (!std::is_trivially_destructible_v<Fn>)
 					pFn->~Fn();
 				mem::AllocHelper::free(pFn);
+				storage.pHeap = nullptr;
 			}
 
 #if GAIA_FUNC_WRAPPER_SMALLBLOCK
 			template <typename Fn>
-			static void destroy_smallblock(void* p) {
-				auto* pFn = ptr<Fn>(p);
+			static void destroy_smallblock(Storage& storage) {
+				auto* pFn = static_cast<Fn*>(storage.pHeap);
 				GAIA_ASSERT(pFn != nullptr);
 				if constexpr (!std::is_trivially_destructible_v<Fn>)
 					pFn->~Fn();
 				mem::SmallBlockAllocator::get().free(pFn);
+				storage.pHeap = nullptr;
 			}
 #endif
 
 			template <typename Fn>
 			static void move_heap(MoveFunc& dst, MoveFunc& src) noexcept {
-				dst.m_ptr = src.m_ptr;
+				dst.m_storage.pHeap = src.m_storage.pHeap;
 				dst.m_ops = src.m_ops;
-				src.m_ptr = nullptr;
+				src.m_storage.pHeap = nullptr;
 				src.m_ops = nullptr;
 			}
 
@@ -25222,8 +25212,7 @@ namespace gaia {
 
 			void destroy() {
 				if (m_ops != nullptr) {
-					m_ops->destroy(m_ptr);
-					m_ptr = nullptr;
+					m_ops->destroy(m_storage);
 					m_ops = nullptr;
 				}
 			}
@@ -25238,21 +25227,20 @@ namespace gaia {
 
 				if constexpr (sizeof(Fn) <= BufferSize) {
 					new (m_storage.inlineData) Fn(GAIA_FWD(f));
-					m_ptr = m_storage.inlineData;
 					m_ops = &inline_ops<Fn>();
 #if GAIA_FUNC_WRAPPER_SMALLBLOCK
 				} else if constexpr (sizeof(Fn) <= mem::SmallBlockMaxSize) {
 					auto* pStorage = mem::SmallBlockAllocator::get().alloc((uint32_t)sizeof(Fn));
 					GAIA_ASSERT((uintptr_t)pStorage % alignof(Fn) == 0);
 					auto* pFunc = new (pStorage) Fn(GAIA_FWD(f));
-					m_ptr = pFunc;
+					m_storage.pHeap = pFunc;
 					m_ops = &smallblock_ops<Fn>();
 #endif
 				} else {
 					auto* pStorage = mem::AllocHelper::alloc<Fn>();
 					GAIA_ASSERT((uintptr_t)pStorage % alignof(Fn) == 0);
 					auto* pFunc = new (pStorage) Fn(GAIA_FWD(f));
-					m_ptr = pFunc;
+					m_storage.pHeap = pFunc;
 					m_ops = &heap_ops<Fn>();
 				}
 			}
@@ -25339,10 +25327,10 @@ namespace gaia {
 			R exec(Args... args) const {
 				GAIA_ASSERT(m_ops != nullptr);
 				if constexpr (std::is_void_v<R>) {
-					m_ops->invoke(m_ptr, GAIA_FWD(args)...);
+					m_ops->invoke(m_storage, GAIA_FWD(args)...);
 					return;
 				} else
-					return m_ops->invoke(m_ptr, GAIA_FWD(args)...);
+					return m_ops->invoke(m_storage, GAIA_FWD(args)...);
 			}
 
 			//! Executes the stored callable.
@@ -25366,6 +25354,8 @@ namespace gaia {
 				return m_ops != nullptr;
 			}
 		};
+
+		GAIA_MSVC_WARNING_POP()
 	} // namespace util
 } // namespace gaia
 
@@ -25868,16 +25858,19 @@ namespace gaia {
 
 namespace gaia {
 	namespace util {
+		GAIA_MSVC_WARNING_PUSH()
+		GAIA_MSVC_WARNING_DISABLE(4324)
+
 		//! Move-only function wrapper with inline storage for small callables.
 		//! Callables too large for the inline buffer use SmallBlockAllocator when GAIA_FUNC_WRAPPER_SMALLBLOCK is enabled.
-		class SmallFunc {
+		class alignas(std::max_align_t) SmallFunc {
 			static constexpr uint32_t BufferSize = 24;
 
 			enum class Op : uint8_t { Invoke, Destroy, Move };
 			using OpFn = void (*)(Op op, SmallFunc* dst, SmallFunc* src);
 
+			uint8_t m_storage[BufferSize]{};
 			OpFn m_func = nullptr;
-			alignas(std::max_align_t) uint8_t m_storage[BufferSize]{};
 
 #if GAIA_FUNC_WRAPPER_SMALLBLOCK
 			template <typename Fn>
@@ -26078,6 +26071,8 @@ namespace gaia {
 				return m_func != nullptr;
 			}
 		};
+
+		GAIA_MSVC_WARNING_POP()
 
 #if __cplusplus < 202002L
 	#define CreateSmallFunc(x)                                                                                           \
@@ -29690,13 +29685,16 @@ namespace gaia {
 		} // namespace detail
 		//! \endcond
 
+		GAIA_MSVC_WARNING_PUSH()
+		GAIA_MSVC_WARNING_DISABLE(4324)
+
 		//! Move-only type-erased callable owned by a job.
 		//! Callables of up to InlineSize bytes are stored inline. Larger ones are allocated with mem::AllocHelper.
 		//! The storage never comes from the process-wide arena allocators (mem::SmallBlockAllocator and friends),
 		//! so a job callable can be destroyed on whichever thread finishes with the job.
 		//! \tparam TArg Type passed by const reference to the callable, or void for a callable taking no arguments.
 		template <typename TArg>
-		class JobCallable {
+		class alignas(std::max_align_t) JobCallable {
 		public:
 			//! Size in bytes of the inline callable storage.
 			static constexpr uint32_t InlineSize = 24;
@@ -29705,8 +29703,8 @@ namespace gaia {
 			enum class Op : uint8_t { Invoke, Finish, Destroy, Move };
 			using OpFn = void (*)(Op op, JobCallable* dst, JobCallable* src, const void* pArg);
 
+			uint8_t m_storage[InlineSize];
 			OpFn m_func = nullptr;
-			alignas(std::max_align_t) uint8_t m_storage[InlineSize];
 
 			//! Operations on heap storage whose callable finish() already destroyed. Only the storage is left.
 			static void op_storage(Op op, JobCallable* dst, JobCallable* src, [[maybe_unused]] const void* pArg) {
@@ -29956,6 +29954,8 @@ namespace gaia {
 				return m_func != nullptr;
 			}
 		};
+
+		GAIA_MSVC_WARNING_POP()
 
 		//! Callable of a single job.
 		using JobFunc = JobCallable<void>;
