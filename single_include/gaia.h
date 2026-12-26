@@ -41172,6 +41172,115 @@ namespace gaia {
 				}
 			}
 
+			//! Resolved chunk and row for a flat entity index.
+			struct FlatSlot {
+				//! Owning chunk, or nullptr when out of range.
+				const Chunk* pChunk = nullptr;
+				//! Row index within \a pChunk.
+				uint32_t row = 0;
+			};
+
+			//! Inclusive flat index range for in-place archetype sorting.
+			struct SortRange {
+				//! First flat index in the partition.
+				size_t low = 0;
+				//! Last flat index in the partition.
+				size_t high = 0;
+			};
+
+			//! Resolves a flat enabled or disabled entity index into its owning chunk and row.
+			//! \tparam Enabled True for enabled rows, false for disabled rows.
+			//! \param flatIdx Flat index within the archetype.
+			//! \return Owning chunk and row, or a null chunk if \a flatIdx is out of range.
+			template <bool Enabled>
+			GAIA_NODISCARD GAIA_FORCEINLINE FlatSlot find_flat_slot(size_t flatIdx) const {
+				size_t offset = 0;
+				for (const auto* pChunk: chunks()) {
+					if (pChunk->empty())
+						continue;
+
+					uint32_t cnt = 0;
+					if constexpr (Enabled)
+						cnt = pChunk->size_enabled();
+					else
+						cnt = pChunk->size_disabled();
+
+					if (flatIdx < offset + cnt) {
+						if constexpr (Enabled)
+							return {pChunk, (uint32_t)(flatIdx - offset) + pChunk->size_disabled()};
+						else
+							return {pChunk, (uint32_t)(flatIdx - offset)};
+					}
+
+					offset += cnt;
+				}
+
+				GAIA_ASSERT(false);
+				return {};
+			}
+
+			//! Generic in-place quicksort across chunks by entity id or component payload.
+			//! \tparam Enabled True to sort enabled rows, false to sort disabled rows.
+			//! \tparam ByComponent True to compare component payloads at \a compIdx, false to compare Entity values.
+			//! \param range Inclusive flat index range to sort.
+			//! \param compIdx Column index used when \a ByComponent is true.
+			//! \param func Comparator callback.
+			template <bool Enabled, bool ByComponent>
+			void sort_entities_range(SortRange range, uint32_t compIdx, TSortByFunc func) {
+				while (range.low < range.high) {
+					const auto pivotIdx = range.low + (range.high - range.low) / 2;
+					Entity pivotEntity = get_flat_entity<Enabled>(pivotIdx);
+					if (pivotIdx != range.high) {
+						const Entity highEntity = get_flat_entity<Enabled>(range.high);
+						Chunk::swap_chunk_entities(const_cast<World&>(m_world), pivotEntity, highEntity);
+					}
+
+					const void* pPivotData = nullptr;
+					if constexpr (ByComponent)
+						pPivotData = get_flat_comp_ptr<Enabled>(compIdx, range.high, pivotEntity);
+					else
+						pPivotData = &pivotEntity;
+
+					size_t i = range.low;
+					for (size_t j = range.low; j < range.high; ++j) {
+						Entity jEntity;
+						const void* pJData = nullptr;
+						if constexpr (ByComponent) {
+							pJData = get_flat_comp_ptr<Enabled>(compIdx, j, jEntity);
+						} else {
+							jEntity = get_flat_entity<Enabled>(j);
+							pJData = &jEntity;
+						}
+						if (func(m_world, pJData, pPivotData) < 0) {
+							if (i != j) {
+								const Entity iEntity = get_flat_entity<Enabled>(i);
+								Chunk::swap_chunk_entities(const_cast<World&>(m_world), iEntity, jEntity);
+							}
+							++i;
+						}
+					}
+
+					{
+						const Entity iEntity = get_flat_entity<Enabled>(i);
+						Chunk::swap_chunk_entities(const_cast<World&>(m_world), iEntity, pivotEntity);
+					}
+
+					// Recurse into the smaller partition and iterate over the larger one so
+					// ordered inputs cannot make recursion depth linear in the entity count.
+					if (i - range.low < range.high - i) {
+						if (range.low < i)
+							sort_entities_range<Enabled, ByComponent>({range.low, i - 1}, compIdx, func);
+						range.low = i + 1;
+					} else {
+						if (i < range.high)
+							sort_entities_range<Enabled, ByComponent>({i + 1, range.high}, compIdx, func);
+						if (i == 0)
+							return;
+						range.high = i - 1;
+					}
+				}
+			}
+
 		public:
 			Archetype(Archetype&&) = delete;
 			Archetype(const Archetype&) = delete;
@@ -41739,33 +41848,10 @@ namespace gaia {
 			//! \return Entity at given flat index
 			template <bool Enabled>
 			Entity get_flat_entity(size_t flatIdx) const {
-				size_t offset = 0;
-				for (const auto* pChunk: chunks()) {
-					if (pChunk->empty())
-						continue;
-
-					uint32_t cnt = 0;
-					if constexpr (Enabled) {
-						cnt = pChunk->size_enabled();
-					} else {
-						cnt = pChunk->size_disabled();
-					}
-
-					if (flatIdx < offset + cnt) {
-						if constexpr (Enabled) {
-							const auto idx = (uint32_t)(flatIdx - offset) + pChunk->size_disabled();
-							return pChunk->entity_view()[idx];
-						} else {
-							const auto idx = (uint32_t)(flatIdx - offset);
-							return pChunk->entity_view()[idx];
-						}
-					}
-
-					offset += cnt;
-				}
-
-				GAIA_ASSERT(false);
-				return EntityBad;
+				const auto slot = find_flat_slot<Enabled>(flatIdx);
+				if GAIA_UNLIKELY (slot.pChunk == nullptr)
+					return EntityBad;
+				return slot.pChunk->entity_view()[slot.row];
 			}
 
 			//! Given a flat index, returns pointer to component data at that index.
@@ -41777,130 +41863,26 @@ namespace gaia {
 			//! \return Pointer to component data at given flat index
 			template <bool Enabled>
 			const void* get_flat_comp_ptr(uint32_t compIdx, size_t flatIdx, Entity& outEntity) const {
-				size_t offset = 0;
-				for (const auto* pChunk: chunks()) {
-					if (pChunk->empty())
-						continue;
-
-					uint32_t cnt = 0;
-					if constexpr (Enabled) {
-						cnt = pChunk->size_enabled();
-					} else {
-						cnt = pChunk->size_disabled();
-					}
-
-					if (flatIdx < offset + cnt) {
-						if constexpr (Enabled) {
-							const auto idx = (uint32_t)(flatIdx - offset) + pChunk->size_disabled();
-							const auto* pData = pChunk->comp_ptr(compIdx, idx);
-							outEntity = pChunk->entity_view()[idx];
-							return pData;
-						} else {
-							const auto idx = (uint32_t)(flatIdx - offset);
-							const auto* pData = pChunk->comp_ptr(compIdx, idx);
-							outEntity = pChunk->entity_view()[idx];
-							return pData;
-						}
-					}
-
-					offset += cnt;
-				}
-
-				GAIA_ASSERT(false);
-				return nullptr;
+				const auto slot = find_flat_slot<Enabled>(flatIdx);
+				if GAIA_UNLIKELY (slot.pChunk == nullptr)
+					return nullptr;
+				const auto* pData = slot.pChunk->comp_ptr(compIdx, slot.row);
+				outEntity = slot.pChunk->entity_view()[slot.row];
+				return pData;
 			}
 
 			//! Generic in-place quicksort across chunks
 			template <bool Enabled>
 			void sort_entities_inter(size_t low, size_t high, TSortByFunc func) {
-				while (low < high) {
-					const auto pivotIdx = low + (high - low) / 2;
-					Entity pivotEntity = get_flat_entity<Enabled>(pivotIdx);
-					if (pivotIdx != high) {
-						const Entity highEntity = get_flat_entity<Enabled>(high);
-						Chunk::swap_chunk_entities(const_cast<World&>(m_world), pivotEntity, highEntity);
-					}
-
-					size_t i = low;
-					for (size_t j = low; j < high; ++j) {
-						Entity jEntity = get_flat_entity<Enabled>(j);
-						if (func(m_world, &jEntity, &pivotEntity) < 0) {
-							if (i != j) {
-								Entity iEntity = get_flat_entity<Enabled>(i);
-								Chunk::swap_chunk_entities(const_cast<World&>(m_world), iEntity, jEntity);
-							}
-							++i;
-						}
-					}
-
-					{
-						Entity iEntity = get_flat_entity<Enabled>(i);
-						Chunk::swap_chunk_entities(const_cast<World&>(m_world), iEntity, pivotEntity);
-					}
-
-					//! Recurse into the smaller partition and iterate over the larger one so
-					//! ordered inputs cannot make recursion depth linear in the entity count.
-					if (i - low < high - i) {
-						if (low < i)
-							sort_entities_inter<Enabled>(low, i - 1, func);
-						low = i + 1;
-					} else {
-						if (i < high)
-							sort_entities_inter<Enabled>(i + 1, high, func);
-						if (i == 0)
-							return;
-						high = i - 1;
-					}
-				}
+				sort_entities_range<Enabled, false>({low, high}, BadIndex, func);
 			}
 
 			//! Generic in-place quicksort across chunks
 			template <bool Enabled>
 			void sort_entities_inter(
 					const ComponentCacheItem* pItem, uint32_t compIdx, size_t low, size_t high, TSortByFunc func) {
-				while (low < high) {
-					const auto pivotIdx = low + (high - low) / 2;
-					Entity pivotEntity;
-					(void)get_flat_comp_ptr<Enabled>(compIdx, pivotIdx, pivotEntity);
-					if (pivotIdx != high) {
-						Entity highEntity;
-						(void)get_flat_comp_ptr<Enabled>(compIdx, high, highEntity);
-						Chunk::swap_chunk_entities(const_cast<World&>(m_world), pivotEntity, highEntity);
-					}
-					const void* pPivotData = get_flat_comp_ptr<Enabled>(compIdx, high, pivotEntity);
-
-					size_t i = low;
-					for (size_t j = low; j < high; ++j) {
-						Entity jEntity;
-						const void* jData = get_flat_comp_ptr<Enabled>(compIdx, j, jEntity);
-						if (func(m_world, jData, pPivotData) < 0) {
-							if (i != j) {
-								Entity iEntity;
-								(void)get_flat_comp_ptr<Enabled>(compIdx, i, iEntity);
-								Chunk::swap_chunk_entities(const_cast<World&>(m_world), iEntity, jEntity);
-							}
-							++i;
-						}
-					}
-
-					{
-						Entity iEntity;
-						(void)get_flat_comp_ptr<Enabled>(compIdx, i, iEntity);
-						Chunk::swap_chunk_entities(const_cast<World&>(m_world), iEntity, pivotEntity);
-					}
-
-					if (i - low < high - i) {
-						if (low < i)
-							sort_entities_inter<Enabled>(pItem, compIdx, low, i - 1, func);
-						low = i + 1;
-					} else {
-						if (i < high)
-							sort_entities_inter<Enabled>(pItem, compIdx, i + 1, high, func);
-						if (i == 0)
-							return;
-						high = i - 1;
-					}
-				}
+				(void)pItem;
+				sort_entities_range<Enabled, true>({low, high}, compIdx, func);
 			}
 
 			//! Sorts all entities in the archetypes according to the given function.
@@ -41930,9 +41912,9 @@ namespace gaia {
 				if (entity == EntityBad) {
 					const auto counts = count_entities();
 					if (counts.enabled != 0)
-						sort_entities_inter<true>(0, counts.enabled - 1, func);
+						sort_entities_range<true, false>({0, counts.enabled - 1}, BadIndex, func);
 					if (counts.disabled != 0)
-						sort_entities_inter<false>(0, counts.disabled - 1, func);
+						sort_entities_range<false, false>({0, counts.disabled - 1}, BadIndex, func);
 				} else {
 					const auto* pItem = m_cc.find(entity);
 					GAIA_ASSERT(pItem != nullptr && "Trying to sort by a component that has not been registered");
@@ -41945,9 +41927,9 @@ namespace gaia {
 
 					const auto compIdx = chunks()[0]->comp_idx_any(entity);
 					if (counts.enabled != 0)
-						sort_entities_inter<true>(pItem, compIdx, 0, counts.enabled - 1, func);
+						sort_entities_range<true, true>({0, counts.enabled - 1}, compIdx, func);
 					if (counts.disabled != 0)
-						sort_entities_inter<false>(pItem, compIdx, 0, counts.disabled - 1, func);
+						sort_entities_range<false, true>({0, counts.disabled - 1}, compIdx, func);
 				}
 			}
 
