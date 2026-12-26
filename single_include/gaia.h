@@ -45895,41 +45895,6 @@ namespace gaia {
 				}
 			};
 
-			//! Mutable term view for AoS data resolved through the world.
-			//! Used when writes target sparse storage rather than archetype chunk columns.
-			template <typename U, bool WriteIm>
-			struct EntityTermViewSetEntity {
-				const Entity* pEntities = nullptr;
-				World* pWorld = nullptr;
-				Entity id = EntityBad;
-				uint32_t cnt = 0;
-
-				GAIA_NODISCARD decltype(auto) operator[](size_t idx) {
-					GAIA_ASSERT(idx < cnt);
-					if constexpr (WriteIm)
-						return world_query_entity_arg_by_id<U&>(*pWorld, pEntities[idx], id);
-					else
-						return world_query_entity_arg_by_id_raw<U&>(*pWorld, pEntities[idx], id);
-				}
-
-				GAIA_NODISCARD decltype(auto) operator[](size_t idx) const {
-					GAIA_ASSERT(idx < cnt);
-					return world_query_entity_arg_by_id<const U&>(*pWorld, pEntities[idx], id);
-				}
-
-				GAIA_NODISCARD constexpr size_t size() const noexcept {
-					return cnt;
-				}
-
-				GAIA_NODISCARD U* data() noexcept {
-					return nullptr;
-				}
-
-				GAIA_NODISCARD const U* data() const noexcept {
-					return nullptr;
-				}
-			};
-
 			//! Read-only typed sparse view with a store bound once for the iterator range.
 			template <typename U>
 			struct EntityTermViewGetSparse {
@@ -45997,7 +45962,7 @@ namespace gaia {
 			};
 
 			//! Read-only AoS term view fallback for APIs where storage mode is known only at runtime.
-			//! Direct iteration paths should use EntityTermViewGetPointer/Entity instead.
+			//! Direct iteration paths should use EntityTermViewGetPointer instead.
 			template <typename U>
 			struct EntityTermViewGet {
 				const U* pData = nullptr;
@@ -46075,7 +46040,7 @@ namespace gaia {
 			};
 
 			//! Mutable AoS term view fallback for APIs where storage mode is known only at runtime.
-			//! Direct iteration paths should use EntityTermViewSetPointer/Entity instead.
+			//! Direct iteration paths should use EntityTermViewSetPointer instead.
 			template <typename U>
 			struct EntityTermViewSet {
 				U* pData = nullptr;
@@ -46114,8 +46079,8 @@ namespace gaia {
 					}
 
 					if (writeIm)
-						return EntityTermViewSetEntity<U, true>{pEntities, pWorld, id, cnt}[idx];
-					return EntityTermViewSetEntity<U, false>{pEntities, pWorld, id, cnt}[idx];
+						return world_query_entity_arg_by_id<U&>(*pWorld, pEntities[idx], id);
+					return world_query_entity_arg_by_id_raw<U&>(*pWorld, pEntities[idx], id);
 				}
 
 				GAIA_NODISCARD decltype(auto) operator[](size_t idx) const {
@@ -46184,53 +46149,6 @@ namespace gaia {
 				}
 			};
 
-			//! Shared world-resolved write-proxy state for SoA entity rows and fields.
-			struct SoATermEntityWriteState {
-				const Entity* pEntities = nullptr;
-				World* pWorld = nullptr;
-				Entity id = EntityBad;
-				uint32_t idx = 0;
-				Entity singleEntity = EntityBad;
-			};
-
-			//! Writable row proxy for SoA data resolved through the world.
-			//! Reads and writes the full structured value through the world store.
-			template <typename U, bool WriteIm>
-			struct SoATermRowWriteProxyEntity: SoATermEntityWriteState {
-				constexpr SoATermRowWriteProxyEntity() noexcept = default;
-				explicit constexpr SoATermRowWriteProxyEntity(const SoATermEntityWriteState& state) noexcept:
-						SoATermEntityWriteState(state) {}
-				constexpr SoATermRowWriteProxyEntity(const SoATermRowWriteProxyEntity&) noexcept = default;
-
-				GAIA_NODISCARD operator U() const {
-					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
-					return world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
-				}
-
-				SoATermRowWriteProxyEntity& operator=(const SoATermRowWriteProxyEntity& other) {
-					return *this = (U)other;
-				}
-
-				void proxy_swap(SoATermRowWriteProxyEntity& other) {
-					const U tmp = *this;
-					*this = (U)other;
-					other = tmp;
-				}
-
-				friend void swap(SoATermRowWriteProxyEntity lhs, SoATermRowWriteProxyEntity rhs) {
-					lhs.proxy_swap(rhs);
-				}
-
-				SoATermRowWriteProxyEntity& operator=(const U& value) {
-					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
-					if constexpr (WriteIm)
-						world_query_entity_arg_by_id<U&>(*pWorld, entity, id) = value;
-					else
-						world_query_entity_arg_by_id_raw<U&>(*pWorld, entity, id) = value;
-					return *this;
-				}
-			};
-
 			//! Read-only field proxy for a single SoA member in chunk-backed storage.
 			//! Exposes a contiguous field span so the hot path can index it directly.
 			template <typename U, size_t Item>
@@ -46244,31 +46162,6 @@ namespace gaia {
 				GAIA_NODISCARD value_type operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
 					return pData[idx];
-				}
-
-				GAIA_NODISCARD constexpr size_t size() const noexcept {
-					return cnt;
-				}
-			};
-
-			//! Read-only field proxy for a single SoA member resolved through the world.
-			//! Resolves the whole value via the world store and projects the requested field.
-			template <typename U, size_t Item>
-			struct SoATermFieldReadProxyEntity {
-				using view_policy = mem::data_view_policy_soa_get<U::gaia_Data_Layout, U>;
-				using value_type = typename view_policy::template data_view_policy_idx_info<Item>::const_value_type;
-
-				const Entity* pEntities = nullptr;
-				World* pWorld = nullptr;
-				Entity id = EntityBad;
-				uint32_t cnt = 0;
-				Entity singleEntity = EntityBad;
-
-				GAIA_NODISCARD value_type operator[](size_t idx) const {
-					GAIA_ASSERT(idx < cnt);
-					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
-					const U value = world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
-					return std::get<Item>(meta::struct_to_tuple(value));
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
@@ -46301,93 +46194,6 @@ namespace gaia {
 				}
 			};
 
-			//! Mutable field proxy for a single SoA member resolved through the world.
-			//! Updates reconstruct the whole value, modify one field and store it back.
-			template <typename U, size_t Item, bool WriteIm>
-			struct SoATermFieldWriteProxyEntity {
-				using view_policy = mem::data_view_policy_soa_set<U::gaia_Data_Layout, U>;
-				using value_type = typename view_policy::template data_view_policy_idx_info<Item>::value_type;
-
-				//! Proxy representing one writable field element resolved through the world.
-				struct ElementProxy: SoATermEntityWriteState {
-					constexpr ElementProxy() noexcept = default;
-					explicit constexpr ElementProxy(const SoATermEntityWriteState& state) noexcept:
-							SoATermEntityWriteState(state) {}
-					constexpr ElementProxy(const ElementProxy&) noexcept = default;
-
-					GAIA_NODISCARD operator value_type() const {
-						const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
-						const U value = world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
-						return std::get<Item>(meta::struct_to_tuple(value));
-					}
-
-					ElementProxy& operator=(const ElementProxy& other) {
-						return *this = (value_type)other;
-					}
-
-					void proxy_swap(ElementProxy& other) {
-						const value_type tmp = *this;
-						*this = (value_type)other;
-						other = tmp;
-					}
-
-					friend void swap(ElementProxy lhs, ElementProxy rhs) {
-						lhs.proxy_swap(rhs);
-					}
-
-					ElementProxy& operator=(const value_type& value) {
-						const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
-						auto data = world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
-						auto tuple = meta::struct_to_tuple(data);
-						std::get<Item>(tuple) = value;
-						if constexpr (WriteIm)
-							world_query_entity_arg_by_id<U&>(*pWorld, entity, id) = meta::tuple_to_struct<U>(GAIA_MOV(tuple));
-						else
-							world_query_entity_arg_by_id_raw<U&>(*pWorld, entity, id) = meta::tuple_to_struct<U>(GAIA_MOV(tuple));
-						return *this;
-					}
-
-					template <typename V>
-					ElementProxy& operator+=(V&& value) {
-						const value_type current = operator value_type();
-						return operator=(current + GAIA_FWD(value));
-					}
-
-					template <typename V>
-					ElementProxy& operator-=(V&& value) {
-						const value_type current = operator value_type();
-						return operator=(current - GAIA_FWD(value));
-					}
-
-					template <typename V>
-					ElementProxy& operator*=(V&& value) {
-						const value_type current = operator value_type();
-						return operator=(current * GAIA_FWD(value));
-					}
-
-					template <typename V>
-					ElementProxy& operator/=(V&& value) {
-						const value_type current = operator value_type();
-						return operator=(current / GAIA_FWD(value));
-					}
-				};
-
-				const Entity* pEntities = nullptr;
-				World* pWorld = nullptr;
-				Entity id = EntityBad;
-				uint32_t cnt = 0;
-				Entity singleEntity = EntityBad;
-
-				GAIA_NODISCARD ElementProxy operator[](size_t idx) const {
-					GAIA_ASSERT(idx < cnt);
-					return ElementProxy{{pEntities, pWorld, id, (uint32_t)idx, singleEntity}};
-				}
-
-				GAIA_NODISCARD constexpr size_t size() const noexcept {
-					return cnt;
-				}
-			};
-
 			//! Read-only SoA term view for chunk-backed storage only.
 			//! Used by direct iteration paths once the term has been resolved to a chunk column.
 			template <typename U>
@@ -46409,32 +46215,6 @@ namespace gaia {
 				GAIA_NODISCARD auto get() const {
 					const auto field = read_view_policy{std::span<const uint8_t>{pData, dataSize}}.template get<Item>();
 					return SoATermFieldReadProxyPointer<U, Item>{field.data() + idxBase, cnt};
-				}
-
-				GAIA_NODISCARD constexpr size_t size() const noexcept {
-					return cnt;
-				}
-			};
-
-			//! Read-only SoA term view resolved through the world.
-			//! Used when the queried SoA payload is resolved by entity id.
-			template <typename U>
-			struct SoATermViewGetEntity {
-				const Entity* pEntities = nullptr;
-				World* pWorld = nullptr;
-				Entity id = EntityBad;
-				uint32_t cnt = 0;
-				Entity singleEntity = EntityBad;
-
-				GAIA_NODISCARD U operator[](size_t idx) const {
-					GAIA_ASSERT(idx < cnt);
-					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
-					return world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
-				}
-
-				template <size_t Item>
-				GAIA_NODISCARD auto get() const {
-					return SoATermFieldReadProxyEntity<U, Item>{pEntities, pWorld, id, cnt, singleEntity};
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
@@ -46482,42 +46262,6 @@ namespace gaia {
 				}
 			};
 
-			//! Mutable SoA term view resolved through the world.
-			//! Reads and writes rows and fields through the world store.
-			template <typename U, bool WriteIm>
-			struct SoATermViewSetEntity {
-				const Entity* pEntities = nullptr;
-				World* pWorld = nullptr;
-				Entity id = EntityBad;
-				uint32_t cnt = 0;
-				Entity singleEntity = EntityBad;
-
-				GAIA_NODISCARD auto operator[](size_t idx) {
-					GAIA_ASSERT(idx < cnt);
-					return SoATermRowWriteProxyEntity<U, WriteIm>{{pEntities, pWorld, id, (uint32_t)idx, singleEntity}};
-				}
-
-				GAIA_NODISCARD U operator[](size_t idx) const {
-					GAIA_ASSERT(idx < cnt);
-					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
-					return world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
-				}
-
-				template <size_t Item>
-				GAIA_NODISCARD auto get() const {
-					return SoATermFieldReadProxyEntity<U, Item>{pEntities, pWorld, id, cnt, singleEntity};
-				}
-
-				template <size_t Item>
-				GAIA_NODISCARD auto set() {
-					return SoATermFieldWriteProxyEntity<U, Item, WriteIm>{pEntities, pWorld, id, cnt, singleEntity};
-				}
-
-				GAIA_NODISCARD constexpr size_t size() const noexcept {
-					return cnt;
-				}
-			};
-
 			//! Shared runtime-fallback write-proxy state for SoA rows.
 			struct SoATermRowWriteProxyState {
 				uint8_t* pData = nullptr;
@@ -46543,9 +46287,8 @@ namespace gaia {
 					if (pData != nullptr)
 						return (U)SoATermRowWriteProxyPointer<U>{pData, dataSize, idx};
 
-					if (writeIm)
-						return (U)SoATermRowWriteProxyEntity<U, true>{{pEntities, pWorld, id, idx, singleEntity}};
-					return (U)SoATermRowWriteProxyEntity<U, false>{{pEntities, pWorld, id, idx, singleEntity}};
+					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
+					return world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
 				}
 
 				SoATermRowWriteProxy& operator=(const SoATermRowWriteProxy& other) {
@@ -46565,10 +46308,13 @@ namespace gaia {
 				SoATermRowWriteProxy& operator=(const U& value) {
 					if (pData != nullptr) {
 						SoATermRowWriteProxyPointer<U>{pData, dataSize, idx} = value;
-					} else if (writeIm)
-						SoATermRowWriteProxyEntity<U, true>{{pEntities, pWorld, id, idx, singleEntity}} = value;
-					else
-						SoATermRowWriteProxyEntity<U, false>{{pEntities, pWorld, id, idx, singleEntity}} = value;
+					} else {
+						const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
+						if (writeIm)
+							world_query_entity_arg_by_id<U&>(*pWorld, entity, id) = value;
+						else
+							world_query_entity_arg_by_id_raw<U&>(*pWorld, entity, id) = value;
+					}
 					return *this;
 				}
 			};
@@ -46591,7 +46337,9 @@ namespace gaia {
 					if (pData != nullptr)
 						return SoATermFieldReadProxyPointer<U, Item>{pData, cnt}[idx];
 
-					return SoATermFieldReadProxyEntity<U, Item>{pEntities, pWorld, id, cnt, singleEntity}[idx];
+					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
+					const U value = world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
+					return std::get<Item>(meta::struct_to_tuple(value));
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
@@ -46645,9 +46393,9 @@ namespace gaia {
 						if (pData != nullptr)
 							return SoATermFieldWriteProxyPointer<U, Item>{pData, idx + 1}[idx];
 
-						if (writeIm)
-							return SoATermFieldWriteProxyEntity<U, Item, true>{pEntities, pWorld, id, idx + 1, singleEntity}[idx];
-						return SoATermFieldWriteProxyEntity<U, Item, false>{pEntities, pWorld, id, idx + 1, singleEntity}[idx];
+						const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
+						const U value = world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
+						return std::get<Item>(meta::struct_to_tuple(value));
 					}
 
 					ElementProxy& operator=(const ElementProxy& other) {
@@ -46670,10 +46418,14 @@ namespace gaia {
 							return *this;
 						}
 
+						const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
+						auto data = world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
+						auto tuple = meta::struct_to_tuple(data);
+						std::get<Item>(tuple) = value;
 						if (writeIm)
-							SoATermFieldWriteProxyEntity<U, Item, true>{pEntities, pWorld, id, idx + 1, singleEntity}[idx] = value;
+							world_query_entity_arg_by_id<U&>(*pWorld, entity, id) = meta::tuple_to_struct<U>(GAIA_MOV(tuple));
 						else
-							SoATermFieldWriteProxyEntity<U, Item, false>{pEntities, pWorld, id, idx + 1, singleEntity}[idx] = value;
+							world_query_entity_arg_by_id_raw<U&>(*pWorld, entity, id) = meta::tuple_to_struct<U>(GAIA_MOV(tuple));
 						return *this;
 					}
 
@@ -46730,7 +46482,8 @@ namespace gaia {
 					if (pData != nullptr)
 						return SoATermViewGetPointer<U>{pData, dataSize, idxBase, cnt}[idx];
 
-					return SoATermViewGetEntity<U>{pEntities, pWorld, id, cnt, singleEntity}[idx];
+					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
+					return world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
 				}
 
 				template <size_t Item>
@@ -46740,9 +46493,7 @@ namespace gaia {
 						return SoATermFieldReadProxy<U, Item>{field.pData, nullptr, pWorld, id, cnt};
 					}
 
-					const auto field = SoATermViewGetEntity<U>{pEntities, pWorld, id, cnt, singleEntity}.template get<Item>();
-					return SoATermFieldReadProxy<U, Item>{nullptr,	field.pEntities, field.pWorld,
-																								field.id, field.cnt,			 singleEntity};
+					return SoATermFieldReadProxy<U, Item>{nullptr, pEntities, pWorld, id, cnt, singleEntity};
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
@@ -46775,7 +46526,8 @@ namespace gaia {
 					if (pData != nullptr)
 						return SoATermViewSetPointer<U>{pData, dataSize, idxBase, cnt}[idx];
 
-					return SoATermViewSetEntity<U, true>{pEntities, pWorld, id, cnt, singleEntity}[idx];
+					const auto entity = singleEntity != EntityBad ? singleEntity : pEntities[idx];
+					return world_query_entity_arg_by_id<const U&>(*pWorld, entity, id);
 				}
 
 				template <size_t Item>
@@ -46785,10 +46537,7 @@ namespace gaia {
 						return SoATermFieldReadProxy<U, Item>{field.pData, nullptr, pWorld, id, cnt};
 					}
 
-					const auto field =
-							SoATermViewSetEntity<U, true>{pEntities, pWorld, id, cnt, singleEntity}.template get<Item>();
-					return SoATermFieldReadProxy<U, Item>{nullptr,	field.pEntities, field.pWorld,
-																								field.id, field.cnt,			 singleEntity};
+					return SoATermFieldReadProxy<U, Item>{nullptr, pEntities, pWorld, id, cnt, singleEntity};
 				}
 
 				template <size_t Item>
@@ -46798,17 +46547,7 @@ namespace gaia {
 						return SoATermFieldWriteProxy<U, Item>{field.pData, nullptr, pWorld, id, cnt};
 					}
 
-					if (writeIm) {
-						const auto field =
-								SoATermViewSetEntity<U, true>{pEntities, pWorld, id, cnt, singleEntity}.template set<Item>();
-						return SoATermFieldWriteProxy<U, Item>{nullptr, field.pEntities, field.pWorld, field.id, field.cnt,
-																									 true,		singleEntity};
-					}
-
-					const auto field =
-							SoATermViewSetEntity<U, false>{pEntities, pWorld, id, cnt, singleEntity}.template set<Item>();
-					return SoATermFieldWriteProxy<U, Item>{nullptr,		field.pEntities, field.pWorld, field.id,
-																								 field.cnt, false,					 singleEntity};
+					return SoATermFieldWriteProxy<U, Item>{nullptr, pEntities, pWorld, id, cnt, writeIm, singleEntity};
 				}
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
