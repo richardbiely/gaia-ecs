@@ -77654,9 +77654,7 @@ namespace gaia {
 				pAddedIds[addedIdCount + i] = pDstBases->bases[i];
 				cnt::darray_ext<Entity, 16> addHookIds;
 				collect_add_hook_ids(EntitySpan{pAddedIds, addedIdCount}, addHookIds);
-	#if GAIA_OBSERVERS_ENABLED
 				auto addDiffCtx = m_observers.prepare_diff_add_new(*this, EntitySpan{pAddedIds, observedIdCount});
-	#endif
 
 				Entity dstEntity;
 				if (hasEntityDesc) {
@@ -77679,9 +77677,7 @@ namespace gaia {
 				m_observers.add_diff_targets(*this, addDiffCtx, EntitySpan{&dstEntity, 1});
 
 				m_observers.on_add(*this, *pDstArchetype, EntitySpan{pAddedIds, observedIdCount}, EntitySpan{&dstEntity, 1});
-	#if GAIA_OBSERVERS_ENABLED
 				m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
-	#endif
 
 				return dstEntity;
 			}
@@ -77722,20 +77718,11 @@ namespace gaia {
 				pAddedIds[addedIdCount + i] = pDstBases->bases[i];
 				cnt::darray_ext<Entity, 16> addHookIds;
 				collect_add_hook_ids(EntitySpan{pAddedIds, addedIdCount}, addHookIds);
-	#if GAIA_OBSERVERS_ENABLED
 				auto addDiffCtx = m_observers.prepare_diff_add_new(*this, EntitySpan{pAddedIds, observedIdCount});
-	#endif
 				copy_n_inter(
 						entity, count, func, EntitySpan{pAddedIds, observedIdCount}, EntitySpan{nonfragmentingPairs},
-						EntitySpan{addHookIds}, EntityBad
-	#if GAIA_OBSERVERS_ENABLED
-						,
-						&addDiffCtx
-	#endif
-				);
-	#if GAIA_OBSERVERS_ENABLED
+						EntitySpan{addHookIds}, EntityBad, &addDiffCtx);
 				m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
-	#endif
 			}
 #endif
 
