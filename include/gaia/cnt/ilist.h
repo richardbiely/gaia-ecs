@@ -97,16 +97,10 @@ namespace gaia {
 		//! \tparam TListItem Implicit-list item type.
 		template <typename TListItem>
 		struct ilist_item_traits {
-			static_assert(
-					detail::ilist_has_idx_member<TListItem>::value,
-					"ilist item type must expose idx or specialize ilist_item_traits");
-			static_assert(
-					detail::ilist_has_gen_member<TListItem>::value || detail::ilist_has_data_gen_member<TListItem>::value,
-					"ilist item type must expose gen/data.gen or specialize ilist_item_traits");
-
 			//! Returns an item's slot index or free-list link.
 			//! \param item Item whose index is read.
 			//! \return Slot index for a live item or next free slot for a recycled item.
+			template <typename U = TListItem, typename = std::enable_if_t<detail::ilist_has_idx_member<U>::value>>
 			GAIA_NODISCARD static uint32_t idx(const TListItem& item) noexcept {
 				return (uint32_t)item.idx;
 			}
@@ -114,6 +108,7 @@ namespace gaia {
 			//! Sets an item's slot index or free-list link.
 			//! \param item Item whose index is updated.
 			//! \param value Slot index or next free slot.
+			template <typename U = TListItem, typename = std::enable_if_t<detail::ilist_has_idx_member<U>::value>>
 			static void set_idx(TListItem& item, uint32_t value) noexcept {
 				item.idx = value;
 			}
@@ -121,6 +116,10 @@ namespace gaia {
 			//! Returns an item's generation.
 			//! \param item Item whose generation is read.
 			//! \return Current generation value.
+			template <
+					typename U = TListItem,
+					typename = std::enable_if_t<
+							detail::ilist_has_gen_member<U>::value || detail::ilist_has_data_gen_member<U>::value>>
 			GAIA_NODISCARD static uint32_t gen(const TListItem& item) noexcept {
 				if constexpr (detail::ilist_has_gen_member<TListItem>::value)
 					return (uint32_t)item.gen;
@@ -131,6 +130,10 @@ namespace gaia {
 			//! Sets an item's generation.
 			//! \param item Item whose generation is updated.
 			//! \param value New generation value.
+			template <
+					typename U = TListItem,
+					typename = std::enable_if_t<
+							detail::ilist_has_gen_member<U>::value || detail::ilist_has_data_gen_member<U>::value>>
 			static void set_gen(TListItem& item, uint32_t value) noexcept {
 				if constexpr (detail::ilist_has_gen_member<TListItem>::value)
 					item.gen = value;
@@ -636,8 +639,8 @@ namespace gaia {
 		//! Paged implicit list with page-local slot metadata and lazily allocated page payloads.
 		//! Live slots own payload objects. Dead slots keep only handle and free-list metadata, which
 		//! allows payload storage for fully empty pages to be released.
-		//! \tparam TListItem Payload type stored in the list. Must expose slot metadata
-		//!         through ilist_item_traits<TListItem> and ilist-compatible create()/handle() helpers.
+		//! \tparam TListItem Payload type stored in the list. Must expose ilist-compatible create()/handle() helpers,
+		//!         and ilist_item_traits<TListItem>::idx() when add_live() is used.
 		//! \tparam TItemHandle External handle type exposing id(), gen(), and IdMask.
 		//! \tparam MaxPages Maximum number of page pointers kept by the container. Use 0 for
 		//!         dynamic growth through darray. Use a non-zero value when the maximum slot
@@ -661,12 +664,6 @@ namespace gaia {
 			//! Iterator category tag.
 			using iterator_category = core::forward_iterator_tag;
 
-			static_assert(detail::ilist_traits_has_idx<TListItem>::value, "ilist_item_traits<T> must expose idx(const T&)");
-			static_assert(
-					detail::ilist_traits_has_set_idx<TListItem>::value, "ilist_item_traits<T> must expose set_idx(T&, uint32_t)");
-			static_assert(detail::ilist_traits_has_gen<TListItem>::value, "ilist_item_traits<T> must expose gen(const T&)");
-			static_assert(
-					detail::ilist_traits_has_set_gen<TListItem>::value, "ilist_item_traits<T> must expose set_gen(T&, uint32_t)");
 			static_assert(
 					detail::ilist_has_create<TListItem>::value,
 					"paged_ilist item type must expose static create(index, generation, ctx)");
@@ -847,11 +844,10 @@ namespace gaia {
 				}
 			};
 
-			//! Dynamic page pointer table used when MaxPages is 0.
-			cnt::darray<page_type*> m_pages;
-			//! Fixed page pointer table used when MaxPages is non-zero.
-			//! Page payloads are still allocated lazily. Only the pointer table is fixed.
-			page_type* m_staticPages[StaticPageCount]{};
+			using PageTable = std::conditional_t<FixedPageTable, page_type*[StaticPageCount], cnt::darray<page_type*>>;
+			//! Page pointer table. Fixed-size array when MaxPages is non-zero, dynamic darray when MaxPages is 0.
+			//! Page payloads are still allocated lazily in both modes.
+			PageTable m_pages{};
 			size_type m_size = 0;
 			//! Slots skipped by a sparse restore that have no record yet.
 			size_type m_missing = 0;
@@ -898,23 +894,13 @@ namespace gaia {
 			}
 
 			GAIA_NODISCARD page_type*& page_slot(size_type pageIdx) noexcept {
-				if constexpr (FixedPageTable) {
-					GAIA_ASSERT(pageIdx < MaxPages);
-					return m_staticPages[pageIdx];
-				} else {
-					GAIA_ASSERT(pageIdx < (size_type)m_pages.size());
-					return m_pages[pageIdx];
-				}
+				GAIA_ASSERT(pageIdx < page_table_size());
+				return m_pages[pageIdx];
 			}
 
 			GAIA_NODISCARD const page_type* page_slot(size_type pageIdx) const noexcept {
-				if constexpr (FixedPageTable) {
-					GAIA_ASSERT(pageIdx < MaxPages);
-					return m_staticPages[pageIdx];
-				} else {
-					GAIA_ASSERT(pageIdx < (size_type)m_pages.size());
-					return m_pages[pageIdx];
-				}
+				GAIA_ASSERT(pageIdx < page_table_size());
+				return m_pages[pageIdx];
 			}
 
 			void clear_pages() {
@@ -1025,8 +1011,8 @@ namespace gaia {
 					m_freeItems(other.m_freeItems) {
 				if constexpr (FixedPageTable) {
 					GAIA_FOR(MaxPages) {
-						m_staticPages[i] = other.m_staticPages[i];
-						other.m_staticPages[i] = nullptr;
+						m_pages[i] = other.m_pages[i];
+						other.m_pages[i] = nullptr;
 					}
 				} else {
 					m_pages = GAIA_MOV(other.m_pages);
@@ -1046,8 +1032,8 @@ namespace gaia {
 
 				if constexpr (FixedPageTable) {
 					GAIA_FOR(MaxPages) {
-						m_staticPages[i] = other.m_staticPages[i];
-						other.m_staticPages[i] = nullptr;
+						m_pages[i] = other.m_pages[i];
+						other.m_pages[i] = nullptr;
 					}
 				} else {
 					m_pages = GAIA_MOV(other.m_pages);
@@ -1321,6 +1307,9 @@ namespace gaia {
 			//! \note Existing live payload at the same slot is destroyed first. Existing free-list
 			//!       metadata for that slot is cleared because the restored slot becomes live.
 			void add_live(TListItem&& item) {
+				static_assert(
+						detail::ilist_traits_has_idx<TListItem>::value,
+						"paged_ilist::add_live requires ilist_item_traits<T>::idx(const T&)");
 				const auto index = (size_type)ilist_item_traits<TListItem>::idx(item);
 				auto& page = ensure_page(index);
 				const auto slot = slot_index(index);

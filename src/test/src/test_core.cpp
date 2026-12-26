@@ -4756,6 +4756,54 @@ TEST_CASE("paged_ilist - iterates only live items across pages") {
 	CHECK(list.try_get(handles[1].id()) != nullptr);
 }
 
+TEST_CASE("paged_ilist - unified page table and payload without gen member") {
+	struct IdxOnlyItem {
+		uint32_t idx = 0;
+		uint32_t packed = 0;
+
+		static IdxOnlyItem create(uint32_t index, uint32_t generation, void* pCtx) {
+			const uint32_t val = pCtx != nullptr ? *(const uint32_t*)pCtx : 0U;
+			return {index, (generation << 16U) | (val & 0xFFFFU)};
+		}
+
+		static ListHandle handle(const IdxOnlyItem& item) {
+			return ListHandle(item.idx, item.packed >> 16U);
+		}
+	};
+
+	static_assert(sizeof(cnt::paged_ilist<IdxOnlyItem, ListHandle, 4>) <
+								sizeof(cnt::darray<void*>) + sizeof(void*) * 4 + sizeof(uint32_t) * 4);
+
+	cnt::paged_ilist<IdxOnlyItem, ListHandle, 4> fixedList;
+	uint32_t v1 = 42;
+	uint32_t v2 = 99;
+	const auto h1 = fixedList.alloc(&v1);
+	const auto h2 = fixedList.alloc(&v2);
+	CHECK(fixedList.has(h1));
+	CHECK((fixedList[h1.id()].packed & 0xFFFFU) == 42U);
+	fixedList.free(h1);
+	CHECK_FALSE(fixedList.has(h1));
+
+	// Move-construct and move-assign fixed page table.
+	cnt::paged_ilist<IdxOnlyItem, ListHandle, 4> movedFixed(GAIA_MOV(fixedList));
+	CHECK(fixedList.empty());
+	CHECK(movedFixed.has(h2));
+	CHECK((movedFixed[h2.id()].packed & 0xFFFFU) == 99U);
+
+	// Restore via add_live without a gen member on the payload.
+	movedFixed.add_live(IdxOnlyItem::create(5, 3, &v1));
+	CHECK(movedFixed.has(ListHandle(5, 3)));
+	CHECK((movedFixed[5].packed & 0xFFFFU) == 42U);
+	movedFixed.validate();
+
+	cnt::paged_ilist<IdxOnlyItem, ListHandle, 4> assignedFixed;
+	assignedFixed = GAIA_MOV(movedFixed);
+	CHECK(movedFixed.empty());
+	CHECK(assignedFixed.has(h2));
+	CHECK(assignedFixed.has(ListHandle(5, 3)));
+	assignedFixed.validate();
+}
+
 TEST_CASE("Core - Binary heap (make_heap, push_heap, pop_heap)") {
 	const auto less = [](uint32_t a, uint32_t b) {
 		return a < b;
