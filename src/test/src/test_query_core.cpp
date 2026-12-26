@@ -9791,4 +9791,72 @@ TEST_CASE("Query - parallel grouped, ungrouped group_id, and DontFragment Iter p
 		CHECK(matched.load() == 5U);
 		CHECK(sum.load() == (0 + 22 + 44 + 66 + 88));
 	}
+
+	SUBCASE("typed each with sort_by and group_id in serial and parallel") {
+		TestWorld twld;
+		const auto grpRel = wld.add();
+		const auto gA = wld.add();
+		const auto gB = wld.add();
+		const auto gMissing = wld.add();
+		const auto extraTag = wld.add();
+
+		const float xsA[] = {30.0f, 10.0f, 50.0f, 20.0f, 40.0f};
+		for (uint32_t i = 0; i < 5U; ++i) {
+			const auto e = wld.add();
+			wld.add<Position>(e, {xsA[i], 0.0f, 0.0f});
+			wld.add(e, ecs::Pair(grpRel, gA));
+			if ((i & 1U) != 0U)
+				wld.add(e, extraTag);
+		}
+		for (uint32_t i = 0; i < 3U; ++i) {
+			const auto e = wld.add();
+			wld.add<Position>(e, {(float)(100U + i), 0.0f, 0.0f});
+			wld.add(e, ecs::Pair(grpRel, gB));
+		}
+
+		auto q = wld.query()
+								 .all<Position>()
+								 .group_by(grpRel)
+								 .sort_by<Position>([](const ecs::World&, const void* a, const void* b) {
+									 const auto& pa = *static_cast<const Position*>(a);
+									 const auto& pb = *static_cast<const Position*>(b);
+									 return pa.x < pb.x ? -1 : (pa.x > pb.x ? 1 : 0);
+								 });
+
+		cnt::darr<float> serialXs;
+		q.group_id(gA).each([&](const Position& p) {
+			serialXs.push_back(p.x);
+		});
+		CHECK(serialXs.size() == 5U);
+		CHECK(serialXs[0] == 10.0f);
+		CHECK(serialXs[1] == 20.0f);
+		CHECK(serialXs[2] == 30.0f);
+		CHECK(serialXs[3] == 40.0f);
+		CHECK(serialXs[4] == 50.0f);
+
+		std::atomic_uint32_t parCount{0};
+		std::atomic_int parSum{0};
+		q.group_id(gA).each(
+				[&](const Position& p) {
+					parCount.fetch_add(1U, std::memory_order_relaxed);
+					parSum.fetch_add((int)p.x, std::memory_order_relaxed);
+				},
+				ecs::QueryExecType::Parallel);
+		CHECK(parCount.load() == 5U);
+		CHECK(parSum.load() == 150);
+
+		uint32_t missingSerial = 0;
+		q.group_id(gMissing).each([&](const Position&) {
+			++missingSerial;
+		});
+		CHECK(missingSerial == 0U);
+
+		std::atomic_uint32_t missingPar{0};
+		q.group_id(gMissing).each(
+				[&](const Position&) {
+					missingPar.fetch_add(1U, std::memory_order_relaxed);
+				},
+				ecs::QueryExecType::Parallel);
+		CHECK(missingPar.load() == 0U);
+	}
 }
