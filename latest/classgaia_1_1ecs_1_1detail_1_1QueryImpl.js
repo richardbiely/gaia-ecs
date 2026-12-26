@@ -6,6 +6,7 @@ var classgaia_1_1ecs_1_1detail_1_1QueryImpl =
     [ "QueryPlan", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryPlan.html", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryPlan" ],
     [ "QueryCacheRange", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryCacheRange.html", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryCacheRange" ],
     [ "IterModeEnabled", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeEnabled.html", null ],
+    [ "BatchRunDesc", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1BatchRunDesc.html", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1BatchRunDesc" ],
     [ "OrderByTravView", "classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1OrderByTravView.html", "classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1OrderByTravView" ],
     [ "ExecPayloadKind", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a41a7406850a2bb116013e94605a78fbd", [
       [ "Plain", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a41a7406850a2bb116013e94605a78fbda4cd8413207629a963225f4314b53adcd", null ],
@@ -143,8 +144,7 @@ var classgaia_1_1ecs_1_1detail_1_1QueryImpl =
     [ "reads", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a54113ef0bb7babf43c525522dbafb927", null ],
     [ "reset", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a16d5ec74113383c236d6891b3ce240f1", null ],
     [ "run_query_arch_func", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#ae0db299dd5b4ab4a5c57f4c91bd6b337", null ],
-    [ "run_query_func", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a029aee41f66a195cb5b007ed58aaf448", null ],
-    [ "run_query_func", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a4b45c5a79ecb1f147d73f0846c9d031e", null ],
+    [ "run_query_func", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a4a9f3a189035a10e9a5cd8b03f637b62", null ],
     [ "run_query_on_chunks_runtime_direct_plain_impl", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a4f3da7626d2532efeaaa224d22fc3b4e", null ],
     [ "sched_version", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a52fdb120ddd92725298d272c56091409", null ],
     [ "scope", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#ab5209d3d5fc0237e8e0ff73bd3bd729e", null ],

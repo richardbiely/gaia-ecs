@@ -18,6 +18,8 @@ var structgaia_1_1ecs_1_1vm_1_1MatchingCtx =
     [ "pWorld", "structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#a8697ce34bdb46f11245ef43f45a29359", null ],
     [ "queryMask", "structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#a766ea667331aa4d18dcb1300a3fbd08d", null ],
     [ "skipOr", "structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#a6fea18e6bf47b61a8280871f44f80692", null ],
+    [ "sourceAllArchetypes", "structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#a0f51290bde3c7ee773b5e1444266ac90", null ],
+    [ "sourceArchetypeLookup", "structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#a9bdaf542cc9f5d45fca8adefecf2a472", null ],
     [ "targetEntities", "structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#a75697565bf1cc212c5c170b1e337a4a1", null ],
     [ "varBindingMask", "structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#ad94e413ca9e847e411c9b9b26d56f6ff", null ],
     [ "varBindings", "structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#a1f8559b9c87500828070e99f0fc4f3ac", null ]

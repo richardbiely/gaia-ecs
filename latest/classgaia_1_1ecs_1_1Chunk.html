@@ -280,18 +280,18 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>call_all_dtors</b> ()
 <tr class="memitem:ae707ea2b51ebd7174bf1fe2dcf06be67" id="r_ae707ea2b51ebd7174bf1fe2dcf06be67"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
 <tr class="memitem:ae707ea2b51ebd7174bf1fe2dcf06be67 template"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD decltype(auto)&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae707ea2b51ebd7174bf1fe2dcf06be67">get</a> (uint16_t row, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> type) const</td></tr>
 <tr class="memdesc:ae707ea2b51ebd7174bf1fe2dcf06be67"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the value stored in component <em class="arg">type</em> on <em class="arg">row</em> in the chunk.  <br /></td></tr>
-<tr class="memitem:a1efc7581b0f248107bf350e4e57c8730" id="r_a1efc7581b0f248107bf350e4e57c8730"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
-<tr class="memitem:a1efc7581b0f248107bf350e4e57c8730 template"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1efc7581b0f248107bf350e4e57c8730">comp_entity</a> () const</td></tr>
-<tr class="memdesc:a1efc7581b0f248107bf350e4e57c8730"><td class="mdescLeft">&#160;</td><td class="mdescRight"><a class="el" href="structgaia_1_1ecs_1_1Component.html" title="Identifier of a registered component type. Packs the component id, size, alignment,...">Component</a> entity for the chunk archetype contents.  <br /></td></tr>
+<tr class="memitem:a103d28b3344969fccf5e91b10df6af72" id="r_a103d28b3344969fccf5e91b10df6af72"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
+<tr class="memitem:a103d28b3344969fccf5e91b10df6af72 template"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD GAIA_FORCEINLINE <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a103d28b3344969fccf5e91b10df6af72">comp_entity</a> () const</td></tr>
+<tr class="memdesc:a103d28b3344969fccf5e91b10df6af72"><td class="mdescLeft">&#160;</td><td class="mdescRight"><a class="el" href="structgaia_1_1ecs_1_1Component.html" title="Identifier of a registered component type. Packs the component id, size, alignment,...">Component</a> entity for the chunk archetype contents.  <br /></td></tr>
 <tr class="memitem:ab15ff4539908c412773fc7ee4fc31d4c" id="r_ab15ff4539908c412773fc7ee4fc31d4c"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab15ff4539908c412773fc7ee4fc31d4c">comp_idx</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity) const</td></tr>
 <tr class="memdesc:ab15ff4539908c412773fc7ee4fc31d4c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the internal index of a component based on the provided <em class="arg">entity</em>.  <br /></td></tr>
 <tr class="memitem:acd88faff3ed635153069d9422465b60d" id="r_acd88faff3ed635153069d9422465b60d"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#acd88faff3ed635153069d9422465b60d">comp_idx_stored</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity) const</td></tr>
 <tr class="memdesc:acd88faff3ed635153069d9422465b60d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the stored column index of <em class="arg">entity</em>, or BadIndex when it is not stored directly. Does not check derived columns. Use <a class="el" href="#aaaf505c56997fbd246f61637859e6e60" title="Returns the column of entity, also resolving a base supplied by a derived column. Use it where entity...">comp_idx_any()</a> when a base may be supplied by a derived component.  <br /></td></tr>
 <tr class="memitem:aaaf505c56997fbd246f61637859e6e60" id="r_aaaf505c56997fbd246f61637859e6e60"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aaaf505c56997fbd246f61637859e6e60">comp_idx_any</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity) const</td></tr>
 <tr class="memdesc:aaaf505c56997fbd246f61637859e6e60"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the column of <em class="arg">entity</em>, also resolving a base supplied by a derived column. Use it where <em class="arg">entity</em> can be an inheritable base. <a class="el" href="#ab15ff4539908c412773fc7ee4fc31d4c" title="Returns the internal index of a component based on the provided entity.">comp_idx()</a> serves every other lookup.  <br /></td></tr>
-<tr class="memitem:a96f505c451e3b1479192972f71e84689" id="r_a96f505c451e3b1479192972f71e84689"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
-<tr class="memitem:a96f505c451e3b1479192972f71e84689 template"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a96f505c451e3b1479192972f71e84689">comp_idx_t</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> comp) const</td></tr>
-<tr class="memdesc:a96f505c451e3b1479192972f71e84689"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the column of typed component <em class="arg">T</em>. Only types declaring <span class="tt">GAIA_INHERITABLE()</span> can be bases, so only they pay for the base lookup.  <br /></td></tr>
+<tr class="memitem:a05852f24eebfb9fa6b5b4d70083d27c8" id="r_a05852f24eebfb9fa6b5b4d70083d27c8"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
+<tr class="memitem:a05852f24eebfb9fa6b5b4d70083d27c8 template"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD GAIA_FORCEINLINE uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a05852f24eebfb9fa6b5b4d70083d27c8">comp_idx_t</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> comp) const</td></tr>
+<tr class="memdesc:a05852f24eebfb9fa6b5b4d70083d27c8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the column of typed component <em class="arg">T</em>. Only types declaring <span class="tt">GAIA_INHERITABLE()</span> can be bases, so only they pay for the base lookup.  <br /></td></tr>
 <tr class="memitem:a8ec516076e6fb0df886344c9919c66a2" id="r_a8ec516076e6fb0df886344c9919c66a2"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD GAIA_NOINLINE uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8ec516076e6fb0df886344c9919c66a2">base_comp_idx</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity) const</td></tr>
 <tr class="memdesc:a8ec516076e6fb0df886344c9919c66a2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the column of the derived component that supplies base <em class="arg">entity</em>. Reached only after the stored-id scan in <a class="el" href="#aaaf505c56997fbd246f61637859e6e60" title="Returns the column of entity, also resolving a base supplied by a derived column. Use it where entity...">comp_idx_any()</a> misses. Out of line so the scan stays small.  <br /></td></tr>
 <tr class="memitem:a7f459912f5e2045fe540972f8701cfb3" id="r_a7f459912f5e2045fe540972f8701cfb3"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7f459912f5e2045fe540972f8701cfb3">find_comp_idx</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity) const</td></tr>
@@ -807,8 +807,8 @@ Static Public Member Functions</h2></td></tr>
 
 </div>
 </div>
-<a id="a1efc7581b0f248107bf350e4e57c8730" name="a1efc7581b0f248107bf350e4e57c8730"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a1efc7581b0f248107bf350e4e57c8730">&#9670;&#160;</a></span>comp_entity()</h2>
+<a id="a103d28b3344969fccf5e91b10df6af72" name="a103d28b3344969fccf5e91b10df6af72"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a103d28b3344969fccf5e91b10df6af72">&#9670;&#160;</a></span>comp_entity()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -819,7 +819,7 @@ template&lt;typename T&gt; </div>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">GAIA_NODISCARD <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> gaia::ecs::Chunk::comp_entity </td>
+          <td class="memname">GAIA_NODISCARD GAIA_FORCEINLINE <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> gaia::ecs::Chunk::comp_entity </td>
           <td>(</td>
           <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
           <td> const</td>
@@ -988,8 +988,8 @@ template&lt;typename T&gt; </div>
 
 </div>
 </div>
-<a id="a96f505c451e3b1479192972f71e84689" name="a96f505c451e3b1479192972f71e84689"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a96f505c451e3b1479192972f71e84689">&#9670;&#160;</a></span>comp_idx_t()</h2>
+<a id="a05852f24eebfb9fa6b5b4d70083d27c8" name="a05852f24eebfb9fa6b5b4d70083d27c8"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a05852f24eebfb9fa6b5b4d70083d27c8">&#9670;&#160;</a></span>comp_idx_t()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1000,7 +1000,7 @@ template&lt;typename T&gt; </div>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">GAIA_NODISCARD uint32_t gaia::ecs::Chunk::comp_idx_t </td>
+          <td class="memname">GAIA_NODISCARD GAIA_FORCEINLINE uint32_t gaia::ecs::Chunk::comp_idx_t </td>
           <td>(</td>
           <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>comp</em></span></td><td>)</td>
           <td> const</td>

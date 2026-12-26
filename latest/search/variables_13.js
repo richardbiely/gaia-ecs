@@ -1,6 +1,6 @@
 var searchData=
 [
-  ['targetentities_0',['targetEntities',['../structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#a75697565bf1cc212c5c170b1e337a4a1',1,'gaia::ecs::vm::MatchingCtx']]],
+  ['targetentities_0',['targetEntities',['../structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html#ab069f749f722a7cbcfc4a18d4466a77a',1,'gaia::ecs::QueryInfo::SingleArchetypeMatchDesc::targetEntities'],['../structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html#a75697565bf1cc212c5c170b1e337a4a1',1,'gaia::ecs::vm::MatchingCtx::targetEntities']]],
   ['tell_1',['tell',['../structgaia_1_1ser_1_1serializer__ctx.html#a2e7b3f5e05c692bd5488113ecc3ecf62',1,'gaia::ser::serializer_ctx']]],
   ['tempidxend_2',['tempIdxEnd',['../structgaia_1_1ecs_1_1CommandBufferSlice.html#a98da185c6560c39f0902a65ff5267103',1,'gaia::ecs::CommandBufferSlice']]],
   ['tempidxstart_3',['tempIdxStart',['../structgaia_1_1ecs_1_1CommandBufferSlice.html#a83b20c339c55f2d3a82291c049ba1ffa',1,'gaia::ecs::CommandBufferSlice']]],

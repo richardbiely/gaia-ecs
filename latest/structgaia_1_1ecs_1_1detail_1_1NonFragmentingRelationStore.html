@@ -133,8 +133,8 @@ Public Member Functions</h2></td></tr>
 <tr class="memdesc:ac668e7959a4db657afa31b5a5a64f9dc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Appends all bound exact pair sources in deterministic entity order.  <br /></td></tr>
 <tr class="memitem:aa9accc5309adbb4e25638b7dd020d49a" id="r_aa9accc5309adbb4e25638b7dd020d49a"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa9accc5309adbb4e25638b7dd020d49a">remove_target_source</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#a47dde5cf28e69269190c48124a7f288f">target</a>, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> source)</td></tr>
 <tr class="memdesc:aa9accc5309adbb4e25638b7dd020d49a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Removes <em class="arg">source</em> from the source bucket for <em class="arg">target</em>.  <br /></td></tr>
-<tr class="memitem:a4a98752a9bc3b7817642ac776348cd24" id="r_a4a98752a9bc3b7817642ac776348cd24"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4a98752a9bc3b7817642ac776348cd24">set</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> source, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#a47dde5cf28e69269190c48124a7f288f">target</a>)</td></tr>
-<tr class="memdesc:a4a98752a9bc3b7817642ac776348cd24"><td class="mdescLeft">&#160;</td><td class="mdescRight">Binds <em class="arg">source</em> to <em class="arg">target</em>.  <br /></td></tr>
+<tr class="memitem:af08b6fc4133dd60eed39c700237befa2" id="r_af08b6fc4133dd60eed39c700237befa2"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af08b6fc4133dd60eed39c700237befa2">set</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> source, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#a47dde5cf28e69269190c48124a7f288f">target</a>, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> *pOutPrevTarget=nullptr)</td></tr>
+<tr class="memdesc:af08b6fc4133dd60eed39c700237befa2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Binds <em class="arg">source</em> to <em class="arg">target</em>.  <br /></td></tr>
 <tr class="memitem:a2152d8f0d21ad28f14dda8298a57520b" id="r_a2152d8f0d21ad28f14dda8298a57520b"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2152d8f0d21ad28f14dda8298a57520b">remove</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> source, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#a47dde5cf28e69269190c48124a7f288f">target</a>)</td></tr>
 <tr class="memdesc:a2152d8f0d21ad28f14dda8298a57520b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Removes <em class="arg">source</em> from the store.  <br /></td></tr>
 <tr class="memitem:ac65a601588f29f7cdb3a5d7472122dfe" id="r_ac65a601588f29f7cdb3a5d7472122dfe"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac65a601588f29f7cdb3a5d7472122dfe">empty</a> () const</td></tr>
@@ -380,8 +380,8 @@ Public Member Functions</h2></td></tr>
 
 </div>
 </div>
-<a id="a4a98752a9bc3b7817642ac776348cd24" name="a4a98752a9bc3b7817642ac776348cd24"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a4a98752a9bc3b7817642ac776348cd24">&#9670;&#160;</a></span>set()</h2>
+<a id="af08b6fc4133dd60eed39c700237befa2" name="af08b6fc4133dd60eed39c700237befa2"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af08b6fc4133dd60eed39c700237befa2">&#9670;&#160;</a></span>set()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -397,7 +397,12 @@ Public Member Functions</h2></td></tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>target</em></span>&#160;)</td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>target</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> *</td>          <td class="paramname"><span class="paramname"><em>pOutPrevTarget</em></span><span class="paramdefsep"> = </span><span class="paramdefval">nullptr</span>&#160;)</td>
         </tr>
       </table>
   </td>
@@ -412,6 +417,7 @@ Public Member Functions</h2></td></tr>
   <table class="params">
     <tr><td class="paramname">source</td><td>Source entity. </td></tr>
     <tr><td class="paramname">target</td><td>Target entity. </td></tr>
+    <tr><td class="paramname">pOutPrevTarget</td><td>Optional output receiving the previously bound target, or EntityBad. </td></tr>
   </table>
   </dd>
 </dl>

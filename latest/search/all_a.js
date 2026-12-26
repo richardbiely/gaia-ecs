@@ -71,7 +71,8 @@ var searchData=
   ['header_68',['Single-header',['../index.html#single-header',1,'']]],
   ['hierarchies_69',['Hierarchies',['../index.html#hierarchies',1,'']]],
   ['high_70',['High',['../namespacegaia_1_1mt.html#a44ed23dc65ea0479fc73df64b8d6035aa655d20c1ca69519ca647684edbb2db35',1,'gaia::mt']]],
-  ['hooks_71',['Component hooks',['../index.html#component-hooks',1,'']]],
-  ['hw_5fefficiency_5fcores_5fcnt_72',['hw_efficiency_cores_cnt',['../classgaia_1_1mt_1_1ThreadPool.html#ab247efbd1d071cf8788803558cd23e28',1,'gaia::mt::ThreadPool']]],
-  ['hw_5fthread_5fcnt_73',['hw_thread_cnt',['../classgaia_1_1mt_1_1ThreadPool.html#af6c4d24769c05292c533b2827f024cfe',1,'gaia::mt::ThreadPool']]]
+  ['holder_71',['Holder',['../structgaia_1_1ecs_1_1detail_1_1ThreadLocalScratch_1_1Holder.html',1,'gaia::ecs::detail::ThreadLocalScratch']]],
+  ['hooks_72',['Component hooks',['../index.html#component-hooks',1,'']]],
+  ['hw_5fefficiency_5fcores_5fcnt_73',['hw_efficiency_cores_cnt',['../classgaia_1_1mt_1_1ThreadPool.html#ab247efbd1d071cf8788803558cd23e28',1,'gaia::mt::ThreadPool']]],
+  ['hw_5fthread_5fcnt_74',['hw_thread_cnt',['../classgaia_1_1mt_1_1ThreadPool.html#af6c4d24769c05292c533b2827f024cfe',1,'gaia::mt::ThreadPool']]]
 ];

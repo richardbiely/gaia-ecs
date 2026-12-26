@@ -102,6 +102,7 @@ var annotated_dup =
           [ "ComponentIdPair", "structgaia_1_1ecs_1_1detail_1_1ComponentIdPair.html", null ],
           [ "NonFragmentingRelationStore", "structgaia_1_1ecs_1_1detail_1_1NonFragmentingRelationStore.html", "structgaia_1_1ecs_1_1detail_1_1NonFragmentingRelationStore" ],
           [ "QueryImpl", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html", "classgaia_1_1ecs_1_1detail_1_1QueryImpl" ],
+          [ "ThreadLocalScratch", "structgaia_1_1ecs_1_1detail_1_1ThreadLocalScratch.html", "structgaia_1_1ecs_1_1detail_1_1ThreadLocalScratch" ],
           [ "ThreadQueryMatchScratch", "structgaia_1_1ecs_1_1detail_1_1ThreadQueryMatchScratch.html", null ]
         ] ],
         [ "vm", "namespacegaia_1_1ecs_1_1vm.html", [

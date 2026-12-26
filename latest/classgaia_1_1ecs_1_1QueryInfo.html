@@ -119,6 +119,8 @@ $(function(){initNavTree('classgaia_1_1ecs_1_1QueryInfo.html','','classgaia_1_1e
 Classes</h2></td></tr>
 <tr class="memitem:CleanUpTmpArchetypeMatches" id="r_CleanUpTmpArchetypeMatches"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1CleanUpTmpArchetypeMatches.html">CleanUpTmpArchetypeMatches</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Scope guard that releases the world-owned temporary VM matching frame.  <a href="structgaia_1_1ecs_1_1QueryInfo_1_1CleanUpTmpArchetypeMatches.html#details">More...</a><br /></td></tr>
+<tr class="memitem:SingleArchetypeMatchDesc" id="r_SingleArchetypeMatchDesc"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html">SingleArchetypeMatchDesc</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Inputs for evaluating one candidate archetype against this query.  <a href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html#details">More...</a><br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-types" class="groupheader"><a id="pub-types" name="pub-types"></a>
 Public Types</h2></td></tr>
@@ -194,16 +196,22 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>recompile</b> ()</td>
 <tr class="memitem:a7b53fad34cbe4a065927f8aaa2c97024" id="r_a7b53fad34cbe4a065927f8aaa2c97024"><td class="memTemplParams" colspan="2">template&lt;typename ArchetypeLookup&gt; </td></tr>
 <tr class="memitem:a7b53fad34cbe4a065927f8aaa2c97024 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7b53fad34cbe4a065927f8aaa2c97024">match</a> (const ArchetypeLookup &amp;entityToArchetypeMap, std::span&lt; const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> * &gt; allArchetypes, const <a class="el" href="namespacegaia_1_1ecs.html#a4a7f8c886e3c21f47f6b5307e28aa950">EntityToArchetypeVersionMap</a> *pEntityToArchetypeMapVersions, ArchetypeId archetypeLastId, const <a class="el" href="namespacegaia_1_1cnt.html#a6e1c4106e35325b56919d629b095356f">cnt::sarray</a>&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>, MaxVarCnt &gt; &amp;runtimeVarBindings, uint8_t runtimeVarBindingMask)</td></tr>
 <tr class="memdesc:a7b53fad34cbe4a065927f8aaa2c97024"><td class="mdescLeft">&#160;</td><td class="mdescRight">Tries to match the query against archetypes in <em class="arg">entityToArchetypeMap</em>. This is necessary so we do not iterate all chunks over and over again when running queries.  <br /></td></tr>
+<tr class="memitem:a47eae8688813e8122f41ac37fb454af5" id="r_a47eae8688813e8122f41ac37fb454af5"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a47eae8688813e8122f41ac37fb454af5">match_one</a> (const <a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html">SingleArchetypeMatchDesc</a> &amp;desc)</td></tr>
+<tr class="memdesc:a47eae8688813e8122f41ac37fb454af5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Tries to match the query against one candidate archetype using an explicit match descriptor.  <br /></td></tr>
 <tr class="memitem:a9e1b1478407080ec54edcf9e82389c5b" id="r_a9e1b1478407080ec54edcf9e82389c5b"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9e1b1478407080ec54edcf9e82389c5b">match_one</a> (const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;archetype, EntitySpan targetEntities, const <a class="el" href="namespacegaia_1_1cnt.html#a6e1c4106e35325b56919d629b095356f">cnt::sarray</a>&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>, MaxVarCnt &gt; &amp;runtimeVarBindings, uint8_t runtimeVarBindingMask)</td></tr>
-<tr class="memdesc:a9e1b1478407080ec54edcf9e82389c5b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Tries to match the query against the provided archetype. This is necessary so we do not iterate all chunks over and over again when running queries.  <br /></td></tr>
+<tr class="memdesc:a9e1b1478407080ec54edcf9e82389c5b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Tries to match the query against the provided archetype. This legacy positional overload omits world-wide source archetype lookups, so unbound source variables search only <em class="arg">archetype</em>. Prefer the <a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html" title="Inputs for evaluating one candidate archetype against this query.">SingleArchetypeMatchDesc</a> overload when matching queries with unbound source variables.  <br /></td></tr>
 <tr class="memitem:a231d6de795fa3177dff4bede43085263" id="r_a231d6de795fa3177dff4bede43085263"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a231d6de795fa3177dff4bede43085263">ensure_matches</a> (const <a class="el" href="namespacegaia_1_1ecs.html#a41eb52add14a03240dedb5c7f7be0878">EntityToArchetypeMap</a> &amp;entityToArchetypeMap, std::span&lt; const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> * &gt; allArchetypes, const <a class="el" href="namespacegaia_1_1ecs.html#a4a7f8c886e3c21f47f6b5307e28aa950">EntityToArchetypeVersionMap</a> &amp;entityToArchetypeMapVersions, ArchetypeId archetypeLastId, const <a class="el" href="namespacegaia_1_1cnt.html#a6e1c4106e35325b56919d629b095356f">cnt::sarray</a>&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>, MaxVarCnt &gt; &amp;runtimeVarBindings, uint8_t runtimeVarBindingMask)</td></tr>
 <tr class="memdesc:a231d6de795fa3177dff4bede43085263"><td class="mdescLeft">&#160;</td><td class="mdescRight">Refreshes persistent query matches when cache state or world archetypes changed.  <br /></td></tr>
 <tr class="memitem:ad1e749a3315789b7507674b8f6416be9" id="r_ad1e749a3315789b7507674b8f6416be9"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad1e749a3315789b7507674b8f6416be9">ensure_matches_transient</a> (const <a class="el" href="namespacegaia_1_1ecs.html#a41eb52add14a03240dedb5c7f7be0878">EntityToArchetypeMap</a> &amp;entityToArchetypeMap, std::span&lt; const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> * &gt; allArchetypes, const <a class="el" href="namespacegaia_1_1ecs.html#a4a7f8c886e3c21f47f6b5307e28aa950">EntityToArchetypeVersionMap</a> &amp;entityToArchetypeMapVersions, const <a class="el" href="namespacegaia_1_1cnt.html#a6e1c4106e35325b56919d629b095356f">cnt::sarray</a>&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>, MaxVarCnt &gt; &amp;runtimeVarBindings, uint8_t runtimeVarBindingMask)</td></tr>
 <tr class="memdesc:ad1e749a3315789b7507674b8f6416be9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Rebuilds transient result membership without retaining persistent seed-cache state.  <br /></td></tr>
 <tr class="memitem:a20a174ce3f809b986874468e469589c3" id="r_a20a174ce3f809b986874468e469589c3"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a20a174ce3f809b986874468e469589c3">ensure_matches_one</a> (const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;archetype, EntitySpan targetEntities, const <a class="el" href="namespacegaia_1_1cnt.html#a6e1c4106e35325b56919d629b095356f">cnt::sarray</a>&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>, MaxVarCnt &gt; &amp;runtimeVarBindings, uint8_t runtimeVarBindingMask)</td></tr>
-<tr class="memdesc:a20a174ce3f809b986874468e469589c3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Ensures persistent result membership for one target archetype.  <br /></td></tr>
+<tr class="memdesc:a20a174ce3f809b986874468e469589c3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Ensures persistent result membership for one target archetype. This legacy positional overload omits world-wide source archetype lookups, so unbound source variables search only <em class="arg">archetype</em>. Prefer the <a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html" title="Inputs for evaluating one candidate archetype against this query.">SingleArchetypeMatchDesc</a> overload when matching queries with unbound source variables.  <br /></td></tr>
+<tr class="memitem:a8509798face30124d29223e383cc52ee" id="r_a8509798face30124d29223e383cc52ee"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8509798face30124d29223e383cc52ee">ensure_matches_one</a> (const <a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html">SingleArchetypeMatchDesc</a> &amp;desc)</td></tr>
+<tr class="memdesc:a8509798face30124d29223e383cc52ee"><td class="mdescLeft">&#160;</td><td class="mdescRight">Ensures persistent result membership for one target archetype using an explicit match descriptor.  <br /></td></tr>
+<tr class="memitem:af57c314b0ffd5acdf39f9dff741802ae" id="r_af57c314b0ffd5acdf39f9dff741802ae"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af57c314b0ffd5acdf39f9dff741802ae">ensure_matches_one_transient</a> (const <a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html">SingleArchetypeMatchDesc</a> &amp;desc)</td></tr>
+<tr class="memdesc:af57c314b0ffd5acdf39f9dff741802ae"><td class="mdescLeft">&#160;</td><td class="mdescRight">Rebuilds transient result membership by evaluating one target archetype using an explicit match descriptor.  <br /></td></tr>
 <tr class="memitem:a12384ea1d54f1c480fc7ca47596af4a9" id="r_a12384ea1d54f1c480fc7ca47596af4a9"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a12384ea1d54f1c480fc7ca47596af4a9">ensure_matches_one_transient</a> (const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;archetype, EntitySpan targetEntities, const <a class="el" href="namespacegaia_1_1cnt.html#a6e1c4106e35325b56919d629b095356f">cnt::sarray</a>&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>, MaxVarCnt &gt; &amp;runtimeVarBindings, uint8_t runtimeVarBindingMask)</td></tr>
-<tr class="memdesc:a12384ea1d54f1c480fc7ca47596af4a9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Rebuilds transient result membership by evaluating one target archetype.  <br /></td></tr>
+<tr class="memdesc:a12384ea1d54f1c480fc7ca47596af4a9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Rebuilds transient result membership by evaluating one target archetype. This legacy positional overload omits world-wide source archetype lookups, so unbound source variables search only <em class="arg">archetype</em>. Prefer the <a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html" title="Inputs for evaluating one candidate archetype against this query.">SingleArchetypeMatchDesc</a> overload when matching queries with unbound source variables.  <br /></td></tr>
 <tr class="memitem:a5fc33144c73bf6ac47ff1e37fe8d42a3" id="r_a5fc33144c73bf6ac47ff1e37fe8d42a3"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5fc33144c73bf6ac47ff1e37fe8d42a3">register_archetype</a> (const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;archetype, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> matchedSelector=EntityBad, bool assumeNew=false)</td></tr>
 <tr class="memdesc:a5fc33144c73bf6ac47ff1e37fe8d42a3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Registers a new or updated archetype with query caches when it matches this query.  <br /></td></tr>
 <tr class="memitem:a2c608566885f1c5ab6f285fe1e2f1b90" id="r_a2c608566885f1c5ab6f285fe1e2f1b90"><td class="memItemLeft" align="right" valign="top"><a id="a2c608566885f1c5ab6f285fe1e2f1b90" name="a2c608566885f1c5ab6f285fe1e2f1b90"></a>
@@ -1815,7 +1823,7 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>gen</b> = 0</td><
 </div>
 </div>
 <a id="a20a174ce3f809b986874468e469589c3" name="a20a174ce3f809b986874468e469589c3"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a20a174ce3f809b986874468e469589c3">&#9670;&#160;</a></span>ensure_matches_one()</h2>
+<h2 class="memtitle"><span class="permalink"><a href="#a20a174ce3f809b986874468e469589c3">&#9670;&#160;</a></span>ensure_matches_one() <span class="overload">[1/2]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1851,7 +1859,7 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>gen</b> = 0</td><
 </table>
 </div><div class="memdoc">
 
-<p>Ensures persistent result membership for one target archetype. </p>
+<p>Ensures persistent result membership for one target archetype. This legacy positional overload omits world-wide source archetype lookups, so unbound source variables search only <em class="arg">archetype</em>. Prefer the <a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html" title="Inputs for evaluating one candidate archetype against this query.">SingleArchetypeMatchDesc</a> overload when matching queries with unbound source variables. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">archetype</td><td><a class="el" href="classgaia_1_1ecs_1_1Archetype.html" title="Fixed-shape group of chunks storing entities that share the same component layout....">Archetype</a> to evaluate. </td></tr>
@@ -1865,8 +1873,42 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>gen</b> = 0</td><
 
 </div>
 </div>
+<a id="a8509798face30124d29223e383cc52ee" name="a8509798face30124d29223e383cc52ee"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a8509798face30124d29223e383cc52ee">&#9670;&#160;</a></span>ensure_matches_one() <span class="overload">[2/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool gaia::ecs::QueryInfo::ensure_matches_one </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html">SingleArchetypeMatchDesc</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>desc</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Ensures persistent result membership for one target archetype using an explicit match descriptor. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">desc</td><td>Candidate archetype, target entities, runtime variable bindings, and optional source lookup. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when the archetype satisfies the query. </dd></dl>
+
+</div>
+</div>
 <a id="a12384ea1d54f1c480fc7ca47596af4a9" name="a12384ea1d54f1c480fc7ca47596af4a9"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a12384ea1d54f1c480fc7ca47596af4a9">&#9670;&#160;</a></span>ensure_matches_one_transient()</h2>
+<h2 class="memtitle"><span class="permalink"><a href="#a12384ea1d54f1c480fc7ca47596af4a9">&#9670;&#160;</a></span>ensure_matches_one_transient() <span class="overload">[1/2]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1902,7 +1944,7 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>gen</b> = 0</td><
 </table>
 </div><div class="memdoc">
 
-<p>Rebuilds transient result membership by evaluating one target archetype. </p>
+<p>Rebuilds transient result membership by evaluating one target archetype. This legacy positional overload omits world-wide source archetype lookups, so unbound source variables search only <em class="arg">archetype</em>. Prefer the <a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html" title="Inputs for evaluating one candidate archetype against this query.">SingleArchetypeMatchDesc</a> overload when matching queries with unbound source variables. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">archetype</td><td><a class="el" href="classgaia_1_1ecs_1_1Archetype.html" title="Fixed-shape group of chunks storing entities that share the same component layout....">Archetype</a> to evaluate. </td></tr>
@@ -1913,6 +1955,40 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>gen</b> = 0</td><
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>True when <em class="arg">archetype</em> satisfies the query. </dd></dl>
+
+</div>
+</div>
+<a id="af57c314b0ffd5acdf39f9dff741802ae" name="af57c314b0ffd5acdf39f9dff741802ae"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af57c314b0ffd5acdf39f9dff741802ae">&#9670;&#160;</a></span>ensure_matches_one_transient() <span class="overload">[2/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool gaia::ecs::QueryInfo::ensure_matches_one_transient </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html">SingleArchetypeMatchDesc</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>desc</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Rebuilds transient result membership by evaluating one target archetype using an explicit match descriptor. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">desc</td><td>Candidate archetype, target entities, runtime variable bindings, and optional source lookup. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when the archetype satisfies the query. </dd></dl>
 
 </div>
 </div>
@@ -2750,7 +2826,7 @@ template&lt;typename ArchetypeLookup&gt; </div>
 </div>
 </div>
 <a id="a9e1b1478407080ec54edcf9e82389c5b" name="a9e1b1478407080ec54edcf9e82389c5b"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a9e1b1478407080ec54edcf9e82389c5b">&#9670;&#160;</a></span>match_one()</h2>
+<h2 class="memtitle"><span class="permalink"><a href="#a9e1b1478407080ec54edcf9e82389c5b">&#9670;&#160;</a></span>match_one() <span class="overload">[1/2]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -2786,13 +2862,48 @@ template&lt;typename ArchetypeLookup&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Tries to match the query against the provided archetype. This is necessary so we do not iterate all chunks over and over again when running queries. </p>
+<p>Tries to match the query against the provided archetype. This legacy positional overload omits world-wide source archetype lookups, so unbound source variables search only <em class="arg">archetype</em>. Prefer the <a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html" title="Inputs for evaluating one candidate archetype against this query.">SingleArchetypeMatchDesc</a> overload when matching queries with unbound source variables. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">archetype</td><td>Archtype to match </td></tr>
+    <tr><td class="paramname">archetype</td><td><a class="el" href="classgaia_1_1ecs_1_1Archetype.html" title="Fixed-shape group of chunks storing entities that share the same component layout....">Archetype</a> to match </td></tr>
     <tr><td class="paramname">targetEntities</td><td>Entities related to the matched archetype </td></tr>
     <tr><td class="paramname">runtimeVarBindings</td><td>Runtime bindings for query variables. </td></tr>
     <tr><td class="paramname">runtimeVarBindingMask</td><td>Bitmask of variables already bound in <em class="arg">runtimeVarBindings</em>. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when the archetype satisfies the query. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>Not thread safe. No two threads can call this at the same time. </dd></dl>
+
+</div>
+</div>
+<a id="a47eae8688813e8122f41ac37fb454af5" name="a47eae8688813e8122f41ac37fb454af5"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a47eae8688813e8122f41ac37fb454af5">&#9670;&#160;</a></span>match_one() <span class="overload">[2/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool gaia::ecs::QueryInfo::match_one </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html">SingleArchetypeMatchDesc</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>desc</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Tries to match the query against one candidate archetype using an explicit match descriptor. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">desc</td><td>Candidate archetype, target entities, runtime variable bindings, and optional source lookup. </td></tr>
   </table>
   </dd>
 </dl>

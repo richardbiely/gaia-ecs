@@ -25,6 +25,7 @@ var hierarchy =
     [ "gaia::ecs::ArchetypeLookupKey", "classgaia_1_1ecs_1_1ArchetypeLookupKey.html", null ],
     [ "gaia::ecs::vm::ArchetypeLookupView", "structgaia_1_1ecs_1_1vm_1_1ArchetypeLookupView.html", null ],
     [ "gaia::mem::data_view_policy_soa&lt; TDataLayout, ValueType &gt;::arrow_proxy", "structgaia_1_1mem_1_1data__view__policy__soa_1_1arrow__proxy.html", null ],
+    [ "gaia::ecs::detail::QueryImpl::BatchRunDesc", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1BatchRunDesc.html", null ],
     [ "gaia::ser::bin_stream", "classgaia_1_1ser_1_1bin__stream.html", null ],
     [ "gaia::core::bit_view&lt; BlockBits &gt;", "structgaia_1_1core_1_1bit__view.html", null ],
     [ "gaia::cnt::bitset&lt; NBits &gt;", "classgaia_1_1cnt_1_1bitset.html", null ],
@@ -190,6 +191,7 @@ var hierarchy =
     [ "gaia::ecs::QueryJobBatch::Handle", "structgaia_1_1ecs_1_1QueryJobBatch_1_1Handle.html", null ],
     [ "gaia::core::has_ffunc_equals&lt; T &gt;", "structgaia_1_1core_1_1has__ffunc__equals.html", null ],
     [ "gaia::core::has_func_equals&lt; T &gt;", "structgaia_1_1core_1_1has__func__equals.html", null ],
+    [ "gaia::ecs::detail::ThreadLocalScratch&lt; T, Tag &gt;::Holder", "structgaia_1_1ecs_1_1detail_1_1ThreadLocalScratch_1_1Holder.html", null ],
     [ "gaia::cnt::ilist&lt; TListItem, TItemHandle, TInternalStorage &gt;", "structgaia_1_1cnt_1_1ilist.html", null ],
     [ "gaia::cnt::ilist_handle_traits&lt; TItemHandle, typename &gt;", "structgaia_1_1cnt_1_1ilist__handle__traits.html", null ],
     [ "gaia::cnt::ilist_handle_traits&lt; TItemHandle, std::void_t&lt; decltype(std::declval&lt; const TItemHandle &amp; &gt;().prio())&gt; &gt;", "structgaia_1_1cnt_1_1ilist__handle__traits_3_01TItemHandle_00_01std_1_1void__t_3_01decltype_07st2a0d0d6f9c6aac50cc62708895916597.html", null ],
@@ -331,6 +333,7 @@ var hierarchy =
     [ "gaia::util::signal&lt; Function &gt;", "classgaia_1_1util_1_1signal.html", null ],
     [ "gaia::util::signal&lt; Ret(Args...)&gt;", "classgaia_1_1util_1_1signal_3_01Ret_07Args_8_8_8_08_4.html", null ],
     [ "gaia::ecs::SingleArchetypeLookupItem", "structgaia_1_1ecs_1_1SingleArchetypeLookupItem.html", null ],
+    [ "gaia::ecs::QueryInfo::SingleArchetypeMatchDesc", "structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html", null ],
     [ "gaia::ecs::World::Singleton", "classgaia_1_1ecs_1_1World_1_1Singleton.html", [
       [ "gaia::ecs::World::SingletonMut", "classgaia_1_1ecs_1_1World_1_1SingletonMut.html", null ]
     ] ],
@@ -360,6 +363,7 @@ var hierarchy =
     [ "gaia::ecs::System_", "structgaia_1_1ecs_1_1System__.html", null ],
     [ "gaia::mt::detail::TempJobHandles&lt; InlineCap &gt;", "classgaia_1_1mt_1_1detail_1_1TempJobHandles.html", null ],
     [ "gaia::mt::ThreadCtx", "structgaia_1_1mt_1_1ThreadCtx.html", null ],
+    [ "gaia::ecs::detail::ThreadLocalScratch&lt; T, Tag &gt;", "structgaia_1_1ecs_1_1detail_1_1ThreadLocalScratch.html", null ],
     [ "gaia::mt::ThreadPool", "classgaia_1_1mt_1_1ThreadPool.html", null ],
     [ "gaia::ecs::detail::ThreadQueryMatchScratch", "structgaia_1_1ecs_1_1detail_1_1ThreadQueryMatchScratch.html", null ],
     [ "gaia::cnt::to_page_storage_id&lt; T &gt;", "structgaia_1_1cnt_1_1to__page__storage__id.html", null ],

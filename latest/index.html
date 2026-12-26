@@ -1924,7 +1924,7 @@ Iterating over components not present in the query is not supported and results 
 <div class="line">  }</div>
 <div class="line">  total += localTotal;</div>
 <div class="line">});</div>
-</div><!-- fragment --><p>Performance of views can be improved slightly by explicitly providing the index of the component in the query. For indexed access, plain <span class="tt">view(termIdx)</span> assumes the term maps to a chunk column. Use <span class="tt">view_any(termIdx)</span> when the indexed term may resolve through inherited data or sparse storage.</p>
+</div><!-- fragment --><p>Performance of views can be improved slightly by explicitly providing the index of the component in the query. For indexed access, plain <span class="tt">view(termIdx)</span> assumes the term maps to a chunk column. Use <span class="tt">view_any(termIdx)</span> (or <span class="tt">view_any_mut(termIdx)</span> / <span class="tt">sview_any_mut(termIdx)</span>) when the indexed term may resolve through inherited data, sparse storage, or a fixed <span class="tt">.src(entity)</span> source (traversed <span class="tt">.src(x).trav()</span> sources are not resolved by <span class="tt">view_any</span> accessors, use a typed <span class="tt">each</span> callback).</p>
 <div class="fragment"><div class="line">ecs::Query q = w.query();</div>
 <div class="line">q.any&lt;Something&gt;()</div>
 <div class="line"> .all&lt;Position&amp;&gt;()</div>
@@ -2669,7 +2669,7 @@ Prefabs</h3>
 <div class="line"><span class="keywordtype">bool</span> changed = w.override&lt;Position&gt;(instance);</div>
 <div class="line"><span class="comment">// or:</span></div>
 <div class="line"><span class="keywordtype">bool</span> changedById = w.override(instance, positionEntity);</div>
-</div><!-- fragment --><p><span class="tt">override</span> returns <span class="tt">true</span> only when it actually creates a new local copy. If the instance already owns the id, or there is no inherited source to copy from, it returns <span class="tt">false</span>.</p>
+</div><!-- fragment --><p><span class="tt">override</span> returns <span class="tt">true</span> only when it actually creates a new local copy. If the instance already owns the id, there is no inherited source to copy from, or an attachment policy rejects the addition, it returns <span class="tt">false</span>.</p>
 <p>The typed and id-based forms also work for sparse prefab data. That includes runtime-registered sparse ids when the store already has typed data attached to the prefab source.</p>
 <p>Observers use the same matching rules. Instantiating a prefab can therefore trigger observers for inherited ids when the new instance matches the observer query semantically.</p>
 <p>To propagate additive prefab edits to existing non-prefab instances, use:</p>

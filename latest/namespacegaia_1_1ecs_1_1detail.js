@@ -8,6 +8,7 @@ var namespacegaia_1_1ecs_1_1detail =
     [ "ComponentIdPair", "structgaia_1_1ecs_1_1detail_1_1ComponentIdPair.html", null ],
     [ "NonFragmentingRelationStore", "structgaia_1_1ecs_1_1detail_1_1NonFragmentingRelationStore.html", "structgaia_1_1ecs_1_1detail_1_1NonFragmentingRelationStore" ],
     [ "QueryImpl", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html", "classgaia_1_1ecs_1_1detail_1_1QueryImpl" ],
+    [ "ThreadLocalScratch", "structgaia_1_1ecs_1_1detail_1_1ThreadLocalScratch.html", "structgaia_1_1ecs_1_1detail_1_1ThreadLocalScratch" ],
     [ "ThreadQueryMatchScratch", "structgaia_1_1ecs_1_1detail_1_1ThreadQueryMatchScratch.html", null ],
     [ "RelationMutationPath", "namespacegaia_1_1ecs_1_1detail.html#ab60ef8c185ca4a1dc31a98ad67007f14", [
       [ "Fragmenting", "namespacegaia_1_1ecs_1_1detail.html#ab60ef8c185ca4a1dc31a98ad67007f14a1f583ad6f875335c6b5506cd9766b492", null ],

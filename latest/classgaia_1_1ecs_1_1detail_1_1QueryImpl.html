@@ -129,6 +129,8 @@ Classes</h2></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Cache range selected by the query's optional group id filter.  <a href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryCacheRange.html#details">More...</a><br /></td></tr>
 <tr class="memitem:IterModeEnabled" id="r_IterModeEnabled"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeEnabled.html">IterModeEnabled</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Tag selecting enabled-only row constraints for prepared query iteration.  <a href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1IterModeEnabled.html#details">More...</a><br /></td></tr>
+<tr class="memitem:BatchRunDesc" id="r_BatchRunDesc"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1BatchRunDesc.html">BatchRunDesc</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Inputs for executing a callback over a span of prepared chunk batches.  <a href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1BatchRunDesc.html#details">More...</a><br /></td></tr>
 <tr class="memitem:OrderByTravView" id="r_OrderByTravView"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1OrderByTravView.html">OrderByTravView</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Lightweight view that executes a query in deterministic relation traversal order.  <a href="classgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1OrderByTravView.html#details">More...</a><br /></td></tr>
 </table><table class="memberdecls">
@@ -203,9 +205,9 @@ Public Member Functions</h2></td></tr>
 <tr class="memdesc:a80f7994567bd86eb3ce2bb0b2f9f9fc2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether an archetype is eligible for query execution.  <br /></td></tr>
 <tr class="memitem:ada4d59aa2eadd98eced93ce300fbf99c" id="r_ada4d59aa2eadd98eced93ce300fbf99c"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ada4d59aa2eadd98eced93ce300fbf99c">can_process_archetype_inter</a> (const <a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html">QueryInfo</a> &amp;queryInfo, const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;archetype, <a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5">Constraints</a> constraints, int8_t barrierPasses=-1) const</td></tr>
 <tr class="memdesc:ada4d59aa2eadd98eced93ce300fbf99c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks whether a matched archetype can be processed for the current row constraints.  <br /></td></tr>
-<tr class="memitem:a3c11d04f675ca55907dd7ee5753d91a6" id="r_a3c11d04f675ca55907dd7ee5753d91a6"><td class="memTemplParams" colspan="2"><a id="a3c11d04f675ca55907dd7ee5753d91a6" name="a3c11d04f675ca55907dd7ee5753d91a6"></a>
-template&lt;<a class="el" href="namespacegaia_1_1ecs.html#af6e908ae607ebd1b679079c323b6473b">QueryExecType</a> ExecType, typename TMode, typename Func&gt; </td></tr>
-<tr class="memitem:a3c11d04f675ca55907dd7ee5753d91a6 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><b>dispatch_parallel_batches</b> (Func &amp;func)</td></tr>
+<tr class="memitem:afb376c8add9db8968bd6337ffdbcbbbf" id="r_afb376c8add9db8968bd6337ffdbcbbbf"><td class="memTemplParams" colspan="2"><a id="afb376c8add9db8968bd6337ffdbcbbbf" name="afb376c8add9db8968bd6337ffdbcbbbf"></a>
+template&lt;<a class="el" href="namespacegaia_1_1ecs.html#af6e908ae607ebd1b679079c323b6473b">QueryExecType</a> ExecType, typename Func&gt; </td></tr>
+<tr class="memitem:afb376c8add9db8968bd6337ffdbcbbbf template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><b>dispatch_parallel_batches</b> (Func &amp;func, <a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5">Constraints</a> constraints=<a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5a902d0056838a085cb3562765e9767c49">Constraints::EnabledOnly</a>)</td></tr>
 <tr class="memitem:a1c385740f47a2b4e3c2de1077c0d8bbc" id="r_a1c385740f47a2b4e3c2de1077c0d8bbc"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1QueryPlan.html">QueryPlan</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1c385740f47a2b4e3c2de1077c0d8bbc">prepare_query_plan</a> (const <a class="el" href="classgaia_1_1ecs_1_1QueryInfo.html">QueryInfo</a> &amp;queryInfo, <a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5">Constraints</a> constraints) const</td></tr>
 <tr class="memdesc:a1c385740f47a2b4e3c2de1077c0d8bbc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Selects the prepared execution plan for public iterator callbacks.  <br /></td></tr>
 <tr class="memitem:a4f3da7626d2532efeaaa224d22fc3b4e" id="r_a4f3da7626d2532efeaaa224d22fc3b4e"><td class="memTemplParams" colspan="2">template&lt;bool HasFilters, bool HasGroups, typename Func&gt; </td></tr>
@@ -446,15 +448,12 @@ Static Public Member Functions</h2></td></tr>
 <tr class="memitem:a417851145f11d503093031fade3719ac" id="r_a417851145f11d503093031fade3719ac"><td class="memTemplParams" colspan="2">template&lt;typename TMode&gt; </td></tr>
 <tr class="memitem:a417851145f11d503093031fade3719ac template"><td class="memItemLeft" align="right" valign="top">static GAIA_NODISCARD constexpr <a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5">Constraints</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a417851145f11d503093031fade3719ac">iter_mode_constraints</a> ()</td></tr>
 <tr class="memdesc:a417851145f11d503093031fade3719ac"><td class="mdescLeft">&#160;</td><td class="mdescRight">Maps an iteration-mode tag to the runtime row constraints used by iterators.  <br /></td></tr>
-<tr class="memitem:a029aee41f66a195cb5b007ed58aaf448" id="r_a029aee41f66a195cb5b007ed58aaf448"><td class="memTemplParams" colspan="2">template&lt;typename Func, typename TMode&gt; </td></tr>
-<tr class="memitem:a029aee41f66a195cb5b007ed58aaf448 template"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a029aee41f66a195cb5b007ed58aaf448">run_query_func</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> *pWorld, Func func, ChunkBatch &amp;batch)</td></tr>
-<tr class="memdesc:a029aee41f66a195cb5b007ed58aaf448"><td class="mdescLeft">&#160;</td><td class="mdescRight">Executes an iterator callback for one prepared chunk batch.  <br /></td></tr>
 <tr class="memitem:ae0db299dd5b4ab4a5c57f4c91bd6b337" id="r_ae0db299dd5b4ab4a5c57f4c91bd6b337"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
 <tr class="memitem:ae0db299dd5b4ab4a5c57f4c91bd6b337 template"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae0db299dd5b4ab4a5c57f4c91bd6b337">run_query_arch_func</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> *pWorld, Func func, ChunkBatch &amp;batch, <a class="el" href="namespacegaia_1_1ecs.html#a9aa230e37cf0d8688020939d18fb0bc5">Constraints</a> constraints)</td></tr>
 <tr class="memdesc:ae0db299dd5b4ab4a5c57f4c91bd6b337"><td class="mdescLeft">&#160;</td><td class="mdescRight">Executes an archetype-level iterator callback for one prepared chunk batch. The iterator is initialized with archetype metadata but no chunk rows.  <br /></td></tr>
-<tr class="memitem:a4b45c5a79ecb1f147d73f0846c9d031e" id="r_a4b45c5a79ecb1f147d73f0846c9d031e"><td class="memTemplParams" colspan="2">template&lt;typename Func, typename TMode&gt; </td></tr>
-<tr class="memitem:a4b45c5a79ecb1f147d73f0846c9d031e template"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4b45c5a79ecb1f147d73f0846c9d031e">run_query_func</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> *pWorld, Func func, std::span&lt; ChunkBatch &gt; batches, const <a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelBatchExecState.html">ParallelBatchExecState</a> *pExec=nullptr)</td></tr>
-<tr class="memdesc:a4b45c5a79ecb1f147d73f0846c9d031e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Executes an iterator callback over a contiguous list of prepared chunk batches.  <br /></td></tr>
+<tr class="memitem:a4a9f3a189035a10e9a5cd8b03f637b62" id="r_a4a9f3a189035a10e9a5cd8b03f637b62"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
+<tr class="memitem:a4a9f3a189035a10e9a5cd8b03f637b62 template"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4a9f3a189035a10e9a5cd8b03f637b62">run_query_func</a> (Func func, const <a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1BatchRunDesc.html">BatchRunDesc</a> &amp;desc)</td></tr>
+<tr class="memdesc:a4a9f3a189035a10e9a5cd8b03f637b62"><td class="mdescLeft">&#160;</td><td class="mdescRight">Executes an iterator callback over a contiguous list of prepared chunk batches.  <br /></td></tr>
 <tr class="memitem:a04cc36115d96458ce6e004f1e5154041" id="r_a04cc36115d96458ce6e004f1e5154041"><td class="memTemplParams" colspan="2">template&lt;typename Func, typename TIter&gt; </td></tr>
 <tr class="memitem:a04cc36115d96458ce6e004f1e5154041 template"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a04cc36115d96458ce6e004f1e5154041">invoke_runtime_iter</a> (void *pFunc, TIter &amp;it)</td></tr>
 <tr class="memdesc:a04cc36115d96458ce6e004f1e5154041"><td class="mdescLeft">&#160;</td><td class="mdescRight">Invokes a type-erased public iterator callback.  <br /></td></tr>
@@ -4685,13 +4684,13 @@ template&lt;typename Func&gt; </div>
 
 </div>
 </div>
-<a id="a029aee41f66a195cb5b007ed58aaf448" name="a029aee41f66a195cb5b007ed58aaf448"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a029aee41f66a195cb5b007ed58aaf448">&#9670;&#160;</a></span>run_query_func() <span class="overload">[1/2]</span></h2>
+<a id="a4a9f3a189035a10e9a5cd8b03f637b62" name="a4a9f3a189035a10e9a5cd8b03f637b62"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a4a9f3a189035a10e9a5cd8b03f637b62">&#9670;&#160;</a></span>run_query_func()</h2>
 
 <div class="memitem">
 <div class="memproto">
 <div class="memtemplate">
-template&lt;typename Func, typename TMode&gt; </div>
+template&lt;typename Func&gt; </div>
 <table class="mlabels">
   <tr>
   <td class="mlabels-left">
@@ -4699,76 +4698,12 @@ template&lt;typename Func, typename TMode&gt; </div>
         <tr>
           <td class="memname">void gaia::ecs::detail::QueryImpl::run_query_func </td>
           <td>(</td>
-          <td class="paramtype"><a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> *</td>          <td class="paramname"><span class="paramname"><em>pWorld</em></span>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
           <td class="paramtype">Func</td>          <td class="paramname"><span class="paramname"><em>func</em></span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>
           <td></td>
-          <td class="paramtype">ChunkBatch &amp;</td>          <td class="paramname"><span class="paramname"><em>batch</em></span>&#160;)</td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Executes an iterator callback for one prepared chunk batch. </p>
-<dl class="tparams"><dt>Template Parameters</dt><dd>
-  <table class="tparams">
-    <tr><td class="paramname">Func</td><td>Callback type invocable with <span class="tt"><a class="el" href="classgaia_1_1ecs_1_1Iter.html" title="Iterator for iterating entity subsets selected by Constraints. Disabled entities always precede enabl...">Iter</a>&amp;</span>. </td></tr>
-    <tr><td class="paramname">TMode</td><td>Iteration-mode tag controlling enabled/disabled row constraints. </td></tr>
-  </table>
-  </dd>
-</dl>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">pWorld</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> owning the chunk batch. </td></tr>
-    <tr><td class="paramname">func</td><td>Callback invoked for the initialized iterator. </td></tr>
-    <tr><td class="paramname">batch</td><td>Prepared chunk batch to expose through the iterator. </td></tr>
-  </table>
-  </dd>
-</dl>
-<dl class="section see"><dt>See also</dt><dd>run_query_func(World*, Func, std::span&lt;ChunkBatch&gt;) </dd></dl>
-
-</div>
-</div>
-<a id="a4b45c5a79ecb1f147d73f0846c9d031e" name="a4b45c5a79ecb1f147d73f0846c9d031e"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a4b45c5a79ecb1f147d73f0846c9d031e">&#9670;&#160;</a></span>run_query_func() <span class="overload">[2/2]</span></h2>
-
-<div class="memitem">
-<div class="memproto">
-<div class="memtemplate">
-template&lt;typename Func, typename TMode&gt; </div>
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">void gaia::ecs::detail::QueryImpl::run_query_func </td>
-          <td>(</td>
-          <td class="paramtype"><a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> *</td>          <td class="paramname"><span class="paramname"><em>pWorld</em></span>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype">Func</td>          <td class="paramname"><span class="paramname"><em>func</em></span>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype">std::span&lt; ChunkBatch &gt;</td>          <td class="paramname"><span class="paramname"><em>batches</em></span>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelBatchExecState.html">ParallelBatchExecState</a> *</td>          <td class="paramname"><span class="paramname"><em>pExec</em></span><span class="paramdefsep"> = </span><span class="paramdefval">nullptr</span>&#160;)</td>
+          <td class="paramtype">const <a class="el" href="structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1BatchRunDesc.html">BatchRunDesc</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>desc</em></span>&#160;)</td>
         </tr>
       </table>
   </td>
@@ -4782,20 +4717,16 @@ template&lt;typename Func, typename TMode&gt; </div>
 <dl class="tparams"><dt>Template Parameters</dt><dd>
   <table class="tparams">
     <tr><td class="paramname">Func</td><td>Callback type invocable with <span class="tt"><a class="el" href="classgaia_1_1ecs_1_1Iter.html" title="Iterator for iterating entity subsets selected by Constraints. Disabled entities always precede enabl...">Iter</a>&amp;</span>. </td></tr>
-    <tr><td class="paramname">TMode</td><td>Iteration-mode tag controlling enabled/disabled row constraints. </td></tr>
   </table>
   </dd>
 </dl>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">pWorld</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> owning the chunk batches. </td></tr>
     <tr><td class="paramname">func</td><td>Callback invoked once per initialized chunk iterator. </td></tr>
-    <tr><td class="paramname">batches</td><td>Prepared chunk batches to iterate. </td></tr>
-    <tr><td class="paramname">pExec</td><td>Optional parallel batch execution state for deterministic worker batch keys. </td></tr>
+    <tr><td class="paramname">desc</td><td>Batch execution inputs. </td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section see"><dt>See also</dt><dd><a class="el" href="#a029aee41f66a195cb5b007ed58aaf448" title="Executes an iterator callback for one prepared chunk batch.">run_query_func(World*, Func, ChunkBatch&amp;)</a> </dd></dl>
 
 </div>
 </div>

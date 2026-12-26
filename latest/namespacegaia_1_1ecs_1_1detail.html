@@ -131,8 +131,15 @@ Classes</h2></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Storage for exclusive relation pairs that do not fragment archetypes.  <a href="structgaia_1_1ecs_1_1detail_1_1NonFragmentingRelationStore.html#details">More...</a><br /></td></tr>
 <tr class="memitem:QueryImpl" id="r_QueryImpl"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1detail_1_1QueryImpl.html">QueryImpl</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Builds, caches, and executes a Gaia-ECS query.  <a href="classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#details">More...</a><br /></td></tr>
+<tr class="memitem:ThreadLocalScratch" id="r_ThreadLocalScratch"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1ThreadLocalScratch.html">ThreadLocalScratch</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Manages a thread-local scratch instance with a teardown guard for post-TLS fallback.  <a href="structgaia_1_1ecs_1_1detail_1_1ThreadLocalScratch.html#details">More...</a><br /></td></tr>
 <tr class="memitem:ThreadQueryMatchScratch" id="r_ThreadQueryMatchScratch"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1ThreadQueryMatchScratch.html">ThreadQueryMatchScratch</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Thread-local reentrant stack of <a class="el" href="structgaia_1_1ecs_1_1QueryMatchScratch.html" title="Temporary VM matching buffer meant to be owned by an ECS World. QueryInfo only acquires a frame while...">QueryMatchScratch</a> frames.  <a href="structgaia_1_1ecs_1_1detail_1_1ThreadQueryMatchScratch.html#details">More...</a><br /></td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 id="header-typedef-members" class="groupheader"><a id="typedef-members" name="typedef-members"></a>
+Typedefs</h2></td></tr>
+<tr class="memitem:a030e105e82f293f5c613ce2f66ba07ed" id="r_a030e105e82f293f5c613ce2f66ba07ed"><td class="memItemLeft" align="right" valign="top"><a id="a030e105e82f293f5c613ce2f66ba07ed" name="a030e105e82f293f5c613ce2f66ba07ed"></a>
+using&#160;</td><td class="memItemRight" valign="bottom"><b>QueryMatchScratchTls</b> = <a class="el" href="structgaia_1_1ecs_1_1detail_1_1ThreadLocalScratch.html">ThreadLocalScratch</a>&lt;<a class="el" href="structgaia_1_1ecs_1_1detail_1_1ThreadQueryMatchScratch.html">ThreadQueryMatchScratch</a>&gt;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-enum-members" class="groupheader"><a id="enum-members" name="enum-members"></a>
 Enumerations</h2></td></tr>

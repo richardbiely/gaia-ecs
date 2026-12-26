@@ -1,6 +1,7 @@
 var classgaia_1_1ecs_1_1QueryInfo =
 [
     [ "CleanUpTmpArchetypeMatches", "structgaia_1_1ecs_1_1QueryInfo_1_1CleanUpTmpArchetypeMatches.html", "structgaia_1_1ecs_1_1QueryInfo_1_1CleanUpTmpArchetypeMatches" ],
+    [ "SingleArchetypeMatchDesc", "structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html", "structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc" ],
     [ "InvalidationKind", "classgaia_1_1ecs_1_1QueryInfo.html#a6083a66405863f8723c6b81f6904bc28", [
       [ "Result", "classgaia_1_1ecs_1_1QueryInfo.html#a6083a66405863f8723c6b81f6904bc28a8eea62084ca7e541d918e823422bd82e", null ],
       [ "Seed", "classgaia_1_1ecs_1_1QueryInfo.html#a6083a66405863f8723c6b81f6904bc28adba005190e58b252f9b5375cdf5655d9", null ],
@@ -59,7 +60,9 @@ var classgaia_1_1ecs_1_1QueryInfo =
     [ "ensure_inherited_data", "classgaia_1_1ecs_1_1QueryInfo.html#a010b52bd97f749df8fb139eb1d8d935e", null ],
     [ "ensure_matches", "classgaia_1_1ecs_1_1QueryInfo.html#a231d6de795fa3177dff4bede43085263", null ],
     [ "ensure_matches_one", "classgaia_1_1ecs_1_1QueryInfo.html#a20a174ce3f809b986874468e469589c3", null ],
+    [ "ensure_matches_one", "classgaia_1_1ecs_1_1QueryInfo.html#a8509798face30124d29223e383cc52ee", null ],
     [ "ensure_matches_one_transient", "classgaia_1_1ecs_1_1QueryInfo.html#a12384ea1d54f1c480fc7ca47596af4a9", null ],
+    [ "ensure_matches_one_transient", "classgaia_1_1ecs_1_1QueryInfo.html#af57c314b0ffd5acdf39f9dff741802ae", null ],
     [ "ensure_matches_transient", "classgaia_1_1ecs_1_1QueryInfo.html#ad1e749a3315789b7507674b8f6416be9", null ],
     [ "group_data_view", "classgaia_1_1ecs_1_1QueryInfo.html#a126082782488d78e83ec26beee0d0b80", null ],
     [ "group_id", "classgaia_1_1ecs_1_1QueryInfo.html#a14a67eacf069bce8eed09375b2e95149", null ],
@@ -88,6 +91,7 @@ var classgaia_1_1ecs_1_1QueryInfo =
     [ "invalidate_sort", "classgaia_1_1ecs_1_1QueryInfo.html#a5573c36133977320354b4f1fdb582293", null ],
     [ "match", "classgaia_1_1ecs_1_1QueryInfo.html#a7b53fad34cbe4a065927f8aaa2c97024", null ],
     [ "match_one", "classgaia_1_1ecs_1_1QueryInfo.html#a9e1b1478407080ec54edcf9e82389c5b", null ],
+    [ "match_one", "classgaia_1_1ecs_1_1QueryInfo.html#a47eae8688813e8122f41ac37fb454af5", null ],
     [ "matches_prefab_entities", "classgaia_1_1ecs_1_1QueryInfo.html#a53cf52fb8f608bd7e61f968a0437eef2", null ],
     [ "op_count", "classgaia_1_1ecs_1_1QueryInfo.html#ab561fc782c20a063b1a5ded90835444e", null ],
     [ "op_signature", "classgaia_1_1ecs_1_1QueryInfo.html#adaa614f9b4fc954bab79d41929d69a1a", null ],

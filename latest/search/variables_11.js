@@ -14,5 +14,6 @@ var searchData=
   ['rowfrom_11',['rowFrom',['../structgaia_1_1ecs_1_1DirectChunkEntry.html#aae7d3fc9979375a7803717c4f04f3f45',1,'gaia::ecs::DirectChunkEntry']]],
   ['rowto_12',['rowTo',['../structgaia_1_1ecs_1_1DirectChunkEntry.html#afb6d94dcbf1bb90de5fe09482a8b680b',1,'gaia::ecs::DirectChunkEntry']]],
   ['runtimedescriptionmaxlength_13',['RuntimeDescriptionMaxLength',['../namespacegaia_1_1ecs.html#a76749fc8b885e2450bb97d0bc4a43c48',1,'gaia::ecs']]],
-  ['runtimetype_14',['runtimeType',['../structgaia_1_1ecs_1_1ComponentDesc.html#a422dce500ea662f5521dcd363a748bc7',1,'gaia::ecs::ComponentDesc']]]
+  ['runtimetype_14',['runtimeType',['../structgaia_1_1ecs_1_1ComponentDesc.html#a422dce500ea662f5521dcd363a748bc7',1,'gaia::ecs::ComponentDesc']]],
+  ['runtimevarbindingmask_15',['runtimeVarBindingMask',['../structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html#a97d7d87fea6c6b03ac645a45ff515593',1,'gaia::ecs::QueryInfo::SingleArchetypeMatchDesc']]]
 ];
