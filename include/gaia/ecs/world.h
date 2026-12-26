@@ -2764,7 +2764,7 @@ namespace gaia {
 				//!          ("parent.child.subchild"). Debug builds assert on a '.' whether \a len is passed or
 				//!          measured. Release builds ignore the request.
 				void name(const char* name, uint32_t len = 0) {
-					name_inter<true>(name, len);
+					name_inter<true>(false, name, len);
 				}
 
 				//! Assigns a \a name to entity. Ignored if used with pair.
@@ -2783,7 +2783,7 @@ namespace gaia {
 				//!          the string to a different place you have to unset the name before it happens and set it anew
 				//!          after the move is done.
 				void name_raw(const char* name, uint32_t len = 0) {
-					name_inter<false>(name, len);
+					name_inter<false>(false, name, len);
 				}
 
 				//! Assigns an alias to entity. Ignored if used with pair.
@@ -2797,7 +2797,7 @@ namespace gaia {
 				//!          ("parent.child.subchild"). Debug builds assert on a '.' whether \a len is passed or
 				//!          measured. Release builds ignore the request.
 				void alias(const char* alias, uint32_t len = 0) {
-					alias_inter<true>(alias, len);
+					name_inter<true>(true, alias, len);
 				}
 
 				//! Assigns an alias to entity. Ignored if used with pair.
@@ -2811,78 +2811,17 @@ namespace gaia {
 				//!          ("parent.child.subchild"). Debug builds assert on a '.' whether \a len is passed or
 				//!          measured. Release builds ignore the request.
 				void alias_raw(const char* alias, uint32_t len = 0) {
-					alias_inter<false>(alias, len);
+					name_inter<false>(true, alias, len);
 				}
 
 				//! Removes any name associated with the entity
 				void del_name() {
-					if (m_entity.pair())
-						return;
-
-					bool removed = false;
-					if (m_targetNameKey.str() != nullptr) {
-						del_name_inter(m_targetNameKey);
-						m_targetNameKey = {};
-						removed = true;
-					}
-
-					bool hasAlias = m_targetAliasKey.str() != nullptr;
-					const auto compIdx = core::get_index(m_pChunkSrc->ids_view(), GAIA_ID(EntityDesc));
-					if (compIdx != BadIndex) {
-						// No need to update version, commit() will do it.
-						auto* pDesc = reinterpret_cast<EntityDesc*>(m_pChunkSrc->comp_ptr_mut_gen<false>(compIdx, m_rowSrc));
-						GAIA_ASSERT(core::check_alignment(pDesc));
-						if (pDesc->name != nullptr) {
-							del_name_inter(EntityNameLookupKey(pDesc->name, pDesc->name_len, 0));
-							pDesc->name = nullptr;
-							pDesc->name_len = 0;
-							removed = true;
-						}
-						if (pDesc->alias != nullptr)
-							hasAlias = true;
-					}
-
-					if (!removed)
-						return;
-
-					m_world.invalidate_scope_path_cache();
-					if (!hasAlias && m_pArchetype->has<EntityDesc>())
-						del_inter(GAIA_ID(EntityDesc));
+					del_name_inter(false);
 				}
 
 				//! Removes any alias associated with the entity
 				void del_alias() {
-					if (m_entity.pair())
-						return;
-
-					bool removed = false;
-					if (m_targetAliasKey.str() != nullptr) {
-						del_alias_inter(m_targetAliasKey);
-						m_targetAliasKey = {};
-						removed = true;
-					}
-
-					bool hasName = m_targetNameKey.str() != nullptr;
-					const auto compIdx = core::get_index(m_pChunkSrc->ids_view(), GAIA_ID(EntityDesc));
-					if (compIdx != BadIndex) {
-						// No need to update version, commit() will do it.
-						auto* pDesc = reinterpret_cast<EntityDesc*>(m_pChunkSrc->comp_ptr_mut_gen<false>(compIdx, m_rowSrc));
-						GAIA_ASSERT(core::check_alignment(pDesc));
-						if (pDesc->alias != nullptr) {
-							del_alias_inter(EntityNameLookupKey(pDesc->alias, pDesc->alias_len, 0));
-							pDesc->alias = nullptr;
-							pDesc->alias_len = 0;
-							removed = true;
-						}
-						if (pDesc->name != nullptr)
-							hasName = true;
-					}
-
-					if (!removed)
-						return;
-
-					if (!hasName && m_pArchetype->has<EntityDesc>())
-						del_inter(GAIA_ID(EntityDesc));
+					del_name_inter(true);
 				}
 
 				//! Prepares an archetype movement by following the "add" edge of the current archetype.
@@ -4482,34 +4421,67 @@ namespace gaia {
 					return true;
 				}
 
-				//! Removes a name lookup entry and releases owned storage.
-				//! \param key Name lookup key to remove.
-				void del_name_inter(EntityNameLookupKey key) {
-					World::del_name_lookup(m_world.m_nameToEntity, key);
+				//! Removes a name or alias from m_entity and drops EntityDesc when neither remains.
+				//! \param isAlias True to remove an alias, false to remove a name.
+				void del_name_inter(bool isAlias) {
+					if (m_entity.pair())
+						return;
+
+					auto& nameMap = isAlias ? m_world.m_aliasToEntity : m_world.m_nameToEntity;
+					auto& targetKey = isAlias ? m_targetAliasKey : m_targetNameKey;
+					const auto& otherKey = isAlias ? m_targetNameKey : m_targetAliasKey;
+
+					bool removed = false;
+					if (targetKey.str() != nullptr) {
+						World::del_name_lookup(nameMap, targetKey);
+						targetKey = {};
+						removed = true;
+					}
+
+					bool hasOther = otherKey.str() != nullptr;
+					const auto compIdx = core::get_index(m_pChunkSrc->ids_view(), GAIA_ID(EntityDesc));
+					if (compIdx != BadIndex) {
+						// No need to update version, commit() will do it.
+						auto* pDesc = reinterpret_cast<EntityDesc*>(m_pChunkSrc->comp_ptr_mut_gen<false>(compIdx, m_rowSrc));
+						GAIA_ASSERT(core::check_alignment(pDesc));
+						const char*& pField = isAlias ? pDesc->alias : pDesc->name;
+						uint32_t& fieldLen = isAlias ? pDesc->alias_len : pDesc->name_len;
+						const char* pOther = isAlias ? pDesc->name : pDesc->alias;
+						if (pField != nullptr) {
+							World::del_name_lookup(nameMap, EntityNameLookupKey(pField, fieldLen, 0));
+							pField = nullptr;
+							fieldLen = 0;
+							removed = true;
+						}
+						if (pOther != nullptr)
+							hasOther = true;
+					}
+
+					if (!removed)
+						return;
+
+					if (!isAlias)
+						m_world.invalidate_scope_path_cache();
+					if (!hasOther && m_pArchetype->has<EntityDesc>())
+						del_inter(GAIA_ID(EntityDesc));
 				}
 
-				//! Removes an alias lookup entry and releases owned storage.
-				//! \param key Alias lookup key to remove.
-				void del_alias_inter(EntityNameLookupKey key) {
-					World::del_name_lookup(m_world.m_aliasToEntity, key);
-				}
-
-				//! Assigns or removes an entity name.
+				//! Assigns or removes an entity name or alias.
 				//! \tparam IsOwned True when the world copies and owns the string.
-				//! \param name Name to assign, or nullptr to remove the current name.
-				//! \param len Name length, or zero to measure it. The debug length and '.' checks run on the measured
-				//!            length too, and a name holding '.' is ignored.
+				//! \param isAlias True for alias, false for name.
+				//! \param name Name or alias string to assign, or nullptr to remove the current one.
+				//! \param len String length, or zero to measure it.
 				template <bool IsOwned>
-				void name_inter(const char* name, uint32_t len) {
-					//! We can't name pairs
+				void name_inter(bool isAlias, const char* name, uint32_t len) {
+					// We can't assign names or aliases to pairs
 					GAIA_ASSERT(!m_entity.pair());
 					if (m_entity.pair())
 						return;
 
-					// When nullptr is passed for the name it means the user wants to delete the current one
+					// When nullptr is passed it means the user wants to delete the current one
 					if (name == nullptr) {
 						GAIA_ASSERT(len == 0);
-						del_name();
+						del_name_inter(isAlias);
 						return;
 					}
 
@@ -4519,34 +4491,41 @@ namespace gaia {
 					const auto l = len == 0 ? (uint32_t)GAIA_STRLEN(name, ComponentCacheItem::MaxNameLength) : len;
 					GAIA_ASSERT(l < ComponentCacheItem::MaxNameLength);
 
-					// A name never holds a dot: lookups use it to step down the hierarchy, e.g. "parent.child.subchild".
-					// The check runs on the measured length too, so no setter path lets a dotted name through.
+					// Names and aliases never hold a dot because lookups use it to step down the hierarchy, e.g.
+					// "parent.child.subchild". The check runs on the measured length too, so no setter lets a dot through.
 					GAIA_FOR(l) {
 						const bool hasInvalidCharacter = name[i] == '.';
-						GAIA_ASSERT(!hasInvalidCharacter && "Character '.' can't be used in entity names");
+						if (isAlias) {
+							GAIA_ASSERT(!hasInvalidCharacter && "Character '.' can't be used in entity aliases");
+						} else {
+							GAIA_ASSERT(!hasInvalidCharacter && "Character '.' can't be used in entity names");
+						}
 						if (hasInvalidCharacter)
 							return;
 					}
 
 					EntityNameLookupKey key(name, l, IsOwned);
+					auto& nameMap = isAlias ? m_world.m_aliasToEntity : m_world.m_nameToEntity;
+					auto& targetKey = isAlias ? m_targetAliasKey : m_targetNameKey;
 
-					// Make sure the name is unique. Ignore setting the same name twice on the same entity.
-					// If it is not, there is nothing to do.
-					auto it = m_world.m_nameToEntity.find(key);
-					if (it == m_world.m_nameToEntity.end()) {
-						// If we already had some name, remove the pair from the map first.
-						if (m_targetNameKey.str() != nullptr) {
-							del_name_inter(m_targetNameKey);
-							m_targetNameKey = {};
+					// Make sure the name or alias is unique. Ignore setting the same one twice on the same entity.
+					auto it = nameMap.find(key);
+					if (it == nameMap.end()) {
+						// If we already had one, remove the pair from the map first.
+						if (targetKey.str() != nullptr) {
+							World::del_name_lookup(nameMap, targetKey);
+							targetKey = {};
 						} else {
 							const auto compIdx = core::get_index(m_pArchetypeSrc->ids_view(), GAIA_ID(EntityDesc));
 							if (compIdx != BadIndex) {
 								auto* pDesc = reinterpret_cast<EntityDesc*>(m_pChunkSrc->comp_ptr_mut(compIdx, m_rowSrc));
 								GAIA_ASSERT(core::check_alignment(pDesc));
-								if (pDesc->name != nullptr) {
-									del_name_inter(EntityNameLookupKey(pDesc->name, pDesc->name_len, 0));
-									pDesc->name = nullptr;
-									pDesc->name_len = 0;
+								const char*& pField = isAlias ? pDesc->alias : pDesc->name;
+								uint32_t& fieldLen = isAlias ? pDesc->alias_len : pDesc->name_len;
+								if (pField != nullptr) {
+									World::del_name_lookup(nameMap, EntityNameLookupKey(pField, fieldLen, 0));
+									pField = nullptr;
+									fieldLen = 0;
 								}
 							}
 						}
@@ -4555,130 +4534,42 @@ namespace gaia {
 						if (!m_pArchetype->has<EntityDesc>())
 							add_inter(GAIA_ID(EntityDesc));
 
-						// Insert the new pair
-						it = m_world.m_nameToEntity.emplace(key, m_entity).first;
+						it = nameMap.emplace(key, m_entity).first;
 					} else {
 #if GAIA_ASSERT_ENABLED
-						if (it->second != m_entity && World::s_enableUniqueNameDuplicateAssert)
-							GAIA_ASSERT(false && "Trying to set non-unique name for an entity");
+						if (it->second != m_entity && World::s_enableUniqueNameDuplicateAssert) {
+							if (isAlias) {
+								GAIA_ASSERT(false && "Trying to set non-unique alias for an entity");
+							} else {
+								GAIA_ASSERT(false && "Trying to set non-unique name for an entity");
+							}
+						}
 #endif
 
-						// Attempts to set the same name again, or not a unique name, will be dropped.
+						// Attempts to set the same or a non-unique name/alias will be dropped.
 						return;
 					}
 
 					if constexpr (IsOwned) {
-						// Allocate enough storage for the name
 						char* entityStr = (char*)mem::mem_alloc(key.len() + 1);
 						memcpy((void*)entityStr, (const void*)name, key.len());
 						entityStr[key.len()] = 0;
 
-						m_targetNameKey = EntityNameLookupKey(entityStr, key.len(), 1, {key.hash()});
+						targetKey = EntityNameLookupKey(entityStr, key.len(), 1, {key.hash()});
 
 						// Update the map so it points to the newly allocated string.
-						// We replace the pointer we provided in try_emplace with an internally allocated string.
-						auto p = robin_hood::pair(std::make_pair(m_targetNameKey, m_entity));
+						auto p = robin_hood::pair(std::make_pair(targetKey, m_entity));
 						it->swap(p);
 					} else {
-						m_targetNameKey = key;
+						targetKey = key;
 
-						// We tell the map the string is non-owned.
+						// Tell the map the string is non-owned.
 						auto p = robin_hood::pair(std::make_pair(key, m_entity));
 						it->swap(p);
 					}
 
-					m_world.invalidate_scope_path_cache();
-				}
-
-				//! Assigns or removes an entity alias.
-				//! \tparam IsOwned True when the world copies and owns the string.
-				//! \param alias Alias to assign, or nullptr to remove the current alias.
-				//! \param len Alias length, or zero to measure it. The debug length and '.' checks run on the measured
-				//!            length too, and an alias holding '.' is ignored.
-				template <bool IsOwned>
-				void alias_inter(const char* alias, uint32_t len) {
-					//! We can't create an alias for pairs
-					GAIA_ASSERT(!m_entity.pair());
-					if (m_entity.pair())
-						return;
-
-					// When nullptr is passed for the alias it means the user wants to delete the current one
-					if (alias == nullptr) {
-						GAIA_ASSERT(len == 0);
-						del_alias();
-						return;
-					}
-
-					// Measure first so the length check sees the real length whether the caller passed it or not.
-					// The measurement stops at MaxNameLength, so a longer alias fails the check too. Release builds
-					// keep its first MaxNameLength characters.
-					const auto l = len == 0 ? (uint32_t)GAIA_STRLEN(alias, ComponentCacheItem::MaxNameLength) : len;
-					GAIA_ASSERT(l < ComponentCacheItem::MaxNameLength);
-
-					// An alias never holds a dot: lookups use it to step down the hierarchy, e.g. "parent.child.subchild".
-					// The check runs on the measured length too, so no setter path lets a dotted alias through.
-					GAIA_FOR(l) {
-						const bool hasInvalidCharacter = alias[i] == '.';
-						GAIA_ASSERT(!hasInvalidCharacter && "Character '.' can't be used in entity aliases");
-						if (hasInvalidCharacter)
-							return;
-					}
-
-					EntityNameLookupKey key(alias, l, IsOwned);
-
-					auto it = m_world.m_aliasToEntity.find(key);
-					if (it == m_world.m_aliasToEntity.end()) {
-						// If we already had some alias, remove the pair from the map first.
-						if (m_targetAliasKey.str() != nullptr) {
-							del_alias_inter(m_targetAliasKey);
-							m_targetAliasKey = {};
-						} else {
-							const auto compIdx = core::get_index(m_pArchetypeSrc->ids_view(), GAIA_ID(EntityDesc));
-							if (compIdx != BadIndex) {
-								auto* pDesc = reinterpret_cast<EntityDesc*>(m_pChunkSrc->comp_ptr_mut(compIdx, m_rowSrc));
-								GAIA_ASSERT(core::check_alignment(pDesc));
-								if (pDesc->alias != nullptr) {
-									del_alias_inter(EntityNameLookupKey(pDesc->alias, pDesc->alias_len, 0));
-									pDesc->alias = nullptr;
-									pDesc->alias_len = 0;
-								}
-							}
-						}
-
-						// Ensure EntityDesc is present in the pending archetype (even if del_name()/del_alias() removed it).
-						if (!m_pArchetype->has<EntityDesc>())
-							add_inter(GAIA_ID(EntityDesc));
-
-						it = m_world.m_aliasToEntity.emplace(key, m_entity).first;
-					} else {
-#if GAIA_ASSERT_ENABLED
-						if (it->second != m_entity && World::s_enableUniqueNameDuplicateAssert)
-							GAIA_ASSERT(false && "Trying to set non-unique alias for an entity");
-#endif
-
-						// Attempts to set the same alias again, or not a unique alias, will be dropped.
-						return;
-					}
-
-					if constexpr (IsOwned) {
-						// Allocate enough storage for the alias
-						char* aliasStr = (char*)mem::mem_alloc(key.len() + 1);
-						memcpy((void*)aliasStr, (const void*)alias, key.len());
-						aliasStr[key.len()] = 0;
-
-						m_targetAliasKey = EntityNameLookupKey(aliasStr, key.len(), 1, {key.hash()});
-
-						// Update the map so it points to the newly allocated string.
-						// We replace the pointer we provided in try_emplace with an internally allocated string.
-						auto p = robin_hood::pair(std::make_pair(m_targetAliasKey, m_entity));
-						it->swap(p);
-					} else {
-						m_targetAliasKey = key;
-
-						// We tell the map the string is non-owned.
-						auto p = robin_hood::pair(std::make_pair(key, m_entity));
-						it->swap(p);
-					}
+					if (!isAlias)
+						m_world.invalidate_scope_path_cache();
 				}
 			};
 
