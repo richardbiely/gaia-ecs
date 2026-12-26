@@ -119,8 +119,7 @@ namespace gaia {
 						++end;
 
 					util::str_view token;
-					if (!runtime_patch_decode_token(
-									ser::json_str_view(pointer.data() + pos, end - pos), decodedToken, token) ||
+					if (!runtime_patch_decode_token(ser::json_str_view(pointer.data() + pos, end - pos), decodedToken, token) ||
 							token.empty())
 						return fail(ser::JsonDiagReason::InvalidPatchPath, "Component path contains an invalid token.");
 
@@ -201,6 +200,7 @@ namespace gaia {
 			if (pData == nullptr || size == 0)
 				return error(ser::JsonDiagReason::UnsupportedPatchValue, "Component path endpoint cannot be read.");
 
+			const detail::RuntimeJsonWriteContext writeCtx{pCache, writer, policy};
 			bool ok = false;
 			if (target.endsAtField) {
 				// A field keeps its own layout: element count and string encoding.
@@ -208,9 +208,9 @@ namespace gaia {
 				if (!detail::resolve_runtime_json_field_layout(pCache, *target.pField, layout) ||
 						(uint64_t)layout.elemSize * layout.elemCount != size)
 					return error(ser::JsonDiagReason::UnsupportedPatchValue, "Component path field layout is invalid.");
-				ok = detail::write_runtime_json_field_data(pCache, *target.pField, layout, pData, writer, policy, 0);
+				ok = detail::write_runtime_json_field_data(writeCtx, {*target.pField, layout, pData}, 0);
 			} else {
-				ok = detail::write_runtime_json_value(pCache, target.pType, cursor.type(), pData, size, writer, policy, 0);
+				ok = detail::write_runtime_json_value(writeCtx, {target.pType, cursor.type(), pData, size}, 0);
 			}
 			if (!ok)
 				return error(ser::JsonDiagReason::UnsupportedPatchValue, "Component path endpoint cannot be written as JSON.");
@@ -290,15 +290,14 @@ namespace gaia {
 
 			if (pSelectedField != nullptr &&
 					(pSelectedField->flags & (RuntimeFieldFlag_HasMinimum | RuntimeFieldFlag_HasMaximum)) != 0) {
-				double number = 0.0;
-				if (!detail::runtime_patch_numeric_value(pCurrent, cursor.type(), bytes.data(), cursor.size(), number))
-					return error(
-							ser::JsonDiagReason::UnsupportedPatchValue, "Component patch range applies to a non-numeric field.");
-
-				if (((pSelectedField->flags & RuntimeFieldFlag_HasMinimum) != 0 && number < pSelectedField->minimum) ||
-						((pSelectedField->flags & RuntimeFieldFlag_HasMaximum) != 0 && number > pSelectedField->maximum))
-					return error(
-							ser::JsonDiagReason::RangeViolation, "Component patch value is outside the authored field range.");
+				const auto rangeStatus = detail::validate_runtime_field_range(
+						*pSelectedField, {pCurrent, cursor.type(), bytes.data(), cursor.size()});
+				if (rangeStatus != ser::JsonDiagReason::None) {
+					const char* msg = rangeStatus == ser::JsonDiagReason::UnsupportedPatchValue
+																? "Component patch range applies to a non-numeric field."
+																: "Component patch value is outside the authored field range.";
+					return error(rangeStatus, msg);
+				}
 			}
 
 			if (!cursor.set_raw(bytes.data(), (uint32_t)bytes.size())) {

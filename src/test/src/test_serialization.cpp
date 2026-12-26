@@ -8603,13 +8603,23 @@ TEST_CASE("JSON - trailing commas, stableId formatting, and range/missing diagno
 			bool sawRange = false;
 			bool sawMissing = false;
 			for (const auto& item: diag.items) {
-				if (item.reason == ser::JsonDiagReason::RangeViolation)
+				if (item.reason == ser::JsonDiagReason::RangeViolation) {
 					sawRange = true;
+					CHECK(item.message == "Runtime field value is outside the authored field range.");
+				}
 				if (item.reason == ser::JsonDiagReason::MissingField)
 					sawMissing = true;
 			}
 			CHECK(sawRange);
 			CHECK(sawMissing);
+
+			const auto ent = w.add();
+			w.add(ent, compCI.entity);
+			ser::JsonDiagnostics patchDiag;
+			CHECK_FALSE(w.patch_comp_json(ent, compCI.entity, "/value", "500", patchDiag, policy));
+			CHECK(patchDiag.hasErrors);
+			CHECK(patchDiag.items.back().reason == ser::JsonDiagReason::RangeViolation);
+			CHECK(patchDiag.items.back().message == "Component patch value is outside the authored field range.");
 		}
 
 		// Empty component object reports MissingRuntimeFieldsOrRawPayload plus MissingField when requireAllFields is set.

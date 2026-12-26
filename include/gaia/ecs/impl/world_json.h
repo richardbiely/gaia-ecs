@@ -354,111 +354,132 @@ namespace gaia {
 				return true;
 			}
 
+			//! Checks whether \a bits has exactly one bit set.
+			//! \param bits Candidate bitmask value.
+			//! \return True when \a bits is a single-bit flag.
+			inline bool runtime_json_is_single_bit_flag(uint64_t bits) noexcept {
+				return bits != 0 && (bits & (bits - 1)) == 0;
+			}
+
+			//! Values shared while writing nested runtime JSON.
+			struct RuntimeJsonWriteContext final {
+				//! Component type information, when available.
+				const ComponentCache* pCache;
+				//! JSON writer receiving serialized values.
+				ser::ser_json& writer;
+				//! Controls whether enum and bitmask names are emitted.
+				const ser::RuntimeJsonPolicy& policy;
+			};
+
+			//! Non-owning reference to one reflected runtime value being serialized or validated.
+			struct RuntimeJsonValueRef final {
+				//! Optional registered type metadata.
+				const ComponentCacheItem* pType;
+				//! Reflected value type entity.
+				Entity typeEntity;
+				//! Pointer to value storage.
+				const uint8_t* pData;
+				//! Size of value storage in bytes.
+				uint32_t valueSize;
+			};
+
+			//! Non-owning reference to one resolved reflected field being serialized.
+			struct RuntimeJsonFieldRef final {
+				//! Registered field metadata.
+				const RuntimeFieldDesc& field;
+				//! Resolved field element type, size, and count.
+				const RuntimeJsonFieldLayout& layout;
+				//! Pointer to field value storage.
+				const uint8_t* pData;
+			};
+
 			//! Writes one reflected runtime value recursively.
-			//! \param pCache Optional component metadata cache.
-			//! \param pType Optional registered type metadata.
-			//! \param typeEntity Reflected value type.
-			//! \param pData Value storage.
-			//! \param valueSize Size of \a pData in bytes.
-			//! \param writer JSON writer receiving the value.
-			//! \param policy Runtime enum and bitmask presentation policy.
+			//! \param ctx Shared export state.
+			//! \param value Reflected value to serialize.
 			//! \param depth Current recursive type depth.
 			//! \return True when the complete value was serialized.
-			inline bool write_runtime_json_value(
-					const ComponentCache* pCache, const ComponentCacheItem* pType, Entity typeEntity, const uint8_t* pData,
-					uint32_t valueSize, ser::ser_json& writer, const ser::RuntimeJsonPolicy& policy, uint32_t depth);
+			inline bool
+			write_runtime_json_value(const RuntimeJsonWriteContext& ctx, const RuntimeJsonValueRef& value, uint32_t depth);
 
 			//! Writes the value of one field whose layout is already resolved and checked.
-			//! \param pCache Optional component metadata cache.
-			//! \param field Registered field metadata.
-			//! \param layout The field's resolved element type, size, and count.
-			//! \param pFieldData Field value storage, `layout.elemSize * layout.elemCount` bytes.
-			//! \param writer JSON writer receiving the field value.
-			//! \param policy Runtime enum and bitmask presentation policy.
+			//! \param ctx Shared export state.
+			//! \param fieldRef Resolved field descriptor, layout, and value pointer.
 			//! \param depth Current recursive type depth.
 			//! \return True when the field was serialized completely.
 			inline bool write_runtime_json_field_data(
-					const ComponentCache* pCache, const RuntimeFieldDesc& field, const RuntimeJsonFieldLayout& layout,
-					const uint8_t* pFieldData, ser::ser_json& writer, const ser::RuntimeJsonPolicy& policy, uint32_t depth) {
+					const RuntimeJsonWriteContext& ctx, const RuntimeJsonFieldRef& fieldRef, uint32_t depth) {
+				const auto& field = fieldRef.field;
+				const auto& layout = fieldRef.layout;
+				const auto* pFieldData = fieldRef.pData;
+
 				if (layout.elemCount == 1 || field.jsonEncoding == RuntimeJsonEncoding::Utf8String ||
 						runtime_json_is_char8_type(layout.pType, layout.type))
 					return write_runtime_json_value(
-							pCache, layout.pType, layout.type, pFieldData, layout.elemSize * layout.elemCount, writer, policy,
-							depth + 1);
+							ctx, {layout.pType, layout.type, pFieldData, layout.elemSize * layout.elemCount}, depth + 1);
 
 				bool ok = true;
-				writer.begin_array();
+				ctx.writer.begin_array();
 				GAIA_FOR(layout.elemCount) {
 					const auto* pElemData = pFieldData + (uintptr_t)layout.elemSize * i;
-					ok = write_runtime_json_value(
-									 pCache, layout.pType, layout.type, pElemData, layout.elemSize, writer, policy, depth + 1) &&
-							 ok;
+					ok = write_runtime_json_value(ctx, {layout.pType, layout.type, pElemData, layout.elemSize}, depth + 1) && ok;
 				}
-				writer.end_array();
+				ctx.writer.end_array();
 				return ok;
 			}
 
-			//! Writes one field from a reflected struct value.
-			//! \param pCache Optional component metadata cache.
-			//! \param owner Registered struct metadata.
-			//! \param field Registered field metadata.
-			//! \param pBase Struct value storage.
-			//! \param writer JSON writer receiving the field value.
-			//! \param policy Runtime enum and bitmask presentation policy.
-			//! \param depth Current recursive type depth.
-			//! \return True when the field was serialized completely.
-			inline bool write_runtime_json_field(
-					const ComponentCache* pCache, const ComponentCacheItem& owner, const RuntimeFieldDesc& field,
-					const uint8_t* pBase, ser::ser_json& writer, const ser::RuntimeJsonPolicy& policy, uint32_t depth) {
-				RuntimeJsonFieldLayout layout{};
-				if (!resolve_runtime_json_field_layout(pCache, field, layout)) {
-					writer.value_null();
-					return false;
-				}
-
-				const auto fieldSize64 = (uint64_t)layout.elemSize * (uint64_t)layout.elemCount;
-				const auto end = (uint64_t)field.offset + fieldSize64;
-				if (layout.elemSize == 0 || fieldSize64 > UINT32_MAX || end > owner.comp.size()) {
-					writer.value_null();
-					return false;
-				}
-
-				return write_runtime_json_field_data(pCache, field, layout, pBase + field.offset, writer, policy, depth);
-			}
-
 			//! Writes a reflected struct as a keyed JSON object.
-			//! \param pCache Optional component metadata cache.
+			//! \param ctx Shared export state.
 			//! \param item Registered struct metadata.
 			//! \param pData Struct value storage.
-			//! \param writer JSON writer receiving the object.
-			//! \param policy Runtime enum and bitmask presentation policy.
 			//! \param depth Current recursive type depth.
 			//! \return True when every field was serialized completely.
 			inline bool write_runtime_json_struct(
-					const ComponentCache* pCache, const ComponentCacheItem& item, const uint8_t* pData, ser::ser_json& writer,
-					const ser::RuntimeJsonPolicy& policy, uint32_t depth) {
+					const RuntimeJsonWriteContext& ctx, const ComponentCacheItem& item, const uint8_t* pData, uint32_t depth) {
 				if (depth >= RuntimeJsonMaxDepth) {
-					writer.value_null();
+					ctx.writer.value_null();
 					return false;
 				}
 
 				bool ok = true;
-				writer.begin_object();
+				ctx.writer.begin_object();
 				GAIA_FOR(item.field_count()) {
 					const auto* pField = item.field(i);
 					GAIA_ASSERT(pField != nullptr);
 					const auto& field = *pField;
 					const auto fieldName = item.field_name(field);
-					writer.key(fieldName.data(), fieldName.size());
-					ok = write_runtime_json_field(pCache, item, field, pData, writer, policy, depth + 1) && ok;
+					ctx.writer.key(fieldName.data(), fieldName.size());
+
+					RuntimeJsonFieldLayout layout{};
+					if (!resolve_runtime_json_field_layout(ctx.pCache, field, layout)) {
+						ctx.writer.value_null();
+						ok = false;
+						continue;
+					}
+
+					const auto fieldSize64 = (uint64_t)layout.elemSize * (uint64_t)layout.elemCount;
+					const auto end = (uint64_t)field.offset + fieldSize64;
+					if (layout.elemSize == 0 || fieldSize64 > UINT32_MAX || end > item.comp.size()) {
+						ctx.writer.value_null();
+						ok = false;
+						continue;
+					}
+
+					ok = write_runtime_json_field_data(ctx, {field, layout, pData + field.offset}, depth + 1) && ok;
 				}
-				writer.end_object();
+				ctx.writer.end_object();
 				return ok;
 			}
 
-			inline bool write_runtime_json_value(
-					const ComponentCache* pCache, const ComponentCacheItem* pType, Entity typeEntity, const uint8_t* pData,
-					uint32_t valueSize, ser::ser_json& writer, const ser::RuntimeJsonPolicy& policy, uint32_t depth) {
+			inline bool
+			write_runtime_json_value(const RuntimeJsonWriteContext& ctx, const RuntimeJsonValueRef& value, uint32_t depth) {
+				auto& writer = ctx.writer;
+				const auto* pCache = ctx.pCache;
+				const auto& policy = ctx.policy;
+				const auto* pType = value.pType;
+				const auto typeEntity = value.typeEntity;
+				const auto* pData = value.pData;
+				const auto valueSize = value.valueSize;
+
 				if (depth >= RuntimeJsonMaxDepth) {
 					writer.value_null();
 					return false;
@@ -479,9 +500,7 @@ namespace gaia {
 					writer.begin_array();
 					GAIA_FOR(elemCount) {
 						const auto* pElemData = pData + (uintptr_t)elemSize * i;
-						ok = write_runtime_json_value(
-										 pCache, pElementType, elementType, pElemData, elemSize, writer, policy, depth + 1) &&
-								 ok;
+						ok = write_runtime_json_value(ctx, {pElementType, elementType, pElemData, elemSize}, depth + 1) && ok;
 					}
 					writer.end_array();
 					return ok;
@@ -536,8 +555,7 @@ namespace gaia {
 						if (element.type == EntityBad)
 							element.type = elementType;
 						ok = write_runtime_json_value(
-										 pCache, pElementType, element.type, (const uint8_t*)element.data, element.size, writer, policy,
-										 depth + 1) &&
+										 ctx, {pElementType, element.type, (const uint8_t*)element.data, element.size}, depth + 1) &&
 								 ok;
 					}
 					writer.end_array();
@@ -566,12 +584,11 @@ namespace gaia {
 						return false;
 					}
 					return write_runtime_json_value(
-							pCache, pSemanticType, projected.type, (const uint8_t*)projected.data, projected.size, writer, policy,
-							depth + 1);
+							ctx, {pSemanticType, projected.type, (const uint8_t*)projected.data, projected.size}, depth + 1);
 				}
 
 				if (pType != nullptr && pType->typeKind == RuntimeTypeKind::Struct)
-					return write_runtime_json_struct(pCache, *pType, pData, writer, policy, depth + 1);
+					return write_runtime_json_struct(ctx, *pType, pData, depth + 1);
 
 				ser::serialization_type_id type = ser::serialization_type_id::ignore;
 				if (pType != nullptr) {
@@ -606,23 +623,25 @@ namespace gaia {
 						const auto* pConstant = pType->constant(i);
 						GAIA_ASSERT(pConstant != nullptr);
 						uint64_t flagBits = 0;
-						if (runtime_json_constant_bits(type, pConstant->value, flagBits) && flagBits != 0 &&
-								(flagBits & (flagBits - 1)) == 0 && (remaining & flagBits) == flagBits)
+						if (runtime_json_constant_bits(type, pConstant->value, flagBits) &&
+								runtime_json_is_single_bit_flag(flagBits) && (remaining & flagBits) == flagBits)
 							remaining &= ~flagBits;
 					}
 
 					if (remaining == 0) {
 						writer.begin_array();
-						remaining = valueBits;
-						GAIA_FOR(pType->constant_count()) {
-							const auto* pConstant = pType->constant(i);
-							GAIA_ASSERT(pConstant != nullptr);
-							uint64_t flagBits = 0;
-							if (runtime_json_constant_bits(type, pConstant->value, flagBits) && flagBits != 0 &&
-									(flagBits & (flagBits - 1)) == 0 && (remaining & flagBits) == flagBits) {
-								const auto constantName = pType->constant_name(*pConstant);
-								writer.value_string(constantName.data(), constantName.size());
-								remaining &= ~flagBits;
+						if (valueBits != 0) {
+							remaining = valueBits;
+							GAIA_FOR(pType->constant_count()) {
+								const auto* pConstant = pType->constant(i);
+								GAIA_ASSERT(pConstant != nullptr);
+								uint64_t flagBits = 0;
+								if (runtime_json_constant_bits(type, pConstant->value, flagBits) &&
+										runtime_json_is_single_bit_flag(flagBits) && (remaining & flagBits) == flagBits) {
+									const auto constantName = pType->constant_name(*pConstant);
+									writer.value_string(constantName.data(), constantName.size());
+									remaining &= ~flagBits;
+								}
 							}
 						}
 						writer.end_array();
@@ -736,6 +755,22 @@ namespace gaia {
 							 runtime_patch_numeric_value_as<double>(type, F64, data, size, value);
 			}
 
+			//! Validates one reflected value against \a field's authored minimum and maximum bounds.
+			//! \param field Registered field metadata carrying optional range bounds.
+			//! \param value Reflected value to check.
+			//! \return JsonDiagReason::None when valid, UnsupportedPatchValue for non-numeric types, or RangeViolation when
+			//! out of bounds.
+			inline ser::JsonDiagReason
+			validate_runtime_field_range(const RuntimeFieldDesc& field, const RuntimeJsonValueRef& value) {
+				double number = 0.0;
+				if (!runtime_patch_numeric_value(value.pType, value.typeEntity, value.pData, value.valueSize, number))
+					return ser::JsonDiagReason::UnsupportedPatchValue;
+				if (((field.flags & RuntimeFieldFlag_HasMinimum) != 0 && number < field.minimum) ||
+						((field.flags & RuntimeFieldFlag_HasMaximum) != 0 && number > field.maximum))
+					return ser::JsonDiagReason::RangeViolation;
+				return ser::JsonDiagReason::None;
+			}
+
 			//! Adds one runtime JSON error to diagnostics.
 			//! \param diagnostics Diagnostic collection receiving the error.
 			//! \param reason Machine-readable error reason.
@@ -824,21 +859,14 @@ namespace gaia {
 					return parsed;
 
 				GAIA_FOR(layout.elemCount) {
-					double number = 0.0;
-					if (!runtime_patch_numeric_value(
-									layout.pType, layout.type, pTarget + (uintptr_t)layout.elemSize * i, layout.elemSize, number)) {
+					const auto rangeStatus = validate_runtime_field_range(
+							field, {layout.pType, layout.type, pTarget + (uintptr_t)layout.elemSize * i, layout.elemSize});
+					if (rangeStatus != ser::JsonDiagReason::None) {
 						ctx.ok = false;
-						fail_runtime_json(
-								ctx.diagnostics, ser::JsonDiagReason::UnsupportedPatchValue, path,
-								"Runtime field range applies to a non-numeric field.");
-						return true;
-					}
-					if (((field.flags & RuntimeFieldFlag_HasMinimum) != 0 && number < field.minimum) ||
-							((field.flags & RuntimeFieldFlag_HasMaximum) != 0 && number > field.maximum)) {
-						ctx.ok = false;
-						fail_runtime_json(
-								ctx.diagnostics, ser::JsonDiagReason::RangeViolation, path,
-								"Runtime field value is outside the authored field range.");
+						const char* msg = rangeStatus == ser::JsonDiagReason::UnsupportedPatchValue
+																	? "Runtime field range applies to a non-numeric field."
+																	: "Runtime field value is outside the authored field range.";
+						fail_runtime_json(ctx.diagnostics, rangeStatus, path, msg);
 						return true;
 					}
 				}
@@ -1257,8 +1285,8 @@ namespace gaia {
 									ctx.diagnostics, ser::JsonDiagReason::UnknownRuntimeConstant, path,
 									"Runtime bitmask symbol is unknown.");
 						} else if (
-								!runtime_json_constant_bits(type, pConstant->value, flagBits) || flagBits == 0 ||
-								(flagBits & (flagBits - 1)) != 0 || (valueBits & flagBits) != 0) {
+								!runtime_json_constant_bits(type, pConstant->value, flagBits) ||
+								!runtime_json_is_single_bit_flag(flagBits) || (valueBits & flagBits) != 0) {
 							symbolsOk = false;
 							ctx.ok = false;
 							warn_runtime_json(
@@ -1384,9 +1412,9 @@ namespace gaia {
 			if (pComponentData == nullptr)
 				return false;
 
+			const detail::RuntimeJsonWriteContext ctx{item.owner_cache(), writer, policy};
 			return detail::write_runtime_json_value(
-					item.owner_cache(), &item, item.entity, reinterpret_cast<const uint8_t*>(pComponentData), item.comp.size(),
-					writer, policy, 0);
+					ctx, {&item, item.entity, reinterpret_cast<const uint8_t*>(pComponentData), item.comp.size()}, 0);
 		}
 
 		//! Convenience overload returning JSON as a string.
