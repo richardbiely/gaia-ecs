@@ -8,8 +8,9 @@
 
 #include "gaia/cnt/darray.h"
 
-#include "gaia/ecs/exec.h"
 #include "gaia/ecs/world.h"
+#include "gaia/ecs/exec.h"
+#include "gaia/ecs/exec_dag_planner.h"
 
 namespace gaia {
 	namespace ecs {
@@ -61,10 +62,11 @@ namespace gaia {
 
 		//! Reusable compiled execution graph supporting Queries, Systems, and Custom Tasks in both push and pull modes.
 		//!
-		//! Unlike QueryJobBatch (which only accepts Query callbacks), ExecGraph compiles its DAG once (rebuilding on
-		//! compile() / run() when the graph, registered query scheduling state, or component inheritance changes, or
-		//! after invalidate()), reuses per-node QueryWork snapshots across frames with zero steady-state allocations,
-		//! and supports:
+		//! Both QueryJobBatch and ExecGraph cache their compiled DAG across runs, rebuilding when the graph,
+		//! registered query scheduling state, or component inheritance changes (ExecGraph also exposes explicit
+		//! compile() and invalidate()). Unlike QueryJobBatch (which accepts only Query callbacks and allocates
+		//! per-run Query::job state), ExecGraph supports Queries, Systems, and Custom Tasks, reuses per-node
+		//! QueryWork snapshots across frames with zero steady-state allocations, and supports:
 		//! - **Push mode** (`run()`): drives `World::sched()` synchronously across phases using `ExecScope` and
 		//!   batched submit/wait.
 		//! - **Pull mode** (`phase_cnt()`, `phase_is_main_thread()`, `run_main_thread_phase()`, `prepare_phase()`):
@@ -147,12 +149,7 @@ namespace gaia {
 			};
 
 			//! Directed intra-phase dependency between two phase-local node indices.
-			struct PhaseDepEdge {
-				//! Prerequisite index into PreparedPhase::nodes().
-				uint32_t firstLocalIdx = 0;
-				//! Dependent index into PreparedPhase::nodes().
-				uint32_t secondLocalIdx = 0;
-			};
+			using PhaseDepEdge = ExecPhaseDepEdge;
 
 			//! Non-owning view of one prepared parallel phase for external pull schedulers.
 			//! Valid until the enclosing ExecScope commits or the next prepare_phase() / run() call.
@@ -235,12 +232,6 @@ namespace gaia {
 				bool taskStructural = false;
 			};
 
-			struct Edge {
-				uint32_t first = 0;
-				uint32_t second = 0;
-				bool visibility = true;
-			};
-
 			struct PreparedRunner {
 				uint32_t nodeIdx = (uint32_t)-1;
 				uint32_t workOrder = 0;
@@ -260,24 +251,7 @@ namespace gaia {
 
 			World& m_world;
 			cnt::darray<Node> m_nodes;
-			cnt::darray<Edge> m_edges;
-			cnt::map<uint64_t, uint32_t> m_edgeIndex;
-			cnt::darray<Edge> m_compiledEdges;
-
-			// Compilation scratch & cached schedule tables:
-			cnt::darray<uint32_t> m_order;
-			cnt::darray<uint32_t> m_indegree;
-			cnt::darray<uint32_t> m_phase;
-			cnt::darray<uint32_t> m_head;
-			cnt::darray<uint32_t> m_next;
-			cnt::darray<uint32_t> m_ready;
-			cnt::darray<uint32_t> m_phaseNodeOffsets;
-			cnt::darray<uint32_t> m_phaseNodes;
-			cnt::darray<uint8_t> m_phaseIsMainThread;
-			cnt::darray<uint32_t> m_nodeLocalIdx;
-			cnt::darray<uint8_t> m_nodeHasIntraPhaseSucc;
-			cnt::darray<uint32_t> m_phaseEdgeOffsets;
-			cnt::darray<PhaseDepEdge> m_phaseEdges;
+			detail::ExecDagPlanner m_planner;
 
 			// Reused per-phase execution scratch (zero heap allocations in steady state):
 			cnt::darray<PreparedPhaseNode> m_preparedNodes;
@@ -485,61 +459,6 @@ namespace gaia {
 				return false;
 			}
 
-			void build_adjacency() {
-				m_head.resize(m_nodes.size());
-				m_next.resize(m_compiledEdges.size());
-				for (auto& head: m_head)
-					head = (uint32_t)-1;
-				for (uint32_t i = 0; i < m_compiledEdges.size(); ++i) {
-					const auto a = m_compiledEdges[i].first;
-					m_next[i] = m_head[a];
-					m_head[a] = i;
-				}
-			}
-
-			GAIA_NODISCARD bool compute_topo_order() {
-				const auto n = (uint32_t)m_nodes.size();
-				m_order.clear();
-				m_ready.clear();
-				m_indegree.resize(n);
-				for (auto& deg: m_indegree)
-					deg = 0;
-				for (const auto& e: m_compiledEdges) {
-					if (m_nodes[e.first].group > m_nodes[e.second].group)
-						return false;
-					++m_indegree[e.second];
-				}
-
-				build_adjacency();
-				auto later = [&](uint32_t a, uint32_t b) {
-					if (m_nodes[a].group != m_nodes[b].group)
-						return m_nodes[a].group > m_nodes[b].group;
-					return a > b;
-				};
-
-				for (uint32_t i = 0; i < n; ++i) {
-					if (m_indegree[i] == 0)
-						m_ready.push_back(i);
-				}
-				core::make_heap(m_ready, later);
-
-				while (!m_ready.empty()) {
-					core::pop_heap(m_ready, later);
-					const auto a = m_ready.back();
-					m_ready.pop_back();
-					m_order.push_back(a);
-					for (auto e = m_head[a]; e != (uint32_t)-1; e = m_next[e]) {
-						const auto b = m_compiledEdges[e].second;
-						if (--m_indegree[b] == 0) {
-							m_ready.push_back(b);
-							core::push_heap(m_ready, later);
-						}
-					}
-				}
-
-				return m_order.size() == n;
-			}
-
 			void run_prepared_node(uint32_t localNodeIdx, ExecRange range, WorkerExecCtx& workerCtx) const {
 				GAIA_ASSERT(localNodeIdx < m_preparedNodes.size());
 				GAIA_ASSERT(localNodeIdx < m_preparedRunners.size());
@@ -604,10 +523,9 @@ namespace gaia {
 			}
 
 			void run_main_thread_phase_inter(uint32_t phaseIdx) {
-				const uint32_t begin = m_phaseNodeOffsets[phaseIdx];
-				[[maybe_unused]] const uint32_t end = m_phaseNodeOffsets[phaseIdx + 1];
-				GAIA_ASSERT(end == begin + 1);
-				const auto& node = m_nodes[m_phaseNodes[begin]];
+				const auto phaseNodes = m_planner.phase_nodes(phaseIdx);
+				GAIA_ASSERT(phaseNodes.size() == 1);
+				const auto& node = m_nodes[phaseNodes[0]];
 
 				if (node.kind == ExecNodeKind::Query) {
 					node.execMainThread(node.pCallbackCtx, *node.pQuery);
@@ -629,15 +547,14 @@ namespace gaia {
 			}
 
 			QueryJobStatus prepare_phase_inter(uint32_t phaseIdx, ExecScope& scope) {
-				const uint32_t begin = m_phaseNodeOffsets[phaseIdx];
-				const uint32_t end = m_phaseNodeOffsets[phaseIdx + 1];
-				const uint32_t count = end - begin;
+				const auto phaseNodes = m_planner.phase_nodes(phaseIdx);
+				const auto count = (uint32_t)phaseNodes.size();
 
 				m_preparedNodes.resize(count);
 				m_preparedRunners.resize(count);
 
 				for (uint32_t localIdx = 0; localIdx < count; ++localIdx) {
-					const uint32_t nodeIdx = m_phaseNodes[begin + localIdx];
+					const uint32_t nodeIdx = phaseNodes[localIdx];
 					auto& node = m_nodes[nodeIdx];
 					auto& outNode = m_preparedNodes[localIdx];
 					auto& outRunner = m_preparedRunners[localIdx];
@@ -835,18 +752,8 @@ namespace gaia {
 			bool dep(EdgeDesc edge) {
 				if (m_running || !valid_handle(edge.first) || !valid_handle(edge.second))
 					return false;
-				const uint64_t key = ((uint64_t)edge.first.idx << 32) | (uint64_t)edge.second.idx;
-				const auto res = m_edgeIndex.try_emplace(key, (uint32_t)m_edges.size());
-				if (!res.second) {
-					auto& existing = m_edges[res.first->second];
-					if (edge.visibility && !existing.visibility) {
-						existing.visibility = true;
-						m_dirty = true;
-					}
-					return true;
-				}
-				m_edges.push_back({edge.first.idx, edge.second.idx, edge.visibility});
-				m_dirty = true;
+				if (m_planner.add_edge({edge.first.idx, edge.second.idx, edge.visibility}))
+					m_dirty = true;
 				return true;
 			}
 
@@ -882,14 +789,7 @@ namespace gaia {
 					return;
 				destroy_node_payloads();
 				m_nodes.clear();
-				m_edges.clear();
-				m_edgeIndex.clear();
-				m_compiledEdges.clear();
-				m_phaseNodeOffsets.clear();
-				m_phaseNodes.clear();
-				m_phaseIsMainThread.clear();
-				m_phaseEdgeOffsets.clear();
-				m_phaseEdges.clear();
+				m_planner.clear_all();
 				m_nodeSchedVersions.clear();
 				m_group = 0;
 				m_planBaseVersion = 0;
@@ -913,15 +813,14 @@ namespace gaia {
 			//! Returns the number of compiled phases (valid after compile() returns Result::Completed).
 			//! \return Compiled phase count.
 			GAIA_NODISCARD uint32_t phase_cnt() const {
-				return (uint32_t)m_phaseIsMainThread.size();
+				return m_planner.phase_cnt();
 			}
 
 			//! Returns whether compiled phase \a phaseIdx is an exclusive main-thread phase.
 			//! \param phaseIdx Compiled phase index in `[0, phase_cnt())`.
-			//! \return True if the phase runs a single main-thread node on the coordinator; false for a parallel phase.
+			//! \return True if the phase runs a single main-thread node on the coordinator, false for a parallel phase.
 			GAIA_NODISCARD bool phase_is_main_thread(uint32_t phaseIdx) const {
-				GAIA_ASSERT(phaseIdx < m_phaseIsMainThread.size());
-				return m_phaseIsMainThread[phaseIdx] != 0;
+				return m_planner.phase_is_main_thread(phaseIdx);
 			}
 
 			//! Returns the latest preparation failure diagnostic.
@@ -939,11 +838,7 @@ namespace gaia {
 					return Result::Busy;
 				const uint32_t currBaseVersion = detail::world_component_base_version(m_world);
 				if (m_nodes.empty()) {
-					m_phaseNodeOffsets.clear();
-					m_phaseNodes.clear();
-					m_phaseIsMainThread.clear();
-					m_phaseEdgeOffsets.clear();
-					m_phaseEdges.clear();
+					m_planner.clear_plan();
 					m_nodeSchedVersions.clear();
 					m_planBaseVersion = currBaseVersion;
 					m_dirty = false;
@@ -988,121 +883,28 @@ namespace gaia {
 					}
 				}
 
-				m_compiledEdges = m_edges;
-				if (!compute_topo_order())
+				auto groupOf = [&](uint32_t idx) {
+					return m_nodes[idx].group;
+				};
+				if (!m_planner.compute_topo_order(n, groupOf))
 					return Result::Cycle;
 
 				// Infer payload & visibility conflicts within each barrier group using topological order.
 				for (uint32_t i = 0; i < n; ++i) {
 					for (uint32_t j = i + 1; j < n; ++j) {
-						const auto a = m_order[i];
-						const auto b = m_order[j];
+						const auto a = m_planner.order[i];
+						const auto b = m_planner.order[j];
 						if (m_nodes[a].group != m_nodes[b].group)
 							break;
 						bool visibility = false;
 						if (classify_conflict(a, b, visibility))
-							m_compiledEdges.push_back({a, b, visibility});
+							m_planner.add_inferred_edge({a, b, visibility});
 					}
 				}
 
-				build_adjacency();
-				m_phase.resize(n);
-				for (auto& p: m_phase)
-					p = 0;
-
-				uint32_t maxPhase = 0;
-				uint32_t floor = 0;
-				uint32_t group = m_nodes[m_order[0]].group;
-				for (const auto a: m_order) {
-					if (group != m_nodes[a].group) {
-						floor = maxPhase + 1;
-						group = m_nodes[a].group;
-					}
-					const bool isMain = node_is_main_thread(m_nodes[a]);
-					if (isMain)
-						floor = maxPhase + 1;
-					m_phase[a] = core::get_max(m_phase[a], floor);
-					maxPhase = core::get_max(maxPhase, m_phase[a]);
-					if (isMain)
-						floor = maxPhase + 1;
-
-					for (auto e = m_head[a]; e != (uint32_t)-1; e = m_next[e]) {
-						const auto& edge = m_compiledEdges[e];
-						m_phase[edge.second] = core::get_max(m_phase[edge.second], m_phase[a] + (uint32_t)edge.visibility);
-					}
-				}
-
-				// Compact non-empty phases so external schedulers never see empty phase slots.
-				const uint32_t rawPhaseCount = maxPhase + 1;
-				m_indegree.resize(rawPhaseCount);
-				for (auto& c: m_indegree)
-					c = 0;
-				for (const auto a: m_order)
-					++m_indegree[m_phase[a]];
-
-				// Remap raw phase -> compact phase index in-place inside m_indegree.
-				uint32_t compactPhaseCount = 0;
-				for (uint32_t p = 0; p < rawPhaseCount; ++p)
-					m_indegree[p] = m_indegree[p] != 0 ? compactPhaseCount++ : (uint32_t)-1;
-				for (uint32_t i = 0; i < n; ++i)
-					m_phase[i] = m_indegree[m_phase[i]];
-
-				// Build compact per-phase node table.
-				m_phaseNodeOffsets.resize(compactPhaseCount + 1);
-				m_phaseIsMainThread.resize(compactPhaseCount);
-				for (uint32_t p = 0; p <= compactPhaseCount; ++p)
-					m_phaseNodeOffsets[p] = 0;
-				for (uint32_t p = 0; p < compactPhaseCount; ++p)
-					m_phaseIsMainThread[p] = 0;
-
-				for (const auto a: m_order)
-					++m_phaseNodeOffsets[m_phase[a] + 1];
-				for (uint32_t p = 0; p < compactPhaseCount; ++p)
-					m_phaseNodeOffsets[p + 1] += m_phaseNodeOffsets[p];
-
-				m_phaseNodes.resize(n);
-				m_nodeLocalIdx.resize(n);
-				m_ready.resize(compactPhaseCount);
-				for (uint32_t p = 0; p < compactPhaseCount; ++p)
-					m_ready[p] = m_phaseNodeOffsets[p];
-
-				for (const auto a: m_order) {
-					const auto p = m_phase[a];
-					const auto pos = m_ready[p]++;
-					m_phaseNodes[pos] = a;
-					m_nodeLocalIdx[a] = pos - m_phaseNodeOffsets[p];
-					if (node_is_main_thread(m_nodes[a]))
-						m_phaseIsMainThread[p] = 1;
-				}
-
-				// Build deduplicated intra-phase edge table.
-				m_phaseEdgeOffsets.resize(compactPhaseCount + 1);
-				m_phaseEdges.clear();
-				m_nodeHasIntraPhaseSucc.resize(n);
-				for (auto& flag: m_nodeHasIntraPhaseSucc)
-					flag = 0;
-
-				m_indegree.resize(n);
-				for (auto& stamp: m_indegree)
-					stamp = (uint32_t)-1;
-
-				m_phaseEdgeOffsets[0] = 0;
-				for (uint32_t p = 0; p < compactPhaseCount; ++p) {
-					const uint32_t begin = m_phaseNodeOffsets[p];
-					const uint32_t end = m_phaseNodeOffsets[p + 1];
-					for (uint32_t idx = begin; idx < end; ++idx) {
-						const uint32_t a = m_phaseNodes[idx];
-						for (auto e = m_head[a]; e != (uint32_t)-1; e = m_next[e]) {
-							const uint32_t b = m_compiledEdges[e].second;
-							if (m_phase[b] == p && m_indegree[b] != a) {
-								m_indegree[b] = a;
-								m_nodeHasIntraPhaseSucc[a] = 1;
-								m_phaseEdges.push_back({m_nodeLocalIdx[a], m_nodeLocalIdx[b]});
-							}
-						}
-					}
-					m_phaseEdgeOffsets[p + 1] = (uint32_t)m_phaseEdges.size();
-				}
+				m_planner.build_phases(n, groupOf, [&](uint32_t idx) {
+					return node_is_main_thread(m_nodes[idx]);
+				});
 
 				m_nodeSchedVersions.resize(n);
 				for (uint32_t i = 0; i < n; ++i) {
@@ -1166,12 +968,10 @@ namespace gaia {
 				if (status != QueryJobStatus::Ready)
 					return status;
 
-				const uint32_t edgeBegin = m_phaseEdgeOffsets[phaseIdx];
-				const uint32_t edgeEnd = m_phaseEdgeOffsets[phaseIdx + 1];
 				outPhase.m_pGraph = this;
 				outPhase.m_phaseIdx = phaseIdx;
 				outPhase.m_nodes = {m_preparedNodes.data(), m_preparedNodes.size()};
-				outPhase.m_deps = {m_phaseEdges.data() + edgeBegin, edgeEnd - edgeBegin};
+				outPhase.m_deps = m_planner.phase_edges(phaseIdx);
 				return QueryJobStatus::Ready;
 			}
 
@@ -1201,7 +1001,7 @@ namespace gaia {
 							(needsPar ? (s.add_par == nullptr) : (s.add == nullptr)))
 						return Result::UnsupportedScheduler;
 				}
-				if (hasAnyParallelPhase && !m_phaseEdges.empty() && s.dep == nullptr)
+				if (hasAnyParallelPhase && m_planner.has_same_phase_edge() && s.dep == nullptr)
 					return Result::UnsupportedScheduler;
 
 				m_running = true;
@@ -1215,7 +1015,7 @@ namespace gaia {
 				m_failure = {};
 				const uint32_t totalPhases = phase_cnt();
 				for (uint32_t p = 0; p < totalPhases; ++p) {
-					if (m_phaseIsMainThread[p] != 0) {
+					if (m_planner.phase_is_main_thread(p)) {
 						run_main_thread_phase_inter(p);
 						continue;
 					}
@@ -1241,7 +1041,7 @@ namespace gaia {
 
 						if (prep.itemCnt == 0) {
 							// Retain a lightweight junction only when intra-phase successors depend on this node.
-							if (m_nodeHasIntraPhaseSucc[prep.nodeIdx] != 0) {
+							if (m_planner.node_has_intra_phase_succ(prep.nodeIdx)) {
 								if (s.add != nullptr) {
 									SchedTaskDesc desc{};
 									desc.invoke = [](void*) {};
@@ -1289,10 +1089,7 @@ namespace gaia {
 						}
 					}
 
-					const uint32_t edgeBegin = m_phaseEdgeOffsets[p];
-					const uint32_t edgeEnd = m_phaseEdgeOffsets[p + 1];
-					for (uint32_t e = edgeBegin; e < edgeEnd; ++e) {
-						const auto& edge = m_phaseEdges[e];
+					for (const auto& edge: m_planner.phase_edges(p)) {
 						if (m_pushHasToken[edge.firstLocalIdx] != 0 && m_pushHasToken[edge.secondLocalIdx] != 0)
 							s.dep(s.pCtx, m_pushTokens[edge.firstLocalIdx], m_pushTokens[edge.secondLocalIdx]);
 					}

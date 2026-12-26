@@ -1,8 +1,7 @@
 #pragma once
 #include "gaia/config/config.h"
 
-#include "gaia/core/algorithm.h"
-
+#include "gaia/ecs/exec_dag_planner.h"
 #include "gaia/ecs/world.h"
 
 namespace gaia {
@@ -62,28 +61,15 @@ namespace gaia {
 				uint32_t group;
 			};
 
-			//! Directed dependency: visibility edges advance preparation to a later completion boundary.
-			struct Edge {
-				uint32_t first, second;
-				bool visibility;
-			};
-
 			World& m_world;
 			cnt::darray<Node> m_nodes;
-			cnt::darray<Edge> m_edges;
-			cnt::map<uint64_t, uint32_t> m_edgeIndex;
-			cnt::darray<Edge> m_runEdges;
-			//! Reused adjacency, min-heap and phase buckets. No transitive closure is materialized.
-			cnt::darray<uint32_t> m_order, m_indegree, m_phase, m_head, m_next, m_ready;
-			cnt::darray<uint32_t> m_phaseHead, m_phaseTail, m_phaseNext;
+			detail::ExecDagPlanner m_planner;
 			cnt::darray<SchedJob> m_jobs;
 			cnt::darray<SchedJob*> m_phaseJobPtrs;
 			cnt::darray<uint32_t> m_nodeSchedVersions;
 			uint32_t m_group = 0;
-			uint32_t m_planMaxPhase = 0;
 			uint32_t m_planBaseVersion = 0;
 			bool m_planValid = false;
-			bool m_planHasSamePhaseEdge = false;
 			bool m_planNeedsAdd = false;
 			bool m_planNeedsAddPar = false;
 			bool m_running = false;
@@ -104,77 +90,9 @@ namespace gaia {
 			bool edge(Handle a, Handle b, bool visibility) {
 				if (m_running || !valid(a) || !valid(b))
 					return false;
-				const uint64_t key = ((uint64_t)a.index << 32) | (uint64_t)b.index;
-				const auto res = m_edgeIndex.try_emplace(key, (uint32_t)m_edges.size());
-				if (!res.second) {
-					auto& existing = m_edges[res.first->second];
-					if (visibility && !existing.visibility) {
-						existing.visibility = true;
-						m_planValid = false;
-					}
-					return true;
-				}
-				m_edges.push_back({a.index, b.index, visibility});
-				m_planValid = false;
+				if (m_planner.add_edge({a.index, b.index, visibility}))
+					m_planValid = false;
 				return true;
-			}
-
-			//! Builds outgoing edge adjacency in linear time, retaining allocation capacity.
-			void adjacency() {
-				m_head.resize(m_nodes.size());
-				m_next.resize(m_runEdges.size());
-				for (auto& head: m_head)
-					head = (uint32_t)-1;
-				for (uint32_t i = 0; i < m_runEdges.size(); ++i) {
-					auto a = m_runEdges[i].first;
-					m_next[i] = m_head[a];
-					m_head[a] = i;
-				}
-			}
-
-			//! Produces group-first, registration-stable topological order with a ready min-heap.
-			//! \return False for cycles, including backwards crossings of registration barriers.
-			bool order() {
-				const auto n = (uint32_t)m_nodes.size();
-				m_order.clear();
-				m_ready.clear();
-				m_indegree.resize(n);
-				for (auto& degree: m_indegree)
-					degree = 0;
-				for (const auto& e: m_runEdges) {
-					if (m_nodes[e.first].group > m_nodes[e.second].group)
-						return false;
-					++m_indegree[e.second];
-				}
-
-				adjacency();
-				auto later = [&](uint32_t a, uint32_t b) {
-					if (m_nodes[a].group != m_nodes[b].group)
-						return m_nodes[a].group > m_nodes[b].group;
-					return a > b;
-				};
-
-				for (uint32_t i = 0; i < n; ++i) {
-					if (m_indegree[i] == 0)
-						m_ready.push_back(i);
-				}
-				core::make_heap(m_ready, later);
-
-				while (!m_ready.empty()) {
-					core::pop_heap(m_ready, later);
-					auto a = m_ready.back();
-					m_ready.pop_back();
-					m_order.push_back(a);
-					for (auto e = m_head[a]; e != (uint32_t)-1; e = m_next[e]) {
-						auto b = m_runEdges[e].second;
-						if (--m_indegree[b] == 0) {
-							m_ready.push_back(b);
-							core::push_heap(m_ready, later);
-						}
-					}
-				}
-
-				return m_order.size() == n;
 			}
 
 		public:
@@ -298,8 +216,10 @@ namespace gaia {
 
 				if (!planFresh) {
 					m_planValid = false;
-					m_runEdges = m_edges;
-					if (!order())
+					auto groupOf = [&](uint32_t idx) {
+						return m_nodes[idx].group;
+					};
+					if (!m_planner.compute_topo_order(n, groupOf))
 						return Result::Cycle;
 
 					for (uint32_t a = 0; a < n; ++a) {
@@ -316,43 +236,21 @@ namespace gaia {
 					// Explicit order determines conflict direction. Different groups already have completion boundaries.
 					for (uint32_t i = 0; i < n; ++i) {
 						for (uint32_t j = i + 1; j < n; ++j) {
-							auto a = m_order[i], b = m_order[j];
+							const auto a = m_planner.order[i];
+							const auto b = m_planner.order[j];
 							if (m_nodes[a].group != m_nodes[b].group)
 								break;
 							if (m_nodes[a].query->conflicts_for_visibility(*m_nodes[b].query))
-								m_runEdges.push_back({a, b, true});
+								m_planner.add_inferred_edge({a, b, true});
 							else if (m_nodes[a].query->conflicts_with(*m_nodes[b].query))
-								m_runEdges.push_back({a, b, false});
+								m_planner.add_inferred_edge({a, b, false});
 						}
 					}
 
-					adjacency();
-					m_phase.resize(n);
+					m_planner.build_phases(n, groupOf, [&](uint32_t idx) {
+						return m_nodes[idx].query->main_thread_required();
+					});
 					m_jobs.resize(n);
-					for (auto& phase: m_phase)
-						phase = 0;
-					uint32_t maxPhase = 0, floor = 0, group = m_nodes[m_order[0]].group;
-
-					// Group bounds replace dense barrier edges. Main-thread nodes occupy an exclusive phase.
-					for (auto a: m_order) {
-						if (group != m_nodes[a].group) {
-							floor = maxPhase + 1;
-							group = m_nodes[a].group;
-						}
-
-						const bool main = m_nodes[a].query->main_thread_required();
-						if (main)
-							floor = maxPhase + 1;
-						m_phase[a] = core::get_max(m_phase[a], floor);
-						maxPhase = core::get_max(maxPhase, m_phase[a]);
-						if (main)
-							floor = maxPhase + 1;
-
-						for (auto e = m_head[a]; e != (uint32_t)-1; e = m_next[e]) {
-							const auto& edge = m_runEdges[e];
-							m_phase[edge.second] = core::get_max(m_phase[edge.second], m_phase[a] + (uint32_t)edge.visibility);
-						}
-					}
 
 					m_planNeedsAdd = false;
 					m_planNeedsAddPar = false;
@@ -364,35 +262,10 @@ namespace gaia {
 						else
 							m_planNeedsAddPar = true;
 					}
-					m_planHasSamePhaseEdge = false;
-					for (const auto& edge: m_runEdges) {
-						if (m_phase[edge.first] == m_phase[edge.second]) {
-							m_planHasSamePhaseEdge = true;
-							break;
-						}
-					}
-
-					m_phaseHead.resize(maxPhase + 1);
-					m_phaseTail.resize(maxPhase + 1);
-					m_phaseNext.resize(n);
-
-					for (auto& head: m_phaseHead)
-						head = (uint32_t)-1;
-
-					for (auto a: m_order) {
-						auto phase = m_phase[a];
-						m_phaseNext[a] = (uint32_t)-1;
-						if (m_phaseHead[phase] == (uint32_t)-1)
-							m_phaseHead[phase] = a;
-						else
-							m_phaseNext[m_phaseTail[phase]] = a;
-						m_phaseTail[phase] = a;
-					}
 
 					m_nodeSchedVersions.resize(n);
 					for (uint32_t a = 0; a < n; ++a)
 						m_nodeSchedVersions[a] = m_nodes[a].query->sched_version();
-					m_planMaxPhase = maxPhase;
 					m_planBaseVersion = currBaseVersion;
 					m_planValid = true;
 				}
@@ -402,21 +275,14 @@ namespace gaia {
 					return Result::UnsupportedScheduler;
 				if ((m_planNeedsAdd && !s.add) || (m_planNeedsAddPar && !s.add_par))
 					return Result::UnsupportedScheduler;
-				if (m_planHasSamePhaseEdge && !s.dep)
+				if (m_planner.has_same_phase_edge() && !s.dep)
 					return Result::UnsupportedScheduler;
 
-				const uint32_t maxPhase = m_planMaxPhase;
-				m_indegree.resize(n);
-				for (auto& stamp: m_indegree)
-					stamp = (uint32_t)-1;
-
-				for (uint32_t phase = 0; phase <= maxPhase; ++phase) {
-					auto first = m_phaseHead[phase];
-					if (first == (uint32_t)-1)
-						continue;
-
-					if (m_nodes[first].query->main_thread_required()) {
-						auto& node = m_nodes[first];
+				const uint32_t totalPhases = m_planner.phase_cnt();
+				for (uint32_t phase = 0; phase < totalPhases; ++phase) {
+					const auto phaseNodes = m_planner.phase_nodes(phase);
+					if (m_planner.phase_is_main_thread(phase)) {
+						auto& node = m_nodes[phaseNodes[0]];
 						node.execute(node.context, *node.query);
 						continue;
 					}
@@ -424,7 +290,7 @@ namespace gaia {
 					QueryJobScope scope(m_world);
 					bool failed = false;
 					m_phaseJobPtrs.clear();
-					for (auto a = first; a != (uint32_t)-1; a = m_phaseNext[a]) {
+					for (const auto a: phaseNodes) {
 						auto& node = m_nodes[a];
 						QueryJobStatus status;
 						m_jobs[a] = node.prepare(node.context, *node.query, node.mode, status);
@@ -437,11 +303,7 @@ namespace gaia {
 
 							// Empty matches retain a lightweight scheduler junction only when they have successors.
 							// This preserves arbitrary sparse dependency chains without dense transitive closure.
-							bool junction = false;
-							for (auto e = m_head[a]; e != (uint32_t)-1; e = m_next[e])
-								junction |= m_phase[m_runEdges[e].second] == phase;
-
-							if (junction) {
+							if (m_planner.node_has_intra_phase_succ(a)) {
 								if (s.add != nullptr) {
 									SchedTaskDesc desc{};
 									desc.invoke = [](void*) {};
@@ -461,15 +323,11 @@ namespace gaia {
 					}
 
 					if (!failed) {
-						// Visit each adjacency edge once and stamp prerequisites to deduplicate explicit/conflict links.
-						for (auto a = first; a != (uint32_t)-1; a = m_phaseNext[a]) {
-							for (auto e = m_head[a]; e != (uint32_t)-1; e = m_next[e]) {
-								auto b = m_runEdges[e].second;
-								if (m_phase[b] == phase && m_jobs[a].valid() && m_jobs[b].valid() && m_indegree[b] != a) {
-									m_jobs[b].dep(m_jobs[a]);
-									m_indegree[b] = a;
-								}
-							}
+						for (const auto& edge: m_planner.phase_edges(phase)) {
+							const auto a = phaseNodes[edge.firstLocalIdx];
+							const auto b = phaseNodes[edge.secondLocalIdx];
+							if (m_jobs[a].valid() && m_jobs[b].valid())
+								m_jobs[b].dep(m_jobs[a]);
 						}
 
 						if (!m_phaseJobPtrs.empty()) {
@@ -479,7 +337,7 @@ namespace gaia {
 						}
 					}
 
-					for (auto a = first; a != (uint32_t)-1; a = m_phaseNext[a])
+					for (const auto a: phaseNodes)
 						m_jobs[a].del();
 
 					scope.finish();
