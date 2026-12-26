@@ -147,10 +147,7 @@ namespace gaia {
 			//! \param arg Value to serialize.
 			template <typename T>
 			void save(const T& arg) {
-				auto saveTrivial = [](auto& serializer, const auto& value) {
-					serializer.save_raw(value);
-				};
-				detail::save_dispatch(*this, arg, saveTrivial);
+				detail::save_dispatch(*this, arg);
 			}
 
 			//! Deserializes a value through generic traversal.
@@ -158,10 +155,7 @@ namespace gaia {
 			//! \param[out] arg Destination value.
 			template <typename T>
 			void load(T& arg) {
-				auto loadTrivial = [](auto& serializer, auto& value) {
-					serializer.load_raw(value);
-				};
-				detail::load_dispatch(*this, arg, loadTrivial);
+				detail::load_dispatch(*this, arg);
 			}
 
 #if GAIA_ASSERT_ENABLED

@@ -11,6 +11,8 @@
 
 namespace gaia {
 	namespace ser {
+		struct serializer;
+
 		namespace detail {
 			//! \cond INTERNAL
 			template <typename T>
@@ -85,6 +87,22 @@ namespace gaia {
 				}
 			}
 
+			template <typename Serializer, typename T>
+			GAIA_FORCEINLINE void save_trivial_value(Serializer& s, const T& value) {
+				if constexpr (std::is_same_v<Serializer, serializer>)
+					s.save_raw(value);
+				else
+					s.save(value);
+			}
+
+			template <typename Serializer, typename T>
+			GAIA_FORCEINLINE void load_trivial_value(Serializer& s, T& value) {
+				if constexpr (std::is_same_v<Serializer, serializer>)
+					s.load_raw(value);
+				else
+					s.load(value);
+			}
+
 			template <typename Serializer, typename Elem>
 			inline constexpr bool can_bulk_save_elem_v =
 					!std::is_array_v<Elem> && !std::is_empty_v<Elem> && is_trivially_serializable<Elem>::value &&
@@ -118,13 +136,13 @@ namespace gaia {
 				}
 			}
 
-			template <typename Serializer, typename Elem, typename SaveTrivial>
-			inline void save_bulk_range(Serializer& s, const Elem* pBegin, size_t count, SaveTrivial&& saveTrivial) {
+			template <typename Serializer, typename Elem>
+			GAIA_FORCEINLINE void save_bulk_range(Serializer& s, const Elem* pBegin, size_t count) {
 				if (count == 0)
 					return;
 				constexpr auto ElemId = ser::type_id<Elem>();
 				if constexpr (ElemId == serialization_type_id::trivial_wrapper) {
-					saveTrivial(s, pBegin[0]);
+					save_trivial_value(s, pBegin[0]);
 					if (count > 1)
 						save_raw_bytes(s, pBegin + 1, (count - 1) * sizeof(Elem), serialization_type_id::u8);
 				} else {
@@ -132,13 +150,13 @@ namespace gaia {
 				}
 			}
 
-			template <typename Serializer, typename Elem, typename LoadTrivial>
-			inline void load_bulk_range(Serializer& s, Elem* pBegin, size_t count, LoadTrivial&& loadTrivial) {
+			template <typename Serializer, typename Elem>
+			GAIA_FORCEINLINE void load_bulk_range(Serializer& s, Elem* pBegin, size_t count) {
 				if (count == 0)
 					return;
 				constexpr auto ElemId = ser::type_id<Elem>();
 				if constexpr (ElemId == serialization_type_id::trivial_wrapper) {
-					loadTrivial(s, pBegin[0]);
+					load_trivial_value(s, pBegin[0]);
 					if (count > 1 && !serializer_failed(s))
 						load_raw_bytes(s, pBegin + 1, (count - 1) * sizeof(Elem), serialization_type_id::u8);
 				} else {
@@ -146,8 +164,23 @@ namespace gaia {
 				}
 			}
 
-			template <typename Serializer, typename T, typename SaveTrivial>
-			void save_dispatch(Serializer& s, const T& arg, SaveTrivial&& saveTrivial) {
+			template <typename Serializer, typename T>
+			GAIA_FORCEINLINE void save_dispatch(Serializer& s, const T& arg);
+
+			//! Forwards aggregate members into save_dispatch without generating per-type closure classes.
+			template <typename Serializer>
+			struct save_members_visitor {
+				Serializer& s;
+
+				template <typename... Members>
+				GAIA_FORCEINLINE void operator()(Members&&... items) const {
+					(save_dispatch(s, items), ...);
+				}
+			};
+
+			// Keep forced inline so bin_stream callers retain devirtualization across container and struct dispatch.
+			template <typename Serializer, typename T>
+			GAIA_FORCEINLINE void save_dispatch(Serializer& s, const T& arg) {
 				using U = dispatch_t<T>;
 
 				// Custom save() has precedence
@@ -160,38 +193,36 @@ namespace gaia {
 				else if constexpr (std::is_array_v<U>) {
 					using Elem = std::remove_cv_t<std::remove_extent_t<U>>;
 					if constexpr (has_save_raw_ptr<Serializer>::value && can_bulk_save_elem_v<Serializer, Elem>) {
-						save_bulk_range(s, static_cast<const Elem*>(arg), std::extent_v<U>, saveTrivial);
+						save_bulk_range(s, static_cast<const Elem*>(arg), std::extent_v<U>);
 					} else {
 						for (const auto& e: arg)
-							save_dispatch(s, e, saveTrivial);
+							save_dispatch(s, e);
 					}
 				}
 				// Trivially serializable types
 				else if constexpr (is_trivially_serializable<U>::value) {
-					saveTrivial(s, arg);
+					save_trivial_value(s, arg);
 				}
 				// Types which have size(), begin() and end() member functions
 				else if constexpr (core::has_size_begin_end<U>::value) {
 					const auto size = arg.size();
-					saveTrivial(s, size);
+					save_trivial_value(s, size);
 
 					using BeginT = decltype(std::as_const(arg).begin());
 					using EndT = decltype(std::as_const(arg).end());
 					if constexpr (can_bulk_save_range<Serializer, BeginT, EndT>()) {
 						const auto* pBegin = std::as_const(arg).begin();
 						const size_t count = (size_t)(std::as_const(arg).end() - pBegin);
-						save_bulk_range(s, pBegin, count, saveTrivial);
+						save_bulk_range(s, pBegin, count);
 					} else {
 						for (const auto& e: std::as_const(arg))
-							save_dispatch(s, e, saveTrivial);
+							save_dispatch(s, e);
 					}
 				}
 				// Classes
 				else if constexpr (std::is_class_v<U>) {
-					meta::each_member(GAIA_FWD(arg), [&s, &saveTrivial](auto&&... items) {
-						// TODO: Handle contiguous blocks of trivially copyable types
-						(save_dispatch(s, items, saveTrivial), ...);
-					});
+					// TODO: Handle contiguous blocks of trivially copyable types
+					meta::each_member(GAIA_FWD(arg), save_members_visitor<Serializer>{s});
 				} else
 					static_assert(!sizeof(U), "Type is not supported for serialization, yet");
 			}
@@ -298,8 +329,23 @@ namespace gaia {
 					return 0U;
 			}
 
-			template <typename Serializer, typename T, typename LoadTrivial>
-			void load_dispatch(Serializer& s, T& arg, LoadTrivial&& loadTrivial) {
+			template <typename Serializer, typename T>
+			GAIA_FORCEINLINE void load_dispatch(Serializer& s, T& arg);
+
+			//! Forwards aggregate members into load_dispatch without generating per-type closure classes.
+			template <typename Serializer>
+			struct load_members_visitor {
+				Serializer& s;
+
+				template <typename... Members>
+				GAIA_FORCEINLINE void operator()(Members&&... items) const {
+					(load_dispatch(s, items), ...);
+				}
+			};
+
+			// Keep forced inline so bin_stream callers retain devirtualization across container and struct dispatch.
+			template <typename Serializer, typename T>
+			GAIA_FORCEINLINE void load_dispatch(Serializer& s, T& arg) {
 				if (serializer_failed(s))
 					return;
 
@@ -315,10 +361,10 @@ namespace gaia {
 				else if constexpr (std::is_array_v<U>) {
 					using Elem = std::remove_cv_t<std::remove_extent_t<U>>;
 					if constexpr (has_load_raw_ptr<Serializer>::value && can_bulk_load_elem_v<Serializer, Elem>) {
-						load_bulk_range(s, static_cast<Elem*>(arg), std::extent_v<U>, loadTrivial);
+						load_bulk_range(s, static_cast<Elem*>(arg), std::extent_v<U>);
 					} else {
 						for (auto& e: arg) {
-							load_dispatch(s, e, loadTrivial);
+							load_dispatch(s, e);
 							if (serializer_failed(s))
 								return;
 						}
@@ -326,14 +372,14 @@ namespace gaia {
 				}
 				// Trivially serializable types
 				else if constexpr (is_trivially_serializable<U>::value) {
-					loadTrivial(s, arg);
+					load_trivial_value(s, arg);
 				}
 				// Types which have size(), begin() and end() member functions
 				else if constexpr (core::has_size_begin_end<U>::value) {
 					auto size = arg.size();
 					using SizeType = decltype(size);
 					size = SizeType{};
-					loadTrivial(s, size);
+					load_trivial_value(s, size);
 					if (serializer_failed(s))
 						return;
 
@@ -364,10 +410,10 @@ namespace gaia {
 						if constexpr (can_bulk_load_range<Serializer, BeginT, EndT>()) {
 							auto* pBegin = arg.begin();
 							const size_t count = (size_t)(arg.end() - pBegin);
-							load_bulk_range(s, pBegin, count, loadTrivial);
+							load_bulk_range(s, pBegin, count);
 						} else if constexpr (std::is_lvalue_reference_v<decltype(*std::declval<U&>().begin())>) {
 							for (auto& e: arg) {
-								load_dispatch(s, e, loadTrivial);
+								load_dispatch(s, e);
 								if (serializer_failed(s))
 									return;
 							}
@@ -375,7 +421,7 @@ namespace gaia {
 							// Proxy iterators (such as SoA views) return values, so write each loaded element back via operator[].
 							uint32_t i = 0;
 							for (auto e: arg) {
-								load_dispatch(s, e, loadTrivial);
+								load_dispatch(s, e);
 								if (serializer_failed(s))
 									return;
 								arg[i] = GAIA_MOV(e);
@@ -391,10 +437,10 @@ namespace gaia {
 						using BeginT = decltype(arg.begin());
 						using EndT = decltype(arg.end());
 						if constexpr (can_bulk_load_range<Serializer, BeginT, EndT>()) {
-							load_bulk_range(s, arg.begin(), (size_t)requestedSize, loadTrivial);
+							load_bulk_range(s, arg.begin(), (size_t)requestedSize);
 						} else if constexpr (std::is_lvalue_reference_v<decltype(*std::declval<U&>().begin())>) {
 							GAIA_FOR(size) {
-								load_dispatch(s, arg[i], loadTrivial);
+								load_dispatch(s, arg[i]);
 								if (serializer_failed(s))
 									return;
 							}
@@ -402,7 +448,7 @@ namespace gaia {
 							// Proxy iterators (such as SoA views) return values, so write each loaded element back via operator[].
 							GAIA_FOR(size) {
 								elem_type val{};
-								load_dispatch(s, val, loadTrivial);
+								load_dispatch(s, val);
 								if (serializer_failed(s))
 									return;
 								arg[i] = GAIA_MOV(val);
@@ -412,10 +458,8 @@ namespace gaia {
 				}
 				// Classes
 				else if constexpr (std::is_class_v<U>) {
-					meta::each_member(GAIA_FWD(arg), [&s, &loadTrivial](auto&&... items) {
-						// TODO: Handle contiguous blocks of trivially copyable types
-						(load_dispatch(s, items, loadTrivial), ...);
-					});
+					// TODO: Handle contiguous blocks of trivially copyable types
+					meta::each_member(GAIA_FWD(arg), load_members_visitor<Serializer>{s});
 				} else
 					static_assert(!sizeof(U), "Type is not supported for serialization, yet");
 			}

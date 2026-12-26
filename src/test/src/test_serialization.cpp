@@ -8296,6 +8296,73 @@ namespace {
 			return data + 4U;
 		}
 	};
+
+	struct DerivedSerBuf: ser::ser_buffer_binary {
+		uint32_t saveCalls = 0;
+		uint32_t loadCalls = 0;
+
+		template <typename T>
+		void save(const T& value) {
+			++saveCalls;
+			ser::ser_buffer_binary::save(value);
+		}
+
+		template <typename T>
+		void load(T& value) {
+			++loadCalls;
+			ser::ser_buffer_binary::load(value);
+		}
+	};
+
+	struct DerivedWriterPayload {
+		cnt::darray<uint32_t> values;
+		int32_t tag = 0;
+	};
+
+	template <typename T>
+	struct RecursiveTreeList {
+		T* pData = nullptr;
+		uint32_t cnt = 0;
+
+		RecursiveTreeList() = default;
+		RecursiveTreeList(const RecursiveTreeList&) = delete;
+		RecursiveTreeList& operator=(const RecursiveTreeList&) = delete;
+		~RecursiveTreeList() {
+			delete[] pData;
+		}
+
+		GAIA_NODISCARD uint32_t size() const {
+			return cnt;
+		}
+		void resize(size_t n) {
+			delete[] pData;
+			cnt = (uint32_t)n;
+			pData = cnt != 0 ? new T[cnt]() : nullptr;
+		}
+		GAIA_NODISCARD T* begin() {
+			return pData;
+		}
+		GAIA_NODISCARD T* end() {
+			return pData + cnt;
+		}
+		GAIA_NODISCARD const T* begin() const {
+			return pData;
+		}
+		GAIA_NODISCARD const T* end() const {
+			return pData + cnt;
+		}
+		GAIA_NODISCARD T& operator[](size_t i) {
+			return pData[i];
+		}
+		GAIA_NODISCARD const T& operator[](size_t i) const {
+			return pData[i];
+		}
+	};
+
+	struct RecursiveTreeNode {
+		int32_t id = 0;
+		RecursiveTreeList<RecursiveTreeNode> children;
+	};
 } // namespace
 
 TEST_CASE("Serialization - compile-time save-only writer, non-aggregate, and check cursor preservation") {
@@ -8377,6 +8444,53 @@ TEST_CASE("Serialization - compile-time save-only writer, non-aggregate, and che
 		CHECK_FALSE(s.failed());
 		CHECK(dst2.data[0] == 11U);
 		CHECK(dst2.data[3] == 44U);
+	}
+
+	// A writer derived from ser_buffer_binary that hides save()/load() must still receive scalar and size calls.
+	{
+		DerivedWriterPayload src{};
+		src.values.push_back(7U);
+		src.values.push_back(9U);
+		src.tag = 55;
+
+		DerivedSerBuf derived;
+		ser::save(derived, src);
+		// Expect one call for values.size() and one for tag (elements use bulk save_raw).
+		CHECK(derived.saveCalls == 2U);
+
+		derived.seek(0);
+		DerivedWriterPayload dst{};
+		ser::load(derived, dst);
+		CHECK_FALSE(derived.failed());
+		CHECK(derived.loadCalls == 2U);
+		CHECK(dst.values.size() == 2U);
+		CHECK(dst.values[0] == 7U);
+		CHECK(dst.values[1] == 9U);
+		CHECK(dst.tag == 55);
+	}
+
+	// Recursive aggregate containing a container of itself compiles and round-trips cleanly.
+	{
+		RecursiveTreeNode root{};
+		root.id = 1;
+		root.children.resize(2);
+		root.children[0].id = 2;
+		root.children[1].id = 3;
+		root.children[0].children.resize(1);
+		root.children[0].children[0].id = 4;
+
+		ser::ser_buffer_binary buf;
+		ser::save(buf, root);
+		buf.seek(0);
+		RecursiveTreeNode out{};
+		ser::load(buf, out);
+		CHECK_FALSE(buf.failed());
+		CHECK(out.id == 1);
+		CHECK(out.children.size() == 2U);
+		CHECK(out.children[0].id == 2);
+		CHECK(out.children[0].children.size() == 1U);
+		CHECK(out.children[0].children[0].id == 4);
+		CHECK(out.children[1].id == 3);
 	}
 }
 

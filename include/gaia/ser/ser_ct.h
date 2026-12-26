@@ -20,22 +20,6 @@ namespace gaia {
 	namespace ser {
 		namespace detail {
 			//! \cond INTERNAL
-			template <typename Writer, typename T>
-			void save_one(Writer& s, const T& arg) {
-				auto saveTrivial = [](auto& writer, const auto& value) {
-					writer.save(value);
-				};
-				save_dispatch(s, arg, saveTrivial);
-			}
-
-			template <typename Reader, typename T>
-			void load_one(Reader& s, T& arg) {
-				auto loadTrivial = [](auto& reader, auto& value) {
-					reader.load(value);
-				};
-				load_dispatch(s, arg, loadTrivial);
-			}
-
 #if GAIA_ASSERT_ENABLED
 			template <typename T, typename = void>
 			struct has_bytes_and_resize: std::false_type {};
@@ -54,10 +38,10 @@ namespace gaia {
 					const auto pos0 = s.tell();
 					const auto bytes0 = (uint32_t)s.bytes();
 					if (pos0 >= bytes0) {
-						save_one(s, arg);
+						save_dispatch(s, arg);
 						const auto pos1 = s.tell();
 						s.seek(pos0);
-						load_one(s, tmp);
+						load_dispatch(s, tmp);
 						if constexpr (has_serializer_failed<Writer>::value)
 							GAIA_ASSERT(!s.failed());
 						GAIA_ASSERT(s.tell() == pos1);
@@ -70,10 +54,10 @@ namespace gaia {
 				}
 
 				ser_buffer_binary scratch;
-				save_one(scratch, arg);
+				save_dispatch(scratch, arg);
 				const auto pos1 = scratch.tell();
 				scratch.seek(0);
-				load_one(scratch, tmp);
+				load_dispatch(scratch, tmp);
 				GAIA_ASSERT(!scratch.failed());
 				GAIA_ASSERT(scratch.tell() == pos1);
 			}
@@ -102,9 +86,7 @@ namespace gaia {
 							!has_tag_save<size_counter, U>::value) {
 						save_trivial(value);
 					} else {
-						save_dispatch(*this, value, [](auto& writer, const auto& item) {
-							writer.save_trivial(item);
-						});
+						save_dispatch(*this, value);
 					}
 				}
 
@@ -131,7 +113,7 @@ namespace gaia {
 		template <typename T>
 		GAIA_NODISCARD uint32_t bytes(const T& data) {
 			detail::size_counter counter;
-			detail::save_one(counter, data);
+			detail::save_dispatch(counter, data);
 			return counter.tell();
 		}
 
@@ -143,7 +125,7 @@ namespace gaia {
 		//! 					 `template <typename T> void save(const T& arg);`
 		template <typename Writer, typename T>
 		void save(Writer& writer, const T& data) {
-			detail::save_one(writer, data);
+			detail::save_dispatch(writer, data);
 		}
 
 		//! Read \a data using \a Reader at compile-time.
@@ -154,7 +136,7 @@ namespace gaia {
 		//! 					 `template <typename T> void load(T& arg);`
 		template <typename Reader, typename T>
 		void load(Reader& reader, T& data) {
-			detail::load_one(reader, data);
+			detail::load_dispatch(reader, data);
 		}
 
 #if GAIA_ASSERT_ENABLED

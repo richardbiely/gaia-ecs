@@ -91,7 +91,8 @@ namespace gaia {
 					if (nextSize <= cap)
 						return;
 
-					const auto minCap64 = (uint64_t)((nextSize / CapacityIncreaseSize) * CapacityIncreaseSize) + CapacityIncreaseSize;
+					const auto minCap64 =
+							(uint64_t)((nextSize / CapacityIncreaseSize) * CapacityIncreaseSize) + CapacityIncreaseSize;
 					const auto clampedMinCap = minCap64 > MaxBytes ? (uint32_t)MaxBytes : (uint32_t)minCap64;
 					m_data.reserve(cnt::detail::resize_capacity(cnt::ResizePolicy::Scale, cap, clampedMinCap, MaxBytes));
 				}
@@ -188,9 +189,7 @@ namespace gaia {
 							!has_tag_save<ser_buffer_binary_impl, U>::value) {
 						save_trivial(value);
 					} else {
-						save_dispatch(*this, value, [](auto& writer, const auto& item) {
-							writer.save_trivial(item);
-						});
+						save_dispatch(*this, value);
 					}
 				}
 
@@ -251,9 +250,7 @@ namespace gaia {
 							!has_tag_load<ser_buffer_binary_impl, U>::value) {
 						load_trivial(value);
 					} else {
-						load_dispatch(*this, value, [](auto& reader, auto& item) {
-							reader.load_trivial(item);
-						});
+						load_dispatch(*this, value);
 					}
 				}
 
