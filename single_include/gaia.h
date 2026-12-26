@@ -8339,6 +8339,54 @@ namespace gaia {
 #include <cinttypes>
 #include <cstddef>
 #include <cstdint>
+
+#include <cstdlib>
+#include <type_traits>
+
+namespace gaia {
+	namespace core {
+		//! Process-wide arena with a stable address, including during static destruction.
+		//! At exit, done() releases cached pages and switches the arena to immediate reclamation.
+		//! Older static owners can still allocate and release blocks after that callback.
+		//! The arena itself has no destructor to race with these calls.
+		//!
+		//! \warning The instance is process-wide, not thread-local and not per-World. All callers
+		//!          on all threads share the same object. Allocation arenas built on dyn_singleton
+		//!          (SmallBlockAllocator, ChunkAllocator, PagedAllocator) are unsynchronized unless
+		//!          GAIA_ALLOC_ARENA_LOCK is 1, in which case alloc/free/flush take a process-wide
+		//!          spinlock so independent Worlds may mutate concurrently. The lock does not make
+		//!          structural mutation of one World thread-safe. When the lock is off, assert builds abort if two
+		//!          threads enter an arena at once.
+		template <typename T>
+		class dyn_singleton final {
+			T m_obj{};
+
+			dyn_singleton() {
+				static_assert(std::is_trivially_destructible_v<T>, "Arena cleanup belongs in done()");
+				if (std::atexit([] {
+							get().done();
+						}) != 0)
+					m_obj.done();
+			}
+
+		public:
+			//! Returns the process-wide singleton object.
+			//! \return Reference to the singleton instance.
+			static T& get() noexcept {
+				static dyn_singleton<T> singleton;
+				return singleton.m_obj;
+			}
+
+			dyn_singleton(dyn_singleton&& world) = delete;
+			dyn_singleton(const dyn_singleton& world) = delete;
+			dyn_singleton& operator=(dyn_singleton&&) = delete;
+			dyn_singleton& operator=(const dyn_singleton&) = delete;
+		};
+	} // namespace core
+} // namespace gaia
+
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 
 namespace gaia {
@@ -8909,49 +8957,564 @@ namespace gaia {
 		using sarray = cnt::sarr<T, N>;
 	} // namespace cnt
 } // namespace gaia
-#include <cstdlib>
-#include <type_traits>
 
 namespace gaia {
-	namespace core {
-		//! Process-wide arena with a stable address, including during static destruction.
-		//! At exit, done() releases cached pages and switches the arena to immediate reclamation.
-		//! Older static owners can still allocate and release blocks after that callback.
-		//! The arena itself has no destructor to race with these calls.
-		//!
-		//! \warning The instance is process-wide, not thread-local and not per-World. All callers
-		//!          on all threads share the same object. Allocation arenas built on dyn_singleton
-		//!          (SmallBlockAllocator, ChunkAllocator, PagedAllocator) are unsynchronized unless
-		//!          GAIA_ALLOC_ARENA_LOCK is 1, in which case alloc/free/flush take a process-wide
-		//!          spinlock so independent Worlds may mutate concurrently. The lock does not make
-		//!          structural mutation of one World thread-safe. When the lock is off, assert builds abort if two
-		//!          threads enter an arena at once.
-		template <typename T>
-		class dyn_singleton final {
-			T m_obj{};
+	namespace mem {
+		//! \cond INTERNAL
+		namespace detail {
+			enum class SlabPageState : uint8_t { Detached, Empty, Partial, Full };
 
-			dyn_singleton() {
-				static_assert(std::is_trivially_destructible_v<T>, "Arena cleanup belongs in done()");
-				if (std::atexit([] {
-							get().done();
-						}) != 0)
-					m_obj.done();
-			}
+			struct SlabStateTransition final {
+				SlabPageState from;
+				SlabPageState to;
+			};
 
-		public:
-			//! Returns the process-wide singleton object.
-			//! \return Reference to the singleton instance.
-			static T& get() noexcept {
-				static dyn_singleton<T> singleton;
-				return singleton.m_obj;
-			}
+			//! Fixed-capacity page of uniform-stride blocks backing a policy-configured SlabPool.
+			//! \tparam TPolicy Policy describing block header, alignment, size classes, and allocation labels.
+			template <typename TPolicy>
+			struct SlabPage final: cnt::fwd_llist_base<SlabPage<TPolicy>> {
+				using BlockHeader = typename TPolicy::BlockHeader;
 
-			dyn_singleton(dyn_singleton&& world) = delete;
-			dyn_singleton(const dyn_singleton& world) = delete;
-			dyn_singleton& operator=(dyn_singleton&&) = delete;
-			dyn_singleton& operator=(const dyn_singleton&) = delete;
-		};
-	} // namespace core
+				static constexpr uint16_t NBlocks = TPolicy::BlocksPerPage;
+				static_assert(NBlocks > 0 && NBlocks <= 64);
+				static constexpr uint16_t NBlocks_Bits = (uint16_t)core::count_bits(NBlocks);
+				static constexpr uint16_t SizeTypeBits =
+						(uint16_t)(TPolicy::SizeClassCount > 1 ? core::count_bits(TPolicy::SizeClassCount - 1) : 1);
+				static constexpr uint32_t InvalidBlockId = NBlocks + 1;
+#if GAIA_DEBUG
+				static constexpr uint8_t FreedBlockPattern = 0xDD;
+#endif
+				static constexpr uint32_t BlockArrayBytes = ((uint32_t)NBlocks_Bits * (uint32_t)NBlocks + 7) / 8;
+
+				using BlockArray = cnt::sarray<uint8_t, BlockArrayBytes>;
+				using BitView = core::bit_view<NBlocks_Bits>;
+
+				void* m_data;
+				BlockArray m_blocks;
+
+				uint32_t m_sizeType : SizeTypeBits;
+				uint32_t m_blockCnt : NBlocks_Bits;
+				uint32_t m_usedBlocks : NBlocks_Bits;
+				uint32_t m_nextFreeBlock : NBlocks_Bits;
+				uint32_t m_freeBlocks : NBlocks_Bits;
+
+#if GAIA_ASSERT_ENABLED
+				uint64_t m_usedMask = 0;
+#endif
+
+				//! Constructs a page for the given backing memory and size class.
+				//! \param ptr Raw page memory aligned to TPolicy::Alignment.
+				//! \param sizeType Size class index.
+				SlabPage(void* ptr, uint8_t sizeType):
+						m_data(ptr), m_sizeType(sizeType), m_blockCnt(0), m_usedBlocks(0), m_nextFreeBlock(0), m_freeBlocks(0) {}
+
+				//! Returns the byte stride of one block in this page.
+				GAIA_NODISCARD uint32_t block_stride() const {
+					return TPolicy::block_stride(m_sizeType);
+				}
+
+				void write_block_idx(uint32_t blockIdx, uint8_t value) {
+					const uint32_t bitPosition = blockIdx * NBlocks_Bits;
+
+					GAIA_ASSERT(bitPosition < NBlocks * NBlocks_Bits);
+					GAIA_ASSERT(value <= InvalidBlockId);
+
+					BitView{{(uint8_t*)m_blocks.data(), BlockArrayBytes}}.set(bitPosition, value);
+				}
+
+				GAIA_NODISCARD uint8_t read_block_idx(uint32_t blockIdx) const {
+					const uint32_t bitPosition = blockIdx * NBlocks_Bits;
+
+					GAIA_ASSERT(bitPosition < NBlocks * NBlocks_Bits);
+
+					return BitView{{(uint8_t*)m_blocks.data(), BlockArrayBytes}}.get(bitPosition);
+				}
+
+#if GAIA_DEBUG
+				//! Allocates one block from this page.
+				//! \param bytesWanted Requested usable bytes.
+				//! \return Pointer to the usable storage.
+				GAIA_NODISCARD void* alloc_block(uint32_t bytesWanted)
+#else
+				//! Allocates one block from this page.
+				//! \return Pointer to the usable storage.
+				GAIA_NODISCARD void* alloc_block()
+#endif
+				{
+					auto store_block_address = [&](uint32_t index) {
+						auto* pMemoryBlock = (uint8_t*)m_data + ((uintptr_t)index * block_stride());
+						GAIA_ASSERT((uintptr_t)pMemoryBlock % TPolicy::Alignment == 0);
+						auto& header = block_header(pMemoryBlock);
+						header.m_pageAddr = (uintptr_t)this;
+						header.m_reserved = 0;
+#if GAIA_DEBUG
+						header.m_requestedBytes = bytesWanted;
+#endif
+						auto* pData = pMemoryBlock + TPolicy::UsableOffset;
+						if constexpr (TPolicy::UsableOffset % TPolicy::Alignment == 0)
+							GAIA_ASSERT((uintptr_t)pData % TPolicy::Alignment == 0);
+						return (void*)pData;
+					};
+
+					GAIA_ASSERT(!full() && "Trying to allocate too many blocks!");
+
+					uint32_t index = 0;
+					if (m_freeBlocks == 0U) {
+						index = m_blockCnt;
+						++m_usedBlocks;
+						++m_blockCnt;
+						write_block_idx(index, (uint8_t)index);
+					} else {
+						GAIA_ASSERT(m_nextFreeBlock < m_blockCnt && "Block allocator recycle list broken!");
+
+						++m_usedBlocks;
+						--m_freeBlocks;
+
+						index = m_nextFreeBlock;
+						m_nextFreeBlock = read_block_idx(m_nextFreeBlock);
+					}
+
+#if GAIA_ASSERT_ENABLED
+					GAIA_ASSERT((m_usedMask & (uint64_t(1) << index)) == 0 && "Block already marked as live");
+					m_usedMask |= uint64_t(1) << index;
+#endif
+
+					return store_block_address(index);
+				}
+
+				//! Frees one block back to this page.
+				//! \param pBlock Pointer previously returned by alloc_block().
+				void free_block(void* pBlock) {
+					GAIA_ASSERT(pBlock != nullptr);
+					GAIA_ASSERT(m_usedBlocks > 0);
+					GAIA_ASSERT(m_freeBlocks <= NBlocks);
+
+					auto* pMemoryBlock = (uint8_t*)pBlock - TPolicy::UsableOffset;
+					const auto blckAddr = (uintptr_t)pMemoryBlock;
+					GAIA_ASSERT(blckAddr % TPolicy::Alignment == 0);
+					const auto dataAddr = (uintptr_t)m_data;
+					GAIA_ASSERT(blckAddr >= dataAddr);
+					const auto blockStride = (uintptr_t)block_stride();
+#if GAIA_ASSERT_ENABLED
+					const auto pageSize = blockStride * NBlocks;
+					GAIA_ASSERT(blckAddr < dataAddr + pageSize);
+#endif
+					GAIA_ASSERT((blckAddr - dataAddr) % blockStride == 0);
+					const auto blockIdx = (uint32_t)((blckAddr - dataAddr) / blockStride);
+					GAIA_ASSERT(blockIdx < m_blockCnt);
+
+#if GAIA_DEBUG
+					auto& header = block_header(pMemoryBlock);
+					GAIA_ASSERT(header.m_requestedBytes > 0);
+#endif
+#if GAIA_ASSERT_ENABLED
+					GAIA_ASSERT((m_usedMask & (uint64_t(1) << blockIdx)) != 0 && "Double free or corrupted block state");
+					m_usedMask &= ~(uint64_t(1) << blockIdx);
+#endif
+
+#if GAIA_DEBUG
+					header.m_requestedBytes = 0;
+					std::memset(pBlock, FreedBlockPattern, blockStride - TPolicy::UsableOffset);
+#endif
+
+					if (m_freeBlocks == 0U)
+						write_block_idx(blockIdx, (uint8_t)InvalidBlockId);
+					else
+						write_block_idx(blockIdx, (uint8_t)m_nextFreeBlock);
+					m_nextFreeBlock = blockIdx;
+
+					++m_freeBlocks;
+					--m_usedBlocks;
+				}
+
+				//! Returns the number of live blocks.
+				GAIA_NODISCARD uint32_t used_blocks_cnt() const {
+					return m_usedBlocks;
+				}
+
+				//! Returns true when the page is full.
+				GAIA_NODISCARD bool full() const {
+					return used_blocks_cnt() >= NBlocks;
+				}
+
+				//! Returns true when the page is empty.
+				GAIA_NODISCARD bool empty() const {
+					return used_blocks_cnt() == 0;
+				}
+
+				//! Verifies internal page invariants.
+				void verify() const {
+#if GAIA_ASSERT_ENABLED
+					GAIA_ASSERT(m_sizeType < TPolicy::SizeClassCount);
+					GAIA_ASSERT(m_blockCnt <= NBlocks);
+					GAIA_ASSERT(m_usedBlocks <= m_blockCnt);
+					GAIA_ASSERT(m_freeBlocks <= m_blockCnt);
+					GAIA_ASSERT(m_usedBlocks + m_freeBlocks == m_blockCnt);
+					GAIA_ASSERT(((uintptr_t)m_data % TPolicy::Alignment) == 0);
+
+					[[maybe_unused]] uint64_t freeMask = 0;
+
+					if (m_freeBlocks != 0) {
+						uint32_t next = m_nextFreeBlock;
+						GAIA_FOR(m_freeBlocks) {
+							GAIA_ASSERT(next < m_blockCnt);
+	#if GAIA_DEBUG
+							const auto bit = uint64_t(1) << next;
+							GAIA_ASSERT((freeMask & bit) == 0 && "Free list contains a cycle");
+							freeMask |= bit;
+	#endif
+							next = read_block_idx(next);
+						}
+
+						GAIA_ASSERT(next == InvalidBlockId);
+					}
+
+					const auto blockStride = (uintptr_t)block_stride();
+					GAIA_FOR(m_blockCnt) {
+						const auto* pMemoryBlock = (const uint8_t*)m_data + (i * blockStride);
+						const auto& header = block_header(pMemoryBlock);
+						GAIA_ASSERT(header.m_pageAddr == (uintptr_t)this);
+						GAIA_ASSERT(((uintptr_t)pMemoryBlock % TPolicy::Alignment) == 0);
+
+	#if GAIA_DEBUG
+						const bool isFree = (freeMask & (uint64_t(1) << i)) != 0;
+						GAIA_ASSERT((header.m_requestedBytes == 0) == isFree);
+	#endif
+					}
+
+	#if GAIA_DEBUG
+					GAIA_ASSERT((m_usedMask & freeMask) == 0);
+					const auto liveMask = m_blockCnt == 64 ? ~uint64_t(0) : ((uint64_t(1) << m_blockCnt) - 1);
+					GAIA_ASSERT((m_usedMask | freeMask) == liveMask);
+	#endif
+#endif
+				}
+
+#if GAIA_DEBUG
+				//! Returns the number of caller-requested bytes held by live blocks.
+				GAIA_NODISCARD uint64_t requested_bytes() const {
+					if (m_usedBlocks == 0)
+						return 0;
+
+					uint64_t freeMask = 0;
+					uint32_t next = m_nextFreeBlock;
+					GAIA_FOR(m_freeBlocks) {
+						GAIA_ASSERT(next < m_blockCnt);
+						const auto bit = uint64_t(1) << next;
+						GAIA_ASSERT((freeMask & bit) == 0 && "Free list contains a cycle");
+						freeMask |= bit;
+						next = read_block_idx(next);
+					}
+
+					uint64_t requested = 0;
+					const auto blockStride = (uintptr_t)block_stride();
+					GAIA_FOR(m_blockCnt) {
+						if ((freeMask & (uint64_t(1) << i)) != 0)
+							continue;
+
+						const auto* pMemoryBlock = (const uint8_t*)m_data + (i * blockStride);
+						requested += block_header(pMemoryBlock).m_requestedBytes;
+					}
+
+					return requested;
+				}
+#endif
+
+			private:
+				static BlockHeader& block_header(void* pMemoryBlock) {
+					return *(BlockHeader*)pMemoryBlock;
+				}
+
+				static const BlockHeader& block_header(const void* pMemoryBlock) {
+					return *(const BlockHeader*)pMemoryBlock;
+				}
+			};
+
+			template <typename TPolicy>
+			struct SlabPageContainer final {
+				cnt::fwd_llist<SlabPage<TPolicy>> pagesEmpty;
+				cnt::fwd_llist<SlabPage<TPolicy>> pagesPartial;
+				cnt::fwd_llist<SlabPage<TPolicy>> pagesFull;
+			};
+
+			//! Size-classed slab allocator core embedded by SmallBlockAllocatorImpl and ChunkAllocatorImpl.
+			//! Kept trivially destructible so owning dyn_singletons can manage teardown in done().
+			//! \tparam TPolicy Allocator policy type.
+			template <typename TPolicy>
+			class SlabPool final {
+			public:
+				using Page = SlabPage<TPolicy>;
+				using PageContainer = SlabPageContainer<TPolicy>;
+				using BlockHeader = typename TPolicy::BlockHeader;
+
+			private:
+				PageContainer m_pages[TPolicy::SizeClassCount];
+				bool m_isDone = false;
+
+			public:
+				SlabPool() = default;
+				~SlabPool() = default;
+
+				SlabPool(SlabPool&&) = delete;
+				SlabPool(const SlabPool&) = delete;
+				SlabPool& operator=(SlabPool&&) = delete;
+				SlabPool& operator=(const SlabPool&) = delete;
+
+				//! Allocates a block from the size class matching \a bytesWanted.
+				//! Forced inline so MSVC keeps inlining through the owning allocator wrapper.
+				//! \param bytesWanted Requested usable bytes.
+				//! \return Pointer to aligned usable storage.
+				GAIA_NODISCARD GAIA_FORCEINLINE void* alloc(uint32_t bytesWanted) {
+					const ArenaLock arenaLock;
+					const auto sizeType = TPolicy::size_type(bytesWanted);
+					auto& container = m_pages[sizeType];
+
+					SlabPageState prevState = SlabPageState::Partial;
+					auto* pPage = container.pagesPartial.first;
+					if (pPage == nullptr) {
+						prevState = SlabPageState::Empty;
+						pPage = container.pagesEmpty.first;
+						if (pPage == nullptr) {
+							prevState = SlabPageState::Detached;
+							pPage = alloc_page(sizeType);
+						}
+					}
+
+#if GAIA_DEBUG
+					void* pBlock = pPage->alloc_block(bytesWanted);
+#else
+					void* pBlock = pPage->alloc_block();
+#endif
+					const auto nextState = state_for(*pPage);
+					move_page(container, pPage, {prevState, nextState});
+					GAIA_ASSERT(pPage->m_sizeType == sizeType);
+					verify_page(*pPage, nextState, true);
+					return pBlock;
+				}
+
+				//! Releases a block previously returned by alloc().
+				//! Forced inline so MSVC keeps inlining through the owning allocator wrapper.
+				//! \param pBlock Pointer to usable storage.
+				GAIA_FORCEINLINE void free(void* pBlock) {
+					const ArenaLock arenaLock;
+					const auto& header = *(const BlockHeader*)(const void*)((const uint8_t*)pBlock - TPolicy::UsableOffset);
+					const auto pageAddr = header.m_pageAddr;
+					GAIA_ASSERT(pageAddr % sizeof(uintptr_t) == 0);
+#if GAIA_DEBUG
+					GAIA_ASSERT(header.m_requestedBytes > 0);
+#endif
+					auto* pPage = (Page*)pageAddr;
+					GAIA_ASSERT(pPage->m_sizeType < TPolicy::SizeClassCount);
+					const auto prevState = state_for(*pPage);
+					auto& container = m_pages[pPage->m_sizeType];
+
+#if GAIA_ASSERT_ENABLED
+					if (prevState == SlabPageState::Full) {
+						const auto res = container.pagesFull.has(pPage);
+						GAIA_ASSERT(res && "Slab page couldn't be found among full pages");
+					} else if (prevState == SlabPageState::Partial) {
+						const auto res = container.pagesPartial.has(pPage);
+						GAIA_ASSERT(res && "Slab page couldn't be found among partial pages");
+					} else {
+						GAIA_ASSERT(false && "Allocated block can't belong to an empty page");
+					}
+#endif
+
+					pPage->free_block(pBlock);
+					const auto nextState = state_for(*pPage);
+					move_page(container, pPage, {prevState, nextState});
+					verify_page(*pPage, nextState, prevState != nextState);
+
+					if GAIA_UNLIKELY (m_isDone && nextState == SlabPageState::Empty) {
+						container.pagesEmpty.unlink(pPage);
+						free_page(pPage);
+					}
+				}
+
+				//! Flushes unused empty pages across all size classes.
+				//! \param releaseAll When true, releases every empty page including warm pages.
+				void flush(bool releaseAll = false) {
+					const ArenaLock arenaLock;
+					flush_unlocked(releaseAll);
+				}
+
+				//! Switches the pool to immediate page reclamation and releases all cached empty pages.
+				void done() {
+					const ArenaLock arenaLock;
+					m_isDone = true;
+					flush_unlocked(true);
+				}
+
+				//! Verifies invariants across all size classes.
+				void verify() const {
+#if GAIA_ASSERT_ENABLED
+					for (uint32_t sizeType = 0; sizeType < TPolicy::SizeClassCount; ++sizeType)
+						verify_container(m_pages[sizeType], sizeType);
+#endif
+				}
+
+				//! Computes usage statistics for one size class.
+				//! \tparam TPageStats Public page statistics struct populated by this call.
+				//! \param sizeType Size class index.
+				//! \return Populated page statistics.
+				template <typename TPageStats>
+				GAIA_NODISCARD TPageStats page_stats(uint32_t sizeType) const {
+					TPageStats stats{};
+					const auto& container = m_pages[sizeType];
+					const auto blockStride = (uint64_t)TPolicy::block_stride(sizeType);
+					const auto pageSize = blockStride * Page::NBlocks;
+
+					stats.num_pages = (uint32_t)container.pagesEmpty.size() + (uint32_t)container.pagesPartial.size() +
+														(uint32_t)container.pagesFull.size();
+					stats.num_pages_free = (uint32_t)container.pagesEmpty.size() + (uint32_t)container.pagesPartial.size();
+					stats.mem_total = stats.num_pages * pageSize;
+					stats.mem_used = container.pagesFull.size() * pageSize;
+
+#if GAIA_DEBUG
+					stats.num_pages_empty = (uint32_t)container.pagesEmpty.size();
+
+					for (const auto& page: container.pagesFull)
+						stats.mem_requested += page.requested_bytes();
+
+					for (const auto& page: container.pagesPartial) {
+						stats.mem_used += page.used_blocks_cnt() * blockStride;
+						stats.mem_requested += page.requested_bytes();
+					}
+#else
+					for (const auto& page: container.pagesPartial)
+						stats.mem_used += page.used_blocks_cnt() * blockStride;
+#endif
+
+					return stats;
+				}
+
+			private:
+				GAIA_NOINLINE static Page* alloc_page(uint8_t sizeType) {
+					const uint32_t size = TPolicy::block_stride(sizeType) * Page::NBlocks;
+					auto* pPageData = AllocHelper::alloc_alig<uint8_t>(TPolicy::DataAllocName, TPolicy::Alignment, size);
+					auto* pPage = AllocHelper::alloc<Page>(TPolicy::PageAllocName);
+					return new (pPage) Page(pPageData, sizeType);
+				}
+
+				GAIA_NOINLINE static void free_page(Page* pPage) {
+					GAIA_ASSERT(pPage != nullptr);
+
+					AllocHelper::free_alig(TPolicy::DataAllocName, pPage->m_data);
+					pPage->~Page();
+					AllocHelper::free(TPolicy::PageAllocName, pPage);
+				}
+
+				void flush_unlocked(bool releaseAll) {
+					for (uint32_t i = 0; i < TPolicy::SizeClassCount; ++i)
+						flush_pages(m_pages[i], i, releaseAll);
+					verify();
+				}
+
+				GAIA_FORCEINLINE static SlabPageState state_for(const Page& page) {
+					if (page.empty())
+						return SlabPageState::Empty;
+					if (page.full())
+						return SlabPageState::Full;
+					return SlabPageState::Partial;
+				}
+
+				GAIA_FORCEINLINE static cnt::fwd_llist<Page>& page_list(PageContainer& container, SlabPageState state) {
+					switch (state) {
+						case SlabPageState::Empty:
+							return container.pagesEmpty;
+						case SlabPageState::Partial:
+							return container.pagesPartial;
+						default:
+							GAIA_ASSERT(state == SlabPageState::Full);
+							return container.pagesFull;
+					}
+				}
+
+				[[maybe_unused]] static const cnt::fwd_llist<Page>&
+				page_list(const PageContainer& container, SlabPageState state) {
+					switch (state) {
+						case SlabPageState::Empty:
+							return container.pagesEmpty;
+						case SlabPageState::Partial:
+							return container.pagesPartial;
+						default:
+							GAIA_ASSERT(state == SlabPageState::Full);
+							return container.pagesFull;
+					}
+				}
+
+				GAIA_FORCEINLINE static void move_page(PageContainer& container, Page* pPage, SlabStateTransition transition) {
+					if (transition.from == transition.to)
+						return;
+
+					if (transition.from != SlabPageState::Detached)
+						page_list(container, transition.from).unlink(pPage);
+					page_list(container, transition.to).link(pPage);
+				}
+
+				[[maybe_unused]] static void verify_page_membership(
+						[[maybe_unused]] const Page& page, [[maybe_unused]] uint32_t sizeType,
+						[[maybe_unused]] SlabPageState expectedState) {
+					GAIA_ASSERT(page.m_sizeType == sizeType);
+					GAIA_ASSERT(state_for(page) == expectedState);
+					GAIA_ASSERT(page.get_fwd_llist_link().linked());
+				}
+
+				void verify_page(
+						[[maybe_unused]] const Page& page, [[maybe_unused]] SlabPageState expectedState,
+						[[maybe_unused]] bool expectHead) const {
+#if GAIA_ASSERT_ENABLED
+					GAIA_ASSERT(page.m_sizeType < TPolicy::SizeClassCount);
+					verify_page_membership(page, page.m_sizeType, expectedState);
+					if (expectHead) {
+						const auto& list = page_list(m_pages[page.m_sizeType], expectedState);
+						GAIA_ASSERT(list.first == &page);
+					}
+					page.verify();
+#endif
+				}
+
+				static void verify_container(const PageContainer& container, uint32_t sizeType) {
+					for (const auto& page: container.pagesEmpty) {
+						verify_page_membership(page, sizeType, SlabPageState::Empty);
+						page.verify();
+					}
+
+					for (const auto& page: container.pagesPartial) {
+						verify_page_membership(page, sizeType, SlabPageState::Partial);
+						page.verify();
+					}
+
+					for (const auto& page: container.pagesFull) {
+						verify_page_membership(page, sizeType, SlabPageState::Full);
+						page.verify();
+					}
+				}
+
+				static void flush_pages(PageContainer& container, uint32_t sizeType, bool releaseAll) {
+					const uint32_t warmLimit = releaseAll ? 0U : TPolicy::warm_pages_to_keep(sizeType);
+					uint32_t keptWarmPages = 0;
+
+					for (auto it = container.pagesEmpty.begin(); it != container.pagesEmpty.end();) {
+						auto* pPage = &(*it);
+						++it;
+
+						if (!pPage->empty())
+							continue;
+
+						if (keptWarmPages < warmLimit) {
+							++keptWarmPages;
+							continue;
+						}
+
+						container.pagesEmpty.unlink(pPage);
+						free_page(pPage);
+					}
+				}
+			};
+		} // namespace detail
+		//! \endcond
+	} // namespace mem
 } // namespace gaia
 
 namespace gaia {
@@ -9032,405 +9595,113 @@ namespace gaia {
 				return SmallBlockUsableOffset + small_block_size(sizeType);
 			}
 
-			class SmallBlockAllocatorImpl;
+			struct SmallBlockPolicy final {
+				using BlockHeader = SmallBlockHeader;
 
-			struct SmallBlockPage final: cnt::fwd_llist_base<SmallBlockPage> {
-				static constexpr uint16_t NBlocks = 64;
-				static constexpr uint16_t NBlocks_Bits = (uint16_t)core::count_bits(NBlocks);
-				static constexpr uint16_t SizeTypeBits = (uint16_t)core::count_bits(SmallBlockSizeTypeCount - 1);
-				static constexpr uint32_t InvalidBlockId = NBlocks + 1;
-#if GAIA_DEBUG
-				static constexpr uint8_t FreedBlockPattern = 0xDD;
-#endif
-				static constexpr uint32_t BlockArrayBytes = ((uint32_t)NBlocks_Bits * (uint32_t)NBlocks + 7) / 8;
+				static constexpr uint32_t SizeClassCount = SmallBlockSizeTypeCount;
+				static constexpr uint32_t Alignment = SmallBlockAlignment;
+				static constexpr uint32_t UsableOffset = SmallBlockUsableOffset;
+				static constexpr uint16_t BlocksPerPage = 64;
+				static constexpr const char* DataAllocName = "SmallBlockData";
+				static constexpr const char* PageAllocName = "SmallBlockPage";
 
-				using BlockArray = cnt::sarray<uint8_t, BlockArrayBytes>;
-				using BitView = core::bit_view<NBlocks_Bits>;
-
-				void* m_data;
-				BlockArray m_blocks;
-
-				uint32_t m_sizeType : SizeTypeBits;
-				uint32_t m_blockCnt : NBlocks_Bits;
-				uint32_t m_usedBlocks : NBlocks_Bits;
-				uint32_t m_nextFreeBlock : NBlocks_Bits;
-				uint32_t m_freeBlocks : NBlocks_Bits;
-
-#if GAIA_ASSERT_ENABLED
-				uint64_t m_usedMask = 0;
-#endif
-
-				//! Constructs a page for the given size class.
-				//! \param ptr Raw page data.
-				//! \param sizeType Size class index.
-				SmallBlockPage(void* ptr, uint8_t sizeType):
-						m_data(ptr), m_sizeType(sizeType), m_blockCnt(0), m_usedBlocks(0), m_nextFreeBlock(0), m_freeBlocks(0) {}
-
-				//! Returns the stride of one block in this page.
-				GAIA_NODISCARD uint32_t block_stride() const {
-					return small_block_stride(m_sizeType);
+				static constexpr uint32_t block_stride(uint32_t sizeType) {
+					return small_block_stride(sizeType);
 				}
 
-				void write_block_idx(uint32_t blockIdx, uint32_t value) {
-					const uint32_t bitPosition = blockIdx * NBlocks_Bits;
-
-					GAIA_ASSERT(bitPosition < NBlocks * NBlocks_Bits);
-					GAIA_ASSERT(value <= InvalidBlockId);
-
-					BitView{{(uint8_t*)m_blocks.data(), BlockArrayBytes}}.set(bitPosition, (uint8_t)value);
+				static constexpr uint8_t size_type(uint32_t bytesWanted) {
+					return small_block_size_type(bytesWanted);
 				}
 
-				GAIA_NODISCARD uint8_t read_block_idx(uint32_t blockIdx) const {
-					const uint32_t bitPosition = blockIdx * NBlocks_Bits;
-
-					GAIA_ASSERT(bitPosition < NBlocks * NBlocks_Bits);
-
-					return BitView{{(uint8_t*)m_blocks.data(), BlockArrayBytes}}.get(bitPosition);
-				}
-
-#if GAIA_DEBUG
-				//! Allocates one block from this page.
-				//! \param bytesWanted Requested usable bytes.
-				//! \return Pointer to the usable storage.
-				GAIA_NODISCARD void* alloc_block(uint32_t bytesWanted){
-#else
-				//! Allocates one block from this page.
-				//! \return Pointer to the usable storage.
-				GAIA_NODISCARD void* alloc_block() {
-#endif
-						auto store_block_address = [&](uint32_t index) {
-							auto* pMemoryBlock = (uint8_t*)m_data + (index * block_stride());
-							GAIA_ASSERT((uintptr_t)pMemoryBlock % SmallBlockAlignment == 0);
-							auto& header = block_header(pMemoryBlock);
-							header.m_pageAddr = (uintptr_t)this;
-#if GAIA_DEBUG
-							header.m_requestedBytes = bytesWanted;
-							header.m_reserved = 0;
-#else
-						header.m_reserved = 0;
-#endif
-							auto* pData = pMemoryBlock + SmallBlockUsableOffset;
-							GAIA_ASSERT((uintptr_t)pData % SmallBlockAlignment == 0);
-							return (void*)pData;
-						};
-
-				GAIA_ASSERT(!full() && "Trying to allocate too many blocks!");
-
-				uint32_t index = 0;
-				if (m_freeBlocks == 0U) {
-					index = m_blockCnt;
-					++m_usedBlocks;
-					++m_blockCnt;
-					write_block_idx(index, index);
-				} else {
-					GAIA_ASSERT(m_nextFreeBlock < m_blockCnt && "Block allocator recycle list broken!");
-
-					++m_usedBlocks;
-					--m_freeBlocks;
-
-					index = m_nextFreeBlock;
-					m_nextFreeBlock = read_block_idx(m_nextFreeBlock);
-				}
-
-#if GAIA_ASSERT_ENABLED
-				GAIA_ASSERT((m_usedMask & (uint64_t(1) << index)) == 0 && "Block already marked as live");
-				m_usedMask |= uint64_t(1) << index;
-#endif
-
-				return store_block_address(index);
-			}
-
-			//! Frees one block back to this page.
-			//! \param pBlock Pointer previously returned by alloc_block().
-			void free_block(void* pBlock) {
-				GAIA_ASSERT(pBlock != nullptr);
-				GAIA_ASSERT(m_usedBlocks > 0);
-				GAIA_ASSERT(m_freeBlocks <= NBlocks);
-
-				const auto* pMemoryBlock = (uint8_t*)pBlock - SmallBlockUsableOffset;
-				const auto blckAddr = (uintptr_t)pMemoryBlock;
-				GAIA_ASSERT(blckAddr % SmallBlockAlignment == 0);
-				const auto dataAddr = (uintptr_t)m_data;
-				GAIA_ASSERT(blckAddr >= dataAddr);
-				const auto blockStride = (uintptr_t)block_stride();
-#if GAIA_ASSERT_ENABLED
-				const auto pageSize = blockStride * NBlocks;
-				GAIA_ASSERT(blckAddr < dataAddr + pageSize);
-#endif
-				GAIA_ASSERT((blckAddr - dataAddr) % blockStride == 0);
-				const auto blockIdx = (uint32_t)((blckAddr - dataAddr) / blockStride);
-				GAIA_ASSERT(blockIdx < m_blockCnt);
-
-#if GAIA_DEBUG
-				auto& header = block_header((void*)pMemoryBlock);
-				GAIA_ASSERT(header.m_requestedBytes > 0);
-#endif
-#if GAIA_ASSERT_ENABLED
-				GAIA_ASSERT((m_usedMask & (uint64_t(1) << blockIdx)) != 0 && "Double free or corrupted block state");
-				m_usedMask &= ~(uint64_t(1) << blockIdx);
-#endif
-
-#if GAIA_DEBUG
-				header.m_requestedBytes = 0;
-				std::memset(pBlock, FreedBlockPattern, small_block_size(m_sizeType));
-#endif
-
-				if (m_freeBlocks == 0U)
-					write_block_idx(blockIdx, InvalidBlockId);
-				else
-					write_block_idx(blockIdx, m_nextFreeBlock);
-				m_nextFreeBlock = blockIdx;
-
-				++m_freeBlocks;
-				--m_usedBlocks;
-			}
-
-			//! Returns the number of live blocks.
-			GAIA_NODISCARD uint32_t used_blocks_cnt() const {
-				return m_usedBlocks;
-			}
-
-			//! Returns true when the page is full.
-			GAIA_NODISCARD bool full() const {
-				return used_blocks_cnt() >= NBlocks;
-			}
-
-			//! Returns true when the page is empty.
-			GAIA_NODISCARD bool empty() const {
-				return used_blocks_cnt() == 0;
-			}
-
-			//! Verifies internal page invariants.
-			void verify() const {
-#if GAIA_ASSERT_ENABLED
-				GAIA_ASSERT(m_sizeType < SmallBlockSizeTypeCount);
-				GAIA_ASSERT(m_blockCnt <= NBlocks);
-				GAIA_ASSERT(m_usedBlocks <= m_blockCnt);
-				GAIA_ASSERT(m_freeBlocks <= m_blockCnt);
-				GAIA_ASSERT(m_usedBlocks + m_freeBlocks == m_blockCnt);
-				GAIA_ASSERT(((uintptr_t)m_data % SmallBlockAlignment) == 0);
-
-				[[maybe_unused]] uint64_t freeMask = 0;
-
-				if (m_freeBlocks != 0) {
-					uint32_t next = m_nextFreeBlock;
-					GAIA_FOR(m_freeBlocks) {
-						GAIA_ASSERT(next < m_blockCnt);
-	#if GAIA_DEBUG
-						const auto bit = uint64_t(1) << next;
-						GAIA_ASSERT((freeMask & bit) == 0 && "Free list contains a cycle");
-						freeMask |= bit;
-	#endif
-						next = read_block_idx(next);
-					}
-
-					GAIA_ASSERT(next == InvalidBlockId);
-				}
-
-				GAIA_FOR(m_blockCnt) {
-					const auto* pMemoryBlock = (const uint8_t*)m_data + (i * block_stride());
-					const auto& header = block_header(pMemoryBlock);
-					GAIA_ASSERT(header.m_pageAddr == (uintptr_t)this);
-					GAIA_ASSERT(((uintptr_t)pMemoryBlock % SmallBlockAlignment) == 0);
-
-	#if GAIA_DEBUG
-					const bool isFree = (freeMask & (uint64_t(1) << i)) != 0;
-					GAIA_ASSERT((header.m_requestedBytes == 0) == isFree);
-	#endif
-				}
-
-	#if GAIA_DEBUG
-				GAIA_ASSERT((m_usedMask & freeMask) == 0);
-				const auto liveMask = m_blockCnt == 64 ? ~uint64_t(0) : ((uint64_t(1) << m_blockCnt) - 1);
-				GAIA_ASSERT((m_usedMask | freeMask) == liveMask);
-	#endif
-#endif
-			}
-
-#if GAIA_DEBUG
-			//! Returns the number of caller-requested bytes held by live blocks.
-			GAIA_NODISCARD uint64_t requested_bytes() const {
-				if (m_usedBlocks == 0)
+				static constexpr uint32_t warm_pages_to_keep([[maybe_unused]] uint32_t sizeType) {
 					return 0;
-
-				uint64_t freeMask = 0;
-				uint32_t next = m_nextFreeBlock;
-				GAIA_FOR(m_freeBlocks) {
-					GAIA_ASSERT(next < m_blockCnt);
-					const auto bit = uint64_t(1) << next;
-					GAIA_ASSERT((freeMask & bit) == 0 && "Free list contains a cycle");
-					freeMask |= bit;
-					next = read_block_idx(next);
 				}
+			};
 
-				uint64_t requested = 0;
-				GAIA_FOR(m_blockCnt) {
-					if ((freeMask & (uint64_t(1) << i)) != 0)
-						continue;
+			using SmallBlockPage = SlabPage<SmallBlockPolicy>;
 
-					const auto* pMemoryBlock = (const uint8_t*)m_data + (i * block_stride());
-					requested += block_header(pMemoryBlock).m_requestedBytes;
-				}
-
-				return requested;
-			}
-#endif
-
-		private:
-			static SmallBlockHeader& block_header(void* pMemoryBlock) {
-				return *(SmallBlockHeader*)pMemoryBlock;
-			}
-
-			static const SmallBlockHeader& block_header(const void* pMemoryBlock) {
-				return *(const SmallBlockHeader*)pMemoryBlock;
-			}
-		}; // namespace detail
-
-		enum class SmallBlockPageState : uint8_t { Detached, Empty, Partial, Full };
-
-		struct SmallBlockPageContainer final {
-			cnt::fwd_llist<SmallBlockPage> pagesEmpty;
-			cnt::fwd_llist<SmallBlockPage> pagesPartial;
-			cnt::fwd_llist<SmallBlockPage> pagesFull;
-		};
-	} // namespace mem
+			class SmallBlockAllocatorImpl;
+		} // namespace detail
 		//! \endcond
 
-	//! Shared allocator for variable-sized allocations up to SmallBlockMaxSize bytes.
-	using SmallBlockAllocator = core::dyn_singleton<detail::SmallBlockAllocatorImpl>;
+		//! Shared allocator for variable-sized allocations up to SmallBlockMaxSize bytes.
+		using SmallBlockAllocator = core::dyn_singleton<detail::SmallBlockAllocatorImpl>;
 
-	//! \cond INTERNAL
-	namespace detail {
-		//! General-purpose allocator for small, variable-sized allocations up to 512 bytes.
-		class SmallBlockAllocatorImpl final {
-			friend ::gaia::mem::SmallBlockAllocator;
+		//! \cond INTERNAL
+		namespace detail {
+			//! General-purpose allocator for small, variable-sized allocations up to 512 bytes.
+			class SmallBlockAllocatorImpl final {
+				friend ::gaia::mem::SmallBlockAllocator;
 
-			SmallBlockPageContainer m_pages[SmallBlockSizeTypeCount];
-			bool m_isDone = false;
+				SlabPool<SmallBlockPolicy> m_pool;
 
-			SmallBlockAllocatorImpl() = default;
+				SmallBlockAllocatorImpl() = default;
 
-		public:
-			static constexpr uint32_t MAX_SIZE = SmallBlockMaxSize;
+			public:
+				static constexpr uint32_t MAX_SIZE = SmallBlockMaxSize;
 
-			SmallBlockAllocatorImpl(SmallBlockAllocatorImpl&&) = delete;
-			SmallBlockAllocatorImpl(const SmallBlockAllocatorImpl&) = delete;
-			SmallBlockAllocatorImpl& operator=(SmallBlockAllocatorImpl&&) = delete;
-			SmallBlockAllocatorImpl& operator=(const SmallBlockAllocatorImpl&) = delete;
+				SmallBlockAllocatorImpl(SmallBlockAllocatorImpl&&) = delete;
+				SmallBlockAllocatorImpl(const SmallBlockAllocatorImpl&) = delete;
+				SmallBlockAllocatorImpl& operator=(SmallBlockAllocatorImpl&&) = delete;
+				SmallBlockAllocatorImpl& operator=(const SmallBlockAllocatorImpl&) = delete;
 
-			//! Allocates storage for up to 512 bytes.
-			//! \param bytesWanted Requested usable bytes.
-			//! \return Pointer to aligned usable storage.
-			GAIA_NODISCARD void* alloc(uint32_t bytesWanted) {
-				GAIA_ASSERT(bytesWanted > 0);
-				GAIA_ASSERT(bytesWanted <= MAX_SIZE);
-				if (bytesWanted == 0 || bytesWanted > MAX_SIZE)
-					return nullptr;
+				//! Allocates storage for up to 512 bytes.
+				//! \param bytesWanted Requested usable bytes.
+				//! \return Pointer to aligned usable storage.
+				GAIA_NODISCARD void* alloc(uint32_t bytesWanted) {
+					GAIA_ASSERT(bytesWanted > 0);
+					GAIA_ASSERT(bytesWanted <= MAX_SIZE);
+					if (bytesWanted == 0 || bytesWanted > MAX_SIZE)
+						return nullptr;
 
-				const detail::ArenaLock arenaLock;
-				const auto sizeType = small_block_size_type(bytesWanted);
-				auto& container = m_pages[sizeType];
-
-				SmallBlockPageState prevState = SmallBlockPageState::Partial;
-				auto* pPage = container.pagesPartial.first;
-				if (pPage == nullptr) {
-					prevState = SmallBlockPageState::Empty;
-					pPage = container.pagesEmpty.first;
-					if (pPage == nullptr) {
-						prevState = SmallBlockPageState::Detached;
-						pPage = alloc_page(sizeType);
-					}
+					void* pBlock = m_pool.alloc(bytesWanted);
+					GAIA_PROF_ALLOC(pBlock, bytesWanted);
+					return pBlock;
 				}
 
-#if GAIA_DEBUG
-				void* pBlock = pPage->alloc_block(bytesWanted);
-#else
-					void* pBlock = pPage->alloc_block();
-#endif
-				GAIA_PROF_ALLOC(pBlock, bytesWanted);
-				const auto nextState = state_for(*pPage);
-				move_page(container, pPage, prevState, nextState);
-				GAIA_ASSERT(pPage->m_sizeType == sizeType);
-				verify_page(*pPage, nextState, true);
-				return pBlock;
-			}
+				//! Releases storage allocated for the given pointer.
+				//! \param pBlock Pointer previously returned by alloc().
+				void free(void* pBlock) {
+					GAIA_ASSERT(pBlock != nullptr);
+					if (pBlock == nullptr)
+						return;
 
-			//! Releases storage allocated for the given pointer.
-			//! \param pBlock Pointer previously returned by alloc().
-			void free(void* pBlock) {
-				GAIA_ASSERT(pBlock != nullptr);
-				if (pBlock == nullptr)
-					return;
-
-				const detail::ArenaLock arenaLock;
-				const auto& header = *(const SmallBlockHeader*)(void*)((uint8_t*)pBlock - SmallBlockUsableOffset);
-				const auto pageAddr = header.m_pageAddr;
-				GAIA_ASSERT(pageAddr % sizeof(uintptr_t) == 0);
-#if GAIA_DEBUG
-				GAIA_ASSERT(header.m_requestedBytes > 0);
-#endif
-				auto* pPage = (SmallBlockPage*)pageAddr;
-				GAIA_ASSERT(pPage->m_sizeType < SmallBlockSizeTypeCount);
-				const auto prevState = state_for(*pPage);
-				auto& container = m_pages[pPage->m_sizeType];
-
-#if GAIA_ASSERT_ENABLED
-				if (prevState == SmallBlockPageState::Full) {
-					const auto res = container.pagesFull.has(pPage);
-					GAIA_ASSERT(res && "SmallBlock page couldn't be found among full pages");
-				} else if (prevState == SmallBlockPageState::Partial) {
-					const auto res = container.pagesPartial.has(pPage);
-					GAIA_ASSERT(res && "SmallBlock page couldn't be found among partial pages");
-				} else {
-					GAIA_ASSERT(false && "Allocated block can't belong to an empty page");
+					GAIA_PROF_FREE(pBlock);
+					m_pool.free(pBlock);
 				}
-#endif
 
-				GAIA_PROF_FREE(pBlock);
-				pPage->free_block(pBlock);
-				const auto nextState = state_for(*pPage);
-				move_page(container, pPage, prevState, nextState);
-				verify_page(*pPage, nextState, prevState != nextState);
-
-				if GAIA_UNLIKELY (m_isDone && nextState == SmallBlockPageState::Empty) {
-					container.pagesEmpty.unlink(pPage);
-					free_page(pPage);
+				//! Flushes unused pages.
+				//! \param releaseAll When true, all empty pages are released.
+				void flush(bool releaseAll = false) {
+					m_pool.flush(releaseAll);
 				}
-			}
 
-			//! Flushes unused pages.
-			//! \param releaseAll When true, all empty pages are released.
-			void flush(bool releaseAll = false) {
-				const detail::ArenaLock arenaLock;
-				flush_unlocked(releaseAll);
-			}
+				//! Returns allocator statistics per size class.
+				//! \return Current statistics for every size class.
+				GAIA_NODISCARD SmallBlockAllocatorStats stats() const {
+					SmallBlockAllocatorStats stats{};
+					for (uint32_t sizeType = 0; sizeType < SmallBlockSizeTypeCount; ++sizeType)
+						stats.stats[sizeType] = m_pool.page_stats<SmallBlockAllocatorPageStats>(sizeType);
+					return stats;
+				}
 
-			//! Returns allocator statistics per size class.
-			//! \return Current statistics for every size class.
-			GAIA_NODISCARD SmallBlockAllocatorStats stats() const {
-				SmallBlockAllocatorStats stats{};
-				for (uint32_t sizeType = 0; sizeType < SmallBlockSizeTypeCount; ++sizeType)
-					stats.stats[sizeType] = page_stats(sizeType);
-				return stats;
-			}
+				//! Performs diagnostics of allocator memory usage.
+				void diag() const {
+					const auto allStats = stats();
+					for (uint32_t sizeType = 0; sizeType < SmallBlockSizeTypeCount; ++sizeType) {
+						const auto& stats = allStats.stats[sizeType];
+						if (stats.num_pages == 0)
+							continue;
 
-			//! Performs diagnostics of allocator memory usage.
-			void diag() const {
-				const auto allStats = stats();
-				for (uint32_t sizeType = 0; sizeType < SmallBlockSizeTypeCount; ++sizeType) {
-					const auto& stats = allStats.stats[sizeType];
-					if (stats.num_pages == 0)
-						continue;
-
-					GAIA_LOG_N("SmallBlockAllocator %u B stats", small_block_size(sizeType));
-					GAIA_LOG_N("  Allocated: %" PRIu64 " B", stats.mem_total);
-					GAIA_LOG_N("  Reserved by live blocks: %" PRIu64 " B", stats.mem_used);
-					GAIA_LOG_N("  Pages: %u", stats.num_pages);
-					GAIA_LOG_N("  Reusable pages: %u", stats.num_pages_free);
+						GAIA_LOG_N("SmallBlockAllocator %u B stats", small_block_size(sizeType));
+						GAIA_LOG_N("  Allocated: %" PRIu64 " B", stats.mem_total);
+						GAIA_LOG_N("  Reserved by live blocks: %" PRIu64 " B", stats.mem_used);
+						GAIA_LOG_N("  Pages: %u", stats.num_pages);
+						GAIA_LOG_N("  Reusable pages: %u", stats.num_pages_free);
 #if !GAIA_DEBUG
-					GAIA_LOG_N(
-							"  Utilization: %.1f%%",
-							stats.mem_total ? 100.0 * ((double)stats.mem_used / (double)stats.mem_total) : 0.0);
+						GAIA_LOG_N(
+								"  Utilization: %.1f%%",
+								stats.mem_total ? 100.0 * ((double)stats.mem_used / (double)stats.mem_total) : 0.0);
 #else
 						GAIA_LOG_N("  Requested: %" PRIu64 " B", stats.mem_requested);
 						GAIA_LOG_N("  Free capacity: %" PRIu64 " B", stats.mem_total - stats.mem_used);
@@ -9440,196 +9711,23 @@ namespace gaia {
 								stats.mem_total ? 100.0 * ((double)stats.mem_requested / (double)stats.mem_total) : 0.0);
 						GAIA_LOG_N("  Empty pages: %u", stats.num_pages_empty);
 #endif
-				}
-			}
-
-			//! Verifies allocator invariants.
-			void verify() const {
-#if GAIA_ASSERT_ENABLED
-				for (uint32_t sizeType = 0; sizeType < SmallBlockSizeTypeCount; ++sizeType)
-					verify_container(m_pages[sizeType], sizeType);
-#endif
-			}
-
-		private:
-			static constexpr const char* s_strSmallBlockData = "SmallBlockData";
-			static constexpr const char* s_strSmallBlockPage = "SmallBlockPage";
-
-			static SmallBlockPage* alloc_page(uint8_t sizeType) {
-				const uint32_t size = small_block_stride(sizeType) * SmallBlockPage::NBlocks;
-				auto* pPageData = AllocHelper::alloc_alig<uint8_t>(s_strSmallBlockData, SmallBlockAlignment, size);
-				auto* pMemoryPage = AllocHelper::alloc<SmallBlockPage>(s_strSmallBlockPage);
-				return new (pMemoryPage) SmallBlockPage(pPageData, sizeType);
-			}
-
-			static void free_page(SmallBlockPage* pPage) {
-				GAIA_ASSERT(pPage != nullptr);
-
-				AllocHelper::free_alig(s_strSmallBlockData, pPage->m_data);
-				pPage->~SmallBlockPage();
-				AllocHelper::free(s_strSmallBlockPage, pPage);
-			}
-
-			//! Switch to immediate page release while preserving outstanding allocations.
-			void done() {
-				const detail::ArenaLock arenaLock;
-				m_isDone = true;
-				flush_unlocked(true);
-			}
-
-			//! Flush cached pages under the caller’s arena guard.
-			void flush_unlocked(bool releaseAll) {
-				for (uint32_t i = 0; i < SmallBlockSizeTypeCount; ++i)
-					flush_pages(m_pages[i], releaseAll);
-				verify();
-			}
-
-			static constexpr uint32_t warm_pages_to_keep() {
-				return 0;
-			}
-
-			static SmallBlockPageState state_for(const SmallBlockPage& page) {
-				if (page.empty())
-					return SmallBlockPageState::Empty;
-				if (page.full())
-					return SmallBlockPageState::Full;
-				return SmallBlockPageState::Partial;
-			}
-
-			static cnt::fwd_llist<SmallBlockPage>& page_list(SmallBlockPageContainer& container, SmallBlockPageState state) {
-				switch (state) {
-					case SmallBlockPageState::Empty:
-						return container.pagesEmpty;
-					case SmallBlockPageState::Partial:
-						return container.pagesPartial;
-					default:
-						GAIA_ASSERT(state == SmallBlockPageState::Full);
-						return container.pagesFull;
-				}
-			}
-
-			[[maybe_unused]] static const cnt::fwd_llist<SmallBlockPage>&
-			page_list(const SmallBlockPageContainer& container, SmallBlockPageState state) {
-				switch (state) {
-					case SmallBlockPageState::Empty:
-						return container.pagesEmpty;
-					case SmallBlockPageState::Partial:
-						return container.pagesPartial;
-					default:
-						GAIA_ASSERT(state == SmallBlockPageState::Full);
-						return container.pagesFull;
-				}
-			}
-
-			static void move_page(
-					SmallBlockPageContainer& container, SmallBlockPage* pPage, SmallBlockPageState fromState,
-					SmallBlockPageState toState) {
-				if (fromState == toState)
-					return;
-
-				if (fromState != SmallBlockPageState::Detached)
-					page_list(container, fromState).unlink(pPage);
-				page_list(container, toState).link(pPage);
-			}
-
-			[[maybe_unused]] static void verify_page_membership(
-					[[maybe_unused]] const SmallBlockPage& page, //
-					[[maybe_unused]] uint32_t sizeType, //
-					[[maybe_unused]] SmallBlockPageState expectedState //
-			) {
-				GAIA_ASSERT(page.m_sizeType == sizeType);
-				GAIA_ASSERT(state_for(page) == expectedState);
-				GAIA_ASSERT(page.get_fwd_llist_link().linked());
-			}
-
-			void verify_page(
-					[[maybe_unused]] const SmallBlockPage& page, //
-					[[maybe_unused]] SmallBlockPageState expectedState, //
-					[[maybe_unused]] bool expectHead //
-			) const {
-#if GAIA_ASSERT_ENABLED
-				GAIA_ASSERT(page.m_sizeType < SmallBlockSizeTypeCount);
-				verify_page_membership(page, page.m_sizeType, expectedState);
-				if (expectHead) {
-					const auto& list = page_list(m_pages[page.m_sizeType], expectedState);
-					GAIA_ASSERT(list.first == &page);
-				}
-				page.verify();
-#endif
-			}
-
-			static void verify_container(const SmallBlockPageContainer& container, uint32_t sizeType) {
-				for (const auto& page: container.pagesEmpty) {
-					verify_page_membership(page, sizeType, SmallBlockPageState::Empty);
-					page.verify();
-				}
-
-				for (const auto& page: container.pagesPartial) {
-					verify_page_membership(page, sizeType, SmallBlockPageState::Partial);
-					page.verify();
-				}
-
-				for (const auto& page: container.pagesFull) {
-					verify_page_membership(page, sizeType, SmallBlockPageState::Full);
-					page.verify();
-				}
-			}
-
-			GAIA_NODISCARD SmallBlockAllocatorPageStats page_stats(uint32_t sizeType) const {
-				SmallBlockAllocatorPageStats stats{};
-				const auto& container = m_pages[sizeType];
-				const auto blockStride = (uint64_t)small_block_stride(sizeType);
-				const auto pageSize = blockStride * SmallBlockPage::NBlocks;
-
-				stats.num_pages = (uint32_t)container.pagesEmpty.size() + (uint32_t)container.pagesPartial.size() +
-													(uint32_t)container.pagesFull.size();
-				stats.num_pages_free = (uint32_t)container.pagesEmpty.size() + (uint32_t)container.pagesPartial.size();
-				stats.mem_total = stats.num_pages * pageSize;
-				stats.mem_used = container.pagesFull.size() * pageSize;
-
-#if GAIA_DEBUG
-				stats.num_pages_empty = (uint32_t)container.pagesEmpty.size();
-
-				for (const auto& page: container.pagesFull)
-					stats.mem_requested += page.requested_bytes();
-
-				for (const auto& page: container.pagesPartial) {
-					stats.mem_used += page.used_blocks_cnt() * blockStride;
-					stats.mem_requested += page.requested_bytes();
-				}
-#else
-					for (const auto& page: container.pagesPartial)
-						stats.mem_used += page.used_blocks_cnt() * blockStride;
-#endif
-
-				return stats;
-			}
-
-			static void flush_pages(SmallBlockPageContainer& container, bool releaseAll) {
-				const bool keepWarmPage = !releaseAll && warm_pages_to_keep() != 0;
-				bool keptWarmPage = false;
-
-				for (auto it = container.pagesEmpty.begin(); it != container.pagesEmpty.end();) {
-					auto* pPage = &(*it);
-					++it;
-
-					if (!pPage->empty())
-						continue;
-
-					if (keepWarmPage && !keptWarmPage) {
-						keptWarmPage = true;
-						continue;
 					}
-
-					container.pagesEmpty.unlink(pPage);
-					free_page(pPage);
 				}
-			}
-		};
 
-	} // namespace detail
-	//! \endcond
-} // namespace gaia
+				//! Verifies allocator invariants.
+				void verify() const {
+					m_pool.verify();
+				}
+
+			private:
+				//! Switch to immediate page release while preserving outstanding allocations.
+				void done() {
+					m_pool.done();
+				}
+			};
+		} // namespace detail
+		//! \endcond
+	} // namespace mem
 } // namespace gaia
 
 //! Defines class-local new/delete operators backed by SmallBlockAllocator.
@@ -35003,7 +35101,6 @@ namespace gaia {
 
 #include <cinttypes>
 #include <cstdint>
-#include <cstring>
 
 namespace gaia {
 	namespace ecs {
@@ -35082,399 +35179,87 @@ namespace gaia {
 
 		//! \cond INTERNAL
 		namespace detail {
-			struct MemoryPageHeader {
-				//! Pointer to data managed by page
-				void* m_data;
+			struct ChunkPolicy final {
+				using BlockHeader = MemoryBlockHeader;
 
-				MemoryPageHeader(void* ptr): m_data(ptr) {}
+				static constexpr uint32_t SizeClassCount = MemoryBlockSizeClasses;
+				static constexpr uint32_t Alignment = MemoryBlockAlignment;
+				static constexpr uint32_t UsableOffset = MemoryBlockUsableOffset;
+				static constexpr uint16_t BlocksPerPage = 48;
+				static constexpr const char* DataAllocName = "Chunk";
+				static constexpr const char* PageAllocName = "MemoryPage";
+
+				static constexpr uint32_t block_stride(uint32_t sizeType) {
+					return mem_block_size(sizeType);
+				}
+
+				static constexpr uint8_t size_type(uint32_t bytesWanted) {
+					return mem_block_size_type(bytesWanted);
+				}
+
+				static constexpr uint32_t warm_pages_to_keep(uint32_t sizeType) {
+					constexpr uint8_t WarmPagesPerSizeClass[] = {1, 1, 0, 0};
+					return WarmPagesPerSizeClass[sizeType];
+				}
 			};
 
-			struct MemoryPage: MemoryPageHeader, cnt::fwd_llist_base<MemoryPage> {
-				static constexpr uint16_t NBlocks = 48;
-				static constexpr uint16_t NBlocks_Bits = (uint16_t)core::count_bits(NBlocks);
-				static constexpr uint32_t InvalidBlockId = NBlocks + 1;
-	#if GAIA_DEBUG
-				static constexpr uint8_t FreedBlockPattern = 0xDD;
-	#endif
-				static constexpr uint32_t BlockArrayBytes = ((uint32_t)NBlocks_Bits * (uint32_t)NBlocks + 7) / 8;
-				using BlockArray = cnt::sarray<uint8_t, BlockArrayBytes>;
-				using BitView = core::bit_view<NBlocks_Bits>;
-
-				//! Implicit list of blocks
-				BlockArray m_blocks;
-
-				//! Block size type, 0=8K, 1=16K, 2=32K, 3=64K-class blocks
-				uint32_t m_sizeType : 2;
-				//! Number of blocks in the block array
-				uint32_t m_blockCnt : NBlocks_Bits;
-				//! Number of used blocks out of NBlocks
-				uint32_t m_usedBlocks : NBlocks_Bits;
-				//! Index of the next block to recycle
-				uint32_t m_nextFreeBlock : NBlocks_Bits;
-				//! Number of blocks to recycle
-				uint32_t m_freeBlocks : NBlocks_Bits;
-				//! Free bits to use in the future
-				// uint32_t m_unused : 6;
-
+			using MemoryPage = mem::detail::SlabPage<ChunkPolicy>;
 	#if GAIA_ASSERT_ENABLED
-				uint64_t m_usedMask = 0;
-	#endif
-
-				MemoryPage(void* ptr, uint8_t sizeType):
-						MemoryPageHeader(ptr), m_sizeType(sizeType), m_blockCnt(0), m_usedBlocks(0), m_nextFreeBlock(0),
-						m_freeBlocks(0) {
-	#if GAIA_ASSERT_ENABLED
-					static_assert(sizeof(MemoryPage) <= 72);
+			static_assert(sizeof(MemoryPage) <= 72);
 	#else
-					static_assert(sizeof(MemoryPage) <= 64);
+			static_assert(sizeof(MemoryPage) <= 64);
 	#endif
-				}
-
-				void write_block_idx(uint32_t blockIdx, uint32_t value) {
-					const uint32_t bitPosition = blockIdx * NBlocks_Bits;
-
-					GAIA_ASSERT(bitPosition < NBlocks * NBlocks_Bits);
-					GAIA_ASSERT(value <= InvalidBlockId);
-
-					BitView{{(uint8_t*)m_blocks.data(), BlockArrayBytes}}.set(bitPosition, (uint8_t)value);
-				}
-
-				uint8_t read_block_idx(uint32_t blockIdx) const {
-					const uint32_t bitPosition = blockIdx * NBlocks_Bits;
-
-					GAIA_ASSERT(bitPosition < NBlocks * NBlocks_Bits);
-
-					return BitView{{(uint8_t*)m_blocks.data(), BlockArrayBytes}}.get(bitPosition);
-				}
-
-				GAIA_NODISCARD void* alloc_block(
-	#if GAIA_DEBUG
-						uint32_t bytesWanted
-	#endif
-				) {
-					auto StoreBlockAddress = [&](uint32_t index) {
-						// Encode info about chunk's page in the memory block.
-						// The actual pointer returned is offset by MemoryBlockUsableOffset bytes
-						auto* pMemoryBlock = (uint8_t*)m_data + (index * mem_block_size(m_sizeType));
-						GAIA_ASSERT((uintptr_t)pMemoryBlock % MemoryBlockAlignment == 0);
-						auto& header = block_header(pMemoryBlock);
-						header.m_pageAddr = (uintptr_t)this;
-						header.m_reserved = 0;
-	#if GAIA_DEBUG
-						header.m_requestedBytes = bytesWanted;
-	#endif
-						return (void*)(pMemoryBlock + MemoryBlockUsableOffset);
-					};
-
-					// We don't want to go out of range for new blocks
-					GAIA_ASSERT(!full() && "Trying to allocate too many blocks!");
-
-					uint32_t index = 0;
-					if (m_freeBlocks == 0U) {
-						index = m_blockCnt;
-						++m_usedBlocks;
-						++m_blockCnt;
-						write_block_idx(index, index);
-					} else {
-						GAIA_ASSERT(m_nextFreeBlock < m_blockCnt && "Block allocator recycle list broken!");
-
-						++m_usedBlocks;
-						--m_freeBlocks;
-
-						index = m_nextFreeBlock;
-						m_nextFreeBlock = read_block_idx(m_nextFreeBlock);
-					}
-
-	#if GAIA_ASSERT_ENABLED
-					GAIA_ASSERT((m_usedMask & (uint64_t(1) << index)) == 0 && "Block already marked as live");
-					m_usedMask |= uint64_t(1) << index;
-	#endif
-
-					return StoreBlockAddress(index);
-				}
-
-				void free_block(void* pBlock) {
-					GAIA_ASSERT(pBlock != nullptr);
-					GAIA_ASSERT(m_usedBlocks > 0);
-					GAIA_ASSERT(m_freeBlocks <= NBlocks);
-
-					// Offset the chunk memory so we get the real block address
-					const auto* pMemoryBlock = (uint8_t*)pBlock - MemoryBlockUsableOffset;
-					const auto blckAddr = (uintptr_t)pMemoryBlock;
-					GAIA_ASSERT(blckAddr % MemoryBlockAlignment == 0);
-					const auto dataAddr = (uintptr_t)m_data;
-					GAIA_ASSERT(blckAddr >= dataAddr);
-					const auto blockSize = (uintptr_t)mem_block_size(m_sizeType);
-	#if GAIA_ASSERT_ENABLED
-					const auto pageSize = blockSize * NBlocks;
-					GAIA_ASSERT(blckAddr < dataAddr + pageSize);
-	#endif
-					GAIA_ASSERT((blckAddr - dataAddr) % blockSize == 0);
-					const auto blockIdx = (uint32_t)((blckAddr - dataAddr) / blockSize);
-					GAIA_ASSERT(blockIdx < m_blockCnt);
-
-	#if GAIA_DEBUG
-					auto& header = block_header((void*)pMemoryBlock);
-					GAIA_ASSERT(header.m_requestedBytes > 0);
-	#endif
-	#if GAIA_ASSERT_ENABLED
-					GAIA_ASSERT((m_usedMask & (uint64_t(1) << blockIdx)) != 0 && "Double free or corrupted block state");
-					m_usedMask &= ~(uint64_t(1) << blockIdx);
-	#endif
-
-	#if GAIA_DEBUG
-					header.m_requestedBytes = 0;
-					std::memset(pBlock, FreedBlockPattern, blockSize - MemoryBlockUsableOffset);
-	#endif
-
-					// Update our implicit list
-					if (m_freeBlocks == 0U)
-						write_block_idx(blockIdx, InvalidBlockId);
-					else
-						write_block_idx(blockIdx, m_nextFreeBlock);
-					m_nextFreeBlock = blockIdx;
-
-					++m_freeBlocks;
-					--m_usedBlocks;
-				}
-
-				GAIA_NODISCARD uint32_t used_blocks_cnt() const {
-					return m_usedBlocks;
-				}
-
-				GAIA_NODISCARD bool full() const {
-					return used_blocks_cnt() >= NBlocks;
-				}
-
-				GAIA_NODISCARD bool empty() const {
-					return used_blocks_cnt() == 0;
-				}
-
-				void verify() const {
-	#if GAIA_ASSERT_ENABLED
-					GAIA_ASSERT(m_sizeType < MemoryBlockSizeClasses);
-					GAIA_ASSERT(m_blockCnt <= NBlocks);
-					GAIA_ASSERT(m_usedBlocks <= m_blockCnt);
-					GAIA_ASSERT(m_freeBlocks <= m_blockCnt);
-					GAIA_ASSERT(m_usedBlocks + m_freeBlocks == m_blockCnt);
-
-					const auto blockSize = (uintptr_t)mem_block_size(m_sizeType);
-
-					const auto pageAddr = (uintptr_t)m_data;
-					GAIA_ASSERT(pageAddr % MemoryBlockAlignment == 0);
-
-		#if GAIA_DEBUG
-					uint64_t freeMask = 0;
-		#endif
-
-					if (m_freeBlocks != 0) {
-						uint32_t next = m_nextFreeBlock;
-						GAIA_FOR(m_freeBlocks) {
-							GAIA_ASSERT(next < m_blockCnt);
-		#if GAIA_DEBUG
-							const auto bit = uint64_t(1) << next;
-							GAIA_ASSERT((freeMask & bit) == 0 && "Free list contains a cycle");
-							freeMask |= bit;
-		#endif
-							next = read_block_idx(next);
-						}
-
-						GAIA_ASSERT(next == InvalidBlockId);
-					}
-
-					GAIA_FOR(m_blockCnt) {
-						const auto* pMemoryBlock = (const uint8_t*)m_data + (i * blockSize);
-						const auto& header = block_header(pMemoryBlock);
-						GAIA_ASSERT(header.m_pageAddr == (uintptr_t)this);
-						GAIA_ASSERT(((uintptr_t)pMemoryBlock % MemoryBlockAlignment) == 0);
-
-		#if GAIA_DEBUG
-						const bool isFree = (freeMask & (uint64_t(1) << i)) != 0;
-						GAIA_ASSERT((header.m_requestedBytes == 0) == isFree);
-		#endif
-					}
-
-		#if GAIA_DEBUG
-					GAIA_ASSERT((m_usedMask & freeMask) == 0);
-					const auto liveMask = m_blockCnt == 64 ? ~uint64_t(0) : ((uint64_t(1) << m_blockCnt) - 1);
-					GAIA_ASSERT((m_usedMask | freeMask) == liveMask);
-		#endif
-	#endif
-				}
-
-	#if GAIA_DEBUG
-				GAIA_NODISCARD uint64_t requested_bytes() const {
-					if (m_usedBlocks == 0)
-						return 0;
-
-					uint64_t freeMask = 0;
-					uint32_t next = m_nextFreeBlock;
-					GAIA_FOR(m_freeBlocks) {
-						GAIA_ASSERT(next < m_blockCnt);
-						const auto bit = uint64_t(1) << next;
-						GAIA_ASSERT((freeMask & bit) == 0 && "Free list contains a cycle");
-						freeMask |= bit;
-						next = read_block_idx(next);
-					}
-
-					uint64_t requested = 0;
-					GAIA_FOR(m_blockCnt) {
-						if ((freeMask & (uint64_t(1) << i)) != 0)
-							continue;
-
-						const auto* pMemoryBlock = (const uint8_t*)m_data + (i * mem_block_size(m_sizeType));
-						requested += block_header(pMemoryBlock).m_requestedBytes;
-					}
-
-					return requested;
-				}
-	#endif
-
-			private:
-				static MemoryBlockHeader& block_header(void* pMemoryBlock) {
-					return *(MemoryBlockHeader*)pMemoryBlock;
-				}
-
-				static const MemoryBlockHeader& block_header(const void* pMemoryBlock) {
-					return *(const MemoryBlockHeader*)pMemoryBlock;
-				}
-			};
-
-			enum class MemoryPageState : uint8_t { Detached, Empty, Partial, Full };
-
-			struct MemoryPageContainer {
-				//! Pages with no live blocks
-				cnt::fwd_llist<MemoryPage> pagesEmpty;
-				//! Pages with some live blocks and spare capacity
-				cnt::fwd_llist<MemoryPage> pagesPartial;
-				//! Array of full pages
-				cnt::fwd_llist<MemoryPage> pagesFull;
-
-				GAIA_NODISCARD bool empty() const {
-					return pagesEmpty.empty() && pagesPartial.empty() && pagesFull.empty();
-				}
-			};
 
 			//! Allocator for ECS Chunks. Memory is organized in pages of chunks.
-			class ChunkAllocatorImpl {
+			class ChunkAllocatorImpl final {
 				friend ::gaia::ecs::ChunkAllocator;
 
-				//! Container for pages storing various-sized chunks
-				MemoryPageContainer m_pages[MemoryBlockSizeClasses];
+				mem::detail::SlabPool<ChunkPolicy> m_pool;
 
-				//! Release each page as soon as it becomes empty during teardown
-				bool m_isDone = false;
-
-			private:
 				ChunkAllocatorImpl() = default;
 
 			public:
-				ChunkAllocatorImpl(ChunkAllocatorImpl&& world) = delete;
-				ChunkAllocatorImpl(const ChunkAllocatorImpl& world) = delete;
+				ChunkAllocatorImpl(ChunkAllocatorImpl&&) = delete;
+				ChunkAllocatorImpl(const ChunkAllocatorImpl&) = delete;
 				ChunkAllocatorImpl& operator=(ChunkAllocatorImpl&&) = delete;
 				ChunkAllocatorImpl& operator=(const ChunkAllocatorImpl&) = delete;
 
-				//! Allocates memory
-				void* alloc(uint32_t bytesWanted) {
+				//! Allocates memory.
+				//! \param bytesWanted Requested usable bytes.
+				//! \return Pointer to usable storage, or nullptr when the request is out of range.
+				GAIA_NODISCARD void* alloc(uint32_t bytesWanted) {
 					GAIA_ASSERT(bytesWanted > 0);
 					GAIA_ASSERT(bytesWanted <= MaxMemoryBlockSize);
 					if (bytesWanted == 0 || bytesWanted > MaxMemoryBlockSize)
 						return nullptr;
 
-					const ::gaia::mem::detail::ArenaLock arenaLock;
-					const auto sizeType = mem_block_size_type(bytesWanted);
-					auto& container = m_pages[sizeType];
-
-					MemoryPageState prevState = MemoryPageState::Partial;
-					auto* pPage = container.pagesPartial.first;
-					if (pPage == nullptr) {
-						prevState = MemoryPageState::Empty;
-						pPage = container.pagesEmpty.first;
-						if (pPage == nullptr) {
-							prevState = MemoryPageState::Detached;
-							pPage = alloc_page(sizeType);
-						}
-					}
-
-					// Allocate a new chunk of memory
-	#if GAIA_DEBUG
-					void* pBlock = pPage->alloc_block(bytesWanted);
-	#else
-					void* pBlock = pPage->alloc_block();
-	#endif
-
-					const auto nextState = state_for(*pPage);
-					move_page(container, pPage, prevState, nextState);
-					GAIA_ASSERT(pPage->m_sizeType == sizeType);
-					verify_page(*pPage, nextState, true);
-					return pBlock;
+					return m_pool.alloc(bytesWanted);
 				}
 
-				GAIA_CLANG_WARNING_PUSH()
-				// Memory is aligned so we can silence this warning
-				GAIA_CLANG_WARNING_DISABLE("-Wcast-align")
-
-				//! Releases memory allocated for pointer
+				//! Releases memory allocated for pointer.
+				//! \param pBlock Pointer previously returned by alloc().
 				void free(void* pBlock) {
 					GAIA_ASSERT(pBlock != nullptr);
 					if (pBlock == nullptr)
 						return;
 
-					const ::gaia::mem::detail::ArenaLock arenaLock;
-					// Decode the page from the address
-					const auto& header = *(const MemoryBlockHeader*)((uint8_t*)pBlock - MemoryBlockUsableOffset);
-					const auto pageAddr = header.m_pageAddr;
-					GAIA_ASSERT(pageAddr % sizeof(uintptr_t) == 0);
-	#if GAIA_DEBUG
-					GAIA_ASSERT(header.m_requestedBytes > 0);
-	#endif
-					auto* pPage = (MemoryPage*)pageAddr;
-					GAIA_ASSERT(pPage->m_sizeType < MemoryBlockSizeClasses);
-					const auto prevState = state_for(*pPage);
-
-					auto& container = m_pages[pPage->m_sizeType];
-
-	#if GAIA_ASSERT_ENABLED
-					if (prevState == MemoryPageState::Full) {
-						const auto res = container.pagesFull.has(pPage);
-						GAIA_ASSERT(res && "Memory page couldn't be found among full pages");
-					} else if (prevState == MemoryPageState::Partial) {
-						const auto res = container.pagesPartial.has(pPage);
-						GAIA_ASSERT(res && "Memory page couldn't be found among partial pages");
-					} else {
-						GAIA_ASSERT(false && "Allocated block can't belong to an empty page");
-					}
-	#endif
-
-					// Free the chunk
-					pPage->free_block(pBlock);
-
-					// Update lists
-					const auto nextState = state_for(*pPage);
-					move_page(container, pPage, prevState, nextState);
-					verify_page(*pPage, nextState, prevState != nextState);
-
-					if (m_isDone && nextState == MemoryPageState::Empty) {
-						container.pagesEmpty.unlink(pPage);
-						free_page(pPage);
-					}
+					m_pool.free(pBlock);
 				}
 
-				GAIA_CLANG_WARNING_POP()
-
-				//! Returns allocator statistics
-				ChunkAllocatorStats stats() const {
+				//! Returns allocator statistics.
+				//! \return Current statistics for every size class.
+				GAIA_NODISCARD ChunkAllocatorStats stats() const {
 					ChunkAllocatorStats stats{};
 					for (uint32_t sizeType = 0; sizeType < MemoryBlockSizeClasses; ++sizeType)
-						stats.stats[sizeType] = page_stats(sizeType);
+						stats.stats[sizeType] = m_pool.page_stats<ChunkAllocatorPageStats>(sizeType);
 					return stats;
 				}
 
 				//! Flushes unused memory.
 				//! Keeps a small, size-class-specific empty-page cache warm by default.
+				//! \param releaseAll When true, all empty pages are released.
 				void flush(bool releaseAll = false) {
-					const ::gaia::mem::detail::ArenaLock arenaLock;
-					flush_unlocked(releaseAll);
+					m_pool.flush(releaseAll);
 				}
 
 				//! Performs diagnostics of the memory used.
@@ -35505,194 +35290,15 @@ namespace gaia {
 						diagPage(memStats.stats[sizeType], sizeType);
 				}
 
+				//! Verifies allocator invariants.
 				void verify() const {
-	#if GAIA_ASSERT_ENABLED
-					for (uint32_t sizeType = 0; sizeType < MemoryBlockSizeClasses; ++sizeType)
-						verify_container(m_pages[sizeType], sizeType);
-	#endif
+					m_pool.verify();
 				}
 
 			private:
-				static constexpr const char* s_strChunkAlloc_Chunk = "Chunk";
-				static constexpr const char* s_strChunkAlloc_MemPage = "MemoryPage";
-
-				static MemoryPage* alloc_page(uint8_t sizeType) {
-					const uint32_t size = mem_block_size(sizeType) * MemoryPage::NBlocks;
-					auto* pPageData = mem::AllocHelper::alloc_alig<uint8_t>(s_strChunkAlloc_Chunk, MemoryBlockAlignment, size);
-					auto* pMemoryPage = mem::AllocHelper::alloc<MemoryPage>(s_strChunkAlloc_MemPage);
-					return new (pMemoryPage) MemoryPage(pPageData, sizeType);
-				}
-
-				static void free_page(MemoryPage* pMemoryPage) {
-					GAIA_ASSERT(pMemoryPage != nullptr);
-
-					mem::AllocHelper::free_alig(s_strChunkAlloc_Chunk, pMemoryPage->m_data);
-					pMemoryPage->~MemoryPage();
-					mem::AllocHelper::free(s_strChunkAlloc_MemPage, pMemoryPage);
-				}
-
 				//! Switch to immediate page release while preserving outstanding allocations.
 				void done() {
-					const ::gaia::mem::detail::ArenaLock arenaLock;
-					m_isDone = true;
-					flush_unlocked(true);
-				}
-
-				//! Flush cached pages under the caller’s arena guard.
-				void flush_unlocked(bool releaseAll) {
-					uint32_t i = 0;
-					for (auto& page: m_pages)
-						flushPages(page, i++, releaseAll);
-					verify();
-				}
-
-				static constexpr uint32_t warm_pages_to_keep(uint32_t sizeType) {
-					constexpr uint8_t WarmPagesPerSizeClass[] = {1, 1, 0, 0};
-					return WarmPagesPerSizeClass[sizeType];
-				}
-
-				static MemoryPageState state_for(const MemoryPage& page) {
-					if (page.empty())
-						return MemoryPageState::Empty;
-					if (page.full())
-						return MemoryPageState::Full;
-					return MemoryPageState::Partial;
-				}
-
-				static cnt::fwd_llist<MemoryPage>& page_list(MemoryPageContainer& container, MemoryPageState state) {
-					switch (state) {
-						case MemoryPageState::Empty:
-							return container.pagesEmpty;
-						case MemoryPageState::Partial:
-							return container.pagesPartial;
-						default:
-							GAIA_ASSERT(state == MemoryPageState::Full);
-							return container.pagesFull;
-					}
-				}
-
-				[[maybe_unused]] static const cnt::fwd_llist<MemoryPage>&
-				page_list(const MemoryPageContainer& container, MemoryPageState state) {
-					switch (state) {
-						case MemoryPageState::Empty:
-							return container.pagesEmpty;
-						case MemoryPageState::Partial:
-							return container.pagesPartial;
-						default:
-							GAIA_ASSERT(state == MemoryPageState::Full);
-							return container.pagesFull;
-					}
-				}
-
-				static void move_page(
-						MemoryPageContainer& container, MemoryPage* pPage, MemoryPageState fromState, MemoryPageState toState) {
-					if (fromState == toState)
-						return;
-
-					if (fromState != MemoryPageState::Detached)
-						page_list(container, fromState).unlink(pPage);
-					page_list(container, toState).link(pPage);
-				}
-
-				[[maybe_unused]] static void verify_page_membership(
-						[[maybe_unused]] const MemoryPageContainer& container, //
-						[[maybe_unused]] const MemoryPage& page, //
-						[[maybe_unused]] MemoryPageState expectedState //
-				) {
-					(void)container;
-					GAIA_ASSERT(state_for(page) == expectedState);
-					GAIA_ASSERT(page.get_fwd_llist_link().linked());
-				}
-
-				void verify_page(
-						[[maybe_unused]] const MemoryPage& page, //
-						[[maybe_unused]] MemoryPageState expectedState, //
-						[[maybe_unused]] bool expectHead //
-				) const {
-	#if GAIA_ASSERT_ENABLED
-					GAIA_ASSERT(page.m_sizeType < MemoryBlockSizeClasses);
-					const auto& container = m_pages[page.m_sizeType];
-					verify_page_membership(container, page, expectedState);
-					if (expectHead) {
-						const auto& list = page_list(container, expectedState);
-						GAIA_ASSERT(list.first == &page);
-					}
-					page.verify();
-	#endif
-				}
-
-				static void verify_container(const MemoryPageContainer& container, uint32_t sizeType) {
-					(void)sizeType;
-					for (const auto& page: container.pagesEmpty) {
-						GAIA_ASSERT(page.m_sizeType == sizeType);
-						verify_page_membership(container, page, MemoryPageState::Empty);
-						page.verify();
-					}
-
-					for (const auto& page: container.pagesPartial) {
-						GAIA_ASSERT(page.m_sizeType == sizeType);
-						verify_page_membership(container, page, MemoryPageState::Partial);
-						page.verify();
-					}
-
-					for (const auto& page: container.pagesFull) {
-						GAIA_ASSERT(page.m_sizeType == sizeType);
-						verify_page_membership(container, page, MemoryPageState::Full);
-						page.verify();
-					}
-				}
-
-				ChunkAllocatorPageStats page_stats(uint32_t sizeType) const {
-					ChunkAllocatorPageStats stats{};
-					const auto& container = m_pages[sizeType];
-					const auto blockSize = (uint64_t)mem_block_size(sizeType);
-					const auto pageSize = blockSize * MemoryPage::NBlocks;
-
-					stats.num_pages = (uint32_t)container.pagesEmpty.size() + (uint32_t)container.pagesPartial.size() +
-														(uint32_t)container.pagesFull.size();
-					stats.num_pages_free = (uint32_t)container.pagesEmpty.size() + (uint32_t)container.pagesPartial.size();
-					stats.mem_total = stats.num_pages * pageSize;
-					stats.mem_used = container.pagesFull.size() * pageSize;
-
-	#if GAIA_DEBUG
-					stats.num_pages_empty = (uint32_t)container.pagesEmpty.size();
-
-					for (const auto& page: container.pagesFull)
-						stats.mem_requested += page.requested_bytes();
-
-					for (const auto& page: container.pagesPartial) {
-						stats.mem_used += page.used_blocks_cnt() * blockSize;
-						stats.mem_requested += page.requested_bytes();
-					}
-	#else
-					for (const auto& page: container.pagesPartial)
-						stats.mem_used += page.used_blocks_cnt() * blockSize;
-	#endif
-
-					return stats;
-				}
-
-				//! Flushes unused memory.
-				//! Keeps a small, size-class-specific empty-page cache warm by default.
-				void flushPages(MemoryPageContainer& container, uint32_t sizeType, bool releaseAll) {
-					const bool keepWarmPage = !releaseAll && warm_pages_to_keep(sizeType) != 0;
-					bool keptWarmPage = false;
-					for (auto it = container.pagesEmpty.begin(); it != container.pagesEmpty.end();) {
-						auto* pPage = &(*it);
-						++it;
-
-						// Skip non-empty pages
-						if (!pPage->empty())
-							continue;
-
-						if (keepWarmPage && !keptWarmPage) {
-							keptWarmPage = true;
-							continue;
-						}
-
-						container.pagesEmpty.unlink(pPage);
-						free_page(pPage);
-					}
+					m_pool.done();
 				}
 			};
 		} // namespace detail
