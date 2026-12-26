@@ -2606,6 +2606,33 @@ TEST_CASE("Query - unindexed views and arr resolve src, inherited, derived, and 
 			CHECK(dfArr[0].value == 41);
 		}
 
+		SUBCASE("const EntityTermViewSet on fixed src repeats single element across chunk") {
+			TestWorld twld;
+			const auto cfg = wld.add();
+			const auto cfgNeighbor = wld.add();
+			wld.add<ViewSrcConfig>(cfg, {77});
+			wld.add<ViewSrcConfig>(cfgNeighbor, {999});
+
+			for (uint32_t i = 0; i < 3; ++i) {
+				const auto e = wld.add();
+				wld.add<Position>(e, {(float)i, 0.0f, 0.0f});
+			}
+
+			uint32_t seen = 0;
+			make_query(twld, cached)
+					.all<Position>()
+					.all<ViewSrcConfig&>(ecs::QueryTermOptions{}.src(cfg))
+					.each([&](ecs::Iter& it) {
+						const auto cv = it.view_any_mut<ViewSrcConfig>();
+						CHECK(it.size() == 3);
+						GAIA_FOR(it.size()) {
+							CHECK(cv[i].scale == 77);
+							++seen;
+						}
+					});
+			CHECK(seen == 3);
+		}
+
 		SUBCASE("Inherited dense and runtime DontFragment resolve per entity across shared archetype") {
 			TestWorld twld;
 			const auto travRel = wld.add();

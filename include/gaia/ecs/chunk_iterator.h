@@ -531,6 +531,8 @@ namespace gaia {
 				GAIA_NODISCARD decltype(auto) operator[](size_t idx) const {
 					GAIA_ASSERT(idx < cnt);
 					if (pData != nullptr) {
+						if (isSingle)
+							return static_cast<const U&>(*pData);
 						if constexpr (mem::is_strided_aos_v<U>)
 							return *(const U*)(const void*)((const uint8_t*)pData + idx * stride);
 						else
