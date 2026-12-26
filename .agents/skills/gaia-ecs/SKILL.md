@@ -118,5 +118,5 @@ If unsure, start with **`ecs::Parent`**.
 6. **Calling `Query::each()` on the same `World` from two threads** without `ExecScope` freezing and pre-compiled disjoint queries.
 7. **Combining `GAIA_LAYOUT(SoA)` with `GAIA_STORAGE(Sparse)` or `GAIA_STORAGE(DontFragment)`** — SoA requires table storage.
 8. **Mutating entities directly inside `q.each(...)`** (other than registered `DontFragment` changes in serial iteration) instead of queuing through `it.cmd_buffer_st()`.
-9. **Assuming `OnSet` fires on `add<T>(e, val)` or `sset<T>(e)`** — it fires only on explicit `set` / `modify<T, true>` / mutable view writes on an already-present component.
+9. **Assuming `OnSet` fires on `add<T>(e, val)` or `sset<T>(e)`** — it fires only on explicit `set` / `modify<T, true>` / mutable view writes on an already-present component, or on a buffered `CommandBuffer` re-add of an already-present component.
 10. **Running Debug benchmarks or profiling at `-O0`** — benchmark only in optimized builds (`Release` / `RelWithDebInfo`) and use `-Og` for Debug testing.

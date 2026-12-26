@@ -759,7 +759,7 @@ namespace gaia {
 							return true;
 						const auto& ec = m_world.fetch(target);
 						if (ec.pChunk->find_comp_idx(object) != BadIndex)
-							replay_data(target, object, dataPos, false);
+							replay_data(target, object, dataPos, true);
 						return false;
 					}
 #endif

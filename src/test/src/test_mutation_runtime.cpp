@@ -5657,3 +5657,56 @@ TEST_CASE("World - rejected value adds skip payload writes and notifications") {
 	runCantCombine(true);
 #endif
 }
+
+TEST_CASE("CommandBuffer - buffered dense re-add preserves OnSet and changed with diff observers") {
+	TestWorld twld;
+	const auto e = wld.add();
+	wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+
+	uint32_t addHits = 0;
+	uint32_t setHits = 0;
+	uint32_t diffAddHits = 0;
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Iter&) {
+		++addHits;
+	});
+	wld.observer().event(ecs::ObserverEvent::OnSet).all<Position>().on_each([&](ecs::Iter&) {
+		++setHits;
+	});
+	// Any diff OnAdd observer globally enables the diff path in replay_add_data
+	wld.observer().event(ecs::ObserverEvent::OnAdd).all<Acceleration>().no<Rotation>().on_each([&](ecs::Iter&) {
+		++diffAddHits;
+	});
+
+#if GAIA_ENABLE_SET_HOOKS
+	static uint32_t setHookHits = 0;
+	setHookHits = 0;
+	const auto& item = wld.add<Position>();
+	ecs::ComponentCache::hooks(item).func_set = [](const ecs::World&, const ecs::ComponentRecord&, ecs::Chunk&) {
+		++setHookHits;
+	};
+#endif
+
+	auto qChanged = wld.query().all<Position>().changed<Position>();
+	uint32_t initialChanged = 0;
+	qChanged.each([&](const Position&) {
+		++initialChanged;
+	});
+	CHECK(initialChanged == 1);
+	wld.update();
+	CHECK(qChanged.count() == 0);
+
+	ecs::CommandBufferST cmd(wld);
+	cmd.add<Position>(e, {7.0f, 8.0f, 9.0f});
+	cmd.commit();
+
+	CHECK(wld.get<Position>(e).x == 7.0f);
+	CHECK(wld.get<Position>(e).y == 8.0f);
+	CHECK(wld.get<Position>(e).z == 9.0f);
+	CHECK(addHits == 0);
+	CHECK(diffAddHits == 0);
+	CHECK(setHits == 1);
+	CHECK(qChanged.count() == 1);
+#if GAIA_ENABLE_SET_HOOKS
+	CHECK(setHookHits == 1);
+#endif
+}
