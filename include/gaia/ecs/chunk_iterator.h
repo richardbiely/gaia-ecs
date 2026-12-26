@@ -1656,6 +1656,43 @@ namespace gaia {
 					return resolve_fixed_term_src(*m_pQueryAccess, termId);
 				}
 
+				struct FixedTermSrc {
+					Entity src = EntityBad;
+					Entity id = EntityBad;
+				};
+
+				GAIA_NODISCARD static FixedTermSrc resolve_fixed_term_src_at(const QueryCtx::Data& data, uint32_t fieldIdx) {
+					if ((data.flags & QueryCtx::QueryFlags::HasSourceTerms) == 0)
+						return {};
+
+					const auto terms = data.terms_view();
+					for (const auto& term: terms) {
+						if (term.fieldIndex != fieldIdx)
+							continue;
+						if (term.op == QueryOpKind::Not || query_term_maps_to_current_archetype(term))
+							return {};
+						if (term.src != EntityBad && term.entTrav == EntityBad && !is_variable(term.src))
+							return {term.src, term.id};
+						return {};
+					}
+					return {};
+				}
+
+				GAIA_NODISCARD FixedTermSrc resolve_fixed_term_src_at(uint32_t termIdx) const {
+					if (m_pQueryAccess == nullptr)
+						return {};
+
+					return resolve_fixed_term_src_at(*m_pQueryAccess, termIdx);
+				}
+
+				//! Returns the concrete term id for a fixed-source term, falling back to \a fallbackId for wildcard or variable ids.
+				GAIA_NODISCARD static Entity resolve_fixed_term_id(const FixedTermSrc& fixedSrc, Entity fallbackId) {
+					if (fixedSrc.id != EntityBad && !is_wildcard(fixedSrc.id) && !is_variable((EntityId)fixedSrc.id.id()) &&
+							(!fixedSrc.id.pair() || !is_variable((EntityId)fixedSrc.id.gen())))
+						return fixedSrc.id;
+					return fallbackId;
+				}
+
 				GAIA_NODISCARD IterTermDesc resolved_term_desc(uint32_t termIdx, IterTermDesc desc) const {
 					if (m_pTermIdMapping != nullptr) {
 						const auto mappedTermId = m_pTermIdMapping[termIdx];
@@ -2055,9 +2092,10 @@ namespace gaia {
 					return ChunkIterTypedOps::template view_any<T>(*this);
 				}
 
-				//! Returns a read-only entity or component view for a query-term index that can resolve sparse storage or
-				//! inherited data. Use this when the term may resolve to inherited data or sparse storage instead of an
-				//! archetype chunk column.
+				//! Returns a read-only entity or component view for a query-term index that can resolve sparse storage,
+				//! inherited data, or a fixed source entity (.src(entity)).
+				//! Use this when the term may resolve outside the current archetype chunk column.
+				//! Traversed sources (.src(x).trav()) are not resolved by view_any accessors, use a typed each callback.
 				//! \warning It is expected the term index maps to a valid query term for \a T.
 				//! \tparam T Component or Entity
 				//! \param termIdx Query term index
@@ -2124,9 +2162,11 @@ namespace gaia {
 					return ChunkIterTypedOps::template view_mut<T>(*this, termIdx);
 				}
 
-				//! Returns a mutable entity or component view for a query-term index that can resolve sparse storage or
-				//! inherited data. Use this when the term may resolve to inherited data or sparse storage instead of an
-				//! archetype chunk column. Updates world versioning for chunk-backed terms before handing out mutable access.
+				//! Returns a mutable entity or component view for a query-term index that can resolve sparse storage,
+				//! inherited data, or a fixed source entity (.src(entity)).
+				//! Use this when the term may resolve outside the current archetype chunk column.
+				//! Traversed sources (.src(x).trav()) are not resolved by view_any accessors, use a typed each callback.
+				//! Updates world versioning for chunk-backed terms before handing out mutable access.
 				//! \warning It is expected the term index maps to a valid query term for \a T.
 				//! \tparam T Component or Entity
 				//! \param termIdx Query term index
@@ -2170,9 +2210,10 @@ namespace gaia {
 					return ChunkIterTypedOps::template sview_mut<T>(*this, termIdx);
 				}
 
-				//! Returns a mutable component view for a query-term index that can resolve sparse storage or inherited data.
-				//! Use this when the term may resolve to inherited data or sparse storage
-				//! instead of an archetype chunk column.
+				//! Returns a mutable component view for a query-term index that can resolve sparse storage,
+				//! inherited data, or a fixed source entity (.src(entity)).
+				//! Use this when the term may resolve outside the current archetype chunk column.
+				//! Traversed sources (.src(x).trav()) are not resolved by view_any accessors, use a typed each callback.
 				//! Doesn't update the world version when the access is acquired.
 				//! \warning It is expected the term index maps to a valid query term for \a T.
 				//! \tparam T Component

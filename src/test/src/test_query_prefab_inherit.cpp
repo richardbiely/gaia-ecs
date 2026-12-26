@@ -2633,6 +2633,175 @@ TEST_CASE("Query - unindexed views and arr resolve src, inherited, derived, and 
 			CHECK(seen == 3);
 		}
 
+		SUBCASE("indexed view_any, view_any_mut, and sview_any_mut resolve fixed src across AoS, SoA, and sparse") {
+			TestWorld twld;
+			const auto cfg = wld.add();
+			wld.add<ViewSrcConfig>(cfg, {17});
+			wld.add<PositionSoA>(cfg, {8.0f, 9.0f, 10.0f});
+			wld.add<PositionSparse>(cfg, {5.0f, 6.0f, 7.0f});
+
+			for (uint32_t i = 0; i < 2; ++i) {
+				const auto e = wld.add();
+				wld.add<Position>(e, {(float)(i + 1), 0.0f, 0.0f});
+				// Give iterated rows distinct values so resolving against the row instead of cfg fails loudly.
+				wld.add<ViewSrcConfig>(e, {100 + (int)i});
+				wld.add<PositionSoA>(e, {100.0f, 0.0f, 0.0f});
+				wld.add<PositionSparse>(e, {100.0f, 0.0f, 0.0f});
+			}
+
+			const auto srcCfgOpt = ecs::QueryTermOptions{}.src(cfg);
+
+			uint32_t readSeen = 0;
+			make_query(twld, cached)
+					.all<Position>()
+					.all<ViewSrcConfig>(srcCfgOpt)
+					.all<PositionSoA>(srcCfgOpt)
+					.all<PositionSparse>(srcCfgOpt)
+					.each([&](ecs::Iter& it) {
+						const auto pos = it.view_any<Position>(0);
+						const auto srcCfg = it.view_any<ViewSrcConfig>(1);
+						const auto srcSoa = it.view_any<PositionSoA>(2);
+						const auto srcSparse = it.view_any<PositionSparse>(3);
+						GAIA_FOR(it.size()) {
+							CHECK(pos[i].x >= 1.0f);
+							CHECK(srcCfg[i].scale == 17);
+							CHECK(srcSoa[i].x == 8.0f);
+							CHECK(srcSparse[i].x == 5.0f);
+							++readSeen;
+						}
+					});
+			CHECK(readSeen == 2);
+
+			// Indexed view_any_mut notifies cfg via OnSet, sview_any_mut writes silently
+			uint32_t cfgSetCount = 0;
+			wld.observer().event(ecs::ObserverEvent::OnSet).all<ViewSrcConfig>().on_each([&](ecs::Iter& it) {
+				const auto ev = it.view<ecs::Entity>();
+				GAIA_FOR(it.size()) {
+					if (ev[i] == cfg)
+						++cfgSetCount;
+				}
+			});
+
+			make_query(twld, cached)
+					.all<Position>()
+					.all<ViewSrcConfig&>(srcCfgOpt)
+					.all<PositionSoA&>(srcCfgOpt)
+					.all<PositionSparse&>(srcCfgOpt)
+					.each([&](ecs::Iter& it) {
+						auto cv = it.view_any_mut<ViewSrcConfig>(1);
+						auto sv = it.view_any_mut<PositionSoA>(2);
+						auto spv = it.view_any_mut<PositionSparse>(3);
+						cv[0].scale += 3;
+						const auto cur = (PositionSoA)sv[0];
+						sv[0] = PositionSoA{cur.x + 1.0f, cur.y, cur.z};
+						spv[0].x += 2.0f;
+					});
+			CHECK(wld.get<ViewSrcConfig>(cfg).scale == 20);
+			CHECK(wld.get<PositionSoA>(cfg).x == 9.0f);
+			CHECK(wld.get<PositionSparse>(cfg).x == 7.0f);
+			CHECK(cfgSetCount == 1);
+
+			make_query(twld, cached)
+					.all<Position>()
+					.all<ViewSrcConfig&>(srcCfgOpt)
+					.all<PositionSoA&>(srcCfgOpt)
+					.all<PositionSparse&>(srcCfgOpt)
+					.each([&](ecs::Iter& it) {
+						auto cv = it.sview_any_mut<ViewSrcConfig>(1);
+						auto sv = it.sview_any_mut<PositionSoA>(2);
+						auto spv = it.sview_any_mut<PositionSparse>(3);
+						cv[0].scale += 5;
+						const auto cur = (PositionSoA)sv[0];
+						sv[0] = PositionSoA{cur.x + 2.0f, cur.y, cur.z};
+						spv[0].x += 4.0f;
+					});
+			CHECK(wld.get<ViewSrcConfig>(cfg).scale == 25);
+			CHECK(wld.get<PositionSoA>(cfg).x == 11.0f);
+			CHECK(wld.get<PositionSparse>(cfg).x == 11.0f);
+			CHECK(cfgSetCount == 1);
+
+			// Fixed-source exact pair terms resolve via the term's pair id instead of plain payload type id
+			const auto pairTgt = wld.add();
+			const auto relCfg = wld.add<ViewSrcConfig>().entity;
+			const auto relSoa = wld.add<PositionSoA>().entity;
+			const auto relSparse = wld.add<PositionSparse>().entity;
+			const auto pairCfg = ecs::Pair(relCfg, pairTgt);
+			const auto pairSoa = ecs::Pair(relSoa, pairTgt);
+			const auto pairSparse = ecs::Pair(relSparse, pairTgt);
+			wld.add(cfg, pairCfg, ViewSrcConfig{41});
+			wld.add(cfg, pairSoa, PositionSoA{21.0f, 22.0f, 23.0f});
+			wld.add(cfg, pairSparse, PositionSparse{31.0f, 32.0f, 33.0f});
+
+			uint32_t pairReadSeen = 0;
+			make_query(twld, cached)
+					.all<Position>()
+					.all(pairCfg, srcCfgOpt)
+					.all(pairSoa, srcCfgOpt)
+					.all(pairSparse, srcCfgOpt)
+					.each([&](ecs::Iter& it) {
+						const auto pCfg = it.view_any<ViewSrcConfig>(1);
+						const auto pSoa = it.view_any<PositionSoA>(2);
+						const auto pSparse = it.view_any<PositionSparse>(3);
+						GAIA_FOR(it.size()) {
+							CHECK(pCfg[i].scale == 41);
+							CHECK(pSoa[i].x == 21.0f);
+							CHECK(pSparse[i].x == 31.0f);
+							++pairReadSeen;
+						}
+					});
+			CHECK(pairReadSeen == 2);
+
+			uint32_t pairSetCount = 0;
+			wld.observer().event(ecs::ObserverEvent::OnSet).all(pairCfg).on_each([&](ecs::Iter& it) {
+				const auto ev = it.view<ecs::Entity>();
+				GAIA_FOR(it.size()) {
+					if (ev[i] == cfg)
+						++pairSetCount;
+				}
+			});
+
+			const auto srcCfgWriteOpt = ecs::QueryTermOptions{}.src(cfg).write();
+			make_query(twld, cached)
+					.all<Position>()
+					.all(pairCfg, srcCfgWriteOpt)
+					.all(pairSoa, srcCfgWriteOpt)
+					.all(pairSparse, srcCfgWriteOpt)
+					.each([&](ecs::Iter& it) {
+						auto pCfg = it.view_any_mut<ViewSrcConfig>(1);
+						auto pSoa = it.view_any_mut<PositionSoA>(2);
+						auto pSparse = it.view_any_mut<PositionSparse>(3);
+						pCfg[0].scale += 4;
+						const auto cur = (PositionSoA)pSoa[0];
+						pSoa[0] = PositionSoA{cur.x + 2.0f, cur.y, cur.z};
+						pSparse[0].x += 3.0f;
+					});
+			CHECK(wld.get<ViewSrcConfig>(cfg, pairCfg).scale == 45);
+			CHECK(wld.get<PositionSoA>(cfg, pairSoa).x == 23.0f);
+			CHECK(wld.get<PositionSparse>(cfg, pairSparse).x == 34.0f);
+			CHECK(pairSetCount == 1);
+			// Plain ViewSrcConfig on cfg must stay untouched
+			CHECK(wld.get<ViewSrcConfig>(cfg).scale == 25);
+
+			make_query(twld, cached)
+					.all<Position>()
+					.all(pairCfg, srcCfgWriteOpt)
+					.all(pairSoa, srcCfgWriteOpt)
+					.all(pairSparse, srcCfgWriteOpt)
+					.each([&](ecs::Iter& it) {
+						auto pCfg = it.sview_any_mut<ViewSrcConfig>(1);
+						auto pSoa = it.sview_any_mut<PositionSoA>(2);
+						auto pSparse = it.sview_any_mut<PositionSparse>(3);
+						pCfg[0].scale += 6;
+						const auto cur = (PositionSoA)pSoa[0];
+						pSoa[0] = PositionSoA{cur.x + 5.0f, cur.y, cur.z};
+						pSparse[0].x += 7.0f;
+					});
+			CHECK(wld.get<ViewSrcConfig>(cfg, pairCfg).scale == 51);
+			CHECK(wld.get<PositionSoA>(cfg, pairSoa).x == 28.0f);
+			CHECK(wld.get<PositionSparse>(cfg, pairSparse).x == 41.0f);
+			CHECK(pairSetCount == 1);
+		}
+
 		SUBCASE("Inherited dense and runtime DontFragment resolve per entity across shared archetype") {
 			TestWorld twld;
 			const auto travRel = wld.add();

@@ -63,6 +63,7 @@ Gaia-ECS separates **where a payload lives** (`Table` vs `Sparse`) from **whethe
   - Use `.no_access()` (or `QueryTermOptions{}.no_access()`) after `all`/`or_`/`any` to match a component without reading or writing it, avoiding false scheduling conflicts with writers.
   - Declare out-of-band touches explicitly with `.reads<T>()`, `.writes<T>()`, or `.main_thread()`, and check compatibility with `q1.can_run_parallel(q2)`.
 - **Iteration:** prefer typed callbacks `q.each([](Position& p, const Velocity& v) { ... })` or chunk loops `q.each([](ecs::Iter& it) { ... GAIA_EACH(it) { ... } })`. Never capture mutable state that races across parallel workers.
+  - Use `it.view<T>()` / `it.view_mut<T>()` for directly chunk-backed columns, and `it.view_any<T>()` / `it.view_any_mut<T>()` / `it.sview_any_mut<T>()` (by type or `termIdx`) when a term may resolve through sparse storage, inheritance, or a fixed `.src(entity)` source (traversed `.src(x).trav()` sources are not resolved by `view_any` accessors, use a typed `each` callback).
 - **Change detection:** `.changed<T>()` filters to chunks modified since the query's last run.
 
 ## Relationships and Hierarchies

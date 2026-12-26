@@ -2215,7 +2215,7 @@ q.each([&](ecs::Iter& it) {
 ```
 
 Performance of views can be improved slightly by explicitly providing the index of the component in the query.
-For indexed access, plain `view(termIdx)` assumes the term maps to a chunk column. Use `view_any(termIdx)` when the indexed term may resolve through inherited data or sparse storage.
+For indexed access, plain `view(termIdx)` assumes the term maps to a chunk column. Use `view_any(termIdx)` (or `view_any_mut(termIdx)` / `sview_any_mut(termIdx)`) when the indexed term may resolve through inherited data, sparse storage, or a fixed `.src(entity)` source (traversed `.src(x).trav()` sources are not resolved by `view_any` accessors, use a typed `each` callback).
 
 ```cpp
 ecs::Query q = w.query();

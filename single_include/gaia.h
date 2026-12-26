@@ -47255,6 +47255,44 @@ namespace gaia {
 					return resolve_fixed_term_src(*m_pQueryAccess, termId);
 				}
 
+				struct FixedTermSrc {
+					Entity src = EntityBad;
+					Entity id = EntityBad;
+				};
+
+				GAIA_NODISCARD static FixedTermSrc resolve_fixed_term_src_at(const QueryCtx::Data& data, uint32_t fieldIdx) {
+					if ((data.flags & QueryCtx::QueryFlags::HasSourceTerms) == 0)
+						return {};
+
+					const auto terms = data.terms_view();
+					for (const auto& term: terms) {
+						if (term.fieldIndex != fieldIdx)
+							continue;
+						if (term.op == QueryOpKind::Not || query_term_maps_to_current_archetype(term))
+							return {};
+						if (term.src != EntityBad && term.entTrav == EntityBad && !is_variable(term.src))
+							return {term.src, term.id};
+						return {};
+					}
+					return {};
+				}
+
+				GAIA_NODISCARD FixedTermSrc resolve_fixed_term_src_at(uint32_t termIdx) const {
+					if (m_pQueryAccess == nullptr)
+						return {};
+
+					return resolve_fixed_term_src_at(*m_pQueryAccess, termIdx);
+				}
+
+				//! Returns the concrete term id for a fixed-source term, falling back to \a fallbackId for wildcard or variable
+				//! ids.
+				GAIA_NODISCARD static Entity resolve_fixed_term_id(const FixedTermSrc& fixedSrc, Entity fallbackId) {
+					if (fixedSrc.id != EntityBad && !is_wildcard(fixedSrc.id) && !is_variable((EntityId)fixedSrc.id.id()) &&
+							(!fixedSrc.id.pair() || !is_variable((EntityId)fixedSrc.id.gen())))
+						return fixedSrc.id;
+					return fallbackId;
+				}
+
 				GAIA_NODISCARD IterTermDesc resolved_term_desc(uint32_t termIdx, IterTermDesc desc) const {
 					if (m_pTermIdMapping != nullptr) {
 						const auto mappedTermId = m_pTermIdMapping[termIdx];
@@ -47654,9 +47692,10 @@ namespace gaia {
 					return ChunkIterTypedOps::template view_any<T>(*this);
 				}
 
-				//! Returns a read-only entity or component view for a query-term index that can resolve sparse storage or
-				//! inherited data. Use this when the term may resolve to inherited data or sparse storage instead of an
-				//! archetype chunk column.
+				//! Returns a read-only entity or component view for a query-term index that can resolve sparse storage,
+				//! inherited data, or a fixed source entity (.src(entity)).
+				//! Use this when the term may resolve outside the current archetype chunk column.
+				//! Traversed sources (.src(x).trav()) are not resolved by view_any accessors, use a typed each callback.
 				//! \warning It is expected the term index maps to a valid query term for \a T.
 				//! \tparam T Component or Entity
 				//! \param termIdx Query term index
@@ -47723,9 +47762,11 @@ namespace gaia {
 					return ChunkIterTypedOps::template view_mut<T>(*this, termIdx);
 				}
 
-				//! Returns a mutable entity or component view for a query-term index that can resolve sparse storage or
-				//! inherited data. Use this when the term may resolve to inherited data or sparse storage instead of an
-				//! archetype chunk column. Updates world versioning for chunk-backed terms before handing out mutable access.
+				//! Returns a mutable entity or component view for a query-term index that can resolve sparse storage,
+				//! inherited data, or a fixed source entity (.src(entity)).
+				//! Use this when the term may resolve outside the current archetype chunk column.
+				//! Traversed sources (.src(x).trav()) are not resolved by view_any accessors, use a typed each callback.
+				//! Updates world versioning for chunk-backed terms before handing out mutable access.
 				//! \warning It is expected the term index maps to a valid query term for \a T.
 				//! \tparam T Component or Entity
 				//! \param termIdx Query term index
@@ -47769,9 +47810,10 @@ namespace gaia {
 					return ChunkIterTypedOps::template sview_mut<T>(*this, termIdx);
 				}
 
-				//! Returns a mutable component view for a query-term index that can resolve sparse storage or inherited data.
-				//! Use this when the term may resolve to inherited data or sparse storage
-				//! instead of an archetype chunk column.
+				//! Returns a mutable component view for a query-term index that can resolve sparse storage,
+				//! inherited data, or a fixed source entity (.src(entity)).
+				//! Use this when the term may resolve outside the current archetype chunk column.
+				//! Traversed sources (.src(x).trav()) are not resolved by view_any accessors, use a typed each callback.
 				//! Doesn't update the world version when the access is acquired.
 				//! \warning It is expected the term index maps to a valid query term for \a T.
 				//! \tparam T Component
@@ -48387,12 +48429,29 @@ namespace gaia {
 
 				if constexpr (uses_ct_sparse_storage_v<T>) {
 					const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
+					const auto fixedSrc = self.resolve_fixed_term_src_at(termIdx);
+					const auto termId =
+							fixedSrc.src != EntityBad ? ChunkIterImpl::resolve_fixed_term_id(fixedSrc, desc.termId) : desc.termId;
 					auto* pWorld = const_cast<World*>(self.world());
 					return EntityTermViewGetSparse<U>{
-							self.m_pChunk->entity_view().data() + self.from(), pWorld,
-							world_typed_sparse_store_ptr<U>(*pWorld, desc.termId), desc.termId, self.size()};
+							self.m_pChunk->entity_view().data() + self.from(),
+							pWorld,
+							world_typed_sparse_store_ptr<U>(*pWorld, termId),
+							termId,
+							self.size(),
+							fixedSrc.src};
 				} else {
 					const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
+					const auto fixedSrc = self.resolve_fixed_term_src_at(termIdx);
+					if (fixedSrc.src != EntityBad) {
+						const auto termId = ChunkIterImpl::resolve_fixed_term_id(fixedSrc, desc.termId);
+						auto* pWorld = const_cast<World*>(self.world());
+						if constexpr (mem::is_soa_layout_v<U>)
+							return SoATermViewGet<U>{nullptr, 0, nullptr, pWorld, termId, 0, self.size(), fixedSrc.src};
+						else
+							return EntityTermViewGet<U>::inherited(
+									world_query_inherited_arg_data_const<U>(*pWorld, fixedSrc.src, termId), self.size());
+					}
 					return view_any_mapped_impl<T>(self, termIdx, desc);
 				}
 			}
@@ -48660,6 +48719,17 @@ namespace gaia {
 				using U = typename actual_type_t<T>::Type;
 
 				if constexpr (mem::is_soa_layout_v<U>) {
+					const auto fixedSrc = self.resolve_fixed_term_src_at(termIdx);
+					if (fixedSrc.src != EntityBad) {
+						const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
+						const auto termId = ChunkIterImpl::resolve_fixed_term_id(fixedSrc, desc.termId);
+						GAIA_ASSERT(termId != EntityBad);
+						if (!self.touch_term(termId))
+							return self.template entity_soa_view_set_empty<U>(self.m_writeIm);
+						return SoATermViewSet<U>{nullptr, 0,					 nullptr,				 self.world(), termId,
+																		 0,				self.size(), self.m_writeIm, fixedSrc.src};
+					}
+
 					const auto compIdx = self.m_pCompIndices[termIdx];
 					if (compIdx == 0xFF) {
 						const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
@@ -48684,14 +48754,33 @@ namespace gaia {
 							self.m_writeIm};
 				} else if constexpr (uses_ct_sparse_storage_v<T>) {
 					const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
-					if (!self.touch_term(desc.termId))
+					const auto fixedSrc = self.resolve_fixed_term_src_at(termIdx);
+					const auto termId =
+							fixedSrc.src != EntityBad ? ChunkIterImpl::resolve_fixed_term_id(fixedSrc, desc.termId) : desc.termId;
+					if (!self.touch_term(termId))
 						return EntityTermViewSetSparse<U>{};
 					auto* pWorld = const_cast<World*>(self.world());
 					return EntityTermViewSetSparse<U>{
-							self.entity_snapshot(), pWorld, world_typed_sparse_store_ptr<U>(*pWorld, desc.termId), desc.termId,
-							self.size()};
+							fixedSrc.src != EntityBad ? nullptr : self.entity_snapshot(),
+							pWorld,
+							world_typed_sparse_store_ptr<U>(*pWorld, termId),
+							termId,
+							self.size(),
+							fixedSrc.src};
 				} else {
 					const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
+					const auto fixedSrc = self.resolve_fixed_term_src_at(termIdx);
+					if (fixedSrc.src != EntityBad) {
+						const auto termId = ChunkIterImpl::resolve_fixed_term_id(fixedSrc, desc.termId);
+						GAIA_ASSERT(termId != EntityBad);
+						if (!self.touch_term(termId))
+							return self.template entity_view_set_empty<U>(self.m_writeIm);
+						auto* pWorld = const_cast<World*>(self.world());
+						auto* pData = self.m_writeIm ? &world_query_entity_arg_by_id<U&>(*pWorld, fixedSrc.src, termId)
+																				 : &world_query_entity_arg_by_id_raw<U&>(*pWorld, fixedSrc.src, termId);
+						return EntityTermViewSet<U>::single(pData, self.size());
+					}
+
 					const auto compIdx = self.m_pCompIndices[termIdx];
 					if (desc.usesSparseStorage || compIdx == 0xFF) {
 						GAIA_ASSERT(desc.termId != EntityBad);
@@ -48767,6 +48856,14 @@ namespace gaia {
 				using U = typename actual_type_t<T>::Type;
 
 				if constexpr (mem::is_soa_layout_v<U>) {
+					const auto fixedSrc = self.resolve_fixed_term_src_at(termIdx);
+					if (fixedSrc.src != EntityBad) {
+						const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
+						const auto termId = ChunkIterImpl::resolve_fixed_term_id(fixedSrc, desc.termId);
+						GAIA_ASSERT(termId != EntityBad);
+						return SoATermViewSet<U>{nullptr, 0, nullptr, self.world(), termId, 0, self.size(), false, fixedSrc.src};
+					}
+
 					const auto compIdx = self.m_pCompIndices[termIdx];
 					if (compIdx == 0xFF) {
 						const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
@@ -48786,12 +48883,28 @@ namespace gaia {
 							false};
 				} else if constexpr (uses_ct_sparse_storage_v<T>) {
 					const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
+					const auto fixedSrc = self.resolve_fixed_term_src_at(termIdx);
+					const auto termId =
+							fixedSrc.src != EntityBad ? ChunkIterImpl::resolve_fixed_term_id(fixedSrc, desc.termId) : desc.termId;
 					auto* pWorld = const_cast<World*>(self.world());
 					return EntityTermViewSetSparse<U>{
-							self.entity_snapshot(), pWorld, world_typed_sparse_store_ptr<U>(*pWorld, desc.termId), desc.termId,
-							self.size()};
+							fixedSrc.src != EntityBad ? nullptr : self.entity_snapshot(),
+							pWorld,
+							world_typed_sparse_store_ptr<U>(*pWorld, termId),
+							termId,
+							self.size(),
+							fixedSrc.src};
 				} else {
 					const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
+					const auto fixedSrc = self.resolve_fixed_term_src_at(termIdx);
+					if (fixedSrc.src != EntityBad) {
+						const auto termId = ChunkIterImpl::resolve_fixed_term_id(fixedSrc, desc.termId);
+						GAIA_ASSERT(termId != EntityBad);
+						auto* pWorld = const_cast<World*>(self.world());
+						auto* pData = &world_query_entity_arg_by_id_raw<U&>(*pWorld, fixedSrc.src, termId);
+						return EntityTermViewSet<U>::single(pData, self.size());
+					}
+
 					const auto compIdx = self.m_pCompIndices[termIdx];
 					if (desc.usesSparseStorage || compIdx == 0xFF) {
 						GAIA_ASSERT(desc.termId != EntityBad);
