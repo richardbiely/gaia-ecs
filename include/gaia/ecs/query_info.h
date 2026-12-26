@@ -1661,126 +1661,55 @@ namespace gaia {
 				if (!can_update_with_new_archetype())
 					return false;
 
+				// Immediate structural queries have no source or entity-filter terms, so direct matching is always selected.
+				GAIA_ASSERT(can_use_direct_create_archetype_match());
 				const bool hadMatchBefore = !assumeNew && m_state.archetypeSet.contains(&archetype);
-				if (can_use_direct_create_archetype_match()) {
-					const auto advanceLastArchetypeId = [&]() {
-						if (m_state.lastArchetypeId != 0 && archetype.id() > m_state.lastArchetypeId)
-							m_state.lastArchetypeId = archetype.id();
-					};
-					const bool usesIs = direct_create_archetype_match_uses_is();
-					bool hasOrTerms = false;
-					bool matchedOrTerm = false;
-					for (const auto& term: ctxData.terms_view()) {
-						if (term.id == matchedSelector) {
-							if (term.op == QueryOpKind::Or)
-								matchedOrTerm = true;
-							continue;
-						}
-
-						const bool present = usesIs ? vm::detail::match_single_id_on_archetype(*world(), archetype, term.id)
-																				: world_component_index_match_count(*world(), archetype, term.id) != 0;
-						if (term.op == QueryOpKind::Or) {
-							hasOrTerms = true;
-							matchedOrTerm |= present;
-							continue;
-						}
-						if (term.op == QueryOpKind::Any)
-							continue;
-
-						const bool matched = term.op == QueryOpKind::Not ? !present : present;
-						if (!matched) {
-							advanceLastArchetypeId();
-							return false;
-						}
-					}
-					if (hasOrTerms && !matchedOrTerm) {
-						advanceLastArchetypeId();
-						return false;
-					}
-					if (hadMatchBefore) {
-						advanceLastArchetypeId();
-						return false;
-					}
-
-					if (assumeNew)
-						add_new_archetype_to_immediate_caches(&archetype, true);
-					else {
-						add_archetype_to_seed_cache(&archetype, false);
-						add_archetype_to_cache(&archetype, true, false);
-					}
-					advanceLastArchetypeId();
-					return true;
-				}
-
-				SingleArchetypeLookup singleArchetypeLookup;
-				auto addLookupUnique = [&](Entity key, uint16_t compIdx, uint16_t matchCount) {
-					const auto keyLookup = EntityLookupKey(key);
-					const auto itLookup =
-							core::find_if(singleArchetypeLookup.begin(), singleArchetypeLookup.end(), [&](const auto& item) {
-								return item.matches(keyLookup);
-							});
-					if (itLookup != singleArchetypeLookup.end()) {
-						auto& entry = itLookup->entry;
-						entry.matchCount = (uint16_t)(entry.matchCount + matchCount);
-						if (compIdx != ComponentIndexBad)
-							entry.compIdx = compIdx;
-						return;
-					}
-					singleArchetypeLookup.push_back(
-							SingleArchetypeLookupItem{
-									keyLookup, ComponentIndexEntry{const_cast<Archetype*>(&archetype), compIdx, matchCount}});
+				const auto advanceLastArchetypeId = [&]() {
+					if (m_state.lastArchetypeId != 0 && archetype.id() > m_state.lastArchetypeId)
+						m_state.lastArchetypeId = archetype.id();
 				};
-				auto archetypeIds = archetype.ids_view();
-				const auto cntIds = (uint32_t)archetypeIds.size();
-				GAIA_FOR(cntIds) {
-					const auto entity = archetypeIds[i];
-					singleArchetypeLookup.push_back(
-							SingleArchetypeLookupItem{
-									EntityLookupKey(entity), ComponentIndexEntry{const_cast<Archetype*>(&archetype), (uint16_t)i, 1}});
+				const bool usesIs = direct_create_archetype_match_uses_is();
+				bool hasOrTerms = false;
+				bool matchedOrTerm = false;
+				for (const auto& term: ctxData.terms_view()) {
+					if (term.id == matchedSelector) {
+						if (term.op == QueryOpKind::Or)
+							matchedOrTerm = true;
+						continue;
+					}
 
-					if (!entity.pair())
+					const bool present = usesIs ? vm::detail::match_single_id_on_archetype(*world(), archetype, term.id)
+																			: world_component_index_match_count(*world(), archetype, term.id) != 0;
+					if (term.op == QueryOpKind::Or) {
+						hasOrTerms = true;
+						matchedOrTerm |= present;
+						continue;
+					}
+					if (term.op == QueryOpKind::Any)
 						continue;
 
-					// Wildcard pair lookups use the same special records as the world-level
-					// entity-to-archetype map, so incremental matching can reuse the normal VM path.
-					const auto rel = Entity((EntityId)entity.id(), 0, false, false);
-					const auto tgt = Entity((EntityId)entity.gen(), 0, false, false);
-					addLookupUnique(Pair(All, tgt), ComponentIndexBad, 1);
-					addLookupUnique(Pair(rel, All), ComponentIndexBad, 1);
-					addLookupUnique(Pair(All, All), ComponentIndexBad, 1);
-				}
-
-				// Derived components expose their inheritable bases to queries selecting those bases.
-				if (const auto* pBases = archetype.base_index()) {
-					const auto baseCnt = (uint32_t)pBases->bases.size();
-					GAIA_FOR(baseCnt) {
-						addLookupUnique(pBases->bases[i], pBases->compIdx[i], 1);
+					const bool matched = term.op == QueryOpKind::Not ? !present : present;
+					if (!matched) {
+						advanceLastArchetypeId();
+						return false;
 					}
 				}
-
-				auto lastMatchedArchetypeIdx_All = GAIA_MOV(ctxData.lastMatchedArchetypeIdx_All);
-				auto lastMatchedArchetypeIdx_Or = GAIA_MOV(ctxData.lastMatchedArchetypeIdx_Or);
-				auto lastMatchedArchetypeIdx_Not = GAIA_MOV(ctxData.lastMatchedArchetypeIdx_Not);
-				GAIA_ASSERT(ctxData.lastMatchedArchetypeIdx_All.empty());
-				GAIA_ASSERT(ctxData.lastMatchedArchetypeIdx_Or.empty());
-				GAIA_ASSERT(ctxData.lastMatchedArchetypeIdx_Not.empty());
-
-				const auto* pArchetype = &archetype;
-				const cnt::sarray<Entity, MaxVarCnt> noRuntimeVarBindings{};
-				match(
-						singleArchetypeLookup, std::span((const Archetype**)&pArchetype, 1), nullptr, archetype.id(),
-						noRuntimeVarBindings, 0);
-				ctxData.lastMatchedArchetypeIdx_All = GAIA_MOV(lastMatchedArchetypeIdx_All);
-				ctxData.lastMatchedArchetypeIdx_Or = GAIA_MOV(lastMatchedArchetypeIdx_Or);
-				ctxData.lastMatchedArchetypeIdx_Not = GAIA_MOV(lastMatchedArchetypeIdx_Not);
-				const bool matched = assumeNew ? m_state.archetypeSet.contains(&archetype)
-																			 : !hadMatchBefore && m_state.archetypeSet.contains(&archetype);
-
-				if (!matched)
+				if (hasOrTerms && !matchedOrTerm) {
+					advanceLastArchetypeId();
 					return false;
+				}
+				if (hadMatchBefore) {
+					advanceLastArchetypeId();
+					return false;
+				}
 
-				sort_cache_groups();
-				sort_entities();
+				if (assumeNew)
+					add_new_archetype_to_immediate_caches(&archetype, true);
+				else {
+					add_archetype_to_seed_cache(&archetype, false);
+					add_archetype_to_cache(&archetype, true, false);
+				}
+				advanceLastArchetypeId();
 				return true;
 			}
 
