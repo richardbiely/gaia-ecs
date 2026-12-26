@@ -7551,3 +7551,61 @@ TEST_CASE("Multithreading - Query::job handles oversized and over-aligned callba
 #endif
 }
 GAIA_MSVC_WARNING_POP()
+
+TEST_CASE("Multithreading - ExecGraph::run snapshots World scheduler across main-thread set_sched") {
+	TestWorld twld;
+	GAIA_FOR(8U) {
+		const auto e = wld.add();
+		wld.add<Position>(e, {(float)i, 0.0f, 0.0f});
+	}
+
+	auto dummySched = [](void*, const ecs::SchedTaskDesc* pDesc) -> ecs::SchedToken {
+		if (pDesc != nullptr && pDesc->invoke != nullptr)
+			pDesc->invoke(pDesc->pCtx);
+		return {};
+	};
+	ecs::Sched incompleteSched{};
+	incompleteSched.sched = dummySched;
+
+	struct SwapCtx {
+		ecs::World* pWorld = nullptr;
+		ecs::Sched nextSched{};
+	} swapCtx{&wld, incompleteSched};
+
+	ecs::ExecGraph graph(wld);
+	ecs::ExecTaskDesc mainTask{};
+	mainTask.mode = ecs::ExecTaskMode::MainThread;
+	mainTask.pCtx = &swapCtx;
+	mainTask.invokeFn = [](void* pCtx, ecs::WorkerExecCtx*) {
+		auto& ctx = *static_cast<SwapCtx*>(pCtx);
+		ctx.pWorld->set_sched(ctx.nextSched);
+	};
+	const auto hMain = graph.add_task(mainTask);
+
+	std::atomic_uint32_t firstHits{0};
+	std::atomic_uint32_t secondHits{0};
+	auto q1 = wld.query().all<Position>();
+	auto q2 = wld.query().all<Position>();
+	const auto hPar1 = graph.add_query(
+			q1,
+			[&](const Position&) {
+				firstHits.fetch_add(1U, std::memory_order_relaxed);
+			},
+			ecs::QueryExecType::Parallel);
+	const auto hPar2 = graph.add_query(
+			q2,
+			[&](const Position&) {
+				secondHits.fetch_add(1U, std::memory_order_relaxed);
+			},
+			ecs::QueryExecType::Parallel);
+	CHECK(graph.dep({hMain, hPar1, true}));
+	CHECK(graph.dep_payload({hPar1, hPar2}));
+
+	// Even though the main-thread phase installs a scheduler lacking add_par/dep,
+	// ExecGraph::run() snapshots the validated scheduler for the remainder of the run.
+	CHECK(graph.run() == ecs::ExecGraph::Result::Completed);
+	CHECK(firstHits.load() == 8U);
+	CHECK(secondHits.load() == 8U);
+
+	wld.reset_sched();
+}

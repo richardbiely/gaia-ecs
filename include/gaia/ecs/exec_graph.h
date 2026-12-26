@@ -973,7 +973,7 @@ namespace gaia {
 				if (compileRes != Result::Completed)
 					return compileRes;
 
-				const auto& s = m_world.sched();
+				const Sched s = m_world.sched();
 				// Verify scheduler capabilities for all non-main-thread nodes before preparing any phase.
 				bool hasAnyParallelPhase = false;
 				for (uint32_t i = 0; i < m_nodes.size(); ++i) {

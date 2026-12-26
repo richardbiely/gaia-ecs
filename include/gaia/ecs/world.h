@@ -1002,8 +1002,8 @@ namespace gaia {
 			CommandBufferMT* m_pCmdBufferMT;
 			//! Runtime callbacks have been shut down and must not execute anymore.
 			bool m_teardownActive = false;
-			//! Scheduler used by ECS parallel query/system runtime paths.
-			Sched m_sched{};
+			//! Scheduler used by ECS parallel query/system runtime paths (always resolved).
+			Sched m_sched = sched_def();
 			//! Per-thread entity-visit stamp scratch so concurrent wildcard traversals never race on World.
 			struct EntityVisitScratch {
 				cnt::darray<uint64_t> stamps;
@@ -1227,18 +1227,18 @@ namespace gaia {
 			//! Installs a custom scheduler used by ECS parallel execution paths.
 			//! \param sched Scheduler descriptor to bind to this world.
 			void set_sched(const Sched& sched) {
-				m_sched = sched;
+				m_sched = sched_resolve(sched);
 			}
 
 			//! Resets the world back to the default Gaia scheduler.
 			void reset_sched() {
-				m_sched = {};
+				m_sched = sched_def();
 			}
 
 			//! Returns the resolved scheduler used by this world.
 			//! \return Bound scheduler or the default scheduler when none was installed.
 			GAIA_NODISCARD const Sched& sched() const {
-				return sched_resolve(m_sched);
+				return m_sched;
 			}
 
 			//----------------------------------------------------------------------

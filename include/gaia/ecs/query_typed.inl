@@ -1794,7 +1794,7 @@ namespace gaia {
 				// Prepared execution must never use the scheduler's eager fallback.
 				if (status != nullptr)
 					*status = QueryJobStatus::UnsupportedScheduler;
-				const auto& scheduler = sched_resolve(world_sched(*m_storage.world()));
+				const auto& scheduler = world_sched(*m_storage.world());
 				if (scheduler.submit == nullptr || scheduler.wait == nullptr || scheduler.del == nullptr)
 					return {};
 

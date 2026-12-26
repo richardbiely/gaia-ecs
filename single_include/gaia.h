@@ -59113,9 +59113,7 @@ namespace gaia {
 			//! \param submitted True if the scheduler already submitted \a token.
 			//! \param pCleanupCtx Optional cleanup context owned by the wrapper.
 			//! \param cleanup Optional cleanup callback executed after the job is waited or deleted unsubmitted.
-			SchedJob(Sched sched, SchedToken token, bool submitted, void* pCleanupCtx, void (*cleanup)(void* pCtx)):
-					m_sched(sched), m_token(token), m_pCleanupCtx(pCleanupCtx), m_cleanup(cleanup), m_valid(true),
-					m_submitted(submitted) {}
+			SchedJob(Sched sched, SchedToken token, bool submitted, void* pCleanupCtx, void (*cleanup)(void* pCtx));
 
 			//! Waits for and deletes a still-owned token.
 			~SchedJob() {
@@ -59702,12 +59700,17 @@ namespace gaia {
 			}
 		}
 
+		inline SchedJob::SchedJob(
+				Sched sched, SchedToken token, bool submitted, void* pCleanupCtx, void (*cleanup)(void* pCtx)):
+				m_sched(sched_resolve(sched)), m_token(token), m_pCleanupCtx(pCleanupCtx), m_cleanup(cleanup), m_valid(true),
+				m_submitted(submitted) {}
+
 		inline bool SchedJob::done() const {
 			if (!m_valid || m_waited)
 				return true;
 			if (!m_submitted)
 				return false;
-			return sched_done(m_sched, m_token);
+			return m_sched.done != nullptr ? m_sched.done(m_sched.pCtx, m_token) : false;
 		}
 
 		inline void SchedJob::submit() {
@@ -59716,7 +59719,7 @@ namespace gaia {
 			GAIA_ASSERT(m_sched.submit != nullptr);
 			if (m_sched.submit == nullptr)
 				return;
-			sched_submit(m_sched, m_token);
+			m_sched.submit(m_sched.pCtx, m_token);
 			m_submitted = true;
 		}
 
@@ -59727,7 +59730,8 @@ namespace gaia {
 			GAIA_ASSERT(!m_submitted && !jobFirst.m_submitted);
 			if (!same_sched(m_sched, jobFirst.m_sched) || m_submitted || jobFirst.m_submitted)
 				return;
-			sched_dep(m_sched, jobFirst.m_token, m_token);
+			if (m_sched.dep != nullptr)
+				m_sched.dep(m_sched.pCtx, jobFirst.m_token, m_token);
 		}
 
 		inline void SchedJob::wait() {
@@ -59736,7 +59740,8 @@ namespace gaia {
 			GAIA_ASSERT(m_submitted);
 			if (!m_submitted)
 				return;
-			sched_wait(m_sched, m_token);
+			if (m_sched.wait != nullptr)
+				m_sched.wait(m_sched.pCtx, m_token);
 			m_waited = true;
 			cleanup();
 		}
@@ -59746,7 +59751,8 @@ namespace gaia {
 				return;
 			if (m_submitted && !m_waited)
 				wait();
-			sched_del(m_sched, m_token);
+			if (m_sched.del != nullptr)
+				m_sched.del(m_sched.pCtx, m_token);
 			cleanup();
 			m_valid = false;
 			m_submitted = false;
@@ -59759,17 +59765,18 @@ namespace gaia {
 		inline void sched_submit_jobs(const Sched& sched, std::span<SchedJob* const> jobs) {
 			if (jobs.empty())
 				return;
+			const auto& resolved = sched_resolve(sched);
 			cnt::darray_ext<SchedToken, 32> tokens;
 			tokens.reserve((uint32_t)jobs.size());
 			for (auto* pJob: jobs) {
 				if (pJob == nullptr || !pJob->m_valid || pJob->m_submitted)
 					continue;
-				GAIA_ASSERT(SchedJob::same_sched(pJob->m_sched, sched));
+				GAIA_ASSERT(SchedJob::same_sched(pJob->m_sched, resolved));
 				tokens.push_back(pJob->m_token);
 				pJob->m_submitted = true;
 			}
 			if (!tokens.empty())
-				sched_submit_n(sched, tokens.data(), (uint32_t)tokens.size());
+				sched_submit_n(resolved, tokens.data(), (uint32_t)tokens.size());
 		}
 
 		//! Waits for a batch of submitted SchedJob instances through sched_wait_n() and runs their cleanup callbacks.
@@ -59778,16 +59785,17 @@ namespace gaia {
 		inline void sched_wait_jobs(const Sched& sched, std::span<SchedJob* const> jobs) {
 			if (jobs.empty())
 				return;
+			const auto& resolved = sched_resolve(sched);
 			cnt::darray_ext<SchedToken, 32> tokens;
 			tokens.reserve((uint32_t)jobs.size());
 			for (auto* pJob: jobs) {
 				if (pJob == nullptr || !pJob->m_valid || !pJob->m_submitted || pJob->m_waited)
 					continue;
-				GAIA_ASSERT(SchedJob::same_sched(pJob->m_sched, sched));
+				GAIA_ASSERT(SchedJob::same_sched(pJob->m_sched, resolved));
 				tokens.push_back(pJob->m_token);
 			}
 			if (!tokens.empty())
-				sched_wait_n(sched, tokens.data(), (uint32_t)tokens.size());
+				sched_wait_n(resolved, tokens.data(), (uint32_t)tokens.size());
 			for (auto* pJob: jobs) {
 				if (pJob == nullptr || !pJob->m_valid || !pJob->m_submitted || pJob->m_waited)
 					continue;
@@ -70015,7 +70023,7 @@ namespace gaia {
 				// Prepared execution must never use the scheduler's eager fallback.
 				if (status != nullptr)
 					*status = QueryJobStatus::UnsupportedScheduler;
-				const auto& scheduler = sched_resolve(world_sched(*m_storage.world()));
+				const auto& scheduler = world_sched(*m_storage.world());
 				if (scheduler.submit == nullptr || scheduler.wait == nullptr || scheduler.del == nullptr)
 					return {};
 
@@ -74029,8 +74037,8 @@ namespace gaia {
 			CommandBufferMT* m_pCmdBufferMT;
 			//! Runtime callbacks have been shut down and must not execute anymore.
 			bool m_teardownActive = false;
-			//! Scheduler used by ECS parallel query/system runtime paths.
-			Sched m_sched{};
+			//! Scheduler used by ECS parallel query/system runtime paths (always resolved).
+			Sched m_sched = sched_def();
 			//! Per-thread entity-visit stamp scratch so concurrent wildcard traversals never race on World.
 			struct EntityVisitScratch {
 				cnt::darray<uint64_t> stamps;
@@ -74254,18 +74262,18 @@ namespace gaia {
 			//! Installs a custom scheduler used by ECS parallel execution paths.
 			//! \param sched Scheduler descriptor to bind to this world.
 			void set_sched(const Sched& sched) {
-				m_sched = sched;
+				m_sched = sched_resolve(sched);
 			}
 
 			//! Resets the world back to the default Gaia scheduler.
 			void reset_sched() {
-				m_sched = {};
+				m_sched = sched_def();
 			}
 
 			//! Returns the resolved scheduler used by this world.
 			//! \return Bound scheduler or the default scheduler when none was installed.
 			GAIA_NODISCARD const Sched& sched() const {
-				return sched_resolve(m_sched);
+				return m_sched;
 			}
 
 			//----------------------------------------------------------------------
@@ -105799,7 +105807,7 @@ namespace gaia {
 				if (compileRes != Result::Completed)
 					return compileRes;
 
-				const auto& s = m_world.sched();
+				const Sched s = m_world.sched();
 				// Verify scheduler capabilities for all non-main-thread nodes before preparing any phase.
 				bool hasAnyParallelPhase = false;
 				for (uint32_t i = 0; i < m_nodes.size(); ++i) {
