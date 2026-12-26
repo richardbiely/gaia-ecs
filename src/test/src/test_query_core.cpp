@@ -9617,6 +9617,69 @@ TEST_CASE("Query - match_one agrees with full match for unbound source variables
 			CHECK(qUpDown.count() == 0U);
 			CHECK_FALSE(matchOne(qUpDown, wld, targetLeaf));
 		}
+
+		// 3. Unbound source variable spanning multiple archetypes and multiple chunks with the valid source last
+		{
+			TestWorld twld;
+			const auto relA = wld.add();
+			const auto relB = wld.add();
+			const auto travRel = wld.add();
+			const auto srcTag = wld.add();
+			const auto extraTag = wld.add();
+
+			const auto addSrcEntity = [&](bool withExtra) {
+				const auto e = wld.add();
+				wld.build(e).add<Position>().add<Rotation>().add<Acceleration>().add<Scale>().add(srcTag);
+				if (withExtra)
+					wld.add(e, extraTag);
+				return e;
+			};
+
+			// Fill two chunks in archetype 0
+			const auto firstArch0 = addSrcEntity(false);
+			const auto arch0Cap = wld.fetch(firstArch0).pChunk->capacity();
+			for (uint32_t i = 0; i < arch0Cap + 4U; ++i)
+				(void)addSrcEntity(false);
+			CHECK(wld.fetch(firstArch0).pArchetype->chunks().size() >= 2U);
+
+			// Fill two chunks in archetype 1 with the sole matching source at the very end
+			const auto firstArch1 = addSrcEntity(true);
+			const auto arch1Cap = wld.fetch(firstArch1).pChunk->capacity();
+			ecs::Entity lastSrc = firstArch1;
+			for (uint32_t i = 0; i < arch1Cap + 4U; ++i)
+				lastSrc = addSrcEntity(true);
+			CHECK(wld.fetch(lastSrc).pArchetype->chunks().size() >= 2U);
+			CHECK(wld.fetch(lastSrc).pArchetype != wld.fetch(firstArch0).pArchetype);
+
+			const auto lastChild = wld.add();
+			wld.add(lastChild, ecs::Pair(travRel, lastSrc));
+
+			const auto targetSelf = wld.add();
+			wld.add<Position>(targetSelf, {1.0f, 0.0f, 0.0f});
+			wld.add(targetSelf, ecs::Pair(relA, lastSrc));
+
+			const auto targetUp = wld.add();
+			wld.add<Position>(targetUp, {2.0f, 0.0f, 0.0f});
+			wld.add(targetUp, ecs::Pair(relB, lastChild));
+
+			auto qSelf = makeQuery(twld)
+											 .template all<Position>()
+											 .all(srcTag, ecs::QueryTermOptions{}.src(ecs::Var0))
+											 .or_(ecs::Pair(relA, ecs::Var0))
+											 .or_(ecs::Pair(relB, ecs::Var0));
+			CHECK(qSelf.count() == 1U);
+			CHECK(matchOne(qSelf, wld, targetSelf));
+			CHECK_FALSE(matchOne(qSelf, wld, targetUp));
+
+			auto qUp = makeQuery(twld)
+										 .template all<Position>()
+										 .all(srcTag, ecs::QueryTermOptions{}.src(ecs::Var0).trav_up(travRel))
+										 .or_(ecs::Pair(relA, ecs::Var0))
+										 .or_(ecs::Pair(relB, ecs::Var0));
+			CHECK(qUp.count() == 1U);
+			CHECK(matchOne(qUp, wld, targetUp));
+			CHECK_FALSE(matchOne(qUp, wld, targetSelf));
+		}
 	};
 
 	SUBCASE("Cached") {

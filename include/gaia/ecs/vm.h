@@ -1677,6 +1677,79 @@ namespace gaia {
 					return false;
 				}
 
+				struct SourceVarChunkView {
+					const World* pWorld = nullptr;
+					Entity termId = EntityBad;
+					std::span<const ComponentIndexEntry> indexedRecords;
+					std::span<const Archetype*> fallbackArchetypes;
+					bool useIndexed = false;
+				};
+
+				GAIA_NODISCARD GAIA_FORCEINLINE SourceVarChunkView
+				make_source_var_chunk_view(const MatchingCtx& ctx, Entity termId) {
+					const auto& srcLookup = !ctx.sourceArchetypeLookup.empty() ? ctx.sourceArchetypeLookup : ctx.archetypeLookup;
+					const auto srcAll = !ctx.sourceAllArchetypes.empty() ? ctx.sourceAllArchetypes : ctx.allArchetypes;
+
+					SourceVarChunkView view;
+					view.pWorld = ctx.pWorld;
+					view.termId = termId;
+					if (!srcLookup.empty()) {
+						view.indexedRecords = srcLookup.fetch(srcAll, termId, EntityLookupKey(termId));
+						view.useIndexed = true;
+					} else {
+						view.fallbackArchetypes = srcAll;
+						view.useIndexed = false;
+					}
+					return view;
+				}
+
+				GAIA_NODISCARD GAIA_NOINLINE inline const Chunk*
+				next_source_var_chunk_fallback(const SourceVarChunkView& view, VarTermMatchCursor& cursor) {
+					const size_t archCnt = view.fallbackArchetypes.size();
+					for (; cursor.sourceArchetypeIdx < archCnt; ++cursor.sourceArchetypeIdx) {
+						const auto* pSrcArchetype = view.fallbackArchetypes[cursor.sourceArchetypeIdx];
+						if (pSrcArchetype == nullptr)
+							continue;
+						if (!match_single_id_on_archetype(*view.pWorld, *pSrcArchetype, view.termId))
+							continue;
+
+						const auto& chunks = pSrcArchetype->chunks();
+						for (; cursor.sourceChunkIdx < chunks.size(); ++cursor.sourceChunkIdx) {
+							const auto* pChunk = chunks[cursor.sourceChunkIdx];
+							if (pChunk != nullptr && !pChunk->empty())
+								return pChunk;
+						}
+
+						cursor.sourceChunkIdx = 0;
+					}
+
+					return nullptr;
+				}
+
+				GAIA_NODISCARD GAIA_FORCEINLINE const Chunk*
+				next_source_var_chunk(const SourceVarChunkView& view, VarTermMatchCursor& cursor) {
+					if GAIA_UNLIKELY (!view.useIndexed)
+						return next_source_var_chunk_fallback(view, cursor);
+
+					const size_t archCnt = view.indexedRecords.size();
+					for (; cursor.sourceArchetypeIdx < archCnt; ++cursor.sourceArchetypeIdx) {
+						const auto* pSrcArchetype = view.indexedRecords[cursor.sourceArchetypeIdx].pArchetype;
+						if (pSrcArchetype == nullptr)
+							continue;
+
+						const auto& chunks = pSrcArchetype->chunks();
+						for (; cursor.sourceChunkIdx < chunks.size(); ++cursor.sourceChunkIdx) {
+							const auto* pChunk = chunks[cursor.sourceChunkIdx];
+							if (pChunk != nullptr && !pChunk->empty())
+								return pChunk;
+						}
+
+						cursor.sourceChunkIdx = 0;
+					}
+
+					return nullptr;
+				}
+
 				GAIA_NODISCARD inline bool next_self_src_var_match_cursor(
 						const MatchingCtx& ctx, const QueryCompileCtx::VarTermOp& termOp, const VarBindings& varsIn,
 						VarTermMatchCursor& cursor, VarBindings& outVars) {
@@ -1685,84 +1758,27 @@ namespace gaia {
 					GAIA_ASSERT(!var_is_bound(varsIn, termOp.term.src));
 					GAIA_ASSERT(termOp.sourceOpcode == EOpcode::Src_Self);
 
-					const auto adv_matches = [&](std::span<const ComponentIndexEntry> sourceRecords, bool idsPreFiltered) {
-						for (; cursor.sourceArchetypeIdx < sourceRecords.size(); ++cursor.sourceArchetypeIdx) {
-							const auto* pSrcArchetype = sourceRecords[cursor.sourceArchetypeIdx].pArchetype;
-							if (pSrcArchetype == nullptr)
+					const auto sourceView = make_source_var_chunk_view(ctx, termOp.term.id);
+					while (const auto* pChunk = next_source_var_chunk(sourceView, cursor)) {
+						const auto entities = pChunk->entity_view();
+						for (; cursor.sourceEntityIdx < entities.size(); ++cursor.sourceEntityIdx) {
+							const auto entity = entities[cursor.sourceEntityIdx];
+							auto vars = varsIn;
+							if (!bind_var(vars, termOp.term.src, entity))
 								continue;
-							if (!idsPreFiltered && !match_single_id_on_archetype(*ctx.pWorld, *pSrcArchetype, termOp.term.id))
-								continue;
 
-							const auto& chunks = pSrcArchetype->chunks();
-							for (; cursor.sourceChunkIdx < chunks.size(); ++cursor.sourceChunkIdx) {
-								const auto* pChunk = chunks[cursor.sourceChunkIdx];
-								if (pChunk == nullptr || pChunk->empty())
-									continue;
-
-								const auto entities = pChunk->entity_view();
-								for (; cursor.sourceEntityIdx < entities.size(); ++cursor.sourceEntityIdx) {
-									const auto entity = entities[cursor.sourceEntityIdx];
-									auto vars = varsIn;
-									if (!bind_var(vars, termOp.term.src, entity))
-										continue;
-
-									outVars = vars;
-									++cursor.sourceEntityIdx;
-									return true;
-								}
-
+							outVars = vars;
+							++cursor.sourceEntityIdx;
+							if (cursor.sourceEntityIdx == entities.size()) {
 								cursor.sourceEntityIdx = 0;
+								++cursor.sourceChunkIdx;
 							}
-
-							cursor.sourceChunkIdx = 0;
-						}
-
-						return false;
-					};
-
-					const auto adv_matches_all = [&](std::span<const Archetype*> sourceArchetypes) {
-						for (; cursor.sourceArchetypeIdx < sourceArchetypes.size(); ++cursor.sourceArchetypeIdx) {
-							const auto* pSrcArchetype = sourceArchetypes[cursor.sourceArchetypeIdx];
-							if (pSrcArchetype == nullptr)
-								continue;
-							if (!match_single_id_on_archetype(*ctx.pWorld, *pSrcArchetype, termOp.term.id))
-								continue;
-
-							const auto& chunks = pSrcArchetype->chunks();
-							for (; cursor.sourceChunkIdx < chunks.size(); ++cursor.sourceChunkIdx) {
-								const auto* pChunk = chunks[cursor.sourceChunkIdx];
-								if (pChunk == nullptr || pChunk->empty())
-									continue;
-
-								const auto entities = pChunk->entity_view();
-								for (; cursor.sourceEntityIdx < entities.size(); ++cursor.sourceEntityIdx) {
-									const auto entity = entities[cursor.sourceEntityIdx];
-									auto vars = varsIn;
-									if (!bind_var(vars, termOp.term.src, entity))
-										continue;
-
-									outVars = vars;
-									++cursor.sourceEntityIdx;
-									return true;
-								}
-
-								cursor.sourceEntityIdx = 0;
-							}
-
-							cursor.sourceChunkIdx = 0;
-						}
-
-						return false;
-					};
-
-					const auto& srcLookup = !ctx.sourceArchetypeLookup.empty() ? ctx.sourceArchetypeLookup : ctx.archetypeLookup;
-					const auto srcAll = !ctx.sourceAllArchetypes.empty() ? ctx.sourceAllArchetypes : ctx.allArchetypes;
-					if (!srcLookup.empty()) {
-						const auto sourceArchetypes = srcLookup.fetch(srcAll, termOp.term.id, EntityLookupKey(termOp.term.id));
-						if (adv_matches(sourceArchetypes, true))
 							return true;
-					} else if (adv_matches_all(srcAll))
-						return true;
+						}
+
+						cursor.sourceEntityIdx = 0;
+						++cursor.sourceChunkIdx;
+					}
 
 					return false;
 				}
@@ -1777,104 +1793,33 @@ namespace gaia {
 							inverseOpcode == EOpcode::Src_Up || inverseOpcode == EOpcode::Src_Down ||
 							inverseOpcode == EOpcode::Src_UpDown);
 
-					const auto adv_matches = [&](std::span<const ComponentIndexEntry> sourceRecords, bool idsPreFiltered) {
-						for (; cursor.sourceArchetypeIdx < sourceRecords.size(); ++cursor.sourceArchetypeIdx) {
-							const auto* pSrcArchetype = sourceRecords[cursor.sourceArchetypeIdx].pArchetype;
-							if (pSrcArchetype == nullptr)
-								continue;
-							if (!idsPreFiltered && !match_single_id_on_archetype(*ctx.pWorld, *pSrcArchetype, termOp.term.id))
-								continue;
-
-							const auto& chunks = pSrcArchetype->chunks();
-							for (; cursor.sourceChunkIdx < chunks.size(); ++cursor.sourceChunkIdx) {
-								const auto* pChunk = chunks[cursor.sourceChunkIdx];
-								if (pChunk == nullptr || pChunk->empty())
-									continue;
-
-								const auto entities = pChunk->entity_view();
-								while (cursor.sourceEntityIdx < entities.size()) {
-									if (cursor.source == EntityBad) {
-										cursor.source = entities[cursor.sourceEntityIdx];
-										cursor.sourceCursor = {};
-									}
-
-									Entity candidate = EntityBad;
-									if (next_lookup_src_cursor(
-													*ctx.pWorld, inverseOpcode, termOp.term, cursor.source, cursor.sourceCursor, candidate)) {
-										auto vars = varsIn;
-										if (!bind_var(vars, termOp.term.src, candidate))
-											continue;
-
-										outVars = vars;
-										return true;
-									}
-
-									cursor.source = EntityBad;
-									++cursor.sourceEntityIdx;
-								}
-
-								cursor.sourceEntityIdx = 0;
+					const auto sourceView = make_source_var_chunk_view(ctx, termOp.term.id);
+					while (const auto* pChunk = next_source_var_chunk(sourceView, cursor)) {
+						const auto entities = pChunk->entity_view();
+						while (cursor.sourceEntityIdx < entities.size()) {
+							if (cursor.source == EntityBad) {
+								cursor.source = entities[cursor.sourceEntityIdx];
+								cursor.sourceCursor = {};
 							}
 
-							cursor.sourceChunkIdx = 0;
-						}
-
-						return false;
-					};
-
-					const auto adv_matches_all = [&](std::span<const Archetype*> sourceArchetypes) {
-						for (; cursor.sourceArchetypeIdx < sourceArchetypes.size(); ++cursor.sourceArchetypeIdx) {
-							const auto* pSrcArchetype = sourceArchetypes[cursor.sourceArchetypeIdx];
-							if (pSrcArchetype == nullptr)
-								continue;
-							if (!match_single_id_on_archetype(*ctx.pWorld, *pSrcArchetype, termOp.term.id))
-								continue;
-
-							const auto& chunks = pSrcArchetype->chunks();
-							for (; cursor.sourceChunkIdx < chunks.size(); ++cursor.sourceChunkIdx) {
-								const auto* pChunk = chunks[cursor.sourceChunkIdx];
-								if (pChunk == nullptr || pChunk->empty())
+							Entity candidate = EntityBad;
+							if (next_lookup_src_cursor(
+											*ctx.pWorld, inverseOpcode, termOp.term, cursor.source, cursor.sourceCursor, candidate)) {
+								auto vars = varsIn;
+								if (!bind_var(vars, termOp.term.src, candidate))
 									continue;
 
-								const auto entities = pChunk->entity_view();
-								while (cursor.sourceEntityIdx < entities.size()) {
-									if (cursor.source == EntityBad) {
-										cursor.source = entities[cursor.sourceEntityIdx];
-										cursor.sourceCursor = {};
-									}
-
-									Entity candidate = EntityBad;
-									if (next_lookup_src_cursor(
-													*ctx.pWorld, inverseOpcode, termOp.term, cursor.source, cursor.sourceCursor, candidate)) {
-										auto vars = varsIn;
-										if (!bind_var(vars, termOp.term.src, candidate))
-											continue;
-
-										outVars = vars;
-										return true;
-									}
-
-									cursor.source = EntityBad;
-									++cursor.sourceEntityIdx;
-								}
-
-								cursor.sourceEntityIdx = 0;
+								outVars = vars;
+								return true;
 							}
 
-							cursor.sourceChunkIdx = 0;
+							cursor.source = EntityBad;
+							++cursor.sourceEntityIdx;
 						}
 
-						return false;
-					};
-
-					const auto& srcLookup = !ctx.sourceArchetypeLookup.empty() ? ctx.sourceArchetypeLookup : ctx.archetypeLookup;
-					const auto srcAll = !ctx.sourceAllArchetypes.empty() ? ctx.sourceAllArchetypes : ctx.allArchetypes;
-					if (!srcLookup.empty()) {
-						const auto sourceArchetypes = srcLookup.fetch(srcAll, termOp.term.id, EntityLookupKey(termOp.term.id));
-						if (adv_matches(sourceArchetypes, true))
-							return true;
-					} else if (adv_matches_all(srcAll))
-						return true;
+						cursor.sourceEntityIdx = 0;
+						++cursor.sourceChunkIdx;
+					}
 
 					return false;
 				}
