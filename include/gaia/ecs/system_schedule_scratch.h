@@ -11,6 +11,7 @@
 #include "gaia/ecs/id.h"
 #include "gaia/ecs/sched.h"
 
+#if GAIA_SYSTEMS_ENABLED
 namespace gaia {
 	namespace ecs {
 		class World;
@@ -128,36 +129,30 @@ namespace gaia {
 				cnt::darray<uint32_t> orderedPosByOldIdx;
 				//! Maximum ordered index of any explicit DependsOn predecessor per ordered item, or UINT32_MAX.
 				cnt::darray<uint32_t> maxPredPos;
-				//! Shared entity traversal stack.
+				//! Shared entity traversal stack and BFS queue for inactive/empty DependsOn traversal.
 				cnt::darray<Entity> entityStack;
 				//! Item indices sorted by entity id.
 				cnt::darray<uint32_t> entityIndices;
-				//! Primary dependency target per item.
+				//! Primary dependency target per item or phase.
 				cnt::darray<uint32_t> primaryTargets;
-				//! First child index per target item.
+				//! First child index per target item or phase.
 				cnt::darray<uint32_t> firstChildren;
-				//! Next sibling index per child item.
+				//! Next sibling index per child item or phase.
 				cnt::darray<uint32_t> nextSiblings;
 				//! Phase indices sorted by entity id.
 				cnt::darray<uint32_t> sortedPhases;
-				//! Primary dependency target per phase.
-				cnt::darray<uint32_t> primaryPhases;
-				//! Direct child count per target item.
+				//! Direct child count per target item or phase.
 				cnt::darray<uint32_t> childCounts;
 				//! Item indices sorted by final deterministic key.
 				cnt::darray<uint32_t> sortedIndices;
-				//! First edge index per child item.
+				//! First edge index per child item or phase.
 				cnt::darray<uint32_t> firstEdges;
 				//! Binary min-heap of ready items for Kahn topological passes.
 				cnt::darray<uint32_t> readyHeap;
-				//! Visit states reused by group and phase traversal.
+				//! Visit states reused by primary DFS and Kahn topological passes.
 				cnt::darray<uint8_t> states;
-				//! Visit states for the final topological pass.
-				cnt::darray<uint8_t> visited;
 				//! Target deduplication stamps indexed by active item or phase index.
 				cnt::darray<uint32_t> targetSeenStamp;
-				//! Breadth-first queue of inactive or empty nodes traversed for transitive DependsOn edges.
-				cnt::darray<Entity> inactiveQueue;
 				//! Visited set guarding cycles while traversing inactive or empty DependsOn subgraphs.
 				cnt::set<EntityLookupKey> inactiveVisited;
 				//! Reusable pending scheduler jobs for run_system_schedule().
@@ -200,3 +195,4 @@ namespace gaia {
 		} // namespace detail
 	} // namespace ecs
 } // namespace gaia
+#endif

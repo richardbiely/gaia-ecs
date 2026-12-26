@@ -19921,55 +19921,6 @@ namespace gaia {
 				return depth;
 			}
 
-			//! Pushes \a item into a binary min-heap ordered by \a lessFn.
-			//! \tparam TLess Strict weak ordering comparator where \a lessFn(a, b) puts \a a ahead of \a b.
-			//! \param heap Underlying heap array.
-			//! \param item Element index to insert.
-			//! \param lessFn Comparator ordering heap elements.
-			template <typename TLess>
-			inline void system_schedule_heap_push(cnt::darray<uint32_t>& heap, uint32_t item, const TLess& lessFn) {
-				uint32_t pos = heap.size();
-				heap.push_back(item);
-				while (pos > 0) {
-					const uint32_t parent = (pos - 1) >> 1;
-					if (!lessFn(heap[pos], heap[parent]))
-						break;
-					core::swap(heap[pos], heap[parent]);
-					pos = parent;
-				}
-			}
-
-			//! Pops and returns the smallest element from a non-empty binary min-heap ordered by \a lessFn.
-			//! \tparam TLess Strict weak ordering comparator where \a lessFn(a, b) puts \a a ahead of \a b.
-			//! \param heap Non-empty underlying heap array.
-			//! \param lessFn Comparator ordering heap elements.
-			//! \return Minimum element index removed from the heap.
-			template <typename TLess>
-			GAIA_NODISCARD inline uint32_t system_schedule_heap_pop(cnt::darray<uint32_t>& heap, const TLess& lessFn) {
-				GAIA_ASSERT(!heap.empty());
-				const uint32_t result = heap[0];
-				const uint32_t last = heap.back();
-				heap.pop_back();
-				const uint32_t cnt = heap.size();
-				if (cnt == 0)
-					return result;
-
-				heap[0] = last;
-				uint32_t pos = 0;
-				while (true) {
-					const uint32_t left = (pos << 1) + 1;
-					if (left >= cnt)
-						break;
-					const uint32_t right = left + 1;
-					const uint32_t bestChild = (right < cnt && lessFn(heap[right], heap[left])) ? right : left;
-					if (!lessFn(heap[bestChild], heap[pos]))
-						break;
-					core::swap(heap[pos], heap[bestChild]);
-					pos = bestChild;
-				}
-				return result;
-			}
-
 			//! Returns the phase assigned to \a systemEntity, if any.
 			//! \param world World containing \a systemEntity.
 			//! \param systemEntity System entity to inspect.
@@ -20223,7 +20174,7 @@ namespace gaia {
 					World& world, const cnt::darray<SystemPhaseScheduleItem>& phases, SystemScheduleScratch& scratch) {
 				auto& edges = scratch.edges;
 				auto& childCounts = scratch.childCounts;
-				auto& inactiveQueue = scratch.inactiveQueue;
+				auto& inactiveQueue = scratch.entityStack;
 				auto& inactiveVisited = scratch.inactiveVisited;
 
 				edges.clear();
@@ -20287,7 +20238,7 @@ namespace gaia {
 				//    all explicit phase targets, including multi-target dependencies that the primary-target path
 				//    cannot represent by itself.
 				auto& sortedPhases = scratch.sortedPhases;
-				auto& primaryPhases = scratch.primaryPhases;
+				auto& primaryPhases = scratch.primaryTargets;
 				auto& firstChildren = scratch.firstChildren;
 				auto& nextSiblings = scratch.nextSiblings;
 				auto& states = scratch.states;
@@ -20360,7 +20311,7 @@ namespace gaia {
 				auto& firstEdges = scratch.firstEdges;
 				auto& readyHeap = scratch.readyHeap;
 				auto& ordered = scratch.sortedIndices;
-				auto& visited = scratch.visited;
+				auto& visited = scratch.states;
 
 				if (edges.empty())
 					return;
@@ -20375,14 +20326,14 @@ namespace gaia {
 					firstEdges[edge.child] = edgeIdx - 1;
 				}
 
-				auto phase_less = [&](uint32_t lhs, uint32_t rhs) {
+				auto phase_greater = [&](uint32_t lhs, uint32_t rhs) {
 					const auto& lhsPhase = phases[lhs];
 					const auto& rhsPhase = phases[rhs];
 					if (lhsPhase.order != rhsPhase.order)
-						return lhsPhase.order < rhsPhase.order;
+						return lhsPhase.order > rhsPhase.order;
 					if (lhsPhase.depth != rhsPhase.depth)
-						return lhsPhase.depth > rhsPhase.depth;
-					return entity_schedule_less(lhsPhase.phase, rhsPhase.phase);
+						return lhsPhase.depth < rhsPhase.depth;
+					return entity_schedule_less(rhsPhase.phase, lhsPhase.phase);
 				};
 
 				readyHeap.clear();
@@ -20392,21 +20343,26 @@ namespace gaia {
 				// binary min-heap preserves the primary DFS order whenever several phases are unblocked.
 				for (auto phaseIdx: sortedPhases) {
 					if (childCounts[phaseIdx] == 0)
-						system_schedule_heap_push(readyHeap, phaseIdx, phase_less);
+						readyHeap.push_back(phaseIdx);
 				}
+				core::make_heap(readyHeap, phase_greater);
 
 				ordered.clear();
 				ordered.reserve(phases.size());
 				while (!readyHeap.empty()) {
-					const auto phaseIdx = system_schedule_heap_pop(readyHeap, phase_less);
+					core::pop_heap(readyHeap, phase_greater);
+					const auto phaseIdx = readyHeap.back();
+					readyHeap.pop_back();
 					ordered.push_back(phaseIdx);
 
 					for (uint32_t edgeIdx = firstEdges[phaseIdx]; edgeIdx != UINT32_MAX; edgeIdx = edges[edgeIdx].next) {
 						const auto targetIdx = edges[edgeIdx].target;
 						GAIA_ASSERT(childCounts[targetIdx] > 0);
 						--childCounts[targetIdx];
-						if (childCounts[targetIdx] == 0)
-							system_schedule_heap_push(readyHeap, targetIdx, phase_less);
+						if (childCounts[targetIdx] == 0) {
+							readyHeap.push_back(targetIdx);
+							core::push_heap(readyHeap, phase_greater);
+						}
 					}
 				}
 
@@ -20519,7 +20475,7 @@ namespace gaia {
 					SystemScheduleScratch& scratch) {
 				auto& edges = scratch.edges;
 				auto& childCounts = scratch.childCounts;
-				auto& inactiveQueue = scratch.inactiveQueue;
+				auto& inactiveQueue = scratch.entityStack;
 				auto& inactiveVisited = scratch.inactiveVisited;
 
 				edges.clear();
@@ -20599,7 +20555,7 @@ namespace gaia {
 				auto& ordered = scratch.ordered;
 				auto& orderedPosByOldIdx = scratch.orderedPosByOldIdx;
 				auto& maxPredPos = scratch.maxPredPos;
-				auto& visited = scratch.visited;
+				auto& visited = scratch.states;
 				auto& readyHeap = scratch.readyHeap;
 
 				system_schedule_entity_indices(items, entityIndices);
@@ -20639,23 +20595,26 @@ namespace gaia {
 				visited.clear();
 				visited.resize(items.size(), 0);
 
-				auto item_less = [&](uint32_t lhs, uint32_t rhs) {
-					return system_schedule_less(items[lhs], items[rhs]);
+				auto item_greater = [&](uint32_t lhs, uint32_t rhs) {
+					return system_schedule_less(items[rhs], items[lhs]);
 				};
 
 				readyHeap.clear();
 				readyHeap.reserve(items.size());
 				for (auto itemIdx: sortedIndices) {
 					if (childCounts[itemIdx] == 0)
-						system_schedule_heap_push(readyHeap, itemIdx, item_less);
+						readyHeap.push_back(itemIdx);
 				}
+				core::make_heap(readyHeap, item_greater);
 
 				uint32_t cycleCursor = 0;
 				while (ordered.size() < items.size()) {
 					uint32_t bestIdx = UINT32_MAX;
-					if (!readyHeap.empty())
-						bestIdx = system_schedule_heap_pop(readyHeap, item_less);
-					else {
+					if (!readyHeap.empty()) {
+						core::pop_heap(readyHeap, item_greater);
+						bestIdx = readyHeap.back();
+						readyHeap.pop_back();
+					} else {
 						while (cycleCursor < sortedIndices.size() && visited[sortedIndices[cycleCursor]] != 0)
 							++cycleCursor;
 						if (cycleCursor < sortedIndices.size())
@@ -20677,8 +20636,10 @@ namespace gaia {
 						GAIA_ASSERT(childCounts[targetIdx] > 0);
 						if (childCounts[targetIdx] > 0) {
 							--childCounts[targetIdx];
-							if (childCounts[targetIdx] == 0)
-								system_schedule_heap_push(readyHeap, targetIdx, item_less);
+							if (childCounts[targetIdx] == 0) {
+								readyHeap.push_back(targetIdx);
+								core::push_heap(readyHeap, item_greater);
+							}
 						}
 					}
 				}
