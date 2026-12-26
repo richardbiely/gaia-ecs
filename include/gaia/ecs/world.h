@@ -10300,55 +10300,55 @@ namespace gaia {
 				return depth;
 			}
 
-			//! Returns the cached transitive `Is` descendants for a target entity.
-			//! The cache is rebuilt lazily and cleared whenever an `Is` edge changes.
-			//! \param target Base entity whose derived entities are requested.
-			//! \return Cached transitive descendants of \p target.
-			GAIA_NODISCARD const cnt::darray<Entity>& as_relations_trav_cache(Entity target) const {
-				const auto key = EntityLookupKey(target);
-				const auto itCache = m_entityToAsRelationsTravCache.find(key);
-				if (itCache != m_entityToAsRelationsTravCache.end())
-					return itCache->second;
-
-				const auto it = m_entityToAsRelations.find(key);
-				if (it == m_entityToAsRelations.end()) {
+		private:
+			//! Cold-path builder for a transitive `Is` closure on cache miss.
+			//! \param root Root entity whose transitive closure is requested.
+			//! \param directMap Direct `Is` adjacency map.
+			//! \param travCache Mutable closure cache paired with \p directMap.
+			//! \param scratchBucket Bucket index in `frozen_rel_scratch()` used when the world is frozen.
+			//! \return Built transitive closure for \p root.
+			GAIA_NODISCARD GAIA_NOINLINE const cnt::darray<Entity>& is_trav_cache_build_inter(
+					Entity root, const PairMap& directMap, EntityArrayMap& travCache, uint32_t scratchBucket) const {
+				const auto key = EntityLookupKey(root);
+				const auto it = directMap.find(key);
+				if (it == directMap.end()) {
 					static const cnt::darray<Entity> Empty;
 					return Empty;
 				}
 
-				auto& cache = m_frozen ? frozen_rel_scratch(0) : m_entityToAsRelationsTravCache[key];
+				auto& cache = m_frozen ? frozen_rel_scratch(scratchBucket) : travCache[key];
 
 				const auto& direct = it->second;
 				if (direct.size() == 1) {
 					const auto singleKey = *direct.begin();
-					if (singleKey.entity() != target && m_entityToAsRelations.find(singleKey) == m_entityToAsRelations.end()) {
+					if (singleKey.entity() != root && directMap.find(singleKey) == directMap.end()) {
 						cache.push_back(singleKey.entity());
 						return cache;
 					}
 				}
 
 				const auto visitStamp = next_is_visit_stamp();
-				if (!target.pair())
-					(void)try_mark_is_visited(target, visitStamp);
+				if (!root.pair())
+					(void)try_mark_is_visited(root, visitStamp);
 
 				//! Small inline traversal stack for the common shallow inheritance case.
 				cnt::darray_ext<EntityLookupKey, 32> stack;
 				stack.reserve((uint32_t)direct.size());
-				for (auto relationKey: direct) {
-					const auto relation = relationKey.entity();
-					if (relation.pair() ? !core::has(cache, relation) : try_mark_is_visited(relation, visitStamp))
-						stack.push_back(relationKey);
+				for (auto entryKey: direct) {
+					const auto entry = entryKey.entity();
+					if (entry.pair() ? !core::has(cache, entry) : try_mark_is_visited(entry, visitStamp))
+						stack.push_back(entryKey);
 				}
 
 				while (!stack.empty()) {
-					const auto relationKey = stack.back();
+					const auto entryKey = stack.back();
 					stack.pop_back();
 
-					const auto relation = relationKey.entity();
-					cache.push_back(relation);
+					const auto entry = entryKey.entity();
+					cache.push_back(entry);
 
-					const auto itChild = m_entityToAsRelations.find(relationKey);
-					if (itChild == m_entityToAsRelations.end())
+					const auto itChild = directMap.find(entryKey);
+					if (itChild == directMap.end())
 						continue;
 
 					for (auto childKey: itChild->second) {
@@ -10361,65 +10361,27 @@ namespace gaia {
 				return cache;
 			}
 
+		public:
+			//! Returns the cached transitive `Is` descendants for a target entity.
+			//! The cache is rebuilt lazily and cleared whenever an `Is` edge changes.
+			//! \param target Base entity whose derived entities are requested.
+			//! \return Cached transitive descendants of \p target.
+			GAIA_NODISCARD const cnt::darray<Entity>& as_relations_trav_cache(Entity target) const {
+				const auto itCache = m_entityToAsRelationsTravCache.find(EntityLookupKey(target));
+				if GAIA_LIKELY (itCache != m_entityToAsRelationsTravCache.end())
+					return itCache->second;
+				return is_trav_cache_build_inter(target, m_entityToAsRelations, m_entityToAsRelationsTravCache, 0);
+			}
+
 			//! Returns the cached transitive `Is` targets for a relation entity.
 			//! The cache is rebuilt lazily and cleared whenever an `Is` edge changes.
 			//! \param relation Derived entity whose transitive bases are requested.
 			//! \return Cached transitive base targets of \p relation.
 			GAIA_NODISCARD const cnt::darray<Entity>& as_targets_trav_cache(Entity relation) const {
-				const auto key = EntityLookupKey(relation);
-				const auto itCache = m_entityToAsTargetsTravCache.find(key);
-				if (itCache != m_entityToAsTargetsTravCache.end())
+				const auto itCache = m_entityToAsTargetsTravCache.find(EntityLookupKey(relation));
+				if GAIA_LIKELY (itCache != m_entityToAsTargetsTravCache.end())
 					return itCache->second;
-
-				const auto it = m_entityToAsTargets.find(key);
-				if (it == m_entityToAsTargets.end()) {
-					static const cnt::darray<Entity> Empty;
-					return Empty;
-				}
-
-				auto& cache = m_frozen ? frozen_rel_scratch(1) : m_entityToAsTargetsTravCache[key];
-
-				const auto& direct = it->second;
-				if (direct.size() == 1) {
-					const auto singleKey = *direct.begin();
-					if (singleKey.entity() != relation && m_entityToAsTargets.find(singleKey) == m_entityToAsTargets.end()) {
-						cache.push_back(singleKey.entity());
-						return cache;
-					}
-				}
-
-				const auto visitStamp = next_is_visit_stamp();
-				if (!relation.pair())
-					(void)try_mark_is_visited(relation, visitStamp);
-
-				//! Small inline traversal stack for the common shallow inheritance case.
-				cnt::darray_ext<EntityLookupKey, 16> stack;
-				stack.reserve((uint32_t)direct.size());
-				for (auto targetKey: direct) {
-					const auto target = targetKey.entity();
-					if (target.pair() ? !core::has(cache, target) : try_mark_is_visited(target, visitStamp))
-						stack.push_back(targetKey);
-				}
-
-				while (!stack.empty()) {
-					const auto targetKey = stack.back();
-					stack.pop_back();
-
-					const auto target = targetKey.entity();
-					cache.push_back(target);
-
-					const auto itChild = m_entityToAsTargets.find(targetKey);
-					if (itChild == m_entityToAsTargets.end())
-						continue;
-
-					for (auto childKey: itChild->second) {
-						const auto child = childKey.entity();
-						if (child.pair() ? !core::has(cache, child) : try_mark_is_visited(child, visitStamp))
-							stack.push_back(childKey);
-					}
-				}
-
-				return cache;
+				return is_trav_cache_build_inter(relation, m_entityToAsTargets, m_entityToAsTargetsTravCache, 1);
 			}
 
 			//! Returns the cached unlimited upward traversal chain for `(relation, source)`.

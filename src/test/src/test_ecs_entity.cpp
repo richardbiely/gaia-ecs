@@ -495,6 +495,78 @@ TEST_CASE("Entity visit scratch stays independent of Is visit scratch during cas
 	CHECK(wld.valid(relDirect));
 }
 
+TEST_CASE("as_relations_trav_if and as_targets_trav_if support early stop and full walks") {
+	TestWorld twld;
+
+	const auto root = wld.add();
+	const auto left = wld.add();
+	const auto right = wld.add();
+	const auto leaf = wld.add();
+	const auto loneBase = wld.add();
+	const auto loneDerived = wld.add();
+
+	wld.as(left, root);
+	wld.as(right, root);
+	wld.as(leaf, left);
+	wld.as(leaf, right);
+	wld.as(loneDerived, loneBase);
+
+	// Empty closures return false without invoking the callback.
+	uint32_t emptyVisits = 0;
+	CHECK_FALSE(wld.as_relations_trav_if(leaf, [&](ecs::Entity) {
+		++emptyVisits;
+		return true;
+	}));
+	CHECK_FALSE(wld.as_targets_trav_if(root, [&](ecs::Entity) {
+		++emptyVisits;
+		return true;
+	}));
+	CHECK(emptyVisits == 0);
+
+	// Single-hop fast path returns true on match and false when predicate never matches.
+	uint32_t singleVisits = 0;
+	CHECK(wld.as_relations_trav_if(loneBase, [&](ecs::Entity rel) {
+		++singleVisits;
+		return rel == loneDerived;
+	}));
+	CHECK(singleVisits == 1);
+	CHECK_FALSE(wld.as_targets_trav_if(loneDerived, [&](ecs::Entity target) {
+		++singleVisits;
+		return target == root;
+	}));
+	CHECK(singleVisits == 2);
+
+	// Diamond full walk deduplicates every node and returns false when predicate never stops.
+	uint32_t fullRels = 0;
+	CHECK_FALSE(wld.as_relations_trav_if(root, [&](ecs::Entity) {
+		++fullRels;
+		return false;
+	}));
+	CHECK(fullRels == 3);
+
+	uint32_t fullTargets = 0;
+	CHECK_FALSE(wld.as_targets_trav_if(leaf, [&](ecs::Entity) {
+		++fullTargets;
+		return false;
+	}));
+	CHECK(fullTargets == 3);
+
+	// Early stop halts on the first visited node and returns true.
+	uint32_t stopRels = 0;
+	CHECK(wld.as_relations_trav_if(root, [&](ecs::Entity) {
+		++stopRels;
+		return true;
+	}));
+	CHECK(stopRels == 1);
+
+	uint32_t stopTargets = 0;
+	CHECK(wld.as_targets_trav_if(leaf, [&](ecs::Entity) {
+		++stopTargets;
+		return true;
+	}));
+	CHECK(stopTargets == 1);
+}
+
 TEST_CASE("EntityBuilder exclusive relation replacement") {
 	SUBCASE("adding multiple targets in one builder commits only the final target") {
 		TestWorld twld;
