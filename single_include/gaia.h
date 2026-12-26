@@ -72017,11 +72017,12 @@ namespace gaia {
 			using PrefabInstantiatePlanNode = detail::PrefabInstantiatePlanNode;
 
 			template <
-					typename TApi, typename TValue, bool DeriveFromValue = std::is_class_v<TValue> && !std::is_final_v<TValue>>
-			class SetWriteProxyTyped;
+					typename TApi, typename TValue, bool IsObject,
+					bool DeriveFromValue = std::is_class_v<TValue> && !std::is_final_v<TValue>>
+			class SetWriteProxy;
 
-			template <typename TApi, typename TValue>
-			class SetWriteProxyTyped<TApi, TValue, true>: public TValue {
+			template <typename TApi, typename TValue, bool IsObject>
+			class SetWriteProxy<TApi, TValue, IsObject, true>: public TValue {
 				World* m_pWorld = nullptr;
 				Entity m_entity = EntityBad;
 				Entity m_term = EntityBad;
@@ -72031,7 +72032,10 @@ namespace gaia {
 					if (m_pWorld == nullptr)
 						return;
 
-					m_pWorld->template write_back_set_typed<TApi, TValue>(m_entity, m_term, static_cast<const TValue&>(*this));
+					if constexpr (IsObject)
+						m_pWorld->template write_back_set_object<TValue>(m_entity, m_term, static_cast<const TValue&>(*this));
+					else
+						m_pWorld->template write_back_set_typed<TApi, TValue>(m_entity, m_term, static_cast<const TValue&>(*this));
 					m_pWorld = nullptr;
 				}
 
@@ -72041,7 +72045,7 @@ namespace gaia {
 				//! \param entity Entity receiving the value.
 				//! \param term Component entity or exact pair.
 				//! \param value Initial value to stage.
-				SetWriteProxyTyped(World& world, Entity entity, Entity term, const TValue& value):
+				SetWriteProxy(World& world, Entity entity, Entity term, const TValue& value):
 						TValue(value), m_pWorld(&world), m_entity(entity), m_term(term) {}
 
 				//! Creates a write-back proxy initialized by moving a component value.
@@ -72049,28 +72053,28 @@ namespace gaia {
 				//! \param entity Entity receiving the value.
 				//! \param term Component entity or exact pair.
 				//! \param value Initial value to stage.
-				SetWriteProxyTyped(World& world, Entity entity, Entity term, TValue&& value):
+				SetWriteProxy(World& world, Entity entity, Entity term, TValue&& value):
 						TValue(GAIA_MOV(value)), m_pWorld(&world), m_entity(entity), m_term(term) {}
 
-				SetWriteProxyTyped(const SetWriteProxyTyped&) = delete;
-				SetWriteProxyTyped& operator=(const SetWriteProxyTyped&) = delete;
+				SetWriteProxy(const SetWriteProxy&) = delete;
+				SetWriteProxy& operator=(const SetWriteProxy&) = delete;
 
-				SetWriteProxyTyped(SetWriteProxyTyped&& other) noexcept:
+				SetWriteProxy(SetWriteProxy&& other) noexcept:
 						TValue(static_cast<TValue&&>(other)), m_pWorld(other.m_pWorld), m_entity(other.m_entity),
 						m_term(other.m_term) {
 					other.m_pWorld = nullptr;
 				}
 
-				~SetWriteProxyTyped() {
+				~SetWriteProxy() {
 					commit();
 				}
 
-				SetWriteProxyTyped& operator=(const TValue& value) {
+				SetWriteProxy& operator=(const TValue& value) {
 					static_cast<TValue&>(*this) = value;
 					return *this;
 				}
 
-				SetWriteProxyTyped& operator=(TValue&& value) {
+				SetWriteProxy& operator=(TValue&& value) {
 					static_cast<TValue&>(*this) = GAIA_MOV(value);
 					return *this;
 				}
@@ -72088,8 +72092,8 @@ namespace gaia {
 				}
 			};
 
-			template <typename TApi, typename TValue>
-			class SetWriteProxyTyped<TApi, TValue, false> {
+			template <typename TApi, typename TValue, bool IsObject>
+			class SetWriteProxy<TApi, TValue, IsObject, false> {
 				World* m_pWorld = nullptr;
 				Entity m_entity = EntityBad;
 				Entity m_term = EntityBad;
@@ -72100,7 +72104,10 @@ namespace gaia {
 					if (m_pWorld == nullptr)
 						return;
 
-					m_pWorld->template write_back_set_typed<TApi, TValue>(m_entity, m_term, m_value);
+					if constexpr (IsObject)
+						m_pWorld->template write_back_set_object<TValue>(m_entity, m_term, m_value);
+					else
+						m_pWorld->template write_back_set_typed<TApi, TValue>(m_entity, m_term, m_value);
 					m_pWorld = nullptr;
 				}
 
@@ -72110,7 +72117,7 @@ namespace gaia {
 				//! \param entity Entity receiving the value.
 				//! \param term Component entity or exact pair.
 				//! \param value Initial value to stage.
-				SetWriteProxyTyped(World& world, Entity entity, Entity term, const TValue& value):
+				SetWriteProxy(World& world, Entity entity, Entity term, const TValue& value):
 						m_pWorld(&world), m_entity(entity), m_term(term), m_value(value) {}
 
 				//! Creates a write-back proxy initialized by moving a component value.
@@ -72118,178 +72125,27 @@ namespace gaia {
 				//! \param entity Entity receiving the value.
 				//! \param term Component entity or exact pair.
 				//! \param value Initial value to stage.
-				SetWriteProxyTyped(World& world, Entity entity, Entity term, TValue&& value):
+				SetWriteProxy(World& world, Entity entity, Entity term, TValue&& value):
 						m_pWorld(&world), m_entity(entity), m_term(term), m_value(GAIA_MOV(value)) {}
 
-				SetWriteProxyTyped(const SetWriteProxyTyped&) = delete;
-				SetWriteProxyTyped& operator=(const SetWriteProxyTyped&) = delete;
+				SetWriteProxy(const SetWriteProxy&) = delete;
+				SetWriteProxy& operator=(const SetWriteProxy&) = delete;
 
-				SetWriteProxyTyped(SetWriteProxyTyped&& other) noexcept:
+				SetWriteProxy(SetWriteProxy&& other) noexcept:
 						m_pWorld(other.m_pWorld), m_entity(other.m_entity), m_term(other.m_term), m_value(GAIA_MOV(other.m_value)) {
 					other.m_pWorld = nullptr;
 				}
 
-				~SetWriteProxyTyped() {
+				~SetWriteProxy() {
 					commit();
 				}
 
-				SetWriteProxyTyped& operator=(const TValue& value) {
+				SetWriteProxy& operator=(const TValue& value) {
 					m_value = value;
 					return *this;
 				}
 
-				SetWriteProxyTyped& operator=(TValue&& value) {
-					m_value = GAIA_MOV(value);
-					return *this;
-				}
-
-				//! Exposes the staged value for mutable access.
-				//! \return Mutable staged value.
-				GAIA_NODISCARD operator TValue&() {
-					return m_value;
-				}
-
-				//! Exposes the staged value for read-only access.
-				//! \return Read-only staged value.
-				GAIA_NODISCARD operator const TValue&() const {
-					return m_value;
-				}
-
-				//! Provides pointer-style mutable access to the staged value.
-				//! \return Pointer to the staged value.
-				GAIA_NODISCARD TValue* operator->() {
-					return &m_value;
-				}
-
-				//! Provides pointer-style read-only access to the staged value.
-				//! \return Pointer to the staged value.
-				GAIA_NODISCARD const TValue* operator->() const {
-					return &m_value;
-				}
-			};
-
-			template <typename TValue, bool DeriveFromValue = std::is_class_v<TValue> && !std::is_final_v<TValue>>
-			class SetWriteProxyObject;
-
-			template <typename TValue>
-			class SetWriteProxyObject<TValue, true>: public TValue {
-				World* m_pWorld = nullptr;
-				Entity m_entity = EntityBad;
-				Entity m_term = EntityBad;
-
-				//! Commits the staged value to the world once.
-				void commit() {
-					if (m_pWorld == nullptr)
-						return;
-
-					m_pWorld->template write_back_set_object<TValue>(m_entity, m_term, static_cast<const TValue&>(*this));
-					m_pWorld = nullptr;
-				}
-
-			public:
-				//! Creates a write-back proxy initialized by copying a component value.
-				//! \param world World receiving the deferred write.
-				//! \param entity Entity receiving the value.
-				//! \param term Component entity or exact pair.
-				//! \param value Initial value to stage.
-				SetWriteProxyObject(World& world, Entity entity, Entity term, const TValue& value):
-						TValue(value), m_pWorld(&world), m_entity(entity), m_term(term) {}
-
-				//! Creates a write-back proxy initialized by moving a component value.
-				//! \param world World receiving the deferred write.
-				//! \param entity Entity receiving the value.
-				//! \param term Component entity or exact pair.
-				//! \param value Initial value to stage.
-				SetWriteProxyObject(World& world, Entity entity, Entity term, TValue&& value):
-						TValue(GAIA_MOV(value)), m_pWorld(&world), m_entity(entity), m_term(term) {}
-
-				SetWriteProxyObject(const SetWriteProxyObject&) = delete;
-				SetWriteProxyObject& operator=(const SetWriteProxyObject&) = delete;
-
-				SetWriteProxyObject(SetWriteProxyObject&& other) noexcept:
-						TValue(static_cast<TValue&&>(other)), m_pWorld(other.m_pWorld), m_entity(other.m_entity),
-						m_term(other.m_term) {
-					other.m_pWorld = nullptr;
-				}
-
-				~SetWriteProxyObject() {
-					commit();
-				}
-
-				SetWriteProxyObject& operator=(const TValue& value) {
-					static_cast<TValue&>(*this) = value;
-					return *this;
-				}
-
-				SetWriteProxyObject& operator=(TValue&& value) {
-					static_cast<TValue&>(*this) = GAIA_MOV(value);
-					return *this;
-				}
-
-				//! Exposes the staged value for mutable access.
-				//! \return Mutable staged value.
-				GAIA_NODISCARD operator TValue&() {
-					return *this;
-				}
-
-				//! Exposes the staged value for read-only access.
-				//! \return Read-only staged value.
-				GAIA_NODISCARD operator const TValue&() const {
-					return *this;
-				}
-			};
-
-			template <typename TValue>
-			class SetWriteProxyObject<TValue, false> {
-				World* m_pWorld = nullptr;
-				Entity m_entity = EntityBad;
-				Entity m_term = EntityBad;
-				TValue m_value{};
-
-				//! Commits the staged value to the world once.
-				void commit() {
-					if (m_pWorld == nullptr)
-						return;
-
-					m_pWorld->template write_back_set_object<TValue>(m_entity, m_term, m_value);
-					m_pWorld = nullptr;
-				}
-
-			public:
-				//! Creates a write-back proxy initialized by copying a component value.
-				//! \param world World receiving the deferred write.
-				//! \param entity Entity receiving the value.
-				//! \param term Component entity or exact pair.
-				//! \param value Initial value to stage.
-				SetWriteProxyObject(World& world, Entity entity, Entity term, const TValue& value):
-						m_pWorld(&world), m_entity(entity), m_term(term), m_value(value) {}
-
-				//! Creates a write-back proxy initialized by moving a component value.
-				//! \param world World receiving the deferred write.
-				//! \param entity Entity receiving the value.
-				//! \param term Component entity or exact pair.
-				//! \param value Initial value to stage.
-				SetWriteProxyObject(World& world, Entity entity, Entity term, TValue&& value):
-						m_pWorld(&world), m_entity(entity), m_term(term), m_value(GAIA_MOV(value)) {}
-
-				SetWriteProxyObject(const SetWriteProxyObject&) = delete;
-				SetWriteProxyObject& operator=(const SetWriteProxyObject&) = delete;
-
-				SetWriteProxyObject(SetWriteProxyObject&& other) noexcept:
-						m_pWorld(other.m_pWorld), m_entity(other.m_entity), m_term(other.m_term), m_value(GAIA_MOV(other.m_value)) {
-					other.m_pWorld = nullptr;
-				}
-
-				~SetWriteProxyObject() {
-					commit();
-				}
-
-				SetWriteProxyObject& operator=(const TValue& value) {
-					m_value = value;
-					return *this;
-				}
-
-				SetWriteProxyObject& operator=(TValue&& value) {
+				SetWriteProxy& operator=(TValue&& value) {
 					m_value = GAIA_MOV(value);
 					return *this;
 				}
@@ -80406,7 +80262,7 @@ namespace gaia {
 				using FT = typename component_type_t<T>::TypeFull;
 				using ValueType = typename actual_type_t<T>::Type;
 				const auto& item = add<FT>();
-				return SetWriteProxyTyped<T, ValueType>{*this, entity, item.entity, get<T>(entity)};
+				return SetWriteProxy<T, ValueType, false>{*this, entity, item.entity, get<T>(entity)};
 			}
 
 			//! Returns a write-back proxy for component \a T on an exact pair record.
@@ -80422,7 +80278,7 @@ namespace gaia {
 				using ValueType = typename actual_type_t<T>::Type;
 				const auto& item = add<FT>();
 				const auto source = (Entity)entity;
-				return SetWriteProxyTyped<T, ValueType>{*this, source, item.entity, get<T>(entity)};
+				return SetWriteProxy<T, ValueType, false>{*this, source, item.entity, get<T>(entity)};
 			}
 
 			//! Returns a write-back proxy for the component associated with \a object on \a entity.
@@ -80439,7 +80295,8 @@ namespace gaia {
 			template <typename T>
 			GAIA_NODISCARD auto set(Entity entity, Entity object) {
 				static_assert(!is_pair<T>::value);
-				return SetWriteProxyObject<typename actual_type_t<T>::Type>{*this, entity, object, get<T>(entity, object)};
+				return SetWriteProxy<void, typename actual_type_t<T>::Type, true>{
+						*this, entity, object, get<T>(entity, object)};
 			}
 
 			//! Returns a write-back proxy for a runtime-selected component on an exact pair record.
@@ -80453,7 +80310,8 @@ namespace gaia {
 			GAIA_NODISCARD auto set(Pair entity, Entity object) {
 				static_assert(!is_pair<T>::value);
 				const auto source = (Entity)entity;
-				return SetWriteProxyObject<typename actual_type_t<T>::Type>{*this, source, object, get<T>(entity, object)};
+				return SetWriteProxy<void, typename actual_type_t<T>::Type, true>{
+						*this, source, object, get<T>(entity, object)};
 			}
 
 			//! Returns silent mutable access to component type `T` on \p entity.

@@ -5287,3 +5287,77 @@ TEST_CASE("World - copy_n copies only owned sparse components and has checks spa
 		CHECK(wld.get<CopySparsePresent>(e).value == 42);
 	}
 }
+
+TEST_CASE("World - set write-back proxy supports scalar, final struct, and pair-record targets") {
+	struct FinalComp final {
+		int a = 0;
+		int b = 0;
+	};
+
+	TestWorld twld;
+	const auto e = wld.add();
+	wld.add<int>(e, 10);
+	wld.add<FinalComp>(e, {1, 2});
+
+	uint32_t intSetHits = 0;
+	uint32_t finalSetHits = 0;
+	wld.observer().event(ecs::ObserverEvent::OnSet).all<int>().on_each([&](ecs::Iter&) {
+		++intSetHits;
+	});
+	wld.observer().event(ecs::ObserverEvent::OnSet).all<FinalComp>().on_each([&](ecs::Iter&) {
+		++finalSetHits;
+	});
+
+	// Typed scalar proxy (DeriveFromValue == false): assignment, operator T&, and move commit once
+	wld.set<int>(e) = 25;
+	CHECK(wld.get<int>(e) == 25);
+	CHECK(intSetHits == 1);
+	{
+		auto proxy = wld.set<int>(e);
+		auto movedProxy = GAIA_MOV(proxy);
+		int& ref = movedProxy;
+		ref += 5;
+	}
+	CHECK(wld.get<int>(e) == 30);
+	CHECK(intSetHits == 2);
+
+	// Typed final struct proxy (DeriveFromValue == false): operator-> and move commit once
+	{
+		auto proxy = wld.set<FinalComp>(e);
+		auto movedProxy = GAIA_MOV(proxy);
+		movedProxy->a = 7;
+		movedProxy->b = 9;
+	}
+	CHECK(wld.get<FinalComp>(e).a == 7);
+	CHECK(wld.get<FinalComp>(e).b == 9);
+	CHECK(finalSetHits == 1);
+
+	// Object-selected scalar and final struct proxies on both Entity and exact Pair targets
+	const auto intId = wld.add<int>().entity;
+	const auto finalId = wld.add<FinalComp>().entity;
+	wld.set<int>(e, intId) = 44;
+	CHECK(wld.get<int>(e, intId) == 44);
+	CHECK(intSetHits == 3);
+	{
+		auto proxy = wld.set<FinalComp>(e, finalId);
+		proxy->a = 12;
+	}
+	CHECK(wld.get<FinalComp>(e, finalId).a == 12);
+	CHECK(finalSetHits == 2);
+
+	const auto rel = wld.add();
+	const auto tgt = wld.add();
+	const auto holder = wld.add();
+	const ecs::Pair pairRec(rel, tgt);
+	wld.add(holder, pairRec);
+	wld.add<int>(pairRec, 5);
+	wld.add<FinalComp>(pairRec, {3, 4});
+	wld.set<int>(pairRec, intId) = 99;
+	{
+		auto proxy = wld.set<FinalComp>(pairRec, finalId);
+		proxy->b = 88;
+	}
+	CHECK(wld.get<int>(pairRec, intId) == 99);
+	CHECK(wld.get<FinalComp>(pairRec, finalId).a == 3);
+	CHECK(wld.get<FinalComp>(pairRec, finalId).b == 88);
+}
