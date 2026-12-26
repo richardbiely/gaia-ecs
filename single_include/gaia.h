@@ -49579,6 +49579,10 @@ namespace gaia {
 				ArchetypeLookupView archetypeLookup;
 				//! Array of all archetypes in the world
 				std::span<const Archetype*> allArchetypes;
+				//! Optional world-wide lookup for unbound source variables when allArchetypes is restricted to one target.
+				ArchetypeLookupView sourceArchetypeLookup{};
+				//! Optional world-wide archetype list paired with sourceArchetypeLookup.
+				std::span<const Archetype*> sourceAllArchetypes{};
 				//! Array of already matches archetypes. Reset before each exec().
 				cnt::darr<const Archetype*>* pMatchesArr;
 				//! Per-archetype stamp table for O(1) dedup in hot loops.
@@ -49671,6 +49675,10 @@ namespace gaia {
 			inline std::span<const ComponentIndexEntry> fetch_archetypes_for_select_from_single(
 					const void* pData, std::span<const Archetype*> arr, Entity ent, const EntityLookupKey& key) {
 				return fetch_archetypes_for_select(*(const SingleArchetypeLookup*)pData, arr, ent, key);
+			}
+
+			inline ArchetypeLookupView make_archetype_lookup_view(const EntityToArchetypeMap& map) {
+				return ArchetypeLookupView{&map, nullptr, fetch_archetypes_for_select_from_map};
 			}
 
 			inline ArchetypeLookupView
@@ -51225,12 +51233,13 @@ namespace gaia {
 						return false;
 					};
 
-					if (!ctx.archetypeLookup.empty()) {
-						const auto sourceArchetypes =
-								ctx.archetypeLookup.fetch(ctx.allArchetypes, termOp.term.id, EntityLookupKey(termOp.term.id));
+					const auto& srcLookup = !ctx.sourceArchetypeLookup.empty() ? ctx.sourceArchetypeLookup : ctx.archetypeLookup;
+					const auto srcAll = !ctx.sourceAllArchetypes.empty() ? ctx.sourceAllArchetypes : ctx.allArchetypes;
+					if (!srcLookup.empty()) {
+						const auto sourceArchetypes = srcLookup.fetch(srcAll, termOp.term.id, EntityLookupKey(termOp.term.id));
 						if (adv_matches(sourceArchetypes, true))
 							return true;
-					} else if (adv_matches_all(ctx.allArchetypes))
+					} else if (adv_matches_all(srcAll))
 						return true;
 
 					return false;
@@ -51336,12 +51345,13 @@ namespace gaia {
 						return false;
 					};
 
-					if (!ctx.archetypeLookup.empty()) {
-						const auto sourceArchetypes =
-								ctx.archetypeLookup.fetch(ctx.allArchetypes, termOp.term.id, EntityLookupKey(termOp.term.id));
+					const auto& srcLookup = !ctx.sourceArchetypeLookup.empty() ? ctx.sourceArchetypeLookup : ctx.archetypeLookup;
+					const auto srcAll = !ctx.sourceAllArchetypes.empty() ? ctx.sourceAllArchetypes : ctx.allArchetypes;
+					if (!srcLookup.empty()) {
+						const auto sourceArchetypes = srcLookup.fetch(srcAll, termOp.term.id, EntityLookupKey(termOp.term.id));
 						if (adv_matches(sourceArchetypes, true))
 							return true;
-					} else if (adv_matches_all(ctx.allArchetypes))
+					} else if (adv_matches_all(srcAll))
 						return true;
 
 					return false;
@@ -55095,17 +55105,32 @@ namespace gaia {
 				m_state.clear_dirty();
 			}
 
-			//! Tries to match the query against the provided archetype.
-			//! This is necessary so we do not iterate all chunks over and over again when running queries.
-			//! \param archetype Archtype to match
-			//! \param targetEntities Entities related to the matched archetype
-			//! \param runtimeVarBindings Runtime bindings for query variables.
-			//! \param runtimeVarBindingMask Bitmask of variables already bound in \a runtimeVarBindings.
+			//! Inputs for evaluating one candidate archetype against this query.
+			struct SingleArchetypeMatchDesc {
+				//! Candidate archetype to evaluate.
+				const Archetype* pArchetype = nullptr;
+				//! Entities related to the matched archetype, or empty for all rows.
+				EntitySpan targetEntities{};
+				//! Runtime bindings for query variables.
+				const cnt::sarray<Entity, MaxVarCnt>* pRuntimeVarBindings = nullptr;
+				//! Bitmask of variables already bound in \a pRuntimeVarBindings.
+				uint8_t runtimeVarBindingMask = 0;
+				//! Optional world reverse index used when evaluating unbound source variables.
+				const EntityToArchetypeMap* pSourceEntityToArchetypeMap = nullptr;
+				//! Optional world archetype list paired with \a pSourceEntityToArchetypeMap.
+				std::span<const Archetype*> sourceAllArchetypes{};
+			};
+
+			//! Tries to match the query against one candidate archetype using an explicit match descriptor.
+			//! \param desc Candidate archetype, target entities, runtime variable bindings, and optional source lookup.
 			//! \return True when the archetype satisfies the query.
 			//! \warning Not thread safe. No two threads can call this at the same time.
-			bool match_one(
-					const Archetype& archetype, EntitySpan targetEntities,
-					const cnt::sarray<Entity, MaxVarCnt>& runtimeVarBindings, uint8_t runtimeVarBindingMask) {
+			bool match_one(const SingleArchetypeMatchDesc& desc) {
+				GAIA_ASSERT(desc.pArchetype != nullptr);
+				GAIA_ASSERT(desc.pRuntimeVarBindings != nullptr);
+				const auto& archetype = *desc.pArchetype;
+				const auto& runtimeVarBindings = *desc.pRuntimeVarBindings;
+				const auto runtimeVarBindingMask = desc.runtimeVarBindingMask;
 				auto& ctxData = m_plan.ctx.data;
 
 				// Recompile if necessary
@@ -55136,10 +55161,13 @@ namespace gaia {
 				// Prepare the context
 				vm::MatchingCtx ctx{};
 				ctx.pWorld = &w;
-				ctx.targetEntities = targetEntities;
+				ctx.targetEntities = desc.targetEntities;
 				const auto* pArchetype = &archetype;
 				ctx.allArchetypes = std::span((const Archetype**)&pArchetype, 1);
 				ctx.archetypeLookup = {};
+				if (desc.pSourceEntityToArchetypeMap != nullptr)
+					ctx.sourceArchetypeLookup = vm::make_archetype_lookup_view(*desc.pSourceEntityToArchetypeMap);
+				ctx.sourceAllArchetypes = desc.sourceAllArchetypes;
 				ctx.pMatchesArr = &matchScratch.matchesArr;
 				ctx.pMatchesStampByArchetypeId = &matchScratch.matchStamps;
 				ctx.matchesVersion = matchScratch.next_match_version();
@@ -55172,6 +55200,27 @@ namespace gaia {
 				snapshot_dyn_inputs(runtimeVarBindings, runtimeVarBindingMask);
 				m_state.clear_dirty();
 				return matched;
+			}
+
+			//! Tries to match the query against the provided archetype.
+			//! This legacy positional overload omits world-wide source archetype lookups, so unbound source variables
+			//! search only \a archetype. Prefer the SingleArchetypeMatchDesc overload when matching queries with
+			//! unbound source variables.
+			//! \param archetype Archetype to match
+			//! \param targetEntities Entities related to the matched archetype
+			//! \param runtimeVarBindings Runtime bindings for query variables.
+			//! \param runtimeVarBindingMask Bitmask of variables already bound in \a runtimeVarBindings.
+			//! \return True when the archetype satisfies the query.
+			//! \warning Not thread safe. No two threads can call this at the same time.
+			bool match_one(
+					const Archetype& archetype, EntitySpan targetEntities,
+					const cnt::sarray<Entity, MaxVarCnt>& runtimeVarBindings, uint8_t runtimeVarBindingMask) {
+				SingleArchetypeMatchDesc desc{};
+				desc.pArchetype = &archetype;
+				desc.targetEntities = targetEntities;
+				desc.pRuntimeVarBindings = &runtimeVarBindings;
+				desc.runtimeVarBindingMask = runtimeVarBindingMask;
+				return match_one(desc);
 			}
 
 			//! Refreshes persistent query matches when cache state or world archetypes changed.
@@ -55244,6 +55293,9 @@ namespace gaia {
 			}
 
 			//! Ensures persistent result membership for one target archetype.
+			//! This legacy positional overload omits world-wide source archetype lookups, so unbound source variables
+			//! search only \a archetype. Prefer the SingleArchetypeMatchDesc overload when matching queries with
+			//! unbound source variables.
 			//! \param archetype Archetype to evaluate.
 			//! \param targetEntities Entities supplying target bindings for the evaluation.
 			//! \param runtimeVarBindings Runtime values for query variable slots.
@@ -55255,15 +55307,20 @@ namespace gaia {
 				return match_one(archetype, targetEntities, runtimeVarBindings, runtimeVarBindingMask);
 			}
 
-			//! Rebuilds transient result membership by evaluating one target archetype.
-			//! \param archetype Archetype to evaluate.
-			//! \param targetEntities Entities supplying target bindings for the evaluation.
-			//! \param runtimeVarBindings Runtime values for query variable slots.
-			//! \param runtimeVarBindingMask Bitmask selecting bound slots in \a runtimeVarBindings.
-			//! \return True when \a archetype satisfies the query.
-			bool ensure_matches_one_transient(
-					const Archetype& archetype, EntitySpan targetEntities,
-					const cnt::sarray<Entity, MaxVarCnt>& runtimeVarBindings, uint8_t runtimeVarBindingMask) {
+			//! Ensures persistent result membership for one target archetype using an explicit match descriptor.
+			//! \param desc Candidate archetype, target entities, runtime variable bindings, and optional source lookup.
+			//! \return True when the archetype satisfies the query.
+			bool ensure_matches_one(const SingleArchetypeMatchDesc& desc) {
+				return match_one(desc);
+			}
+
+			//! Rebuilds transient result membership by evaluating one target archetype using an explicit match descriptor.
+			//! \param desc Candidate archetype, target entities, runtime variable bindings, and optional source lookup.
+			//! \return True when the archetype satisfies the query.
+			bool ensure_matches_one_transient(const SingleArchetypeMatchDesc& desc) {
+				GAIA_ASSERT(desc.pArchetype != nullptr);
+				GAIA_ASSERT(desc.pRuntimeVarBindings != nullptr);
+				const auto& archetype = *desc.pArchetype;
 				auto& ctxData = m_plan.ctx.data;
 
 				if ((ctxData.flags & QueryCtx::QueryFlags::Recompile) != 0)
@@ -55280,10 +55337,13 @@ namespace gaia {
 
 				vm::MatchingCtx ctx{};
 				ctx.pWorld = &w;
-				ctx.targetEntities = targetEntities;
+				ctx.targetEntities = desc.targetEntities;
 				const auto* pArchetype = &archetype;
 				ctx.allArchetypes = std::span((const Archetype**)&pArchetype, 1);
 				ctx.archetypeLookup = {};
+				if (desc.pSourceEntityToArchetypeMap != nullptr)
+					ctx.sourceArchetypeLookup = vm::make_archetype_lookup_view(*desc.pSourceEntityToArchetypeMap);
+				ctx.sourceAllArchetypes = desc.sourceAllArchetypes;
 				ctx.pMatchesArr = &matchScratch.matchesArr;
 				ctx.pMatchesStampByArchetypeId = &matchScratch.matchStamps;
 				ctx.matchesVersion = matchScratch.next_match_version();
@@ -55294,8 +55354,8 @@ namespace gaia {
 				ctx.as_mask_0 = ctxData.as_mask_0;
 				ctx.as_mask_1 = ctxData.as_mask_1;
 				ctx.flags = ctxData.flags;
-				ctx.varBindings = runtimeVarBindings;
-				ctx.varBindingMask = runtimeVarBindingMask;
+				ctx.varBindings = *desc.pRuntimeVarBindings;
+				ctx.varBindingMask = desc.runtimeVarBindingMask;
 
 				m_plan.vm.exec(ctx);
 				const bool matched = !ctx.pMatchesArr->empty();
@@ -55308,6 +55368,26 @@ namespace gaia {
 
 				ensure_group_data(false);
 				return matched;
+			}
+
+			//! Rebuilds transient result membership by evaluating one target archetype.
+			//! This legacy positional overload omits world-wide source archetype lookups, so unbound source variables
+			//! search only \a archetype. Prefer the SingleArchetypeMatchDesc overload when matching queries with
+			//! unbound source variables.
+			//! \param archetype Archetype to evaluate.
+			//! \param targetEntities Entities supplying target bindings for the evaluation.
+			//! \param runtimeVarBindings Runtime values for query variable slots.
+			//! \param runtimeVarBindingMask Bitmask selecting bound slots in \a runtimeVarBindings.
+			//! \return True when \a archetype satisfies the query.
+			bool ensure_matches_one_transient(
+					const Archetype& archetype, EntitySpan targetEntities,
+					const cnt::sarray<Entity, MaxVarCnt>& runtimeVarBindings, uint8_t runtimeVarBindingMask) {
+				SingleArchetypeMatchDesc desc{};
+				desc.pArchetype = &archetype;
+				desc.targetEntities = targetEntities;
+				desc.pRuntimeVarBindings = &runtimeVarBindings;
+				desc.runtimeVarBindingMask = runtimeVarBindingMask;
+				return ensure_matches_one_transient(desc);
 			}
 
 			//! Registers a new or updated archetype with query caches when it matches this query.
@@ -60106,12 +60186,19 @@ namespace gaia {
 				//! \param targetEntities Optional target-entity filter
 				//! \return True if the archetype matches. False otherwise.
 				GAIA_NODISCARD bool match_one(QueryInfo& queryInfo, const Archetype& archetype, EntitySpan targetEntities) {
+					QueryInfo::SingleArchetypeMatchDesc desc{};
+					desc.pArchetype = &archetype;
+					desc.targetEntities = targetEntities;
+					desc.pRuntimeVarBindings = &m_varBindings;
+					desc.runtimeVarBindingMask = m_varBindingsMask;
+					desc.pSourceEntityToArchetypeMap = m_entityToArchetypeMap;
+					desc.sourceAllArchetypes = all_archetypes_view();
+
 					if (!uses_query_cache_storage()) {
-						return queryInfo.ensure_matches_one_transient(archetype, targetEntities, m_varBindings, m_varBindingsMask);
+						return queryInfo.ensure_matches_one_transient(desc);
 					}
 
-					const bool matched =
-							queryInfo.ensure_matches_one(archetype, targetEntities, m_varBindings, m_varBindingsMask);
+					const bool matched = queryInfo.ensure_matches_one(desc);
 					if (!frozen(*m_storage.world()))
 						m_storage.m_pCache->sync_archetype_cache(queryInfo);
 					return matched;

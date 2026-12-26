@@ -9517,3 +9517,143 @@ TEST_CASE("Query - register_archetype fast path advances lastArchetypeId without
 	CHECK(q.count() == 9U);
 	CHECK(wld.verify_query_cache());
 }
+
+TEST_CASE("Query - match_one agrees with full match for unbound source variables") {
+	const auto matchOne = [](auto& q, ecs::World& world, ecs::Entity entity) {
+		const auto& ec = world.fetch(entity);
+		return q.match_one(q.fetch(), *ec.pArchetype, ecs::EntitySpan{&entity, 1});
+	};
+
+	const auto runModes = [&](auto&& makeQuery) {
+		// 1. Src_Self: term_all_src_bind is the sole binder for Var0, and source lives in another archetype
+		{
+			TestWorld twld;
+			const auto relA = wld.add();
+			const auto relB = wld.add();
+			const auto srcTag = wld.add();
+			const auto devMarked = wld.add();
+			const auto devPlain = wld.add();
+			wld.add(devMarked, srcTag);
+
+			const auto target = wld.add();
+			wld.add<Position>(target, {1.0f, 2.0f, 3.0f});
+			wld.add(target, ecs::Pair(relA, devMarked));
+			wld.add(target, ecs::Pair(relB, devPlain));
+
+			auto q = makeQuery(twld)
+									 .template all<Position>()
+									 .all(srcTag, ecs::QueryTermOptions{}.src(ecs::Var0))
+									 .or_(ecs::Pair(relA, ecs::Var0))
+									 .or_(ecs::Pair(relB, ecs::Var0));
+			const auto bc = q.bytecode();
+			CHECK(bc.find("term_all_src_bind") != BadIndex);
+			CHECK(bc.find("term_all_bind") == BadIndex);
+			CHECK(q.count() == 1U);
+			CHECK(matchOne(q, wld, target));
+			CHECK_FALSE(matchOne(q, wld, devMarked));
+
+			wld.del(devMarked);
+			CHECK(q.count() == 0U);
+			CHECK_FALSE(matchOne(q, wld, target));
+		}
+
+		// 2. Src_Up, Src_Down, and Src_UpDown: unbound traversed source lives in separate archetypes
+		{
+			TestWorld twld;
+			const auto relA = wld.add();
+			const auto relB = wld.add();
+			const auto travRel = wld.add();
+			const auto srcTag = wld.add();
+			const auto rootEnt = wld.add();
+			const auto midEnt = wld.add();
+			const auto leafEnt = wld.add();
+			wld.add(midEnt, ecs::Pair(travRel, rootEnt));
+			wld.add(leafEnt, ecs::Pair(travRel, midEnt));
+			wld.add(midEnt, srcTag);
+
+			const auto targetLeaf = wld.add();
+			wld.add<Position>(targetLeaf, {1.0f, 2.0f, 3.0f});
+			wld.add(targetLeaf, ecs::Pair(relA, leafEnt));
+
+			const auto targetRoot = wld.add();
+			wld.add<Position>(targetRoot, {4.0f, 5.0f, 6.0f});
+			wld.add(targetRoot, ecs::Pair(relB, rootEnt));
+
+			auto qUp = makeQuery(twld)
+										 .template all<Position>()
+										 .all(srcTag, ecs::QueryTermOptions{}.src(ecs::Var0).trav_up(travRel))
+										 .or_(ecs::Pair(relA, ecs::Var0))
+										 .or_(ecs::Pair(relB, ecs::Var0));
+			CHECK(qUp.count() == 1U);
+			CHECK(matchOne(qUp, wld, targetLeaf));
+			CHECK_FALSE(matchOne(qUp, wld, targetRoot));
+
+			auto qDown = makeQuery(twld)
+											 .template all<Position>()
+											 .all(srcTag, ecs::QueryTermOptions{}.src(ecs::Var0).trav_down(travRel))
+											 .or_(ecs::Pair(relA, ecs::Var0))
+											 .or_(ecs::Pair(relB, ecs::Var0));
+			CHECK(qDown.count() == 1U);
+			CHECK(matchOne(qDown, wld, targetRoot));
+			CHECK_FALSE(matchOne(qDown, wld, targetLeaf));
+
+			auto qUpDown = makeQuery(twld)
+												 .template all<Position>()
+												 .all(
+														 srcTag,
+														 ecs::QueryTermOptions{}.src(ecs::Var0).trav_down(travRel).trav_kind(
+																 ecs::QueryTravKind::Up | ecs::QueryTravKind::Down))
+												 .or_(ecs::Pair(relA, ecs::Var0))
+												 .or_(ecs::Pair(relB, ecs::Var0));
+			CHECK(qUpDown.count() == 2U);
+			CHECK(matchOne(qUpDown, wld, targetLeaf));
+			CHECK(matchOne(qUpDown, wld, targetRoot));
+
+			wld.del(midEnt);
+			CHECK(qUp.count() == 0U);
+			CHECK_FALSE(matchOne(qUp, wld, targetLeaf));
+			CHECK(qDown.count() == 0U);
+			CHECK_FALSE(matchOne(qDown, wld, targetRoot));
+			CHECK(qUpDown.count() == 0U);
+			CHECK_FALSE(matchOne(qUpDown, wld, targetLeaf));
+		}
+	};
+
+	SUBCASE("Cached") {
+		runModes([](TestWorld& twld) {
+			return twld.m_w.query();
+		});
+	}
+	SUBCASE("Uncached") {
+		runModes([](TestWorld& twld) {
+			return twld.m_w.uquery();
+		});
+	}
+
+#if GAIA_OBSERVERS_ENABLED
+	SUBCASE("Observer OnAdd with unbound source variable matches across archetypes") {
+		TestWorld twld;
+		const auto relA = wld.add();
+		const auto relB = wld.add();
+		const auto srcTag = wld.add();
+		const auto devMarked = wld.add();
+		wld.add(devMarked, srcTag);
+
+		uint32_t hits = 0;
+		wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.all(srcTag, ecs::QueryTermOptions{}.src(ecs::Var0))
+				.or_(ecs::Pair(relA, ecs::Var0))
+				.or_(ecs::Pair(relB, ecs::Var0))
+				.on_each([&](ecs::Iter& it) {
+					hits += it.size();
+				});
+
+		const auto target = wld.add();
+		wld.add(target, ecs::Pair(relA, devMarked));
+		wld.add<Position>(target, {1.0f, 2.0f, 3.0f});
+		CHECK(hits == 1U);
+	}
+#endif
+}

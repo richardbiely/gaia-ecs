@@ -1441,12 +1441,19 @@ namespace gaia {
 				//! \param targetEntities Optional target-entity filter
 				//! \return True if the archetype matches. False otherwise.
 				GAIA_NODISCARD bool match_one(QueryInfo& queryInfo, const Archetype& archetype, EntitySpan targetEntities) {
+					QueryInfo::SingleArchetypeMatchDesc desc{};
+					desc.pArchetype = &archetype;
+					desc.targetEntities = targetEntities;
+					desc.pRuntimeVarBindings = &m_varBindings;
+					desc.runtimeVarBindingMask = m_varBindingsMask;
+					desc.pSourceEntityToArchetypeMap = m_entityToArchetypeMap;
+					desc.sourceAllArchetypes = all_archetypes_view();
+
 					if (!uses_query_cache_storage()) {
-						return queryInfo.ensure_matches_one_transient(archetype, targetEntities, m_varBindings, m_varBindingsMask);
+						return queryInfo.ensure_matches_one_transient(desc);
 					}
 
-					const bool matched =
-							queryInfo.ensure_matches_one(archetype, targetEntities, m_varBindings, m_varBindingsMask);
+					const bool matched = queryInfo.ensure_matches_one(desc);
 					if (!frozen(*m_storage.world()))
 						m_storage.m_pCache->sync_archetype_cache(queryInfo);
 					return matched;

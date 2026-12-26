@@ -100,6 +100,10 @@ namespace gaia {
 				ArchetypeLookupView archetypeLookup;
 				//! Array of all archetypes in the world
 				std::span<const Archetype*> allArchetypes;
+				//! Optional world-wide lookup for unbound source variables when allArchetypes is restricted to one target.
+				ArchetypeLookupView sourceArchetypeLookup{};
+				//! Optional world-wide archetype list paired with sourceArchetypeLookup.
+				std::span<const Archetype*> sourceAllArchetypes{};
 				//! Array of already matches archetypes. Reset before each exec().
 				cnt::darr<const Archetype*>* pMatchesArr;
 				//! Per-archetype stamp table for O(1) dedup in hot loops.
@@ -192,6 +196,10 @@ namespace gaia {
 			inline std::span<const ComponentIndexEntry> fetch_archetypes_for_select_from_single(
 					const void* pData, std::span<const Archetype*> arr, Entity ent, const EntityLookupKey& key) {
 				return fetch_archetypes_for_select(*(const SingleArchetypeLookup*)pData, arr, ent, key);
+			}
+
+			inline ArchetypeLookupView make_archetype_lookup_view(const EntityToArchetypeMap& map) {
+				return ArchetypeLookupView{&map, nullptr, fetch_archetypes_for_select_from_map};
 			}
 
 			inline ArchetypeLookupView
@@ -1747,12 +1755,13 @@ namespace gaia {
 						return false;
 					};
 
-					if (!ctx.archetypeLookup.empty()) {
-						const auto sourceArchetypes =
-								ctx.archetypeLookup.fetch(ctx.allArchetypes, termOp.term.id, EntityLookupKey(termOp.term.id));
+					const auto& srcLookup = !ctx.sourceArchetypeLookup.empty() ? ctx.sourceArchetypeLookup : ctx.archetypeLookup;
+					const auto srcAll = !ctx.sourceAllArchetypes.empty() ? ctx.sourceAllArchetypes : ctx.allArchetypes;
+					if (!srcLookup.empty()) {
+						const auto sourceArchetypes = srcLookup.fetch(srcAll, termOp.term.id, EntityLookupKey(termOp.term.id));
 						if (adv_matches(sourceArchetypes, true))
 							return true;
-					} else if (adv_matches_all(ctx.allArchetypes))
+					} else if (adv_matches_all(srcAll))
 						return true;
 
 					return false;
@@ -1858,12 +1867,13 @@ namespace gaia {
 						return false;
 					};
 
-					if (!ctx.archetypeLookup.empty()) {
-						const auto sourceArchetypes =
-								ctx.archetypeLookup.fetch(ctx.allArchetypes, termOp.term.id, EntityLookupKey(termOp.term.id));
+					const auto& srcLookup = !ctx.sourceArchetypeLookup.empty() ? ctx.sourceArchetypeLookup : ctx.archetypeLookup;
+					const auto srcAll = !ctx.sourceAllArchetypes.empty() ? ctx.sourceAllArchetypes : ctx.allArchetypes;
+					if (!srcLookup.empty()) {
+						const auto sourceArchetypes = srcLookup.fetch(srcAll, termOp.term.id, EntityLookupKey(termOp.term.id));
 						if (adv_matches(sourceArchetypes, true))
 							return true;
-					} else if (adv_matches_all(ctx.allArchetypes))
+					} else if (adv_matches_all(srcAll))
 						return true;
 
 					return false;
