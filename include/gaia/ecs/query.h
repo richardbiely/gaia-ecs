@@ -2797,24 +2797,31 @@ namespace gaia {
 					it.clear_touched_writes();
 				}
 
+				//! Inputs for executing a callback over a span of prepared chunk batches.
+				struct BatchRunDesc {
+					//! World owning the chunk batches.
+					World* pWorld = nullptr;
+					//! Prepared chunk batches to iterate.
+					std::span<ChunkBatch> batches{};
+					//! Entity-row constraints exposed to the iterator.
+					Constraints constraints = Constraints::EnabledOnly;
+					//! Optional parallel batch execution state for deterministic worker batch keys.
+					const ParallelBatchExecState* pExec = nullptr;
+				};
+
 				//! Executes an iterator callback over a contiguous list of prepared chunk batches.
 				//! \tparam Func Callback type invocable with `Iter&`.
-				//! \tparam TMode Iteration-mode tag controlling enabled/disabled row constraints.
-				//! \param pWorld World owning the chunk batches.
 				//! \param func Callback invoked once per initialized chunk iterator.
-				//! \param batches Prepared chunk batches to iterate.
-				//! \param pExec Optional parallel batch execution state for deterministic worker batch keys.
-				template <typename Func, typename TMode>
-				static void run_query_func(
-						World* pWorld, Func func, std::span<ChunkBatch> batches,
-						const ParallelBatchExecState* pExec = nullptr) {
+				//! \param desc Batch execution inputs.
+				template <typename Func>
+				static void run_query_func(Func func, const BatchRunDesc& desc) {
 					GAIA_PROF_SCOPE(query::run_query_func);
 
-					const auto chunkCnt = (uint32_t)batches.size();
+					const auto chunkCnt = (uint32_t)desc.batches.size();
 					GAIA_ASSERT(chunkCnt > 0);
 
 					Iter it;
-					it.init_query_state(pWorld, iter_mode_constraints<TMode>(), false);
+					it.init_query_state(desc.pWorld, desc.constraints, false);
 
 					const Archetype* pLastArchetype = nullptr;
 					const uint8_t* pLastIndices = nullptr;
@@ -2822,8 +2829,9 @@ namespace gaia {
 					GroupId lastGroupId = GroupIdMax;
 
 					const auto apply_batch = [&](uint32_t localIdx, const ChunkBatch& batch) {
-						if (pExec != nullptr)
-							detail::exec_worker_set_batch(*pExec->pCtx, pExec->orderHi | uint64_t(pExec->baseIdx + localIdx));
+						if (desc.pExec != nullptr)
+							detail::exec_worker_set_batch(
+									*desc.pExec->pCtx, desc.pExec->orderHi | uint64_t(desc.pExec->baseIdx + localIdx));
 
 						if (batch.pArchetype != pLastArchetype) {
 							it.set_archetype(batch.pArchetype);
@@ -2853,25 +2861,25 @@ namespace gaia {
 
 					// We only have one chunk to process.
 					if GAIA_UNLIKELY (chunkCnt == 1) {
-						apply_batch(0, batches[0]);
+						apply_batch(0, desc.batches[0]);
 						return;
 					}
 
 					// Prefetch next chunk to L3/L2 while executing the current chunk.
-					gaia::prefetch(batches[1].pChunk, PrefetchHint::PREFETCH_HINT_T2);
-					apply_batch(0, batches[0]);
+					gaia::prefetch(desc.batches[1].pChunk, PrefetchHint::PREFETCH_HINT_T2);
+					apply_batch(0, desc.batches[0]);
 
 					uint32_t chunkIdx = 1;
 					for (; chunkIdx < chunkCnt - 1; ++chunkIdx) {
-						gaia::prefetch(batches[chunkIdx + 1].pChunk, PrefetchHint::PREFETCH_HINT_T2);
-						apply_batch(chunkIdx, batches[chunkIdx]);
+						gaia::prefetch(desc.batches[chunkIdx + 1].pChunk, PrefetchHint::PREFETCH_HINT_T2);
+						apply_batch(chunkIdx, desc.batches[chunkIdx]);
 					}
 
-					apply_batch(chunkIdx, batches[chunkIdx]);
+					apply_batch(chunkIdx, desc.batches[chunkIdx]);
 				}
 
-				template <QueryExecType ExecType, typename TMode, typename Func>
-				void dispatch_parallel_batches(Func& func) {
+				template <QueryExecType ExecType, typename Func>
+				void dispatch_parallel_batches(Func& func, Constraints constraints = Constraints::EnabledOnly) {
 					auto* pWorld = m_storage.world();
 					if (m_execMinParallelEntities != 0) {
 						uint32_t totalRows = 0;
@@ -2881,7 +2889,7 @@ namespace gaia {
 								break;
 						}
 						if (totalRows < m_execMinParallelEntities) {
-							run_query_func<Func, TMode>(pWorld, func, std::span(m_batches.data(), m_batches.size()));
+							run_query_func(func, {pWorld, std::span(m_batches.data(), m_batches.size()), constraints, nullptr});
 							m_batches.clear();
 							unlock(*pWorld);
 							commit_cmd_buffer_st(*pWorld);
@@ -2899,8 +2907,9 @@ namespace gaia {
 						ExecPool* pPool;
 						const Sched* pSched;
 						uint64_t orderHi;
+						Constraints constraints;
 					};
-					ParallelQueryBatchCtx ctx{this, &func, ticket.pPool, &sched, uint64_t(ticket.workOrder) << 32};
+					ParallelQueryBatchCtx ctx{this, &func, ticket.pPool, &sched, uint64_t(ticket.workOrder) << 32, constraints};
 					SchedParDesc desc{};
 					desc.pCtx = &ctx;
 					desc.itemCount = (uint32_t)m_batches.size();
@@ -2911,8 +2920,9 @@ namespace gaia {
 						auto* pWld = c.pSelf->m_storage.world();
 						auto lease = detail::exec_worker_acquire(*pWld, *c.pPool, sched_worker_idx(*c.pSched));
 						const ParallelBatchExecState execState{lease.pCtx, c.orderHi, idxStart};
-						run_query_func<Func, TMode>(
-								pWld, *c.pFunc, std::span(&c.pSelf->m_batches[idxStart], idxEnd - idxStart), &execState);
+						run_query_func(
+								*c.pFunc,
+								{pWld, std::span(&c.pSelf->m_batches[idxStart], idxEnd - idxStart), c.constraints, &execState});
 						detail::exec_worker_release(lease);
 					};
 
@@ -3316,7 +3326,7 @@ namespace gaia {
 									 sliceRange.to});
 
 							if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
-								run_query_func<Func, TMode>(m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()});
+								run_query_func(func, {m_storage.world(), {chunkBatches.data(), chunkBatches.size()}, constraints, nullptr});
 								chunkBatches.clear();
 							}
 						}
@@ -3355,7 +3365,7 @@ namespace gaia {
 								}
 
 								if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
-									run_query_func<Func, TMode>(m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()});
+									run_query_func(func, {m_storage.world(), {chunkBatches.data(), chunkBatches.size()}, constraints, nullptr});
 									chunkBatches.clear();
 								}
 
@@ -3367,7 +3377,7 @@ namespace gaia {
 
 					// Take care of any leftovers not processed during run_query
 					if (!chunkBatches.empty())
-						run_query_func<Func, TMode>(m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()});
+						run_query_func(func, {m_storage.world(), {chunkBatches.data(), chunkBatches.size()}, constraints, nullptr});
 
 					unlock(*m_storage.world());
 					// Commit the command buffer.
@@ -3462,7 +3472,7 @@ namespace gaia {
 
 					lock(*m_storage.world());
 
-					dispatch_parallel_batches<ExecType, TMode>(func);
+					dispatch_parallel_batches<ExecType>(func, constraints);
 				}
 
 				template <bool HasFilters, typename TMode, typename Func>
@@ -3522,7 +3532,7 @@ namespace gaia {
 									 sliceRange.to});
 
 							if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
-								run_query_func<Func, TMode>(m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()});
+								run_query_func(func, {m_storage.world(), {chunkBatches.data(), chunkBatches.size()}, constraints, nullptr});
 								chunkBatches.clear();
 							}
 						}
@@ -3570,7 +3580,7 @@ namespace gaia {
 								}
 
 								if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
-									run_query_func<Func, TMode>(m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()});
+									run_query_func(func, {m_storage.world(), {chunkBatches.data(), chunkBatches.size()}, constraints, nullptr});
 									chunkBatches.clear();
 								}
 
@@ -3582,7 +3592,7 @@ namespace gaia {
 
 					// Take care of any leftovers not processed during run_query
 					if (!chunkBatches.empty())
-						run_query_func<Func, TMode>(m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()});
+						run_query_func(func, {m_storage.world(), {chunkBatches.data(), chunkBatches.size()}, constraints, nullptr});
 
 					unlock(*m_storage.world());
 					// Commit the command buffer.
@@ -3696,7 +3706,7 @@ namespace gaia {
 
 					lock(*m_storage.world());
 
-					dispatch_parallel_batches<ExecType, TMode>(func);
+					dispatch_parallel_batches<ExecType>(func, constraints);
 				}
 
 				//------------------------------------------------
@@ -3803,129 +3813,6 @@ namespace gaia {
 					m_changedWorldVersion = *m_worldVersion;
 				}
 
-				template <typename Func>
-				static void run_query_func_runtime(
-						World* pWorld, Func func, std::span<ChunkBatch> batches, Constraints constraints,
-						const ParallelBatchExecState* pExec = nullptr) {
-					GAIA_PROF_SCOPE(query::run_query_func);
-
-					const auto chunkCnt = (uint32_t)batches.size();
-					GAIA_ASSERT(chunkCnt > 0);
-
-					Iter it;
-					it.init_query_state(pWorld, constraints, false);
-
-					const Archetype* pLastArchetype = nullptr;
-					const uint8_t* pLastIndices = nullptr;
-					InheritedTermDataView lastInheritedData{};
-					GroupId lastGroupId = GroupIdMax;
-
-					const auto apply_batch = [&](uint32_t localIdx, const ChunkBatch& batch) {
-						if (pExec != nullptr)
-							detail::exec_worker_set_batch(*pExec->pCtx, pExec->orderHi | uint64_t(pExec->baseIdx + localIdx));
-
-						if (batch.pArchetype != pLastArchetype) {
-							it.set_archetype(batch.pArchetype);
-							pLastArchetype = batch.pArchetype;
-						}
-
-						if (batch.pCompIndices != pLastIndices) {
-							it.set_comp_indices(batch.pCompIndices);
-							pLastIndices = batch.pCompIndices;
-						}
-
-						if (batch.inheritedData.data() != lastInheritedData.data()) {
-							it.set_inherited_data(batch.inheritedData);
-							lastInheritedData = batch.inheritedData;
-						}
-
-						if (batch.groupId != lastGroupId) {
-							it.set_group_id(batch.groupId);
-							lastGroupId = batch.groupId;
-						}
-
-						it.set_chunk(batch.pChunk, batch.from, batch.to);
-						func(it);
-						finish_iter_writes(it);
-						it.clear_touched_writes();
-					};
-
-					if GAIA_UNLIKELY (chunkCnt == 1) {
-						apply_batch(0, batches[0]);
-						return;
-					}
-
-					gaia::prefetch(batches[1].pChunk, PrefetchHint::PREFETCH_HINT_T2);
-					apply_batch(0, batches[0]);
-
-					uint32_t chunkIdx = 1;
-					for (; chunkIdx < chunkCnt - 1; ++chunkIdx) {
-						gaia::prefetch(batches[chunkIdx + 1].pChunk, PrefetchHint::PREFETCH_HINT_T2);
-						apply_batch(chunkIdx, batches[chunkIdx]);
-					}
-
-					apply_batch(chunkIdx, batches[chunkIdx]);
-				}
-
-				template <QueryExecType ExecType, typename Func>
-				void dispatch_parallel_batches_runtime(Func& func, Constraints constraints) {
-					auto* pWorld = m_storage.world();
-					if (m_execMinParallelEntities != 0) {
-						uint32_t totalRows = 0;
-						for (const auto& b: m_batches) {
-							totalRows += (uint32_t)(b.to - b.from);
-							if (totalRows >= m_execMinParallelEntities)
-								break;
-						}
-						if (totalRows < m_execMinParallelEntities) {
-							run_query_func_runtime(pWorld, func, std::span(m_batches.data(), m_batches.size()), constraints);
-							m_batches.clear();
-							unlock(*pWorld);
-							commit_cmd_buffer_st(*pWorld);
-							commit_cmd_buffer_mt(*pWorld);
-							return;
-						}
-					}
-
-					auto ticket = detail::exec_job_begin(*pWorld);
-					const auto& sched = world_sched(*pWorld);
-
-					struct ParallelQueryBatchCtx {
-						QueryImpl* pSelf;
-						Func* pFunc;
-						ExecPool* pPool;
-						const Sched* pSched;
-						uint64_t orderHi;
-						Constraints constraints;
-					};
-					ParallelQueryBatchCtx ctx{this, &func, ticket.pPool, &sched, uint64_t(ticket.workOrder) << 32, constraints};
-					SchedParDesc desc{};
-					desc.pCtx = &ctx;
-					desc.itemCount = (uint32_t)m_batches.size();
-					desc.groupSize = m_execGroupSize;
-					desc.execType = ExecType;
-					desc.invoke = [](void* pCtx, uint32_t idxStart, uint32_t idxEnd) {
-						auto& c = *reinterpret_cast<ParallelQueryBatchCtx*>(pCtx);
-						auto* pWld = c.pSelf->m_storage.world();
-						auto lease = detail::exec_worker_acquire(*pWld, *c.pPool, sched_worker_idx(*c.pSched));
-						const ParallelBatchExecState execState{lease.pCtx, c.orderHi, idxStart};
-						run_query_func_runtime(
-								pWld, *c.pFunc, std::span(&c.pSelf->m_batches[idxStart], idxEnd - idxStart), c.constraints,
-								&execState);
-						detail::exec_worker_release(lease);
-					};
-
-					const auto token = sched_par(sched, desc);
-					sched_wait(sched, token);
-					sched_del(sched, token);
-					m_batches.clear();
-
-					unlock(*pWorld);
-					detail::exec_job_end(*pWorld, ticket);
-					commit_cmd_buffer_st(*pWorld);
-					commit_cmd_buffer_mt(*pWorld);
-				}
-
 				template <bool HasFilters, typename Func>
 				void run_query_batch_no_group_id_runtime(
 						const QueryInfo& queryInfo, const QueryPlan& plan, Constraints constraints, Func func) {
@@ -3946,7 +3833,7 @@ namespace gaia {
 					const auto flush_chunk_batches = [&]() {
 						if (chunkBatches.empty())
 							return;
-						run_query_func_runtime(m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()}, constraints);
+						run_query_func(func, {m_storage.world(), {chunkBatches.data(), chunkBatches.size()}, constraints, nullptr});
 						chunkBatches.clear();
 					};
 
@@ -3984,8 +3871,8 @@ namespace gaia {
 									sliceRange.from, sliceRange.to, flush_chunk_batches);
 
 							if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
-								run_query_func_runtime(
-										m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()}, constraints);
+								run_query_func(
+										func, {m_storage.world(), {chunkBatches.data(), chunkBatches.size()}, constraints, nullptr});
 								chunkBatches.clear();
 							}
 						}
@@ -4026,8 +3913,8 @@ namespace gaia {
 								}
 
 								if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
-									run_query_func_runtime(
-											m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()}, constraints);
+									run_query_func(
+											func, {m_storage.world(), {chunkBatches.data(), chunkBatches.size()}, constraints, nullptr});
 									chunkBatches.clear();
 								}
 
@@ -4038,7 +3925,7 @@ namespace gaia {
 					}
 
 					if (!chunkBatches.empty())
-						run_query_func_runtime(m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()}, constraints);
+						run_query_func(func, {m_storage.world(), {chunkBatches.data(), chunkBatches.size()}, constraints, nullptr});
 
 					unlock(*m_storage.world());
 					commit_cmd_buffer_st(*m_storage.world());
@@ -4129,7 +4016,7 @@ namespace gaia {
 
 					lock(*m_storage.world());
 
-					dispatch_parallel_batches_runtime<ExecType>(func, constraints);
+					dispatch_parallel_batches<ExecType>(func, constraints);
 				}
 
 				template <bool HasFilters, typename Func>
@@ -4141,7 +4028,7 @@ namespace gaia {
 					const auto flush_chunk_batches = [&]() {
 						if (chunkBatches.empty())
 							return;
-						run_query_func_runtime(m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()}, constraints);
+						run_query_func(func, {m_storage.world(), {chunkBatches.data(), chunkBatches.size()}, constraints, nullptr});
 						chunkBatches.clear();
 					};
 					auto cacheView = queryInfo.cache_archetype_view();
@@ -4191,8 +4078,8 @@ namespace gaia {
 									sliceRange.from, sliceRange.to, flush_chunk_batches);
 
 							if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
-								run_query_func_runtime(
-										m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()}, constraints);
+								run_query_func(
+										func, {m_storage.world(), {chunkBatches.data(), chunkBatches.size()}, constraints, nullptr});
 								chunkBatches.clear();
 							}
 						}
@@ -4234,8 +4121,8 @@ namespace gaia {
 								}
 
 								if GAIA_UNLIKELY (chunkBatches.size() == chunkBatches.max_size()) {
-									run_query_func_runtime(
-											m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()}, constraints);
+									run_query_func(
+											func, {m_storage.world(), {chunkBatches.data(), chunkBatches.size()}, constraints, nullptr});
 									chunkBatches.clear();
 								}
 
@@ -4246,7 +4133,7 @@ namespace gaia {
 					}
 
 					if (!chunkBatches.empty())
-						run_query_func_runtime(m_storage.world(), func, {chunkBatches.data(), chunkBatches.size()}, constraints);
+						run_query_func(func, {m_storage.world(), {chunkBatches.data(), chunkBatches.size()}, constraints, nullptr});
 
 					unlock(*m_storage.world());
 					commit_cmd_buffer_st(*m_storage.world());
@@ -4339,7 +4226,7 @@ namespace gaia {
 
 					lock(*m_storage.world());
 
-					dispatch_parallel_batches_runtime<ExecType>(func, constraints);
+					dispatch_parallel_batches<ExecType>(func, constraints);
 				}
 
 				template <bool HasFilters, QueryExecType ExecType, typename Func>
