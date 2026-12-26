@@ -52953,9 +52953,7 @@ namespace gaia {
 						}
 					}
 				}
-				using VarEvalFunc = bool (VirtualMachine::*)(const MatchingCtx&, const Archetype&, bool) const;
-
-				void filter_variable_terms(MatchingCtx& ctx, VarEvalFunc evalFunc) const {
+				void filter_variable_terms(MatchingCtx& ctx) const {
 					if (!m_compCtx.has_variable_terms())
 						return;
 
@@ -52989,7 +52987,7 @@ namespace gaia {
 								}
 							}
 						}
-						const bool matched = (this->*evalFunc)(ctx, *pArchetype, orAlreadySatisfied);
+						const bool matched = eval_variable_terms_program_on_archetype(ctx, *pArchetype, orAlreadySatisfied);
 						if (!matched)
 							continue;
 
@@ -53161,7 +53159,7 @@ namespace gaia {
 				GAIA_NODISCARD bool op_var_filter(MatchingCtx& ctx) const {
 					GAIA_PROF_SCOPE(vm::op_var_filter);
 					GAIA_ASSERT(!m_compCtx.var_programs.empty());
-					filter_variable_terms(ctx, &VirtualMachine::eval_variable_terms_program_on_archetype);
+					filter_variable_terms(ctx);
 					return true;
 				}
 
