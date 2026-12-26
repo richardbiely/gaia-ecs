@@ -97,7 +97,7 @@ namespace gaia {
 		};
 
 		//! Internal storage for a scheduled job and its dependency metadata.
-		struct JobContainer: cnt::ilist_item {
+		struct JobContainer {
 			//! Current state of the job
 			//! Consist of upper and bottom part.
 			//! Least significant bits = special purpose.
@@ -112,12 +112,8 @@ namespace gaia {
 			//! Waiters read generation and creation flags in one atomic snapshot. Its lifetime
 			//! spans slot reuse, unlike the job callable and dependency metadata.
 			std::atomic_uint32_t identity{0};
-
-			//! Generation of the published job, or the next generation after release.
-			uint32_t generation() const {
-				return identity.load(std::memory_order_acquire) & JobHandle::GenMask;
-			}
-
+			//! Stable slot index in the job pool.
+			uint32_t idx = (uint32_t)-1;
 			//! Job priority
 			JobPriority prio = JobPriority::High;
 			//! Job flags
@@ -127,26 +123,34 @@ namespace gaia {
 			//! Function to execute when running the job. See Job::func for when it is destroyed.
 			JobFunc func;
 
+			//! Generation of the published job, or the next generation after release.
+			GAIA_NODISCARD uint32_t generation() const {
+				return identity.load(std::memory_order_acquire) & JobHandle::GenMask;
+			}
+
 			JobContainer() = default;
 			~JobContainer() = default;
 
 			JobContainer(const JobContainer& other) = delete;
 			JobContainer& operator=(const JobContainer& other) = delete;
 
-			JobContainer(JobContainer&& other): cnt::ilist_item(GAIA_MOV(other)) {
+			JobContainer(JobContainer&& other) noexcept {
 				state.store(other.state.load(std::memory_order_relaxed), std::memory_order_relaxed);
 				identity.store(other.identity.load(std::memory_order_relaxed), std::memory_order_relaxed);
+				idx = other.idx;
+				other.idx = (uint32_t)-1;
 				prio = other.prio;
 				flags = other.flags;
 				func = GAIA_MOV(other.func);
 
 				edges = GAIA_MOV(other.edges);
 			}
-			JobContainer& operator=(JobContainer&& other) {
+			JobContainer& operator=(JobContainer&& other) noexcept {
 				GAIA_ASSERT(core::addressof(other) != this);
-				cnt::ilist_item::operator=(GAIA_MOV(other));
 				state.store(other.state.load(std::memory_order_relaxed), std::memory_order_relaxed);
 				identity.store(other.identity.load(std::memory_order_relaxed), std::memory_order_relaxed);
+				idx = other.idx;
+				other.idx = (uint32_t)-1;
 				prio = other.prio;
 				flags = other.flags;
 				func = GAIA_MOV(other.func);
@@ -166,7 +170,6 @@ namespace gaia {
 
 				JobContainer jc{};
 				jc.idx = index;
-				jc.data.gen = generation;
 				jc.identity.store(generation, std::memory_order_relaxed);
 				jc.prio = ctx->priority;
 
@@ -177,7 +180,7 @@ namespace gaia {
 			//! \param jc Job container to inspect.
 			//! \return Handle referencing \a jc.
 			GAIA_NODISCARD static JobHandle handle(const JobContainer& jc) {
-				return JobHandle(jc.idx, jc.data.gen, (jc.prio == JobPriority::Low) != 0);
+				return JobHandle(jc.idx, jc.generation(), (jc.prio == JobPriority::Low) != 0);
 			}
 		};
 
@@ -218,9 +221,13 @@ namespace gaia {
 		};
 
 		//! Internal storage record for a shared parallel callback.
-		struct ParallelCallbackRecord: cnt::ilist_item {
+		struct ParallelCallbackRecord {
 			JobArgsFunc callback;
 			std::atomic_uint32_t refs = 0;
+			//! Stable slot index in the callback pool.
+			uint32_t idx = (uint32_t)-1;
+			//! Generation assigned to the callback slot.
+			uint32_t gen = 0;
 
 			ParallelCallbackRecord() = default;
 			~ParallelCallbackRecord() = default;
@@ -229,15 +236,20 @@ namespace gaia {
 			ParallelCallbackRecord& operator=(const ParallelCallbackRecord&) = delete;
 
 			ParallelCallbackRecord(ParallelCallbackRecord&& other) noexcept:
-					cnt::ilist_item(GAIA_MOV(other)), callback(GAIA_MOV(other.callback)) {
+					callback(GAIA_MOV(other.callback)), idx(other.idx), gen(other.gen) {
 				refs.store(other.refs.load(std::memory_order_relaxed), std::memory_order_relaxed);
+				other.idx = (uint32_t)-1;
+				other.gen = (uint32_t)-1;
 			}
 
 			ParallelCallbackRecord& operator=(ParallelCallbackRecord&& other) noexcept {
 				GAIA_ASSERT(core::addressof(other) != this);
-				cnt::ilist_item::operator=(GAIA_MOV(other));
 				callback = GAIA_MOV(other.callback);
 				refs.store(other.refs.load(std::memory_order_relaxed), std::memory_order_relaxed);
+				idx = other.idx;
+				gen = other.gen;
+				other.idx = (uint32_t)-1;
+				other.gen = (uint32_t)-1;
 				return *this;
 			}
 
@@ -251,7 +263,7 @@ namespace gaia {
 
 				ParallelCallbackRecord record{};
 				record.idx = index;
-				record.data.gen = generation;
+				record.gen = generation;
 				record.callback = GAIA_MOV(ctx->callback);
 				record.refs.store(ctx->refs, std::memory_order_relaxed);
 				return record;
@@ -261,7 +273,7 @@ namespace gaia {
 			//! \param record Callback record to inspect.
 			//! \return Handle referencing \a record.
 			GAIA_NODISCARD static ParallelCallbackHandle handle(const ParallelCallbackRecord& record) {
-				return ParallelCallbackHandle(record.idx, record.data.gen);
+				return ParallelCallbackHandle(record.idx, record.gen);
 			}
 		};
 
@@ -350,7 +362,6 @@ namespace gaia {
 				free_edges(jobData);
 				jobData.state.store(JobState::Released, std::memory_order_release);
 				const auto nextGen = (jobHandle.gen() + 1) & JobHandle::GenMask;
-				jobData.data.gen = nextGen;
 				jobData.identity.store(nextGen, std::memory_order_release);
 				m_jobData.free_keep_live(jobHandle);
 				return func;
@@ -481,7 +492,7 @@ namespace gaia {
 				[[maybe_unused]] const auto state = jobData.state.load(std::memory_order_acquire) & JobState::STATE_BITS_MASK;
 				GAIA_ASSERT(state < JobState::Submitted);
 #if GAIA_LOG_JOB_STATES
-				GAIA_LOG_N("JobHandle %u.%u - SUBMITTED", jobData.idx, jobData.data.gen);
+				GAIA_LOG_N("JobHandle %u.%u - SUBMITTED", jobData.idx, jobData.generation());
 #endif
 				const auto val =
 						jobData.state.fetch_add(JobState::Submitted, std::memory_order_release) + (uint32_t)JobState::Submitted;
@@ -494,7 +505,7 @@ namespace gaia {
 				GAIA_ASSERT(submitted(const_cast<const JobContainer&>(jobData)));
 				jobData.state.store(JobState::Processing, std::memory_order_release);
 #if GAIA_LOG_JOB_STATES
-				GAIA_LOG_N("JobHandle %u.%u - PROCESSING", jobData.idx, jobData.data.gen);
+				GAIA_LOG_N("JobHandle %u.%u - PROCESSING", jobData.idx, jobData.generation());
 #endif
 			}
 
@@ -505,7 +516,7 @@ namespace gaia {
 				GAIA_ASSERT(processing(const_cast<const JobContainer&>(jobData)));
 				jobData.state.store(JobState::Executing | (workerIdx & JobState::DEP_BITS_MASK), std::memory_order_release);
 #if GAIA_LOG_JOB_STATES
-				GAIA_LOG_N("JobHandle %u.%u - EXECUTING", jobData.idx, jobData.data.gen);
+				GAIA_LOG_N("JobHandle %u.%u - EXECUTING", jobData.idx, jobData.generation());
 #endif
 			}
 
@@ -516,7 +527,7 @@ namespace gaia {
 			//!       incrementing m_waiterCount and re-reading jobData.state before sleeping.
 			static void finalize(JobContainer& jobData) {
 #if GAIA_LOG_JOB_STATES
-				GAIA_LOG_N("JobHandle %u.%u - DONE", jobData.idx, jobData.data.gen);
+				GAIA_LOG_N("JobHandle %u.%u - DONE", jobData.idx, jobData.generation());
 #endif
 				jobData.state.store(JobState::Done, std::memory_order_seq_cst);
 			}
@@ -529,7 +540,7 @@ namespace gaia {
 				GAIA_ASSERT(state == 0 || state == JobState::Done);
 				jobData.state.store(0);
 #if GAIA_LOG_JOB_STATES
-				GAIA_LOG_N("JobHandle %u.%u - RESET_STATE", jobData.idx, jobData.data.gen);
+				GAIA_LOG_N("JobHandle %u.%u - RESET_STATE", jobData.idx, jobData.generation());
 #endif
 			}
 
@@ -588,7 +599,7 @@ namespace gaia {
 			void invoke_parallel_callback(ParallelCallbackHandle handle, const JobArgs& args) {
 				//! A live reference pins the payload. Other slots may change the page's occupancy mask.
 				auto& record = m_parallelCallbacks.payload_unsafe(handle.id());
-				GAIA_ASSERT(record.data.gen == handle.gen());
+				GAIA_ASSERT(record.gen == handle.gen());
 				record.callback(args);
 			}
 
@@ -598,7 +609,7 @@ namespace gaia {
 			GAIA_NODISCARD bool release_parallel_callback_ref(ParallelCallbackHandle handle) {
 				//! A live reference pins the payload. Other slots may change the page's occupancy mask.
 				auto& record = m_parallelCallbacks.payload_unsafe(handle.id());
-				GAIA_ASSERT(record.data.gen == handle.gen());
+				GAIA_ASSERT(record.gen == handle.gen());
 				return record.refs.fetch_sub(1, std::memory_order_acq_rel) == 1;
 			}
 

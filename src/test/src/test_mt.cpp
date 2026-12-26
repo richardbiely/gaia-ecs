@@ -5253,6 +5253,10 @@ TEST_CASE("Multithreading - MPMC readiness survives both sequence boundaries") {
 #endif
 
 TEST_CASE("Multithreading - Job containers own outgoing dependency arrays") {
+#if UINTPTR_MAX == UINT64_MAX
+	static_assert(sizeof(mt::JobContainer) == 64);
+	static_assert(sizeof(mt::ParallelCallbackRecord) == 48);
+#endif
 	mt::JobContainer a{}, b{};
 	a.edges.pDeps = mem::AllocHelper::alloc<mt::JobHandle>(2);
 	a.edges.depCnt = 2;

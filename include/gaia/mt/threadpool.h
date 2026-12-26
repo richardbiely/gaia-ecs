@@ -1935,7 +1935,7 @@ namespace gaia {
 
 				m_jobManager.executing(jobData, ctx != nullptr ? ctx->workerIdx : 0U);
 
-				GAIA_ASSERT(jobData.idx != (uint32_t)-1 && jobData.data.gen != (uint32_t)-1);
+				GAIA_ASSERT(jobData.idx == jobHandle.id() && jobData.generation() == jobHandle.gen());
 
 				// Run the functor associated with the job
 				m_jobManager.run(jobData);
