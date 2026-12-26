@@ -4781,7 +4781,8 @@ TEST_CASE("Serialization - BUG-071 func_save check leak and SoA offset safety") 
 		CHECK(w.save_json(writer, ser::JsonSaveFlags::RawFallback));
 		const auto& json = writer.str();
 
-		// Find both Bug071DynVec "$raw":[...] payloads specifically (other archetype entities like ComponentDesc also emit $raw).
+		// Find both Bug071DynVec "$raw":[...] payloads specifically (other archetype entities like ComponentDesc also emit
+		// $raw).
 		constexpr util::str_view rawKeyPrefix("\"Bug071DynVec\":{\"$raw\":[");
 		uint32_t firstPos = json.find(rawKeyPrefix);
 		CHECK(firstPos != BadIndex);
@@ -5469,7 +5470,8 @@ TEST_CASE("Serialization - BUG-075 pointers, ComponentCursor adapters, vector an
 		CHECK(((const OpaqueVecWrap*)rawOv.data)->len == 1U);
 	}
 
-	SUBCASE("read_runtime_json_vector commits elements, consumes tail on error, and read_runtime_json_opaque isolates ok") {
+	SUBCASE(
+			"read_runtime_json_vector commits elements, consumes tail on error, and read_runtime_json_opaque isolates ok") {
 		ecs::World w;
 		struct VecHarness {
 			uint32_t items[3]{0U, 0U, 0U};
@@ -5648,8 +5650,9 @@ TEST_CASE("Serialization - BUG-076 ser_json parser and writer strictness") {
 		float f32Out = 1.0f;
 		bool ok = true;
 		ser::ser_json overflowReader("1e300");
-		CHECK(ser::detail::read_runtime_field_json(
-				overflowReader, (uint8_t*)&f32Out, ser::serialization_type_id::f32, sizeof(f32Out), ok));
+		CHECK(
+				ser::detail::read_runtime_field_json(
+						overflowReader, (uint8_t*)&f32Out, ser::serialization_type_id::f32, sizeof(f32Out), ok));
 		CHECK_FALSE(ok);
 		CHECK(std::isfinite(f32Out));
 
@@ -6939,30 +6942,28 @@ TEST_CASE("Serialization - type_id and int_kind_id classify all standard integra
 	static_assert(type_id<const char16_t>() == serialization_type_id::c16);
 	static_assert(type_id<const char32_t>() == serialization_type_id::c32);
 	static_assert(
-			type_id<wchar_t>() ==
-			(sizeof(wchar_t) == 1 ? serialization_type_id::c8
-														: (sizeof(wchar_t) == 2 ? serialization_type_id::c16 : serialization_type_id::c32)));
+			type_id<wchar_t>() == (sizeof(wchar_t) == 1
+																 ? serialization_type_id::c8
+																 : (sizeof(wchar_t) == 2 ? serialization_type_id::c16 : serialization_type_id::c32)));
 #if defined(__cpp_char8_t)
 	static_assert(is_int_kind_id<char8_t>::value);
 	static_assert(type_id<char8_t>() == serialization_type_id::c8);
 #endif
 
+	static_assert(type_id<long>() == (sizeof(long) == 4 ? serialization_type_id::s32 : serialization_type_id::s64));
 	static_assert(
-			type_id<long>() == (sizeof(long) == 4 ? serialization_type_id::s32 : serialization_type_id::s64));
-	static_assert(
-			type_id<unsigned long>() == (sizeof(unsigned long) == 4 ? serialization_type_id::u32 : serialization_type_id::u64));
+			type_id<unsigned long>() ==
+			(sizeof(unsigned long) == 4 ? serialization_type_id::u32 : serialization_type_id::u64));
 	static_assert(type_id<long long>() == serialization_type_id::s64);
 	static_assert(type_id<unsigned long long>() == serialization_type_id::u64);
 	static_assert(
 			int_kind_id<size_t>() == (sizeof(size_t) == 4 ? serialization_type_id::u32 : serialization_type_id::u64));
-	static_assert(
-			type_id<size_t>() == (sizeof(size_t) == 4 ? serialization_type_id::u32 : serialization_type_id::u64));
+	static_assert(type_id<size_t>() == (sizeof(size_t) == 4 ? serialization_type_id::u32 : serialization_type_id::u64));
 	static_assert(
 			type_id<ptrdiff_t>() == (sizeof(ptrdiff_t) == 4 ? serialization_type_id::s32 : serialization_type_id::s64));
 
 	static_assert(type_id<Char16Enum>() == serialization_type_id::c16);
-	static_assert(
-			type_id<LongEnum>() == (sizeof(long) == 4 ? serialization_type_id::s32 : serialization_type_id::s64));
+	static_assert(type_id<LongEnum>() == (sizeof(long) == 4 ? serialization_type_id::s32 : serialization_type_id::s64));
 	static_assert(type_id<LongLongEnum>() == serialization_type_id::s64);
 	static_assert(
 			type_id<SizeTEnum>() == (sizeof(size_t) == 4 ? serialization_type_id::u32 : serialization_type_id::u64));
@@ -7389,8 +7390,9 @@ TEST_CASE("Serialization - runtime JSON vector error diagnostics and unnamed spa
 		bool ok = true;
 		ecs::detail::RuntimeJsonReadContext ctx{&wld.comp_cache(), eofReader, diag, policy, ok};
 		RuntimeFloatVector target{};
-		CHECK_FALSE(ecs::detail::read_runtime_json_vector(
-				ctx, vecItem, vecItem.entity, (uint8_t*)&target, sizeof(target), util::str_view("$"), 0));
+		CHECK_FALSE(
+				ecs::detail::read_runtime_json_vector(
+						ctx, vecItem, vecItem.entity, (uint8_t*)&target, sizeof(target), util::str_view("$"), 0));
 		CHECK_FALSE(ok);
 		CHECK_FALSE(diag.items.empty());
 		if (!diag.items.empty())
@@ -7403,8 +7405,9 @@ TEST_CASE("Serialization - runtime JSON vector error diagnostics and unnamed spa
 		bool ok = true;
 		ecs::detail::RuntimeJsonReadContext ctx{&wld.comp_cache(), badArrReader, diag, policy, ok};
 		RuntimeFloatVector target{};
-		CHECK_FALSE(ecs::detail::read_runtime_json_vector(
-				ctx, vecItem, vecItem.entity, (uint8_t*)&target, sizeof(target), util::str_view("$"), 0));
+		CHECK_FALSE(
+				ecs::detail::read_runtime_json_vector(
+						ctx, vecItem, vecItem.entity, (uint8_t*)&target, sizeof(target), util::str_view("$"), 0));
 		CHECK_FALSE(ok);
 		CHECK_FALSE(diag.items.empty());
 		if (!diag.items.empty())
@@ -8270,6 +8273,29 @@ namespace {
 		NonAggregateSerPayload() = default;
 		NonAggregateSerPayload(int32_t x, float y): a(x), b(y) {}
 	};
+
+	struct FixedNoSubscriptRange {
+		uint32_t data[4]{};
+
+		// User-provided destructor keeps this an aggregate while preventing trivial-blob dispatch.
+		~FixedNoSubscriptRange() {}
+
+		GAIA_NODISCARD uint32_t size() const {
+			return 4U;
+		}
+		GAIA_NODISCARD uint32_t* begin() {
+			return data;
+		}
+		GAIA_NODISCARD uint32_t* end() {
+			return data + 4U;
+		}
+		GAIA_NODISCARD const uint32_t* begin() const {
+			return data;
+		}
+		GAIA_NODISCARD const uint32_t* end() const {
+			return data + 4U;
+		}
+	};
 } // namespace
 
 TEST_CASE("Serialization - compile-time save-only writer, non-aggregate, and check cursor preservation") {
@@ -8324,6 +8350,34 @@ TEST_CASE("Serialization - compile-time save-only writer, non-aggregate, and che
 		CHECK(dst2.a == 42);
 		CHECK(dst2.b == doctest::Approx(3.5f));
 	}
+
+	// Fixed-size pointer-range container without operator[] loads via bulk path without instantiating arg[i].
+	{
+		static_assert(!std::is_trivially_copyable_v<FixedNoSubscriptRange>);
+		FixedNoSubscriptRange src{{11U, 22U, 33U, 44U}};
+		FixedNoSubscriptRange dst{};
+		ser::ser_buffer_binary buf;
+		ser::save(buf, src);
+		CHECK(buf.bytes() == 5U * sizeof(uint32_t));
+		buf.seek(0);
+		ser::load(buf, dst);
+		CHECK_FALSE(buf.failed());
+		CHECK(dst.data[0] == 11U);
+		CHECK(dst.data[1] == 22U);
+		CHECK(dst.data[2] == 33U);
+		CHECK(dst.data[3] == 44U);
+
+		ser::bin_stream bs;
+		auto s = ser::make_serializer(bs);
+		s.save(src);
+		CHECK(s.bytes() == 5U * sizeof(uint32_t));
+		s.seek(0);
+		FixedNoSubscriptRange dst2{};
+		s.load(dst2);
+		CHECK_FALSE(s.failed());
+		CHECK(dst2.data[0] == 11U);
+		CHECK(dst2.data[3] == 44U);
+	}
 }
 
 #if GAIA_JSON_ENABLED
@@ -8345,8 +8399,7 @@ TEST_CASE("JSON - trailing commas, stableId formatting, and range/missing diagno
 	// 2. Trailing commas must be rejected across World::load_json container loops.
 	{
 		const char* badWorlds[] = {
-				"{\"format\":1,\"archetypes\":[],}",
-				"{\"format\":1,\"archetypes\":[{},]}",
+				"{\"format\":1,\"archetypes\":[],}", "{\"format\":1,\"archetypes\":[{},]}",
 				"{\"format\":1,\"archetypes\":[{\"entities\":[{},]}]}",
 				"{\"format\":1,\"archetypes\":[{\"entities\":[{\"entity\":{\"name\":\"e\",},\"components\":{}}]}]}",
 				"{\"format\":1,\"archetypes\":[{\"entities\":[{\"entity\":{\"name\":\"e\"},\"components\":{\"X\":1,}}]}]}"};
@@ -8365,8 +8418,7 @@ TEST_CASE("JSON - trailing commas, stableId formatting, and range/missing diagno
 		};
 
 		ecs::World w;
-		const ecs::RuntimeConstantInit flagConsts[] = {
-				{util::str_view("A"), 1}, {util::str_view("B"), 2}};
+		const ecs::RuntimeConstantInit flagConsts[] = {{util::str_view("A"), 1}, {util::str_view("B"), 2}};
 		ecs::ComponentDesc flagDesc{};
 		flagDesc.name = util::str_view("CharTestFlags");
 		flagDesc.size = sizeof(uint32_t);
