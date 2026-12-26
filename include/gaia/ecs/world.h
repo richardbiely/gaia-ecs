@@ -11114,11 +11114,6 @@ namespace gaia {
 				return true;
 			}
 
-			//! Visits each live entity inheriting a term without duplicate callbacks.
-			//! \tparam Func Callback type returning whether traversal should continue.
-			//! \param term Inheritable term whose instances are visited.
-			//! \param func Callback invoked for each matching entity.
-			//! \return False when the callback stopped traversal. True otherwise.
 			//! Validates a non-wildcard direct term for semantic inheritance enumeration.
 			//! Non-fragmenting relation pairs may exist in relation storage before any pair metadata record is created.
 			//! \param term Non-wildcard component, entity, or pair term.
@@ -11136,6 +11131,11 @@ namespace gaia {
 				return rel != EntityBad && tgt != EntityBad && relation_uses_non_fragmenting_storage(rel);
 			}
 
+			//! Visits each live entity inheriting a term without duplicate callbacks.
+			//! \tparam Func Callback type returning whether traversal should continue.
+			//! \param term Inheritable term whose instances are visited.
+			//! \param func Callback invoked for each matching entity.
+			//! \return False when the callback stopped traversal. True otherwise.
 			template <typename Func>
 			GAIA_NODISCARD bool each_inherited_term_entity(Entity term, Func&& func) const {
 				cnt::set<EntityLookupKey> seen;
