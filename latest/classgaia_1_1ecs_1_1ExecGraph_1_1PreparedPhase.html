@@ -124,7 +124,7 @@ Public Member Functions</h2></td></tr>
 <tr class="memdesc:aa82c74f90fdbb7d790acbe743260e5d4"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the phase index within the owning <a class="el" href="classgaia_1_1ecs_1_1ExecGraph.html" title="Reusable compiled execution graph supporting Queries, Systems, and Custom Tasks in both push and pull...">ExecGraph</a>.  <br /></td></tr>
 <tr class="memitem:af506bdeb37ac8d01d6d9f6947a25ef3a" id="r_af506bdeb37ac8d01d6d9f6947a25ef3a"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD std::span&lt; const <a class="el" href="structgaia_1_1ecs_1_1ExecGraph_1_1PreparedPhaseNode.html">PreparedPhaseNode</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af506bdeb37ac8d01d6d9f6947a25ef3a">nodes</a> () const</td></tr>
 <tr class="memdesc:af506bdeb37ac8d01d6d9f6947a25ef3a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns all prepared nodes in this phase, in deterministic topological order.  <br /></td></tr>
-<tr class="memitem:adaf8c1a73eb60bcdc11f3a93e2e4025d" id="r_adaf8c1a73eb60bcdc11f3a93e2e4025d"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD std::span&lt; const <a class="el" href="structgaia_1_1ecs_1_1ExecGraph_1_1PhaseDepEdge.html">PhaseDepEdge</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#adaf8c1a73eb60bcdc11f3a93e2e4025d">deps</a> () const</td></tr>
+<tr class="memitem:adaf8c1a73eb60bcdc11f3a93e2e4025d" id="r_adaf8c1a73eb60bcdc11f3a93e2e4025d"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD std::span&lt; const <a class="el" href="classgaia_1_1ecs_1_1ExecGraph.html#a2c6de4c5a0ce0720eec57eccb4ca58e8">PhaseDepEdge</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#adaf8c1a73eb60bcdc11f3a93e2e4025d">deps</a> () const</td></tr>
 <tr class="memdesc:adaf8c1a73eb60bcdc11f3a93e2e4025d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns deduplicated intra-phase DAG dependency edges between local node indices.  <br /></td></tr>
 <tr class="memitem:a51058609810a9bb9172680d4274e148c" id="r_a51058609810a9bb9172680d4274e148c"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a51058609810a9bb9172680d4274e148c">run_range</a> (uint32_t localNodeIdx, <a class="el" href="structgaia_1_1ecs_1_1ExecRange.html">ExecRange</a> range, <a class="el" href="classgaia_1_1ecs_1_1WorkerExecCtx.html">WorkerExecCtx</a> &amp;workerCtx) const</td></tr>
 <tr class="memdesc:a51058609810a9bb9172680d4274e148c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Worker-safe execution of [range.idxStart, range.idxEnd) for local node <em class="arg">localNodeIdx</em> on any thread.  <br /></td></tr>
@@ -149,7 +149,7 @@ class&#160;</td><td class="memItemRight" valign="bottom"><b>ExecGraph</b></td></
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">GAIA_NODISCARD std::span&lt; const <a class="el" href="structgaia_1_1ecs_1_1ExecGraph_1_1PhaseDepEdge.html">PhaseDepEdge</a> &gt; gaia::ecs::ExecGraph::PreparedPhase::deps </td>
+          <td class="memname">GAIA_NODISCARD std::span&lt; const <a class="el" href="classgaia_1_1ecs_1_1ExecGraph.html#a2c6de4c5a0ce0720eec57eccb4ca58e8">PhaseDepEdge</a> &gt; gaia::ecs::ExecGraph::PreparedPhase::deps </td>
           <td>(</td>
           <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
           <td> const</td>

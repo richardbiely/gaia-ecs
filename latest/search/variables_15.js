@@ -9,6 +9,5 @@ var searchData=
   ['variable_6',['variable',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1DynamicCacheState.html#aa6460b2f03897af53f2b79a8ed57ff64',1,'gaia::ecs::QueryInfo::QueryState::DynamicCacheState']]],
   ['version_7',['version',['../structgaia_1_1ecs_1_1WorkerExecCtx_1_1VersionWrite.html#ac0f086cf189c71a8d59f273e3b086466',1,'gaia::ecs::WorkerExecCtx::VersionWrite']]],
   ['versions_8',['versions',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1DynamicCacheState_1_1RelationPayload.html#aa071ab7ec3e2afe3d9e1cb53cfccd93e',1,'gaia::ecs::QueryInfo::QueryState::DynamicCacheState::RelationPayload']]],
-  ['visibility_9',['visibility',['../structgaia_1_1ecs_1_1ExecGraph_1_1EdgeDesc.html#a1df403fee79a9cc971d065f7aee2da74',1,'gaia::ecs::ExecGraph::EdgeDesc']]],
-  ['visited_10',['visited',['../structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a99fbd60a767578609c92d8ec2e3ea678',1,'gaia::ecs::detail::SystemScheduleScratch']]]
+  ['visibility_9',['visibility',['../structgaia_1_1ecs_1_1ExecGraph_1_1EdgeDesc.html#a1df403fee79a9cc971d065f7aee2da74',1,'gaia::ecs::ExecGraph::EdgeDesc']]]
 ];

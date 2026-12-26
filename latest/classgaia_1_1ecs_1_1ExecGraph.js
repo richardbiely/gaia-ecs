@@ -4,8 +4,8 @@ var classgaia_1_1ecs_1_1ExecGraph =
     [ "EdgeDesc", "structgaia_1_1ecs_1_1ExecGraph_1_1EdgeDesc.html", "structgaia_1_1ecs_1_1ExecGraph_1_1EdgeDesc" ],
     [ "Failure", "structgaia_1_1ecs_1_1ExecGraph_1_1Failure.html", "structgaia_1_1ecs_1_1ExecGraph_1_1Failure" ],
     [ "PreparedPhaseNode", "structgaia_1_1ecs_1_1ExecGraph_1_1PreparedPhaseNode.html", "structgaia_1_1ecs_1_1ExecGraph_1_1PreparedPhaseNode" ],
-    [ "PhaseDepEdge", "structgaia_1_1ecs_1_1ExecGraph_1_1PhaseDepEdge.html", "structgaia_1_1ecs_1_1ExecGraph_1_1PhaseDepEdge" ],
     [ "PreparedPhase", "classgaia_1_1ecs_1_1ExecGraph_1_1PreparedPhase.html", "classgaia_1_1ecs_1_1ExecGraph_1_1PreparedPhase" ],
+    [ "PhaseDepEdge", "classgaia_1_1ecs_1_1ExecGraph.html#a2c6de4c5a0ce0720eec57eccb4ca58e8", null ],
     [ "Result", "classgaia_1_1ecs_1_1ExecGraph.html#a2293c9e2cece3a2d08d6662976aea226", [
       [ "Completed", "classgaia_1_1ecs_1_1ExecGraph.html#a2293c9e2cece3a2d08d6662976aea226a07ca5050e697392c9ed47e6453f1453f", null ],
       [ "Empty", "classgaia_1_1ecs_1_1ExecGraph.html#a2293c9e2cece3a2d08d6662976aea226ace2c8aed9c2fa0cfbed56cbda4d8bf07", null ],

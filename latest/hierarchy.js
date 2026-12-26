@@ -34,6 +34,7 @@ var hierarchy =
       [ "gaia::ser::is_flt_kind_id< T >", "structgaia_1_1ser_1_1is__flt__kind__id.html", null ]
     ] ],
     [ "gaia::ecs::CantCombine_", "structgaia_1_1ecs_1_1CantCombine__.html", null ],
+    [ "gaia::mem::data_view_policy_soa&lt; TDataLayout, ValueType &gt;::check_non_array_fields", "structgaia_1_1mem_1_1data__view__policy__soa_1_1check__non__array__fields.html", null ],
     [ "gaia::ecs::ChildOf_", "structgaia_1_1ecs_1_1ChildOf__.html", null ],
     [ "gaia::ecs::Chunk", "classgaia_1_1ecs_1_1Chunk.html", null ],
     [ "detail::ChunkIterImpl", null, [
@@ -155,6 +156,7 @@ var hierarchy =
     [ "gaia::ecs::Exclusive_", "structgaia_1_1ecs_1_1Exclusive__.html", null ],
     [ "gaia::ecs::ExecGraph", "classgaia_1_1ecs_1_1ExecGraph.html", null ],
     [ "gaia::ecs::QueryInfo::QueryState::ExecPayload", "structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1ExecPayload.html", null ],
+    [ "gaia::ecs::ExecPhaseDepEdge", "structgaia_1_1ecs_1_1ExecPhaseDepEdge.html", null ],
     [ "gaia::ecs::ExecPool", "classgaia_1_1ecs_1_1ExecPool.html", null ],
     [ "gaia::ecs::ExecRange", "structgaia_1_1ecs_1_1ExecRange.html", null ],
     [ "gaia::ecs::ExecScope", "classgaia_1_1ecs_1_1ExecScope.html", null ],
@@ -165,24 +167,14 @@ var hierarchy =
     [ "std::false_type", null, [
       [ "gaia::core::has_data_size< T, std::void_t< decltype(detail::data(std::declval< T >())), decltype(detail::size(std::declval< T >())) > >", "structgaia_1_1core_1_1has__data__size_3_01T_00_01std_1_1void__t_3_01decltype_07detail_1_1data_0731442a81cf4e1da91ee338fd93279e3c.html", null ],
       [ "gaia::core::has_size_begin_end< T, std::void_t< decltype(std::declval< T >().begin()), decltype(std::declval< T >().end()), decltype(detail::size(std::declval< T >())) > >", "structgaia_1_1core_1_1has__size__begin__end_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1decled3338d74af8cc0bacdf33bd2a865cfb.html", null ],
-      [ "gaia::ser::detail::has_bytes_fn< T, std::void_t< decltype(std::declval< const T & >().bytes())> >", "structgaia_1_1ser_1_1detail_1_1has__bytes__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1de17d36e20086ed372e222cd5cabdcf227.html", null ],
       [ "gaia::ser::detail::has_data_ptr< T, std::void_t< decltype(std::declval< const T & >().data())> >", "structgaia_1_1ser_1_1detail_1_1has__data__ptr_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1de5398e0f4947d84658557aa964b5cdec7.html", null ],
-      [ "gaia::ser::detail::has_fail_fn< T, std::void_t< decltype(std::declval< T & >().fail())> >", "structgaia_1_1ser_1_1detail_1_1has__fail__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1dec0646ecb9e1954583ba67adcfccd6acf2.html", null ],
-      [ "gaia::ser::detail::has_failed_fn< T, std::void_t< decltype(static_cast< bool >(std::declval< const T & >().failed()))> >", "structgaia_1_1ser_1_1detail_1_1has__failed__fn_3_01T_00_01std_1_1void__t_3_01decltype_07static__c1414cc00c0967ab028fd669d28a0c73.html", null ],
       [ "gaia::ser::detail::has_reset_fn< T, std::void_t< decltype(std::declval< T & >().reset())> >", "structgaia_1_1ser_1_1detail_1_1has__reset__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1dee4d6fcff1588f9093c259ebf893e533d.html", null ],
-      [ "gaia::ser::detail::has_resize_fn< T, std::void_t< decltype(std::declval< T & >().resize(uint32_t{}))> >", "structgaia_1_1ser_1_1detail_1_1has__resize__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1d7d6fad0f9769fa6073ddb64150c0dd69.html", null ],
       [ "gaia::ser::detail::has_seek_fn< T, std::void_t< decltype(std::declval< T & >().seek(uint32_t{}))> >", "structgaia_1_1ser_1_1detail_1_1has__seek__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1decde0c993735b2058fbd9b080718d84786.html", null ],
-      [ "gaia::ser::detail::has_tell_fn< T, std::void_t< decltype(std::declval< const T & >().tell())> >", "structgaia_1_1ser_1_1detail_1_1has__tell__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1dec16493ebf98a8d23d7877f9f2a01cd59a.html", null ],
       [ "gaia::core::has_data_size< T, Probe >", "structgaia_1_1core_1_1has__data__size.html", null ],
       [ "gaia::core::has_size_begin_end< T, Probe >", "structgaia_1_1core_1_1has__size__begin__end.html", null ],
-      [ "gaia::ser::detail::has_bytes_fn< T, typename >", "structgaia_1_1ser_1_1detail_1_1has__bytes__fn.html", null ],
       [ "gaia::ser::detail::has_data_ptr< T, typename >", "structgaia_1_1ser_1_1detail_1_1has__data__ptr.html", null ],
-      [ "gaia::ser::detail::has_fail_fn< T, typename >", "structgaia_1_1ser_1_1detail_1_1has__fail__fn.html", null ],
-      [ "gaia::ser::detail::has_failed_fn< T, typename >", "structgaia_1_1ser_1_1detail_1_1has__failed__fn.html", null ],
       [ "gaia::ser::detail::has_reset_fn< T, typename >", "structgaia_1_1ser_1_1detail_1_1has__reset__fn.html", null ],
-      [ "gaia::ser::detail::has_resize_fn< T, typename >", "structgaia_1_1ser_1_1detail_1_1has__resize__fn.html", null ],
-      [ "gaia::ser::detail::has_seek_fn< T, typename >", "structgaia_1_1ser_1_1detail_1_1has__seek__fn.html", null ],
-      [ "gaia::ser::detail::has_tell_fn< T, typename >", "structgaia_1_1ser_1_1detail_1_1has__tell__fn.html", null ]
+      [ "gaia::ser::detail::has_seek_fn< T, typename >", "structgaia_1_1ser_1_1detail_1_1has__seek__fn.html", null ]
     ] ],
     [ "gaia::core::func_type_list&lt; Type &gt;", "structgaia_1_1core_1_1func__type__list.html", null ],
     [ "gaia::mt::Futex", "structgaia_1_1mt_1_1Futex.html", null ],
@@ -244,7 +236,6 @@ var hierarchy =
     [ "gaia::mt::JobParallel", "structgaia_1_1mt_1_1JobParallel.html", null ],
     [ "gaia::mt::JobParallelRef", "structgaia_1_1mt_1_1JobParallelRef.html", null ],
     [ "gaia::core::lock_scope&lt; T &gt;", "structgaia_1_1core_1_1lock__scope.html", null ],
-    [ "gaia::ecs::QueryCtx::Data::LookupIdentity", "structgaia_1_1ecs_1_1QueryCtx_1_1Data_1_1LookupIdentity.html", null ],
     [ "gaia::ecs::vm::MatchingCtx", "structgaia_1_1ecs_1_1vm_1_1MatchingCtx.html", null ],
     [ "gaia::mem::MemoryPageContainer&lt; T, RequestedBlockSize &gt;", "structgaia_1_1mem_1_1MemoryPageContainer.html", null ],
     [ "gaia::mem::MemoryPageHeader", "structgaia_1_1mem_1_1MemoryPageHeader.html", [
@@ -278,8 +269,6 @@ var hierarchy =
     [ "gaia::ecs::Archetype::PairIndexData::PairCountBucket", "structgaia_1_1ecs_1_1Archetype_1_1PairIndexData_1_1PairCountBucket.html", null ],
     [ "gaia::ecs::detail::QueryImpl::ParallelBatchExecState", "structgaia_1_1ecs_1_1detail_1_1QueryImpl_1_1ParallelBatchExecState.html", null ],
     [ "gaia::ecs::Parent_", "structgaia_1_1ecs_1_1Parent__.html", null ],
-    [ "gaia::ecs::detail::PendingSystemJob", "structgaia_1_1ecs_1_1detail_1_1PendingSystemJob.html", null ],
-    [ "gaia::ecs::ExecGraph::PhaseDepEdge", "structgaia_1_1ecs_1_1ExecGraph_1_1PhaseDepEdge.html", null ],
     [ "gaia::ecs::Prefab_", "structgaia_1_1ecs_1_1Prefab__.html", null ],
     [ "gaia::ecs::detail::PrefabChildEdge", "structgaia_1_1ecs_1_1detail_1_1PrefabChildEdge.html", null ],
     [ "gaia::ecs::detail::PrefabInstantiatePlanNode", "structgaia_1_1ecs_1_1detail_1_1PrefabInstantiatePlanNode.html", null ],
@@ -369,13 +358,6 @@ var hierarchy =
     [ "gaia::core::StringLookupKey", "structgaia_1_1core_1_1StringLookupKey.html", null ],
     [ "gaia::ecs::SymbolId", "structgaia_1_1ecs_1_1SymbolId.html", null ],
     [ "gaia::ecs::System_", "structgaia_1_1ecs_1_1System__.html", null ],
-    [ "gaia::ecs::detail::SystemCollectCtx", "structgaia_1_1ecs_1_1detail_1_1SystemCollectCtx.html", null ],
-    [ "gaia::ecs::detail::SystemDepDepthKey", "structgaia_1_1ecs_1_1detail_1_1SystemDepDepthKey.html", null ],
-    [ "gaia::ecs::detail::SystemPhaseScheduleItem", "structgaia_1_1ecs_1_1detail_1_1SystemPhaseScheduleItem.html", null ],
-    [ "gaia::ecs::detail::SystemRunCtx", "structgaia_1_1ecs_1_1detail_1_1SystemRunCtx.html", null ],
-    [ "gaia::ecs::detail::SystemScheduleEdge", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleEdge.html", null ],
-    [ "gaia::ecs::detail::SystemScheduleItem", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleItem.html", null ],
-    [ "gaia::ecs::detail::SystemScheduleScratch", "structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html", null ],
     [ "gaia::mt::detail::TempJobHandles&lt; InlineCap &gt;", "classgaia_1_1mt_1_1detail_1_1TempJobHandles.html", null ],
     [ "gaia::mt::ThreadCtx", "structgaia_1_1mt_1_1ThreadCtx.html", null ],
     [ "gaia::mt::ThreadPool", "classgaia_1_1mt_1_1ThreadPool.html", null ],
@@ -388,14 +370,9 @@ var hierarchy =
     [ "std::true_type", null, [
       [ "gaia::core::has_data_size< T, std::void_t< decltype(detail::data(std::declval< T >())), decltype(detail::size(std::declval< T >())) > >", "structgaia_1_1core_1_1has__data__size_3_01T_00_01std_1_1void__t_3_01decltype_07detail_1_1data_0731442a81cf4e1da91ee338fd93279e3c.html", null ],
       [ "gaia::core::has_size_begin_end< T, std::void_t< decltype(std::declval< T >().begin()), decltype(std::declval< T >().end()), decltype(detail::size(std::declval< T >())) > >", "structgaia_1_1core_1_1has__size__begin__end_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1decled3338d74af8cc0bacdf33bd2a865cfb.html", null ],
-      [ "gaia::ser::detail::has_bytes_fn< T, std::void_t< decltype(std::declval< const T & >().bytes())> >", "structgaia_1_1ser_1_1detail_1_1has__bytes__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1de17d36e20086ed372e222cd5cabdcf227.html", null ],
       [ "gaia::ser::detail::has_data_ptr< T, std::void_t< decltype(std::declval< const T & >().data())> >", "structgaia_1_1ser_1_1detail_1_1has__data__ptr_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1de5398e0f4947d84658557aa964b5cdec7.html", null ],
-      [ "gaia::ser::detail::has_fail_fn< T, std::void_t< decltype(std::declval< T & >().fail())> >", "structgaia_1_1ser_1_1detail_1_1has__fail__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1dec0646ecb9e1954583ba67adcfccd6acf2.html", null ],
-      [ "gaia::ser::detail::has_failed_fn< T, std::void_t< decltype(static_cast< bool >(std::declval< const T & >().failed()))> >", "structgaia_1_1ser_1_1detail_1_1has__failed__fn_3_01T_00_01std_1_1void__t_3_01decltype_07static__c1414cc00c0967ab028fd669d28a0c73.html", null ],
       [ "gaia::ser::detail::has_reset_fn< T, std::void_t< decltype(std::declval< T & >().reset())> >", "structgaia_1_1ser_1_1detail_1_1has__reset__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1dee4d6fcff1588f9093c259ebf893e533d.html", null ],
-      [ "gaia::ser::detail::has_resize_fn< T, std::void_t< decltype(std::declval< T & >().resize(uint32_t{}))> >", "structgaia_1_1ser_1_1detail_1_1has__resize__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1d7d6fad0f9769fa6073ddb64150c0dd69.html", null ],
-      [ "gaia::ser::detail::has_seek_fn< T, std::void_t< decltype(std::declval< T & >().seek(uint32_t{}))> >", "structgaia_1_1ser_1_1detail_1_1has__seek__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1decde0c993735b2058fbd9b080718d84786.html", null ],
-      [ "gaia::ser::detail::has_tell_fn< T, std::void_t< decltype(std::declval< const T & >().tell())> >", "structgaia_1_1ser_1_1detail_1_1has__tell__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1dec16493ebf98a8d23d7877f9f2a01cd59a.html", null ]
+      [ "gaia::ser::detail::has_seek_fn< T, std::void_t< decltype(std::declval< T & >().seek(uint32_t{}))> >", "structgaia_1_1ser_1_1detail_1_1has__seek__fn_3_01T_00_01std_1_1void__t_3_01decltype_07std_1_1decde0c993735b2058fbd9b080718d84786.html", null ]
     ] ],
     [ "detail::type_identity", null, [
       [ "gaia::core::unique< std::tuple< Ts... >, U, Us... >", "structgaia_1_1core_1_1unique_3_01std_1_1tuple_3_01Ts_8_8_8_01_4_00_01U_00_01Us_8_8_8_01_4.html", null ],

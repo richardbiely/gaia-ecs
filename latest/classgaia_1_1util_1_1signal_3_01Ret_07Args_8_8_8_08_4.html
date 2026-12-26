@@ -131,7 +131,7 @@ Public Member Functions</h2></td></tr>
 <tr class="memitem:aa470d62221dbcdce42e788b3c7452f6b" id="r_aa470d62221dbcdce42e788b3c7452f6b"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa470d62221dbcdce42e788b3c7452f6b">empty</a> () const noexcept</td></tr>
 <tr class="memdesc:aa470d62221dbcdce42e788b3c7452f6b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Check is there is any listener bound to the signal.  <br /></td></tr>
 <tr class="memitem:aecbe3bb72af96ee9e9a7f5c4f1e3e6b6" id="r_aecbe3bb72af96ee9e9a7f5c4f1e3e6b6"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aecbe3bb72af96ee9e9a7f5c4f1e3e6b6">emit</a> (Args... args)</td></tr>
-<tr class="memdesc:aecbe3bb72af96ee9e9a7f5c4f1e3e6b6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Signals all listeners.  <br /></td></tr>
+<tr class="memdesc:aecbe3bb72af96ee9e9a7f5c4f1e3e6b6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Signals listeners bound to the signal, capped at the listener count when emission starts. Listeners appended during emission do not run in the same <a class="el" href="#aecbe3bb72af96ee9e9a7f5c4f1e3e6b6" title="Signals listeners bound to the signal, capped at the listener count when emission starts....">emit()</a> unless earlier removals shrink the list below that count. Self-unbinding preserves delivery to the next listener, while unbinding multiple earlier listeners at once may skip entries.  <br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-friends" class="groupheader"><a id="friends" name="friends"></a>
 Friends</h2></td></tr>
@@ -174,7 +174,7 @@ template&lt;typename Ret, typename... Args&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Signals all listeners. </p>
+<p>Signals listeners bound to the signal, capped at the listener count when emission starts. Listeners appended during emission do not run in the same <a class="el" href="#aecbe3bb72af96ee9e9a7f5c4f1e3e6b6" title="Signals listeners bound to the signal, capped at the listener count when emission starts....">emit()</a> unless earlier removals shrink the list below that count. Self-unbinding preserves delivery to the next listener, while unbinding multiple earlier listeners at once may skip entries. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">args</td><td>Arguments to use to trigger listeners. </td></tr>

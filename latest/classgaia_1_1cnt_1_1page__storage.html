@@ -184,9 +184,9 @@ using&#160;</td><td class="memItemRight" valign="bottom"><b>const_iterator</b> =
 <tr class="memdesc:a8b59465a0608e6da1510acac5c056a66"><td class="mdescLeft">&#160;</td><td class="mdescRight">Forward read-only iterator matching the element data layout. <br /></td></tr>
 <tr class="memitem:a49252ef8e6804d52d3a579ac60be5ab5" id="r_a49252ef8e6804d52d3a579ac60be5ab5"><td class="memItemLeft" align="right" valign="top">using&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a49252ef8e6804d52d3a579ac60be5ab5">const_iterator_reverse</a></td></tr>
 <tr class="memdesc:a49252ef8e6804d52d3a579ac60be5ab5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Reverse read-only iterator matching the element data layout.  <br /></td></tr>
-<tr class="memitem:aec2e4155de3ccab803b0de076e97be24" id="r_aec2e4155de3ccab803b0de076e97be24"><td class="memItemLeft" align="right" valign="top"><a id="aec2e4155de3ccab803b0de076e97be24" name="aec2e4155de3ccab803b0de076e97be24"></a>
-using&#160;</td><td class="memItemRight" valign="bottom"><b>iterator_category</b> = <a class="el" href="structgaia_1_1core_1_1bidirectional__iterator__tag.html">core::bidirectional_iterator_tag</a></td></tr>
-<tr class="memdesc:aec2e4155de3ccab803b0de076e97be24"><td class="mdescLeft">&#160;</td><td class="mdescRight">Iterator category tag. <br /></td></tr>
+<tr class="memitem:a676b9eeb3614b31f1cc9dda3de285320" id="r_a676b9eeb3614b31f1cc9dda3de285320"><td class="memItemLeft" align="right" valign="top"><a id="a676b9eeb3614b31f1cc9dda3de285320" name="a676b9eeb3614b31f1cc9dda3de285320"></a>
+using&#160;</td><td class="memItemRight" valign="bottom"><b>iterator_category</b> = <a class="el" href="structgaia_1_1core_1_1forward__iterator__tag.html">core::forward_iterator_tag</a></td></tr>
+<tr class="memdesc:a676b9eeb3614b31f1cc9dda3de285320"><td class="mdescLeft">&#160;</td><td class="mdescRight">Iterator category tag. <br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-methods" class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Member Functions</h2></td></tr>
@@ -293,8 +293,8 @@ template&lt;typename T&gt; </div>
 </div><div class="memdoc">
 <b>Initial value:</b><div class="fragment"><div class="line"> </div>
 <div class="line">          std::conditional_t&lt;mem::is_soa_layout_v&lt;T&gt;, <a class="code hl_typedef" href="#a82ae9c30e283b60c2a9672dafbc06798">const_iterator_soa_reverse</a>, <a class="code hl_typedef" href="#a8cba854cf458e2cda717049f705cb83b">const_iterator_aos_reverse</a>&gt;</div>
-<div class="ttc" id="aclassgaia_1_1cnt_1_1page__storage_html_a82ae9c30e283b60c2a9672dafbc06798"><div class="ttname"><a href="#a82ae9c30e283b60c2a9672dafbc06798">gaia::cnt::page_storage::const_iterator_soa_reverse</a></div><div class="ttdeci">const_page_iterator_soa&lt; T, Allocator, false &gt; const_iterator_soa_reverse</div><div class="ttdoc">Reverse read-only iterator for SoA elements.</div><div class="ttdef"><b>Definition</b> paged_storage.h:1080</div></div>
-<div class="ttc" id="aclassgaia_1_1cnt_1_1page__storage_html_a8cba854cf458e2cda717049f705cb83b"><div class="ttname"><a href="#a8cba854cf458e2cda717049f705cb83b">gaia::cnt::page_storage::const_iterator_aos_reverse</a></div><div class="ttdeci">const_page_iterator&lt; T, Allocator, false &gt; const_iterator_aos_reverse</div><div class="ttdoc">Reverse read-only iterator for array-of-structures elements.</div><div class="ttdef"><b>Definition</b> paged_storage.h:1076</div></div>
+<div class="ttc" id="aclassgaia_1_1cnt_1_1page__storage_html_a82ae9c30e283b60c2a9672dafbc06798"><div class="ttname"><a href="#a82ae9c30e283b60c2a9672dafbc06798">gaia::cnt::page_storage::const_iterator_soa_reverse</a></div><div class="ttdeci">const_page_iterator_soa&lt; T, Allocator, false &gt; const_iterator_soa_reverse</div><div class="ttdoc">Reverse read-only iterator for SoA elements.</div><div class="ttdef"><b>Definition</b> paged_storage.h:1084</div></div>
+<div class="ttc" id="aclassgaia_1_1cnt_1_1page__storage_html_a8cba854cf458e2cda717049f705cb83b"><div class="ttname"><a href="#a8cba854cf458e2cda717049f705cb83b">gaia::cnt::page_storage::const_iterator_aos_reverse</a></div><div class="ttdeci">const_page_iterator&lt; T, Allocator, false &gt; const_iterator_aos_reverse</div><div class="ttdoc">Reverse read-only iterator for array-of-structures elements.</div><div class="ttdef"><b>Definition</b> paged_storage.h:1080</div></div>
 </div><!-- fragment -->
 <p>Reverse read-only iterator matching the element data layout. </p>
 
@@ -315,8 +315,8 @@ template&lt;typename T&gt; </div>
 </div><div class="memdoc">
 <b>Initial value:</b><div class="fragment"><div class="line"> </div>
 <div class="line">          std::conditional_t&lt;mem::is_soa_layout_v&lt;T&gt;, <a class="code hl_typedef" href="#a3f268c4f825f20bb24d60f7dd7fee160">iterator_soa_reverse</a>, <a class="code hl_typedef" href="#acd2f261216bcc2be90f3a3e239f66625">iterator_aos_reverse</a>&gt;</div>
-<div class="ttc" id="aclassgaia_1_1cnt_1_1page__storage_html_a3f268c4f825f20bb24d60f7dd7fee160"><div class="ttname"><a href="#a3f268c4f825f20bb24d60f7dd7fee160">gaia::cnt::page_storage::iterator_soa_reverse</a></div><div class="ttdeci">page_iterator_soa&lt; T, Allocator, false &gt; iterator_soa_reverse</div><div class="ttdoc">Reverse mutable iterator for SoA elements.</div><div class="ttdef"><b>Definition</b> paged_storage.h:1072</div></div>
-<div class="ttc" id="aclassgaia_1_1cnt_1_1page__storage_html_acd2f261216bcc2be90f3a3e239f66625"><div class="ttname"><a href="#acd2f261216bcc2be90f3a3e239f66625">gaia::cnt::page_storage::iterator_aos_reverse</a></div><div class="ttdeci">page_iterator&lt; T, Allocator, false &gt; iterator_aos_reverse</div><div class="ttdoc">Reverse mutable iterator for array-of-structures elements.</div><div class="ttdef"><b>Definition</b> paged_storage.h:1068</div></div>
+<div class="ttc" id="aclassgaia_1_1cnt_1_1page__storage_html_a3f268c4f825f20bb24d60f7dd7fee160"><div class="ttname"><a href="#a3f268c4f825f20bb24d60f7dd7fee160">gaia::cnt::page_storage::iterator_soa_reverse</a></div><div class="ttdeci">page_iterator_soa&lt; T, Allocator, false &gt; iterator_soa_reverse</div><div class="ttdoc">Reverse mutable iterator for SoA elements.</div><div class="ttdef"><b>Definition</b> paged_storage.h:1076</div></div>
+<div class="ttc" id="aclassgaia_1_1cnt_1_1page__storage_html_acd2f261216bcc2be90f3a3e239f66625"><div class="ttname"><a href="#acd2f261216bcc2be90f3a3e239f66625">gaia::cnt::page_storage::iterator_aos_reverse</a></div><div class="ttdeci">page_iterator&lt; T, Allocator, false &gt; iterator_aos_reverse</div><div class="ttdoc">Reverse mutable iterator for array-of-structures elements.</div><div class="ttdef"><b>Definition</b> paged_storage.h:1072</div></div>
 </div><!-- fragment -->
 <p>Reverse mutable iterator matching the element data layout. </p>
 

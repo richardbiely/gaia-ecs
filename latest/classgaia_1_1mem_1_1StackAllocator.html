@@ -133,8 +133,8 @@ StackAllocator &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>opera
 <tr class="memitem:a6670ddeea53bd4cb1ba4fb0d596f541d" id="r_a6670ddeea53bd4cb1ba4fb0d596f541d"><td class="memItemLeft" align="right" valign="top"><a id="a6670ddeea53bd4cb1ba4fb0d596f541d" name="a6670ddeea53bd4cb1ba4fb0d596f541d"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>reset</b> ()</td></tr>
 <tr class="memdesc:a6670ddeea53bd4cb1ba4fb0d596f541d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Destroys outstanding objects in reverse order and rewinds the allocation cursor. <br /></td></tr>
-<tr class="memitem:ad1cc1e1cc2a6a220cefce540ce7de6da" id="r_ad1cc1e1cc2a6a220cefce540ce7de6da"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad1cc1e1cc2a6a220cefce540ce7de6da">capacity</a> ()</td></tr>
-<tr class="memdesc:ad1cc1e1cc2a6a220cefce540ce7de6da"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the fixed buffer capacity.  <br /></td></tr>
+<tr class="memitem:acdfe84d8b2d6374edc9a8b1329021257" id="r_acdfe84d8b2d6374edc9a8b1329021257"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#acdfe84d8b2d6374edc9a8b1329021257">capacity</a> () const noexcept</td></tr>
+<tr class="memdesc:acdfe84d8b2d6374edc9a8b1329021257"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the fixed buffer capacity.  <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><div class="compoundTemplParams">template&lt;uint32_t CapacityInBytes = 1024&gt;<br />
@@ -190,8 +190,8 @@ template&lt;typename T&gt; </div>
 
 </div>
 </div>
-<a id="ad1cc1e1cc2a6a220cefce540ce7de6da" name="ad1cc1e1cc2a6a220cefce540ce7de6da"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ad1cc1e1cc2a6a220cefce540ce7de6da">&#9670;&#160;</a></span>capacity()</h2>
+<a id="acdfe84d8b2d6374edc9a8b1329021257" name="acdfe84d8b2d6374edc9a8b1329021257"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#acdfe84d8b2d6374edc9a8b1329021257">&#9670;&#160;</a></span>capacity()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -205,12 +205,12 @@ template&lt;uint32_t CapacityInBytes = 1024&gt; </div>
           <td class="memname">GAIA_NODISCARD constexpr uint32_t <a class="el" href="classgaia_1_1mem_1_1StackAllocator.html">gaia::mem::StackAllocator</a>&lt; CapacityInBytes &gt;::capacity </td>
           <td>(</td>
           <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
-          <td></td>
+          <td> const</td>
         </tr>
       </table>
   </td>
   <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel constexpr">constexpr</span></span>  </td>
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel constexpr">constexpr</span><span class="mlabel noexcept">noexcept</span></span>  </td>
   </tr>
 </table>
 </div><div class="memdoc">

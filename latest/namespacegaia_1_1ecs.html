@@ -195,6 +195,8 @@ Classes</h2></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">RAII binding of a <a class="el" href="classgaia_1_1ecs_1_1WorkerExecCtx.html" title="Per-worker lock-free deferral and command recording arena.">WorkerExecCtx</a> to the calling thread.  <a href="classgaia_1_1ecs_1_1WorkerBind.html#details">More...</a><br /></td></tr>
 <tr class="memitem:QueryWork" id="r_QueryWork"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1QueryWork.html">QueryWork</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Reusable, scheduler-agnostic snapshot of matched chunk/row ranges and pre-bound inherited/sparse metadata for one <a class="el" href="#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a>.  <a href="classgaia_1_1ecs_1_1QueryWork.html#details">More...</a><br /></td></tr>
+<tr class="memitem:ExecPhaseDepEdge" id="r_ExecPhaseDepEdge"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1ExecPhaseDepEdge.html">ExecPhaseDepEdge</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Directed intra-phase dependency between two phase-local node indices.  <a href="structgaia_1_1ecs_1_1ExecPhaseDepEdge.html#details">More...</a><br /></td></tr>
 <tr class="memitem:ExecTaskDesc" id="r_ExecTaskDesc"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1ExecTaskDesc.html">ExecTaskDesc</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Descriptor for registering a custom non-query task inside an <a class="el" href="classgaia_1_1ecs_1_1ExecGraph.html" title="Reusable compiled execution graph supporting Queries, Systems, and Custom Tasks in both push and pull...">ExecGraph</a>.  <a href="structgaia_1_1ecs_1_1ExecTaskDesc.html#details">More...</a><br /></td></tr>
 <tr class="memitem:ExecGraph" id="r_ExecGraph"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1ExecGraph.html">ExecGraph</a></td></tr>
@@ -541,16 +543,6 @@ Enumerations</h2></td></tr>
 , <a class="el" href="#ad78b1c69caebe56e06968b14c4ee04abafd1dd0c603be8170f9eae0be9f2f6afb">Direct</a>
  }</td></tr>
 <tr class="memdesc:ad78b1c69caebe56e06968b14c4ee04ab"><td class="mdescLeft">&#160;</td><td class="mdescRight">Match semantics for entity ids. Used by query terms and by <span class="tt">World::ids</span> / <span class="tt">World::ids_if</span>.  <a href="#ad78b1c69caebe56e06968b14c4ee04ab">More...</a><br /></td></tr>
-<tr class="memitem:af6e908ae607ebd1b679079c323b6473b" id="r_af6e908ae607ebd1b679079c323b6473b"><td class="memItemLeft" align="right" valign="top">enum class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af6e908ae607ebd1b679079c323b6473b">QueryExecType</a> : uint32_t { <br />
-&#160;&#160;<a class="el" href="#af6e908ae607ebd1b679079c323b6473ba5255d3daaa0a6276b844d61401e6f493">Serial</a>
-, <a class="el" href="#af6e908ae607ebd1b679079c323b6473ba98402eecfbcefc336954458a01752131">Parallel</a>
-, <a class="el" href="#af6e908ae607ebd1b679079c323b6473ba0542f2cf4b68d18bff6c0528655b10d9">ParallelPerf</a>
-, <a class="el" href="#af6e908ae607ebd1b679079c323b6473ba029fbf89995b82fb14fb07868bd44497">ParallelEff</a>
-, <br />
-&#160;&#160;<a class="el" href="#af6e908ae607ebd1b679079c323b6473ba7a1920d61156abc05a60135aefe8bc67">Default</a> = Serial
-<br />
- }</td></tr>
-<tr class="memdesc:af6e908ae607ebd1b679079c323b6473b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Query execution type.  <a href="#af6e908ae607ebd1b679079c323b6473b">More...</a><br /></td></tr>
 <tr class="memitem:a7d82f6d77229027c91cb4ffca7a4469c" id="r_a7d82f6d77229027c91cb4ffca7a4469c"><td class="memItemLeft" align="right" valign="top">enum class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7d82f6d77229027c91cb4ffca7a4469c">QueryCacheKind</a> : uint8_t { <a class="el" href="#a7d82f6d77229027c91cb4ffca7a4469ca6adf97f83acf6453d4a6a4b1070f3754">None</a>
 , <a class="el" href="#a7d82f6d77229027c91cb4ffca7a4469ca7a1920d61156abc05a60135aefe8bc67">Default</a>
 , <a class="el" href="#a7d82f6d77229027c91cb4ffca7a4469ca06b9281e396db002010bde1de57262eb">Auto</a>
@@ -606,6 +598,16 @@ Enumerations</h2></td></tr>
 , <a class="el" href="#a27e85c04d9a4788fdc13349f4c57e38ca08a38277b0309070706f6652eeae9a53">Down</a> = 0x04
  }</td></tr>
 <tr class="memdesc:a27e85c04d9a4788fdc13349f4c57e38c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Source traversal filter used for source lookups.  <a href="#a27e85c04d9a4788fdc13349f4c57e38c">More...</a><br /></td></tr>
+<tr class="memitem:af6e908ae607ebd1b679079c323b6473b" id="r_af6e908ae607ebd1b679079c323b6473b"><td class="memItemLeft" align="right" valign="top">enum class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af6e908ae607ebd1b679079c323b6473b">QueryExecType</a> : uint32_t { <br />
+&#160;&#160;<a class="el" href="#af6e908ae607ebd1b679079c323b6473ba5255d3daaa0a6276b844d61401e6f493">Serial</a>
+, <a class="el" href="#af6e908ae607ebd1b679079c323b6473ba98402eecfbcefc336954458a01752131">Parallel</a>
+, <a class="el" href="#af6e908ae607ebd1b679079c323b6473ba0542f2cf4b68d18bff6c0528655b10d9">ParallelPerf</a>
+, <a class="el" href="#af6e908ae607ebd1b679079c323b6473ba029fbf89995b82fb14fb07868bd44497">ParallelEff</a>
+, <br />
+&#160;&#160;<a class="el" href="#af6e908ae607ebd1b679079c323b6473ba7a1920d61156abc05a60135aefe8bc67">Default</a> = Serial
+<br />
+ }</td></tr>
+<tr class="memdesc:af6e908ae607ebd1b679079c323b6473b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Query execution type.  <a href="#af6e908ae607ebd1b679079c323b6473b">More...</a><br /></td></tr>
 <tr class="memitem:ad44f6c749f58eef3aa8233e5c47dc425" id="r_ad44f6c749f58eef3aa8233e5c47dc425"><td class="memItemLeft" align="right" valign="top">enum class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad44f6c749f58eef3aa8233e5c47dc425">SchedFlags</a> : uint8_t { <a class="el" href="#ad44f6c749f58eef3aa8233e5c47dc425a7a1920d61156abc05a60135aefe8bc67">Default</a> = 0
 , <a class="el" href="#ad44f6c749f58eef3aa8233e5c47dc425aa9ded1e5ce5d75814730bb4caaf49419">Background</a> = 0x01
  }</td></tr>
@@ -960,10 +962,8 @@ GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><b>is_var
 <tr class="memdesc:ab73bd0bb46e4e26da5268a94f7b83059"><td class="mdescLeft">&#160;</td><td class="mdescRight">Invalidates cached sorted queries other than <em class="arg">skipHandle</em> whose matched archetypes intersect <em class="arg">archetypes</em>.  <br /></td></tr>
 <tr class="memitem:a8eb33aac04a558ada2ed97d5634888f6" id="r_a8eb33aac04a558ada2ed97d5634888f6"><td class="memItemLeft" align="right" valign="top">constexpr bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8eb33aac04a558ada2ed97d5634888f6">query_term_less_for_lookup</a> (const <a class="el" href="structgaia_1_1ecs_1_1QueryTerm.html">QueryTerm</a> &amp;lhs, const <a class="el" href="structgaia_1_1ecs_1_1QueryTerm.html">QueryTerm</a> &amp;rhs)</td></tr>
 <tr class="memdesc:a8eb33aac04a558ada2ed97d5634888f6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Orders compiled terms into their canonical query-lookup representation.  <br /></td></tr>
-<tr class="memitem:a30855af4e065edfe80702fa9dd9fa09e" id="r_a30855af4e065edfe80702fa9dd9fa09e"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a30855af4e065edfe80702fa9dd9fa09e">canonicalize_lookup_terms</a> (std::span&lt; <a class="el" href="structgaia_1_1ecs_1_1QueryTerm.html">QueryTerm</a> &gt; terms)</td></tr>
-<tr class="memdesc:a30855af4e065edfe80702fa9dd9fa09e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Canonicalizes terms for query identity hashing and equality.  <br /></td></tr>
 <tr class="memitem:a15711fcecc12702c1a628459e1f04fa6" id="r_a15711fcecc12702c1a628459e1f04fa6"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a15711fcecc12702c1a628459e1f04fa6">canonicalize_lookup_changed</a> (std::span&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> &gt; changed)</td></tr>
-<tr class="memdesc:a15711fcecc12702c1a628459e1f04fa6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sorts changed-filter identifiers into canonical query-identity order.  <br /></td></tr>
+<tr class="memdesc:a15711fcecc12702c1a628459e1f04fa6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sorts changed-filter or group-dependency identifiers into canonical query-identity order.  <br /></td></tr>
 <tr class="memitem:ac9a58dd4b700276b8f6a23f06d9fbf85" id="r_ac9a58dd4b700276b8f6a23f06d9fbf85"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac9a58dd4b700276b8f6a23f06d9fbf85">term_has_variables</a> (const <a class="el" href="structgaia_1_1ecs_1_1QueryTerm.html">QueryTerm</a> &amp;term)</td></tr>
 <tr class="memdesc:ac9a58dd4b700276b8f6a23f06d9fbf85"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks whether a compiled term contains a source or id variable.  <br /></td></tr>
 <tr class="memitem:a5964faa2a04cc9e1e1632715e78ac30e" id="r_a5964faa2a04cc9e1e1632715e78ac30e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5964faa2a04cc9e1e1632715e78ac30e">query_term_maps_to_current_archetype</a> (const <a class="el" href="structgaia_1_1ecs_1_1QueryTerm.html">QueryTerm</a> &amp;term)</td></tr>
@@ -2113,43 +2113,10 @@ static const <a class="el" href="structgaia_1_1ecs_1_1QueryHandleLookupKey.html"
 </table>
 </div><div class="memdoc">
 
-<p>Sorts changed-filter identifiers into canonical query-identity order. </p>
+<p>Sorts changed-filter or group-dependency identifiers into canonical query-identity order. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">changed</td><td>Mutable changed-filter identifiers. </td></tr>
-  </table>
-  </dd>
-</dl>
-
-</div>
-</div>
-<a id="a30855af4e065edfe80702fa9dd9fa09e" name="a30855af4e065edfe80702fa9dd9fa09e"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a30855af4e065edfe80702fa9dd9fa09e">&#9670;&#160;</a></span>canonicalize_lookup_terms()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">void gaia::ecs::canonicalize_lookup_terms </td>
-          <td>(</td>
-          <td class="paramtype">std::span&lt; <a class="el" href="structgaia_1_1ecs_1_1QueryTerm.html">QueryTerm</a> &gt;</td>          <td class="paramname"><span class="paramname"><em>terms</em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Canonicalizes terms for query identity hashing and equality. </p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">terms</td><td>Mutable query terms to normalize and sort. </td></tr>
+    <tr><td class="paramname">changed</td><td>Mutable entity identifiers to sort. </td></tr>
   </table>
   </dd>
 </dl>
@@ -4369,7 +4336,7 @@ template&lt;uint32_t MAX_COMPONENTS&gt; </div>
 <p>Sorts internal component arrays. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">ctx</td><td><a class="el" href="#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> context whose terms and changed filters are canonicalized. </td></tr>
+    <tr><td class="paramname">ctx</td><td><a class="el" href="#ae7066dbb568cb64a6347db4f0a923607" title="Public query builder and execution type.">Query</a> context whose terms, changed filters, and group dependencies are canonicalized. </td></tr>
   </table>
   </dd>
 </dl>

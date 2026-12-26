@@ -119,10 +119,22 @@ $(function(){initNavTree('classgaia_1_1mem_1_1unaligned__ref.html','','classgaia
 Public Member Functions</h2></td></tr>
 <tr class="memitem:a7d9a2caa53cd5e9225e3321e093ab3a6" id="r_a7d9a2caa53cd5e9225e3321e093ab3a6"><td class="memItemLeft" align="right" valign="top">&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7d9a2caa53cd5e9225e3321e093ab3a6">unaligned_ref</a> (void *p)</td></tr>
 <tr class="memdesc:a7d9a2caa53cd5e9225e3321e093ab3a6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Creates a reference to potentially unaligned storage.  <br /></td></tr>
+<tr class="memitem:acce591e71e25f3c3aa9804732b4dd78e" id="r_acce591e71e25f3c3aa9804732b4dd78e"><td class="memItemLeft" align="right" valign="top"><a id="acce591e71e25f3c3aa9804732b4dd78e" name="acce591e71e25f3c3aa9804732b4dd78e"></a>
+&#160;</td><td class="memItemRight" valign="bottom"><b>unaligned_ref</b> (const unaligned_ref &amp;) noexcept=default</td></tr>
+<tr class="memdesc:acce591e71e25f3c3aa9804732b4dd78e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Copy-constructs the reference binding. <br /></td></tr>
+<tr class="memitem:a794d48cc5ba4dc8ad092b141bbac49b3" id="r_a794d48cc5ba4dc8ad092b141bbac49b3"><td class="memItemLeft" align="right" valign="top"><a class="el" href="#a7d9a2caa53cd5e9225e3321e093ab3a6">unaligned_ref</a> &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a794d48cc5ba4dc8ad092b141bbac49b3">operator=</a> (const <a class="el" href="#a7d9a2caa53cd5e9225e3321e093ab3a6">unaligned_ref</a> &amp;other)</td></tr>
+<tr class="memdesc:a794d48cc5ba4dc8ad092b141bbac49b3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Copies the value referenced by another wrapper into this storage.  <br /></td></tr>
+<tr class="memitem:a7456302929dea48fcdc191f7b59c5c9c" id="r_a7456302929dea48fcdc191f7b59c5c9c"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7456302929dea48fcdc191f7b59c5c9c">proxy_swap</a> (<a class="el" href="#a7d9a2caa53cd5e9225e3321e093ab3a6">unaligned_ref</a> &amp;other)</td></tr>
+<tr class="memdesc:a7456302929dea48fcdc191f7b59c5c9c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Swaps the underlying values referenced by this wrapper and <em class="arg">other</em>.  <br /></td></tr>
 <tr class="memitem:a4031bae1e2c4307bcd547afe4ee1963a" id="r_a4031bae1e2c4307bcd547afe4ee1963a"><td class="memItemLeft" align="right" valign="top"><a class="el" href="#a7d9a2caa53cd5e9225e3321e093ab3a6">unaligned_ref</a> &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4031bae1e2c4307bcd547afe4ee1963a">operator=</a> (const T &amp;value)</td></tr>
 <tr class="memdesc:a4031bae1e2c4307bcd547afe4ee1963a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Stores a value using byte-wise copying.  <br /></td></tr>
 <tr class="memitem:a6cebb3003530c5665ba2d045dbeaeb06" id="r_a6cebb3003530c5665ba2d045dbeaeb06"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6cebb3003530c5665ba2d045dbeaeb06">operator T</a> () const</td></tr>
 <tr class="memdesc:a6cebb3003530c5665ba2d045dbeaeb06"><td class="mdescLeft">&#160;</td><td class="mdescRight">Loads a value using byte-wise copying.  <br /></td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 id="header-friends" class="groupheader"><a id="friends" name="friends"></a>
+Friends</h2></td></tr>
+<tr class="memitem:a6a324b388b035100ef125a1b0401b4d9" id="r_a6a324b388b035100ef125a1b0401b4d9"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6a324b388b035100ef125a1b0401b4d9">swap</a> (<a class="el" href="#a7d9a2caa53cd5e9225e3321e093ab3a6">unaligned_ref</a> lhs, <a class="el" href="#a7d9a2caa53cd5e9225e3321e093ab3a6">unaligned_ref</a> rhs)</td></tr>
+<tr class="memdesc:a6a324b388b035100ef125a1b0401b4d9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Swaps the underlying values referenced by two wrappers via ADL.  <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><div class="compoundTemplParams">template&lt;typename T&gt;<br />
@@ -201,7 +213,7 @@ template&lt;typename T&gt; </div>
 </div>
 </div>
 <a id="a4031bae1e2c4307bcd547afe4ee1963a" name="a4031bae1e2c4307bcd547afe4ee1963a"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a4031bae1e2c4307bcd547afe4ee1963a">&#9670;&#160;</a></span>operator=()</h2>
+<h2 class="memtitle"><span class="permalink"><a href="#a4031bae1e2c4307bcd547afe4ee1963a">&#9670;&#160;</a></span>operator=() <span class="overload">[1/2]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -233,6 +245,118 @@ template&lt;typename T&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>This reference. </dd></dl>
+
+</div>
+</div>
+<a id="a794d48cc5ba4dc8ad092b141bbac49b3" name="a794d48cc5ba4dc8ad092b141bbac49b3"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a794d48cc5ba4dc8ad092b141bbac49b3">&#9670;&#160;</a></span>operator=() <span class="overload">[2/2]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;typename T&gt; </div>
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="#a7d9a2caa53cd5e9225e3321e093ab3a6">unaligned_ref</a> &amp; <a class="el" href="classgaia_1_1mem_1_1unaligned__ref.html">gaia::mem::unaligned_ref</a>&lt; T &gt;::operator= </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="#a7d9a2caa53cd5e9225e3321e093ab3a6">unaligned_ref</a>&lt; T &gt; &amp;</td>          <td class="paramname"><span class="paramname"><em>other</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Copies the value referenced by another wrapper into this storage. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">other</td><td>Source reference wrapper. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>This reference. </dd></dl>
+
+</div>
+</div>
+<a id="a7456302929dea48fcdc191f7b59c5c9c" name="a7456302929dea48fcdc191f7b59c5c9c"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a7456302929dea48fcdc191f7b59c5c9c">&#9670;&#160;</a></span>proxy_swap()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;typename T&gt; </div>
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void <a class="el" href="classgaia_1_1mem_1_1unaligned__ref.html">gaia::mem::unaligned_ref</a>&lt; T &gt;::proxy_swap </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="#a7d9a2caa53cd5e9225e3321e093ab3a6">unaligned_ref</a>&lt; T &gt; &amp;</td>          <td class="paramname"><span class="paramname"><em>other</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Swaps the underlying values referenced by this wrapper and <em class="arg">other</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">other</td><td>Other reference wrapper. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a name="doc-related-members" id="doc-related-members"></a><h2 id="header-doc-related-members" class="groupheader">Friends And Related Symbol Documentation</h2>
+<a id="a6a324b388b035100ef125a1b0401b4d9" name="a6a324b388b035100ef125a1b0401b4d9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a6a324b388b035100ef125a1b0401b4d9">&#9670;&#160;</a></span>swap</h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;typename T&gt; </div>
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void swap </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="#a7d9a2caa53cd5e9225e3321e093ab3a6">unaligned_ref</a>&lt; T &gt;</td>          <td class="paramname"><span class="paramname"><em>lhs</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="#a7d9a2caa53cd5e9225e3321e093ab3a6">unaligned_ref</a>&lt; T &gt;</td>          <td class="paramname"><span class="paramname"><em>rhs</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel friend">friend</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Swaps the underlying values referenced by two wrappers via ADL. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">lhs</td><td>First wrapper. </td></tr>
+    <tr><td class="paramname">rhs</td><td>Second wrapper. </td></tr>
+  </table>
+  </dd>
+</dl>
 
 </div>
 </div>

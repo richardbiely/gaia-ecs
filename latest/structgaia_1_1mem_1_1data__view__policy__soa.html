@@ -117,6 +117,7 @@ $(function(){initNavTree('structgaia_1_1mem_1_1data__view__policy__soa.html','',
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-nested-classes" class="groupheader"><a id="nested-classes" name="nested-classes"></a>
 Classes</h2></td></tr>
+<tr class="memitem:check_5Fnon_5Farray_5Ffields" id="r_check_5Fnon_5Farray_5Ffields"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1mem_1_1data__view__policy__soa_1_1check__non__array__fields.html">check_non_array_fields</a></td></tr>
 <tr class="memitem:arrow_5Fproxy" id="r_arrow_5Fproxy"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1mem_1_1data__view__policy__soa_1_1arrow__proxy.html">arrow_proxy</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Keeps a reconstructed value alive through an iterator member access expression.  <a href="structgaia_1_1mem_1_1data__view__policy__soa_1_1arrow__proxy.html#details">More...</a><br /></td></tr>
 <tr class="memitem:accessor" id="r_accessor"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1mem_1_1data__view__policy__soa_1_1accessor.html">accessor</a></td></tr>
@@ -139,6 +140,11 @@ using&#160;</td><td class="memItemRight" valign="bottom"><b>TargetCastType</b> =
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-static-methods" class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
 Static Public Member Functions</h2></td></tr>
+<tr class="memitem:a75275e632d7a2624b315dc81dea05c4e" id="r_a75275e632d7a2624b315dc81dea05c4e"><td class="memTemplParams" colspan="2">template&lt;size_t... Ids&gt; </td></tr>
+<tr class="memitem:a75275e632d7a2624b315dc81dea05c4e template"><td class="memItemLeft" align="right" valign="top">static constexpr bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a75275e632d7a2624b315dc81dea05c4e">fields_fit_alignment</a> (std::index_sequence&lt; Ids... &gt;) noexcept</td></tr>
+<tr class="memdesc:a75275e632d7a2624b315dc81dea05c4e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks that every reflected field fits within the layout's alignment.  <br /></td></tr>
+<tr class="memitem:a36b315a70066884af5ebdec3d4cb351f" id="r_a36b315a70066884af5ebdec3d4cb351f"><td class="memItemLeft" align="right" valign="top"><a id="a36b315a70066884af5ebdec3d4cb351f" name="a36b315a70066884af5ebdec3d4cb351f"></a>
+static constexpr bool&#160;</td><td class="memItemRight" valign="bottom"><b>fields_are_non_array</b> () noexcept</td></tr>
 <tr class="memitem:a522723360365c5adfab2e5a908f49e5f" id="r_a522723360365c5adfab2e5a908f49e5f"><td class="memItemLeft" align="right" valign="top"><a id="a522723360365c5adfab2e5a908f49e5f" name="a522723360365c5adfab2e5a908f49e5f"></a>
 static GAIA_NODISCARD constexpr uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>max_count</b> () noexcept</td></tr>
 <tr class="memdesc:a522723360365c5adfab2e5a908f49e5f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Largest count whose separately aligned field arrays fit in one allocation. Start at the unpadded upper bound. Each field adds less than Alignment bytes of padding, so fewer than Alignment decrements are needed. <br /></td></tr>
@@ -287,6 +293,44 @@ template&lt;typename Allocator&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Allocated byte buffer. </dd></dl>
+
+</div>
+</div>
+<a id="a75275e632d7a2624b315dc81dea05c4e" name="a75275e632d7a2624b315dc81dea05c4e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a75275e632d7a2624b315dc81dea05c4e">&#9670;&#160;</a></span>fields_fit_alignment()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;<a class="el" href="namespacegaia_1_1mem.html#ac9817a3a320cc24ba08d37e8316c6bcb">DataLayout</a> TDataLayout, typename ValueType&gt; </div>
+<div class="memtemplate">
+template&lt;size_t... Ids&gt; </div>
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">constexpr bool <a class="el" href="structgaia_1_1mem_1_1data__view__policy__soa.html">gaia::mem::data_view_policy_soa</a>&lt; TDataLayout, ValueType &gt;::fields_fit_alignment </td>
+          <td>(</td>
+          <td class="paramtype">std::index_sequence&lt; Ids... &gt;</td>          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel static">static</span><span class="mlabel constexpr">constexpr</span><span class="mlabel noexcept">noexcept</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Checks that every reflected field fits within the layout's alignment. </p>
+<dl class="tparams"><dt>Template Parameters</dt><dd>
+  <table class="tparams">
+    <tr><td class="paramname">Ids</td><td>Reflected field indices. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when every field's alignment does not exceed Alignment. </dd></dl>
 
 </div>
 </div>

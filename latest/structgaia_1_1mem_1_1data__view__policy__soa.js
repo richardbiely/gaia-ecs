@@ -1,5 +1,6 @@
 var structgaia_1_1mem_1_1data__view__policy__soa =
 [
+    [ "check_non_array_fields", "structgaia_1_1mem_1_1data__view__policy__soa_1_1check__non__array__fields.html", null ],
     [ "arrow_proxy", "structgaia_1_1mem_1_1data__view__policy__soa_1_1arrow__proxy.html", null ],
     [ "accessor", "classgaia_1_1mem_1_1data__view__policy__soa_1_1accessor.html", "classgaia_1_1mem_1_1data__view__policy__soa_1_1accessor" ],
     [ "const_value_type", "structgaia_1_1mem_1_1data__view__policy__soa.html#a267b689b78a5d4c10356a874d9d38a00", null ],
@@ -7,6 +8,7 @@ var structgaia_1_1mem_1_1data__view__policy__soa =
     [ "TTuple", "structgaia_1_1mem_1_1data__view__policy__soa.html#a7579c8b497511496774be04d5455910d", null ],
     [ "value_type", "structgaia_1_1mem_1_1data__view__policy__soa.html#afedb6968f3b0f928b428ac2f8df1eec0", null ],
     [ "alloc", "structgaia_1_1mem_1_1data__view__policy__soa.html#a747e64f07a538b5774038ad0af5d7b56", null ],
+    [ "fields_fit_alignment", "structgaia_1_1mem_1_1data__view__policy__soa.html#a75275e632d7a2624b315dc81dea05c4e", null ],
     [ "free", "structgaia_1_1mem_1_1data__view__policy__soa.html#ab917549be6b9b4ac0a580bde6671a35d", null ],
     [ "get", "structgaia_1_1mem_1_1data__view__policy__soa.html#a087c65db7ea02991718d36dab5575742", null ],
     [ "get", "structgaia_1_1mem_1_1data__view__policy__soa.html#a7d77e2b963fdff395eb6942a004976bb", null ],

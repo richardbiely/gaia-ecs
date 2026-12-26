@@ -32,7 +32,6 @@ var searchData=
   ['view_5fraw_29',['view_raw',['../classgaia_1_1ecs_1_1Chunk.html#adef5c68d037f775f7a7280e6879d7067',1,'gaia::ecs::Chunk']]],
   ['virtualmachine_30',['VirtualMachine',['../classgaia_1_1ecs_1_1vm_1_1VirtualMachine.html',1,'gaia::ecs::vm']]],
   ['visibility_31',['visibility',['../structgaia_1_1ecs_1_1ExecGraph_1_1EdgeDesc.html#a1df403fee79a9cc971d065f7aee2da74',1,'gaia::ecs::ExecGraph::EdgeDesc']]],
-  ['visited_32',['visited',['../structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a99fbd60a767578609c92d8ec2e3ea678',1,'gaia::ecs::detail::SystemScheduleScratch']]],
-  ['vm_33',['Vm',['../structgaia_1_1ecs_1_1QueryCtx.html#a97d2f17f09aed5a440566bb3f2797ae1af65c89d3d3b180090988d5479df391a6',1,'gaia::ecs::QueryCtx']]],
-  ['vs_20frozen_20worlds_20concurrent_20reads_20and_20queries_34',['Locked vs. frozen Worlds (concurrent reads and queries)',['../index.html#locked-vs-frozen-worlds-concurrent-reads-and-queries',1,'']]]
+  ['vm_32',['Vm',['../structgaia_1_1ecs_1_1QueryCtx.html#a97d2f17f09aed5a440566bb3f2797ae1af65c89d3d3b180090988d5479df391a6',1,'gaia::ecs::QueryCtx']]],
+  ['vs_20frozen_20worlds_20concurrent_20reads_20and_20queries_33',['Locked vs. frozen Worlds (concurrent reads and queries)',['../index.html#locked-vs-frozen-worlds-concurrent-reads-and-queries',1,'']]]
 ];

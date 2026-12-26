@@ -263,7 +263,10 @@ Table of Contents</h1>
 <li><a class="el" href="#benchmarks">Benchmarks</a></li>
 <li><a class="el" href="#profiling">Profiling</a></li>
 <li><a class="el" href="#testing">Testing</a></li>
-<li><a class="el" href="#documentation">Documentation</a></li>
+<li><a class="el" href="#documentation">Documentation</a><ul>
+<li><a class="el" href="#agent-skill">Agent skill</a></li>
+</ul>
+</li>
 </ul>
 </li>
 <li><a class="el" href="#future">Future</a></li>
@@ -659,7 +662,7 @@ Add or remove component</h3>
 </div><!-- fragment --><p>When adding components following restrictions apply:</p><ul>
 <li>There can be at most 32 ids in an entity's archetype (components, tags and relationships stored in archetype chunks). Components marked with <span class="tt">ecs::DontFragment</span> and stored outside archetypes do not consume these slots. If you need more archetype-resident ids you can merge some of your components, or rethink the strategy because too many fragmenting ids usually implies design issues (e.g. object-oriented thinking or mirroring real-life abstractions too directly in ECS).</li>
 <li>Maximum size of a registered component type is currently 4095 bytes. This limit comes from the component metadata and chunk layout used internally. If this is not enough for you, store a pointer or handle to data that lives outside ECS. Note, this limit is still enforced today even for components that use sparse storage.</li>
-<li><a class="el" href="#data-layouts">SoA</a> components can have at most 4 members and each of them can be at most 255 bytes long.</li>
+<li><a class="el" href="#data-layouts">SoA</a> components can have at most 4 members, each member can be at most 255 bytes long, and members cannot be C-style arrays (wrap fixed-size arrays in a trivially copyable struct instead).</li>
 <li>Components must be default-constructible (either the default constructor is present or you provide one yourself). If your component contains members that are not default-constructible (e.g. from a 3rd party library that is beyond your control), you need to work this around. You will need to store a pointer, or come up with different means of accessing this data.</li>
 <li>Implicit registration only creates the default component form. If a component needs non-default traits such as <span class="tt">ecs::Sparse</span> or <span class="tt">ecs::DontFragment</span>, register it explicitly first and then apply the trait to the component entity. Implicit registration can also be disabled entirely with <span class="tt">GAIA_ECS_AUTO_COMPONENT_REGISTRATION</span>.</li>
 </ul>
@@ -1061,7 +1064,8 @@ Batched creation</h3>
 <div class="line">    <span class="comment">// ...</span></div>
 <div class="line">  }</div>
 <div class="line">});</div>
-</div><!-- fragment --><h3 class="doxsection"><a class="anchor" id="entity-lifespan"></a>
+</div><!-- fragment --><p>For single-entity batch creation (<span class="tt">add_n</span>, <span class="tt">copy_n</span>, <span class="tt">copy_ext_n</span>, and single-node prefab <span class="tt">instantiate_n</span>), Gaia-ECS materializes components and any parent relation first, invokes the user callback per chunk batch, and then fires add hooks and <span class="tt">OnAdd</span> observers so callback writes are visible to observers (for non-prefab parented <span class="tt">instantiate_n</span>, <span class="tt">Parent</span> observers run before the callback as part of parent attachment). For multi-node prefabs with child subtrees, <span class="tt">instantiate_n</span> instantiates and notifies each node and links child hierarchy relations before invoking the root callback so <span class="tt">find_prefab_instance()</span> observes the complete subtree.</p>
+<h3 class="doxsection"><a class="anchor" id="entity-lifespan"></a>
 Entity lifespan</h3>
 <p>Every entity in the world is reference counted. When an entity is created, the value of this counter is 1. When <span class="tt">ecs::World::del</span> is called the value of this counter is decremented. When it reaches zero, the entity is deleted. However, the lifetime of entities can be extended. Calling <span class="tt">ecs::World::del</span> any number of times on the same entity is safe because the reference counter is decremented only on the first attempt. Any further attempts are ignored.</p>
 <h4 class="doxsection"><a class="anchor" id="safeentity"></a>
@@ -2906,7 +2910,7 @@ Systems</h2>
 <h3 class="doxsection"><a class="anchor" id="system-basics"></a>
 System basics</h3>
 <p>Systems are were your programs logic is executed. This usually means logic that is performed every frame / all the time. You can either spin your own mechanism for executing this logic or use the build-in one.</p>
-<p>Creating a system is very similar to creating a <a class="el" href="#query">query</a>. In fact, the built-in systems are queries internally. Ones which are performed at a later point in time. For each system an entity is created.</p>
+<p>Creating a system is very similar to creating a <a class="el" href="#query">query</a>. In fact, the built-in systems are queries internally. Ones which are performed at a later point in time. For each system an entity is created. Deleting or relocating a system entity while it executes is safe. Copying a system entity leaves the copy unbound because system callbacks are move-only.</p>
 <p>Systems expose the same query cache controls as plain queries. By default a system keeps cached query state locally. Use <span class="tt">scope(ecs::QueryCacheScope::Shared)</span> only when many identical system query shapes are rebuilt and you want them to reuse one shared cache entry. Use <span class="tt">kind(ecs::QueryCacheKind::None)</span> only for advanced cases where you explicitly want an uncached system query.</p>
 <div class="fragment"><div class="line">SystemBuilder mySystem = w.system()</div>
 <div class="line">  <span class="comment">// Set a name for the system (optional)</span></div>
@@ -3191,7 +3195,7 @@ Data layouts</h2>
 <div class="line"><span class="comment">// Handle z coordinates</span></div>
 <div class="line">process_data(pz.data(), vz.data(), it.size());</div>
 <div class="line">...</div>
-</div><!-- fragment --><p>Different layouts use different memory alignments. <b>GAIA_LAYOUT(AoS)</b> keeps the natural alignment of the component (<span class="tt">alignof(T)</span>), so over-aligned types such as <span class="tt">struct alignas(16) Vec4</span> are stored at 16-byte boundaries. <b>GAIA_LAYOUT(SoA)</b>, <b>GAIA_LAYOUT(SoA8)</b> and <b>GAIA_LAYOUT(SoA16)</b> align each field array to 16, 32 and 64 bytes respectively. This makes them a good candidate for SSE, AVX and AVX512 instruction sets (or their equivalent on different platforms, such as NEON on ARM).</p>
+</div><!-- fragment --><p>Different layouts use different memory alignments. <b>GAIA_LAYOUT(AoS)</b> keeps the natural alignment of the component (<span class="tt">alignof(T)</span>), so over-aligned types such as <span class="tt">struct alignas(16) Vec4</span> are stored at 16-byte boundaries. <b>GAIA_LAYOUT(SoA)</b>, <b>GAIA_LAYOUT(SoA8)</b> and <b>GAIA_LAYOUT(SoA16)</b> align each field array to 16, 32 and 64 bytes respectively. This makes them a good candidate for SSE, AVX and AVX512 instruction sets (or their equivalent on different platforms, such as NEON on ARM). SoA types must be trivially copyable and each reflected field's alignment must not exceed the selected layout's alignment (16, 32 or 64 bytes).</p>
 <p>Table storage supports component alignments up to 64 bytes because the chunk data area is 64-byte aligned. Typed sparse storage supports alignments up to <span class="tt">alignof(std::max_align_t)</span>. Typed components that exceed the limit of their storage fail to compile. Runtime table components aligned to more than 64 bytes trigger an assertion, and runtime sparse payloads can use any alignment.</p>
 <h2 class="doxsection"><a class="anchor" id="serialization"></a>
 Serialization</h2>
@@ -3388,7 +3392,7 @@ Runtime serialization</h3>
 <div class="line">    <span class="keywordflow">return</span> m_writtenBytes;</div>
 <div class="line">  }</div>
 <div class="line">};</div>
-<div class="ttc" id="anamespacegaia_1_1ser_html_a0079e1ecf080d80bf1b71ede15340659"><div class="ttname"><a href="namespacegaia_1_1ser.html#a0079e1ecf080d80bf1b71ede15340659">gaia::ser::bytes</a></div><div class="ttdeci">GAIA_NODISCARD uint32_t bytes(const T &amp;data)</div><div class="ttdoc">Calculates how many bytes data would need when serialized via ser::save. Useful when a destination st...</div><div class="ttdef"><b>Definition</b> ser_ct.h:132</div></div>
+<div class="ttc" id="anamespacegaia_1_1ser_html_a0079e1ecf080d80bf1b71ede15340659"><div class="ttname"><a href="namespacegaia_1_1ser.html#a0079e1ecf080d80bf1b71ede15340659">gaia::ser::bytes</a></div><div class="ttdeci">GAIA_NODISCARD uint32_t bytes(const T &amp;data)</div><div class="ttdoc">Calculates how many bytes data would need when serialized via ser::save. Useful when a destination st...</div><div class="ttdef"><b>Definition</b> ser_ct.h:94</div></div>
 </div><!-- fragment --><p>This way you can create your own runtime format and behavior (alignment policy, versioning, metadata handling, etc.).</p>
 <p>Runtime serialization is tied to ECS world. You can hook it up via <span class="tt">World::set_serializer</span>.</p>
 <div class="fragment"><div class="line">ecs::World world;</div>
@@ -4110,7 +4114,7 @@ Driving a compiled <span class="tt">ExecGraph</span> from your own scheduler</h4
 <h3 class="doxsection"><a class="anchor" id="scheduler-adapters"></a>
 Scheduler adapters</h3>
 <p>If you already have your own task scheduler or are integrating Gaia-ECS into a larger engine, ECS parallel execution can be routed through a custom scheduler instead of the built-in Gaia thread pool.</p>
-<p>In addition to the core callbacks (<span class="tt">sched</span>, <span class="tt">sched_par</span>, <span class="tt">add</span>, <span class="tt">add_par</span>, <span class="tt">submit</span>, <span class="tt">dep</span>, <span class="tt">wait</span>, <span class="tt">del</span>), <span class="tt">ecs::Sched</span> provides optional callbacks (<span class="tt">done</span>, <span class="tt">worker_cnt</span>, <span class="tt">worker_idx</span>, <span class="tt">submit_n</span>, <span class="tt">wait_n</span>). Leaving any of them null falls back safely, while implementing <span class="tt">worker_cnt</span> and <span class="tt">worker_idx</span> lets Gaia-ECS index directly into per-worker <span class="tt">ExecPool</span> slots with zero synchronization. If a wrapper copies <span class="tt">ecs::sched_def()</span> and overrides <span class="tt">submit</span> or <span class="tt">wait</span> without replacing <span class="tt">submit_n</span> or <span class="tt">wait_n</span>, <span class="tt">ecs::sched_submit_n</span> and <span class="tt">ecs::sched_wait_n</span> automatically fall back to the overridden per-token callbacks instead of bypassing them.</p>
+<p>In addition to the core callbacks (<span class="tt">sched</span>, <span class="tt">sched_par</span>, <span class="tt">add</span>, <span class="tt">add_par</span>, <span class="tt">submit</span>, <span class="tt">dep</span>, <span class="tt">wait</span>, <span class="tt">del</span>), <span class="tt">ecs::Sched</span> provides optional callbacks (<span class="tt">done</span>, <span class="tt">worker_cnt</span>, <span class="tt">worker_idx</span>, <span class="tt">submit_n</span>, <span class="tt">wait_n</span>). Leaving any of them null falls back safely, while implementing <span class="tt">worker_cnt</span> and <span class="tt">worker_idx</span> lets Gaia-ECS index directly into per-worker <span class="tt">ExecPool</span> slots with zero synchronization. <span class="tt">World::systems_run()</span>, <span class="tt">QueryJobBatch::run()</span>, and <span class="tt">ExecGraph::run()</span> batch parallel submission and waiting through <span class="tt">submit_n</span> and <span class="tt">wait_n</span> when available. If a wrapper copies <span class="tt">ecs::sched_def()</span> and overrides <span class="tt">submit</span> or <span class="tt">wait</span> without replacing <span class="tt">submit_n</span> or <span class="tt">wait_n</span>, <span class="tt">ecs::sched_submit_n</span> and <span class="tt">ecs::sched_wait_n</span> automatically fall back to the overridden per-token callbacks instead of bypassing them.</p>
 <p>Scheduler task descriptors carry <span class="tt">SchedFlags</span>. When <span class="tt">SchedFlags::Background</span> is present, the adapter should route the task to a scheduler lane that is allowed to outlive the current frame. The default Gaia-ECS scheduler maps this flag to <span class="tt">ThreadPool::sched_background</span>. External adapters need to preserve it for both <span class="tt">SchedTaskDesc</span> and <span class="tt">SchedParDesc</span> so background work does not silently fall back to a frame-bound queue.</p>
 <div class="fragment"><div class="line"><span class="keyword">struct </span>MySchedCtx {</div>
 <div class="line">  MyEngine::Scheduler* scheduler;</div>
@@ -4487,6 +4491,9 @@ Documentation</h2>
 <p>The documentation build treats missing parameter, return-value, template-parameter, and enum-value documentation as errors.</p>
 <p>The API reference is created in HTML format in <span class="tt">your_build_directory/docs/html</span> directory.</p>
 <p>The latest version is always available <a href="https://richardbiely.github.io/gaia-ecs/">online</a>.</p>
+<h3 class="doxsection"><a class="anchor" id="agent-skill"></a>
+Agent skill</h3>
+<p>Usage guidance for coding agents is provided in <a href="https://github.com/richardbiely/gaia-ecs/blob/main/.agents/skills/gaia-ecs/SKILL.md"><span class="tt">.agents/skills/gaia-ecs/SKILL.md</span></a>.</p>
 <h1 class="doxsection"><a class="anchor" id="future"></a>
 Future</h1>
 <p>To see what the future holds for this project navigate <a href="https://github.com/users/richardbiely/projects/1/views/1">here</a></p>

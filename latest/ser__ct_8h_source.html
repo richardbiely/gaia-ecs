@@ -125,138 +125,100 @@ $(function(){initNavTree('ser__ct_8h_source.html','',''); });
 <div class="line"><a id="l00019" name="l00019"></a><span class="lineno">   19</span><span class="keyword">namespace </span><a class="code hl_namespace" href="namespacegaia.html">gaia</a> {</div>
 <div class="line"><a id="l00020" name="l00020"></a><span class="lineno">   20</span>  <span class="keyword">namespace </span><a class="code hl_namespace" href="namespacegaia_1_1ser.html">ser</a> {</div>
 <div class="line"><a id="l00021" name="l00021"></a><span class="lineno">   21</span>    <span class="keyword">namespace </span><a class="code hl_namespace" href="namespacegaia_1_1ser_1_1detail.html">detail</a> {</div>
-<div class="line"><a id="l00023" name="l00023"></a><span class="lineno">   23</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Writer, <span class="keyword">typename</span> T&gt;</div>
-<div class="line"><a id="l00024" name="l00024"></a><span class="lineno">   24</span>      <span class="keywordtype">void</span> save_one(Writer&amp; s, <span class="keyword">const</span> T&amp; arg) {</div>
-<div class="line"><a id="l00025" name="l00025"></a><span class="lineno">   25</span>        <span class="keyword">auto</span> saveTrivial = [](<span class="keyword">auto</span>&amp; writer, <span class="keyword">const</span> <span class="keyword">auto</span>&amp; value) {</div>
-<div class="line"><a id="l00026" name="l00026"></a><span class="lineno">   26</span>          writer.save(value);</div>
-<div class="line"><a id="l00027" name="l00027"></a><span class="lineno">   27</span>        };</div>
-<div class="line"><a id="l00028" name="l00028"></a><span class="lineno">   28</span>        save_dispatch(s, arg, saveTrivial);</div>
-<div class="line"><a id="l00029" name="l00029"></a><span class="lineno">   29</span>      }</div>
-<div class="line"><a id="l00030" name="l00030"></a><span class="lineno">   30</span> </div>
-<div class="line"><a id="l00031" name="l00031"></a><span class="lineno">   31</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Reader, <span class="keyword">typename</span> T&gt;</div>
-<div class="line"><a id="l00032" name="l00032"></a><span class="lineno">   32</span>      <span class="keywordtype">void</span> load_one(Reader&amp; s, T&amp; arg) {</div>
-<div class="line"><a id="l00033" name="l00033"></a><span class="lineno">   33</span>        <span class="keyword">auto</span> loadTrivial = [](<span class="keyword">auto</span>&amp; reader, <span class="keyword">auto</span>&amp; value) {</div>
-<div class="line"><a id="l00034" name="l00034"></a><span class="lineno">   34</span>          reader.load(value);</div>
-<div class="line"><a id="l00035" name="l00035"></a><span class="lineno">   35</span>        };</div>
-<div class="line"><a id="l00036" name="l00036"></a><span class="lineno">   36</span>        load_dispatch(s, arg, loadTrivial);</div>
-<div class="line"><a id="l00037" name="l00037"></a><span class="lineno">   37</span>      }</div>
-<div class="line"><a id="l00038" name="l00038"></a><span class="lineno">   38</span> </div>
-<div class="line"><a id="l00039" name="l00039"></a><span class="lineno">   39</span><span class="preprocessor">#if GAIA_ASSERT_ENABLED</span></div>
-<div class="line"><a id="l00040" name="l00040"></a><span class="lineno">   40</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T, <span class="keyword">typename</span> = <span class="keywordtype">void</span>&gt;</div>
-<div class="line"><a id="l00041" name="l00041"></a><span class="lineno">   41</span>      <span class="keyword">struct </span>has_bytes_and_resize: std::false_type {};</div>
-<div class="line"><a id="l00042" name="l00042"></a><span class="lineno">   42</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
-<div class="line"><a id="l00043" name="l00043"></a><span class="lineno">   43</span>      <span class="keyword">struct </span>has_bytes_and_resize&lt;</div>
-<div class="line"><a id="l00044" name="l00044"></a><span class="lineno">   44</span>          T, std::void_t&lt;decltype(std::declval&lt;const T&amp;&gt;().bytes()), decltype(std::declval&lt;T&amp;&gt;().resize(uint32_t{}))&gt;&gt;:</div>
-<div class="line"><a id="l00045" name="l00045"></a><span class="lineno">   45</span>          std::true_type {};</div>
-<div class="line"><a id="l00046" name="l00046"></a><span class="lineno">   46</span> </div>
-<div class="line"><a id="l00047" name="l00047"></a><span class="lineno">   47</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Writer, <span class="keyword">typename</span> T&gt;</div>
-<div class="line"><a id="l00048" name="l00048"></a><span class="lineno">   48</span>      <span class="keywordtype">void</span> check_one(Writer&amp; s, <span class="keyword">const</span> T&amp; arg) {</div>
-<div class="line"><a id="l00049" name="l00049"></a><span class="lineno">   49</span>        T tmp{};</div>
-<div class="line"><a id="l00050" name="l00050"></a><span class="lineno">   50</span> </div>
-<div class="line"><a id="l00051" name="l00051"></a><span class="lineno">   51</span>        <span class="comment">// Make sure that we write just as many bytes as we read.</span></div>
-<div class="line"><a id="l00052" name="l00052"></a><span class="lineno">   52</span>        <span class="comment">// If the positions are the same there is a good chance that save and load match.</span></div>
-<div class="line"><a id="l00053" name="l00053"></a><span class="lineno">   53</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (has_bytes_and_resize&lt;Writer&gt;::value) {</div>
-<div class="line"><a id="l00054" name="l00054"></a><span class="lineno">   54</span>          <span class="keyword">const</span> <span class="keyword">auto</span> pos0 = s.tell();</div>
-<div class="line"><a id="l00055" name="l00055"></a><span class="lineno">   55</span>          <span class="keyword">const</span> <span class="keyword">auto</span> bytes0 = (uint32_t)s.bytes();</div>
-<div class="line"><a id="l00056" name="l00056"></a><span class="lineno">   56</span>          <span class="keywordflow">if</span> (pos0 &gt;= bytes0) {</div>
-<div class="line"><a id="l00057" name="l00057"></a><span class="lineno">   57</span>            save_one(s, arg);</div>
-<div class="line"><a id="l00058" name="l00058"></a><span class="lineno">   58</span>            <span class="keyword">const</span> <span class="keyword">auto</span> pos1 = s.tell();</div>
-<div class="line"><a id="l00059" name="l00059"></a><span class="lineno">   59</span>            s.seek(pos0);</div>
-<div class="line"><a id="l00060" name="l00060"></a><span class="lineno">   60</span>            load_one(s, tmp);</div>
-<div class="line"><a id="l00061" name="l00061"></a><span class="lineno">   61</span>            <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (has_serializer_failed&lt;Writer&gt;::value)</div>
-<div class="line"><a id="l00062" name="l00062"></a><span class="lineno">   62</span>              GAIA_ASSERT(!s.failed());</div>
-<div class="line"><a id="l00063" name="l00063"></a><span class="lineno">   63</span>            GAIA_ASSERT(s.tell() == pos1);</div>
-<div class="line"><a id="l00064" name="l00064"></a><span class="lineno">   64</span> </div>
-<div class="line"><a id="l00065" name="l00065"></a><span class="lineno">   65</span>            <span class="comment">// Return back to the original cursor and byte count so check bytes do not leak.</span></div>
-<div class="line"><a id="l00066" name="l00066"></a><span class="lineno">   66</span>            s.seek(pos0);</div>
-<div class="line"><a id="l00067" name="l00067"></a><span class="lineno">   67</span>            s.resize(bytes0);</div>
-<div class="line"><a id="l00068" name="l00068"></a><span class="lineno">   68</span>            <span class="keywordflow">return</span>;</div>
-<div class="line"><a id="l00069" name="l00069"></a><span class="lineno">   69</span>          }</div>
-<div class="line"><a id="l00070" name="l00070"></a><span class="lineno">   70</span>        }</div>
-<div class="line"><a id="l00071" name="l00071"></a><span class="lineno">   71</span> </div>
-<div class="line"><a id="l00072" name="l00072"></a><span class="lineno">   72</span>        ser_buffer_binary scratch;</div>
-<div class="line"><a id="l00073" name="l00073"></a><span class="lineno">   73</span>        save_one(scratch, arg);</div>
-<div class="line"><a id="l00074" name="l00074"></a><span class="lineno">   74</span>        <span class="keyword">const</span> <span class="keyword">auto</span> pos1 = scratch.tell();</div>
-<div class="line"><a id="l00075" name="l00075"></a><span class="lineno">   75</span>        scratch.seek(0);</div>
-<div class="line"><a id="l00076" name="l00076"></a><span class="lineno">   76</span>        load_one(scratch, tmp);</div>
-<div class="line"><a id="l00077" name="l00077"></a><span class="lineno">   77</span>        GAIA_ASSERT(!scratch.failed());</div>
-<div class="line"><a id="l00078" name="l00078"></a><span class="lineno">   78</span>        GAIA_ASSERT(scratch.tell() == pos1);</div>
-<div class="line"><a id="l00079" name="l00079"></a><span class="lineno">   79</span>      }</div>
-<div class="line"><a id="l00080" name="l00080"></a><span class="lineno">   80</span><span class="preprocessor">#endif</span></div>
-<div class="line"><a id="l00081" name="l00081"></a><span class="lineno">   81</span></div>
-<div class="line"><a id="l00083" name="l00083"></a><span class="lineno">   83</span>      <span class="keyword">class </span>size_counter {</div>
-<div class="line"><a id="l00084" name="l00084"></a><span class="lineno">   84</span>        uint32_t m_pos = 0;</div>
-<div class="line"><a id="l00085" name="l00085"></a><span class="lineno">   85</span> </div>
-<div class="line"><a id="l00086" name="l00086"></a><span class="lineno">   86</span>      <span class="keyword">public</span>:</div>
-<div class="line"><a id="l00089" name="l00089"></a><span class="lineno">   89</span>        <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
-<div class="line"><a id="l00090" name="l00090"></a><span class="lineno">   90</span>        <span class="keywordtype">void</span> save_trivial(<span class="keyword">const</span> T&amp;) {</div>
-<div class="line"><a id="l00091" name="l00091"></a><span class="lineno">   91</span>          m_pos += (uint32_t)<span class="keyword">sizeof</span>(T);</div>
-<div class="line"><a id="l00092" name="l00092"></a><span class="lineno">   92</span>        }</div>
-<div class="line"><a id="l00093" name="l00093"></a><span class="lineno">   93</span></div>
-<div class="line"><a id="l00097" name="l00097"></a><span class="lineno">   97</span>        <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
-<div class="line"><a id="l00098" name="l00098"></a><span class="lineno">   98</span>        <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1ser.html#afea4e9db5adcb2f65534c527ff9ac204">save</a>(<span class="keyword">const</span> T&amp; value) {</div>
-<div class="line"><a id="l00099" name="l00099"></a><span class="lineno">   99</span>          <span class="keyword">using </span>U = dispatch_t&lt;T&gt;;</div>
-<div class="line"><a id="l00100" name="l00100"></a><span class="lineno">  100</span>          <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (</div>
-<div class="line"><a id="l00101" name="l00101"></a><span class="lineno">  101</span>              is_trivially_serializable&lt;U&gt;::value &amp;&amp; !has_func_save&lt;U, size_counter&amp;&gt;::value &amp;&amp;</div>
-<div class="line"><a id="l00102" name="l00102"></a><span class="lineno">  102</span>              !has_tag_save&lt;size_counter, U&gt;::value) {</div>
-<div class="line"><a id="l00103" name="l00103"></a><span class="lineno">  103</span>            save_trivial(value);</div>
-<div class="line"><a id="l00104" name="l00104"></a><span class="lineno">  104</span>          } <span class="keywordflow">else</span> {</div>
-<div class="line"><a id="l00105" name="l00105"></a><span class="lineno">  105</span>            save_dispatch(*<span class="keyword">this</span>, value, [](<span class="keyword">auto</span>&amp; writer, <span class="keyword">const</span> <span class="keyword">auto</span>&amp; item) {</div>
-<div class="line"><a id="l00106" name="l00106"></a><span class="lineno">  106</span>              writer.save_trivial(item);</div>
-<div class="line"><a id="l00107" name="l00107"></a><span class="lineno">  107</span>            });</div>
-<div class="line"><a id="l00108" name="l00108"></a><span class="lineno">  108</span>          }</div>
-<div class="line"><a id="l00109" name="l00109"></a><span class="lineno">  109</span>        }</div>
-<div class="line"><a id="l00110" name="l00110"></a><span class="lineno">  110</span> </div>
-<div class="line"><a id="l00111" name="l00111"></a><span class="lineno">  111</span>        <span class="keywordtype">void</span> save_raw(<span class="keyword">const</span> <span class="keywordtype">void</span>*, uint32_t size, [[maybe_unused]] ser::serialization_type_id <span class="keywordtype">id</span>) {</div>
-<div class="line"><a id="l00112" name="l00112"></a><span class="lineno">  112</span>          m_pos += size;</div>
-<div class="line"><a id="l00113" name="l00113"></a><span class="lineno">  113</span>        }</div>
-<div class="line"><a id="l00114" name="l00114"></a><span class="lineno">  114</span> </div>
-<div class="line"><a id="l00115" name="l00115"></a><span class="lineno">  115</span>        <span class="keywordtype">void</span> seek(uint32_t pos) {</div>
-<div class="line"><a id="l00116" name="l00116"></a><span class="lineno">  116</span>          m_pos = pos;</div>
-<div class="line"><a id="l00117" name="l00117"></a><span class="lineno">  117</span>        }</div>
-<div class="line"><a id="l00118" name="l00118"></a><span class="lineno">  118</span> </div>
-<div class="line"><a id="l00119" name="l00119"></a><span class="lineno">  119</span>        GAIA_NODISCARD uint32_t tell()<span class="keyword"> const </span>{</div>
-<div class="line"><a id="l00120" name="l00120"></a><span class="lineno">  120</span>          <span class="keywordflow">return</span> m_pos;</div>
-<div class="line"><a id="l00121" name="l00121"></a><span class="lineno">  121</span>        }</div>
-<div class="line"><a id="l00122" name="l00122"></a><span class="lineno">  122</span>      };</div>
-<div class="line"><a id="l00124" name="l00124"></a><span class="lineno">  124</span>    } <span class="comment">// namespace detail</span></div>
-<div class="line"><a id="l00125" name="l00125"></a><span class="lineno">  125</span></div>
-<div class="line"><a id="l00131" name="l00131"></a><span class="lineno">  131</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
-<div class="foldopen" id="foldopen00132" data-start="{" data-end="}">
-<div class="line"><a id="l00132" name="l00132"></a><span class="lineno"><a class="line" href="namespacegaia_1_1ser.html#a0079e1ecf080d80bf1b71ede15340659">  132</a></span>    GAIA_NODISCARD uint32_t <a class="code hl_function" href="namespacegaia_1_1ser.html#a0079e1ecf080d80bf1b71ede15340659">bytes</a>(<span class="keyword">const</span> T&amp; data) {</div>
-<div class="line"><a id="l00133" name="l00133"></a><span class="lineno">  133</span>      detail::size_counter counter;</div>
-<div class="line"><a id="l00134" name="l00134"></a><span class="lineno">  134</span>      detail::save_one(counter, data);</div>
-<div class="line"><a id="l00135" name="l00135"></a><span class="lineno">  135</span>      <span class="keywordflow">return</span> counter.tell();</div>
-<div class="line"><a id="l00136" name="l00136"></a><span class="lineno">  136</span>    }</div>
+<div class="line"><a id="l00023" name="l00023"></a><span class="lineno">   23</span><span class="preprocessor">#if GAIA_ASSERT_ENABLED</span></div>
+<div class="line"><a id="l00024" name="l00024"></a><span class="lineno">   24</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Writer, <span class="keyword">typename</span> T&gt;</div>
+<div class="line"><a id="l00025" name="l00025"></a><span class="lineno">   25</span>      <span class="keywordtype">void</span> check_one(Writer&amp; s, <span class="keyword">const</span> T&amp; arg) {</div>
+<div class="line"><a id="l00026" name="l00026"></a><span class="lineno">   26</span>        <span class="comment">// Make sure that we write just as many bytes as we read.</span></div>
+<div class="line"><a id="l00027" name="l00027"></a><span class="lineno">   27</span>        <span class="comment">// If the positions are the same there is a good chance that save and load match.</span></div>
+<div class="line"><a id="l00028" name="l00028"></a><span class="lineno">   28</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (has_serializer_bytes&lt;Writer&gt;::value &amp;&amp; has_serializer_resize&lt;Writer&gt;::value) {</div>
+<div class="line"><a id="l00029" name="l00029"></a><span class="lineno">   29</span>          <span class="keyword">const</span> <span class="keyword">auto</span> pos0 = s.tell();</div>
+<div class="line"><a id="l00030" name="l00030"></a><span class="lineno">   30</span>          <span class="keyword">const</span> <span class="keyword">auto</span> bytes0 = (uint32_t)s.bytes();</div>
+<div class="line"><a id="l00031" name="l00031"></a><span class="lineno">   31</span>          <span class="keywordflow">if</span> (pos0 &gt;= bytes0) {</div>
+<div class="line"><a id="l00032" name="l00032"></a><span class="lineno">   32</span>            check_roundtrip_at(s, arg, pos0);</div>
+<div class="line"><a id="l00033" name="l00033"></a><span class="lineno">   33</span> </div>
+<div class="line"><a id="l00034" name="l00034"></a><span class="lineno">   34</span>            <span class="comment">// Return back to the original cursor and byte count so check bytes do not leak.</span></div>
+<div class="line"><a id="l00035" name="l00035"></a><span class="lineno">   35</span>            s.seek(pos0);</div>
+<div class="line"><a id="l00036" name="l00036"></a><span class="lineno">   36</span>            s.resize(bytes0);</div>
+<div class="line"><a id="l00037" name="l00037"></a><span class="lineno">   37</span>            <span class="keywordflow">return</span>;</div>
+<div class="line"><a id="l00038" name="l00038"></a><span class="lineno">   38</span>          }</div>
+<div class="line"><a id="l00039" name="l00039"></a><span class="lineno">   39</span>        }</div>
+<div class="line"><a id="l00040" name="l00040"></a><span class="lineno">   40</span> </div>
+<div class="line"><a id="l00041" name="l00041"></a><span class="lineno">   41</span>        ser_buffer_binary scratch;</div>
+<div class="line"><a id="l00042" name="l00042"></a><span class="lineno">   42</span>        check_roundtrip_at(scratch, arg, 0U);</div>
+<div class="line"><a id="l00043" name="l00043"></a><span class="lineno">   43</span>      }</div>
+<div class="line"><a id="l00044" name="l00044"></a><span class="lineno">   44</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00045" name="l00045"></a><span class="lineno">   45</span></div>
+<div class="line"><a id="l00047" name="l00047"></a><span class="lineno">   47</span>      <span class="keyword">class </span>size_counter {</div>
+<div class="line"><a id="l00048" name="l00048"></a><span class="lineno">   48</span>        uint32_t m_pos = 0;</div>
+<div class="line"><a id="l00049" name="l00049"></a><span class="lineno">   49</span> </div>
+<div class="line"><a id="l00050" name="l00050"></a><span class="lineno">   50</span>      <span class="keyword">public</span>:</div>
+<div class="line"><a id="l00053" name="l00053"></a><span class="lineno">   53</span>        <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
+<div class="line"><a id="l00054" name="l00054"></a><span class="lineno">   54</span>        <span class="keywordtype">void</span> save_trivial(<span class="keyword">const</span> T&amp;) {</div>
+<div class="line"><a id="l00055" name="l00055"></a><span class="lineno">   55</span>          m_pos += (uint32_t)<span class="keyword">sizeof</span>(T);</div>
+<div class="line"><a id="l00056" name="l00056"></a><span class="lineno">   56</span>        }</div>
+<div class="line"><a id="l00057" name="l00057"></a><span class="lineno">   57</span></div>
+<div class="line"><a id="l00061" name="l00061"></a><span class="lineno">   61</span>        <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
+<div class="line"><a id="l00062" name="l00062"></a><span class="lineno">   62</span>        <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1ser.html#afea4e9db5adcb2f65534c527ff9ac204">save</a>(<span class="keyword">const</span> T&amp; value) {</div>
+<div class="line"><a id="l00063" name="l00063"></a><span class="lineno">   63</span>          <span class="keyword">using </span>U = dispatch_t&lt;T&gt;;</div>
+<div class="line"><a id="l00064" name="l00064"></a><span class="lineno">   64</span>          <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (</div>
+<div class="line"><a id="l00065" name="l00065"></a><span class="lineno">   65</span>              is_trivially_serializable&lt;U&gt;::value &amp;&amp; !has_func_save&lt;U, size_counter&amp;&gt;::value &amp;&amp;</div>
+<div class="line"><a id="l00066" name="l00066"></a><span class="lineno">   66</span>              !has_tag_save&lt;size_counter, U&gt;::value) {</div>
+<div class="line"><a id="l00067" name="l00067"></a><span class="lineno">   67</span>            save_trivial(value);</div>
+<div class="line"><a id="l00068" name="l00068"></a><span class="lineno">   68</span>          } <span class="keywordflow">else</span> {</div>
+<div class="line"><a id="l00069" name="l00069"></a><span class="lineno">   69</span>            save_dispatch(*<span class="keyword">this</span>, value);</div>
+<div class="line"><a id="l00070" name="l00070"></a><span class="lineno">   70</span>          }</div>
+<div class="line"><a id="l00071" name="l00071"></a><span class="lineno">   71</span>        }</div>
+<div class="line"><a id="l00072" name="l00072"></a><span class="lineno">   72</span> </div>
+<div class="line"><a id="l00073" name="l00073"></a><span class="lineno">   73</span>        <span class="keywordtype">void</span> save_raw(<span class="keyword">const</span> <span class="keywordtype">void</span>*, uint32_t size, [[maybe_unused]] ser::serialization_type_id <span class="keywordtype">id</span>) {</div>
+<div class="line"><a id="l00074" name="l00074"></a><span class="lineno">   74</span>          m_pos += size;</div>
+<div class="line"><a id="l00075" name="l00075"></a><span class="lineno">   75</span>        }</div>
+<div class="line"><a id="l00076" name="l00076"></a><span class="lineno">   76</span> </div>
+<div class="line"><a id="l00077" name="l00077"></a><span class="lineno">   77</span>        <span class="keywordtype">void</span> seek(uint32_t pos) {</div>
+<div class="line"><a id="l00078" name="l00078"></a><span class="lineno">   78</span>          m_pos = pos;</div>
+<div class="line"><a id="l00079" name="l00079"></a><span class="lineno">   79</span>        }</div>
+<div class="line"><a id="l00080" name="l00080"></a><span class="lineno">   80</span> </div>
+<div class="line"><a id="l00081" name="l00081"></a><span class="lineno">   81</span>        GAIA_NODISCARD uint32_t tell()<span class="keyword"> const </span>{</div>
+<div class="line"><a id="l00082" name="l00082"></a><span class="lineno">   82</span>          <span class="keywordflow">return</span> m_pos;</div>
+<div class="line"><a id="l00083" name="l00083"></a><span class="lineno">   83</span>        }</div>
+<div class="line"><a id="l00084" name="l00084"></a><span class="lineno">   84</span>      };</div>
+<div class="line"><a id="l00086" name="l00086"></a><span class="lineno">   86</span>    } <span class="comment">// namespace detail</span></div>
+<div class="line"><a id="l00087" name="l00087"></a><span class="lineno">   87</span></div>
+<div class="line"><a id="l00093" name="l00093"></a><span class="lineno">   93</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
+<div class="foldopen" id="foldopen00094" data-start="{" data-end="}">
+<div class="line"><a id="l00094" name="l00094"></a><span class="lineno"><a class="line" href="namespacegaia_1_1ser.html#a0079e1ecf080d80bf1b71ede15340659">   94</a></span>    GAIA_NODISCARD uint32_t <a class="code hl_function" href="namespacegaia_1_1ser.html#a0079e1ecf080d80bf1b71ede15340659">bytes</a>(<span class="keyword">const</span> T&amp; data) {</div>
+<div class="line"><a id="l00095" name="l00095"></a><span class="lineno">   95</span>      detail::size_counter counter;</div>
+<div class="line"><a id="l00096" name="l00096"></a><span class="lineno">   96</span>      detail::save_dispatch(counter, data);</div>
+<div class="line"><a id="l00097" name="l00097"></a><span class="lineno">   97</span>      <span class="keywordflow">return</span> counter.tell();</div>
+<div class="line"><a id="l00098" name="l00098"></a><span class="lineno">   98</span>    }</div>
 </div>
-<div class="line"><a id="l00137" name="l00137"></a><span class="lineno">  137</span></div>
-<div class="line"><a id="l00144" name="l00144"></a><span class="lineno">  144</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Writer, <span class="keyword">typename</span> T&gt;</div>
-<div class="foldopen" id="foldopen00145" data-start="{" data-end="}">
-<div class="line"><a id="l00145" name="l00145"></a><span class="lineno"><a class="line" href="namespacegaia_1_1ser.html#afea4e9db5adcb2f65534c527ff9ac204">  145</a></span>    <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1ser.html#afea4e9db5adcb2f65534c527ff9ac204">save</a>(Writer&amp; writer, <span class="keyword">const</span> T&amp; data) {</div>
-<div class="line"><a id="l00146" name="l00146"></a><span class="lineno">  146</span>      detail::save_one(writer, data);</div>
-<div class="line"><a id="l00147" name="l00147"></a><span class="lineno">  147</span>    }</div>
+<div class="line"><a id="l00099" name="l00099"></a><span class="lineno">   99</span></div>
+<div class="line"><a id="l00106" name="l00106"></a><span class="lineno">  106</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Writer, <span class="keyword">typename</span> T&gt;</div>
+<div class="foldopen" id="foldopen00107" data-start="{" data-end="}">
+<div class="line"><a id="l00107" name="l00107"></a><span class="lineno"><a class="line" href="namespacegaia_1_1ser.html#afea4e9db5adcb2f65534c527ff9ac204">  107</a></span>    <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1ser.html#afea4e9db5adcb2f65534c527ff9ac204">save</a>(Writer&amp; writer, <span class="keyword">const</span> T&amp; data) {</div>
+<div class="line"><a id="l00108" name="l00108"></a><span class="lineno">  108</span>      detail::save_dispatch(writer, data);</div>
+<div class="line"><a id="l00109" name="l00109"></a><span class="lineno">  109</span>    }</div>
 </div>
-<div class="line"><a id="l00148" name="l00148"></a><span class="lineno">  148</span></div>
-<div class="line"><a id="l00155" name="l00155"></a><span class="lineno">  155</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Reader, <span class="keyword">typename</span> T&gt;</div>
-<div class="foldopen" id="foldopen00156" data-start="{" data-end="}">
-<div class="line"><a id="l00156" name="l00156"></a><span class="lineno"><a class="line" href="namespacegaia_1_1ser.html#a38848ea2003a76e33f2b4e56d355a7fa">  156</a></span>    <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1ser.html#a38848ea2003a76e33f2b4e56d355a7fa">load</a>(Reader&amp; reader, T&amp; data) {</div>
-<div class="line"><a id="l00157" name="l00157"></a><span class="lineno">  157</span>      detail::load_one(reader, data);</div>
-<div class="line"><a id="l00158" name="l00158"></a><span class="lineno">  158</span>    }</div>
+<div class="line"><a id="l00110" name="l00110"></a><span class="lineno">  110</span></div>
+<div class="line"><a id="l00117" name="l00117"></a><span class="lineno">  117</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Reader, <span class="keyword">typename</span> T&gt;</div>
+<div class="foldopen" id="foldopen00118" data-start="{" data-end="}">
+<div class="line"><a id="l00118" name="l00118"></a><span class="lineno"><a class="line" href="namespacegaia_1_1ser.html#a38848ea2003a76e33f2b4e56d355a7fa">  118</a></span>    <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1ser.html#a38848ea2003a76e33f2b4e56d355a7fa">load</a>(Reader&amp; reader, T&amp; data) {</div>
+<div class="line"><a id="l00119" name="l00119"></a><span class="lineno">  119</span>      detail::load_dispatch(reader, data);</div>
+<div class="line"><a id="l00120" name="l00120"></a><span class="lineno">  120</span>    }</div>
 </div>
-<div class="line"><a id="l00159" name="l00159"></a><span class="lineno">  159</span> </div>
-<div class="line"><a id="l00160" name="l00160"></a><span class="lineno">  160</span><span class="preprocessor">#if GAIA_ASSERT_ENABLED</span></div>
-<div class="line"><a id="l00169" name="l00169"></a><span class="lineno">  169</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Writer, <span class="keyword">typename</span> T&gt;</div>
-<div class="line"><a id="l00170" name="l00170"></a><span class="lineno">  170</span>    <span class="keywordtype">void</span> check(Writer&amp; writer, <span class="keyword">const</span> T&amp; data) {</div>
-<div class="line"><a id="l00171" name="l00171"></a><span class="lineno">  171</span>      detail::check_one(writer, data);</div>
-<div class="line"><a id="l00172" name="l00172"></a><span class="lineno">  172</span>    }</div>
-<div class="line"><a id="l00173" name="l00173"></a><span class="lineno">  173</span><span class="preprocessor">#endif</span></div>
-<div class="line"><a id="l00174" name="l00174"></a><span class="lineno">  174</span>  } <span class="comment">// namespace ser</span></div>
-<div class="line"><a id="l00175" name="l00175"></a><span class="lineno">  175</span>} <span class="comment">// namespace gaia</span></div>
-<div class="ttc" id="anamespacegaia_1_1ser_1_1detail_html"><div class="ttname"><a href="namespacegaia_1_1ser_1_1detail.html">gaia::ser::detail</a></div><div class="ttdef"><b>Definition</b> ser_dispatch.h:14</div></div>
+<div class="line"><a id="l00121" name="l00121"></a><span class="lineno">  121</span> </div>
+<div class="line"><a id="l00122" name="l00122"></a><span class="lineno">  122</span><span class="preprocessor">#if GAIA_ASSERT_ENABLED</span></div>
+<div class="line"><a id="l00131" name="l00131"></a><span class="lineno">  131</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Writer, <span class="keyword">typename</span> T&gt;</div>
+<div class="line"><a id="l00132" name="l00132"></a><span class="lineno">  132</span>    <span class="keywordtype">void</span> check(Writer&amp; writer, <span class="keyword">const</span> T&amp; data) {</div>
+<div class="line"><a id="l00133" name="l00133"></a><span class="lineno">  133</span>      detail::check_one(writer, data);</div>
+<div class="line"><a id="l00134" name="l00134"></a><span class="lineno">  134</span>    }</div>
+<div class="line"><a id="l00135" name="l00135"></a><span class="lineno">  135</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00136" name="l00136"></a><span class="lineno">  136</span>  } <span class="comment">// namespace ser</span></div>
+<div class="line"><a id="l00137" name="l00137"></a><span class="lineno">  137</span>} <span class="comment">// namespace gaia</span></div>
+<div class="ttc" id="anamespacegaia_1_1ser_1_1detail_html"><div class="ttname"><a href="namespacegaia_1_1ser_1_1detail.html">gaia::ser::detail</a></div><div class="ttdef"><b>Definition</b> ser_dispatch.h:16</div></div>
 <div class="ttc" id="anamespacegaia_1_1ser_html"><div class="ttname"><a href="namespacegaia_1_1ser.html">gaia::ser</a></div><div class="ttdef"><b>Definition</b> query_fwd.h:5</div></div>
-<div class="ttc" id="anamespacegaia_1_1ser_html_a0079e1ecf080d80bf1b71ede15340659"><div class="ttname"><a href="namespacegaia_1_1ser.html#a0079e1ecf080d80bf1b71ede15340659">gaia::ser::bytes</a></div><div class="ttdeci">GAIA_NODISCARD uint32_t bytes(const T &amp;data)</div><div class="ttdoc">Calculates how many bytes data would need when serialized via ser::save. Useful when a destination st...</div><div class="ttdef"><b>Definition</b> ser_ct.h:132</div></div>
-<div class="ttc" id="anamespacegaia_1_1ser_html_a38848ea2003a76e33f2b4e56d355a7fa"><div class="ttname"><a href="namespacegaia_1_1ser.html#a38848ea2003a76e33f2b4e56d355a7fa">gaia::ser::load</a></div><div class="ttdeci">void load(Reader &amp;reader, T &amp;data)</div><div class="ttdoc">Read data using Reader at compile-time.</div><div class="ttdef"><b>Definition</b> ser_ct.h:156</div></div>
-<div class="ttc" id="anamespacegaia_1_1ser_html_afea4e9db5adcb2f65534c527ff9ac204"><div class="ttname"><a href="namespacegaia_1_1ser.html#afea4e9db5adcb2f65534c527ff9ac204">gaia::ser::save</a></div><div class="ttdeci">void save(Writer &amp;writer, const T &amp;data)</div><div class="ttdoc">Write data using Writer at compile-time.</div><div class="ttdef"><b>Definition</b> ser_ct.h:145</div></div>
+<div class="ttc" id="anamespacegaia_1_1ser_html_a0079e1ecf080d80bf1b71ede15340659"><div class="ttname"><a href="namespacegaia_1_1ser.html#a0079e1ecf080d80bf1b71ede15340659">gaia::ser::bytes</a></div><div class="ttdeci">GAIA_NODISCARD uint32_t bytes(const T &amp;data)</div><div class="ttdoc">Calculates how many bytes data would need when serialized via ser::save. Useful when a destination st...</div><div class="ttdef"><b>Definition</b> ser_ct.h:94</div></div>
+<div class="ttc" id="anamespacegaia_1_1ser_html_a38848ea2003a76e33f2b4e56d355a7fa"><div class="ttname"><a href="namespacegaia_1_1ser.html#a38848ea2003a76e33f2b4e56d355a7fa">gaia::ser::load</a></div><div class="ttdeci">void load(Reader &amp;reader, T &amp;data)</div><div class="ttdoc">Read data using Reader at compile-time.</div><div class="ttdef"><b>Definition</b> ser_ct.h:118</div></div>
+<div class="ttc" id="anamespacegaia_1_1ser_html_afea4e9db5adcb2f65534c527ff9ac204"><div class="ttname"><a href="namespacegaia_1_1ser.html#afea4e9db5adcb2f65534c527ff9ac204">gaia::ser::save</a></div><div class="ttdeci">void save(Writer &amp;writer, const T &amp;data)</div><div class="ttdoc">Write data using Writer at compile-time.</div><div class="ttdef"><b>Definition</b> ser_ct.h:107</div></div>
 <div class="ttc" id="anamespacegaia_html"><div class="ttname"><a href="namespacegaia.html">gaia</a></div><div class="ttdef"><b>Definition</b> bitset.h:9</div></div>
 </div><!-- fragment --></div><!-- contents -->
 </div><!-- doc-content -->

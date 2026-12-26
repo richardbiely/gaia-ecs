@@ -149,92 +149,94 @@ $(function(){initNavTree('semaphore_8h_source.html','',''); });
 <div class="line"><a id="l00040" name="l00040"></a><span class="lineno">   40</span>        m_handle = ::CreateSemaphoreExW(<span class="keyword">nullptr</span>, count, INT_MAX, <span class="keyword">nullptr</span>, 0, win32::SemaphoreAllAccess);</div>
 <div class="line"><a id="l00041" name="l00041"></a><span class="lineno">   41</span>        GAIA_ASSERT(m_handle != <span class="keyword">nullptr</span>);</div>
 <div class="line"><a id="l00042" name="l00042"></a><span class="lineno">   42</span><span class="preprocessor">#elif GAIA_PLATFORM_APPLE</span></div>
-<div class="line"><a id="l00043" name="l00043"></a><span class="lineno">   43</span>        m_handle = dispatch_semaphore_create(count);</div>
+<div class="line"><a id="l00043" name="l00043"></a><span class="lineno">   43</span>        m_handle = dispatch_semaphore_create(0);</div>
 <div class="line"><a id="l00044" name="l00044"></a><span class="lineno">   44</span>        GAIA_ASSERT(m_handle != <span class="keyword">nullptr</span>);</div>
-<div class="line"><a id="l00045" name="l00045"></a><span class="lineno">   45</span><span class="preprocessor">#else</span></div>
-<div class="line"><a id="l00046" name="l00046"></a><span class="lineno">   46</span>        [[maybe_unused]] <span class="keywordtype">int</span> ret = sem_init(&amp;m_handle, 0, (<span class="keywordtype">unsigned</span> <span class="keywordtype">int</span>)count);</div>
-<div class="line"><a id="l00047" name="l00047"></a><span class="lineno">   47</span>        GAIA_ASSERT(ret == 0);</div>
-<div class="line"><a id="l00048" name="l00048"></a><span class="lineno">   48</span><span class="preprocessor">#endif</span></div>
-<div class="line"><a id="l00049" name="l00049"></a><span class="lineno">   49</span>      }</div>
-<div class="line"><a id="l00050" name="l00050"></a><span class="lineno">   50</span></div>
-<div class="line"><a id="l00052" name="l00052"></a><span class="lineno">   52</span>      <span class="keywordtype">void</span> done() {</div>
-<div class="line"><a id="l00053" name="l00053"></a><span class="lineno">   53</span><span class="preprocessor">#if GAIA_PLATFORM_WINDOWS</span></div>
-<div class="line"><a id="l00054" name="l00054"></a><span class="lineno">   54</span>        <span class="keywordflow">if</span> (m_handle != <span class="keyword">nullptr</span>) {</div>
-<div class="line"><a id="l00055" name="l00055"></a><span class="lineno">   55</span>          ::CloseHandle(m_handle);</div>
-<div class="line"><a id="l00056" name="l00056"></a><span class="lineno">   56</span>          m_handle = <span class="keyword">nullptr</span>;</div>
-<div class="line"><a id="l00057" name="l00057"></a><span class="lineno">   57</span>        }</div>
-<div class="line"><a id="l00058" name="l00058"></a><span class="lineno">   58</span><span class="preprocessor">#elif GAIA_PLATFORM_APPLE</span></div>
-<div class="line"><a id="l00059" name="l00059"></a><span class="lineno">   59</span><span class="preprocessor">  #if !OS_OBJECT_USE_OBJC || !__has_feature(objc_arc)</span></div>
-<div class="line"><a id="l00060" name="l00060"></a><span class="lineno">   60</span>        dispatch_release(m_handle);</div>
-<div class="line"><a id="l00061" name="l00061"></a><span class="lineno">   61</span><span class="preprocessor">  #endif</span></div>
-<div class="line"><a id="l00062" name="l00062"></a><span class="lineno">   62</span><span class="preprocessor">#else</span></div>
-<div class="line"><a id="l00063" name="l00063"></a><span class="lineno">   63</span>        [[maybe_unused]] <span class="keywordtype">int</span> ret = sem_destroy(&amp;m_handle);</div>
-<div class="line"><a id="l00064" name="l00064"></a><span class="lineno">   64</span>        GAIA_ASSERT(ret == 0);</div>
-<div class="line"><a id="l00065" name="l00065"></a><span class="lineno">   65</span><span class="preprocessor">#endif</span></div>
-<div class="line"><a id="l00066" name="l00066"></a><span class="lineno">   66</span>      }</div>
-<div class="line"><a id="l00067" name="l00067"></a><span class="lineno">   67</span> </div>
-<div class="line"><a id="l00068" name="l00068"></a><span class="lineno">   68</span>    <span class="keyword">public</span>:</div>
-<div class="foldopen" id="foldopen00071" data-start="{" data-end="}">
-<div class="line"><a id="l00071" name="l00071"></a><span class="lineno"><a class="line" href="classgaia_1_1mt_1_1Semaphore.html#a3521ad655ba39a62b6c7aaf8fff5cbc8">   71</a></span>      <span class="keyword">explicit</span> <a class="code hl_function" href="classgaia_1_1mt_1_1Semaphore.html#a3521ad655ba39a62b6c7aaf8fff5cbc8">Semaphore</a>(int32_t count = 0) {</div>
-<div class="line"><a id="l00072" name="l00072"></a><span class="lineno">   72</span>        init(count);</div>
-<div class="line"><a id="l00073" name="l00073"></a><span class="lineno">   73</span>      }</div>
+<div class="line"><a id="l00045" name="l00045"></a><span class="lineno">   45</span>        <span class="keywordflow">if</span> (count &gt; 0)</div>
+<div class="line"><a id="l00046" name="l00046"></a><span class="lineno">   46</span>          <a class="code hl_function" href="classgaia_1_1mt_1_1Semaphore.html#a752f44883e1b30fb69790b4e5e2a63d4">release</a>(count);</div>
+<div class="line"><a id="l00047" name="l00047"></a><span class="lineno">   47</span><span class="preprocessor">#else</span></div>
+<div class="line"><a id="l00048" name="l00048"></a><span class="lineno">   48</span>        [[maybe_unused]] <span class="keywordtype">int</span> ret = sem_init(&amp;m_handle, 0, (<span class="keywordtype">unsigned</span> <span class="keywordtype">int</span>)count);</div>
+<div class="line"><a id="l00049" name="l00049"></a><span class="lineno">   49</span>        GAIA_ASSERT(ret == 0);</div>
+<div class="line"><a id="l00050" name="l00050"></a><span class="lineno">   50</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00051" name="l00051"></a><span class="lineno">   51</span>      }</div>
+<div class="line"><a id="l00052" name="l00052"></a><span class="lineno">   52</span></div>
+<div class="line"><a id="l00054" name="l00054"></a><span class="lineno">   54</span>      <span class="keywordtype">void</span> done() {</div>
+<div class="line"><a id="l00055" name="l00055"></a><span class="lineno">   55</span><span class="preprocessor">#if GAIA_PLATFORM_WINDOWS</span></div>
+<div class="line"><a id="l00056" name="l00056"></a><span class="lineno">   56</span>        <span class="keywordflow">if</span> (m_handle != <span class="keyword">nullptr</span>) {</div>
+<div class="line"><a id="l00057" name="l00057"></a><span class="lineno">   57</span>          ::CloseHandle(m_handle);</div>
+<div class="line"><a id="l00058" name="l00058"></a><span class="lineno">   58</span>          m_handle = <span class="keyword">nullptr</span>;</div>
+<div class="line"><a id="l00059" name="l00059"></a><span class="lineno">   59</span>        }</div>
+<div class="line"><a id="l00060" name="l00060"></a><span class="lineno">   60</span><span class="preprocessor">#elif GAIA_PLATFORM_APPLE</span></div>
+<div class="line"><a id="l00061" name="l00061"></a><span class="lineno">   61</span><span class="preprocessor">  #if !OS_OBJECT_USE_OBJC || !__has_feature(objc_arc)</span></div>
+<div class="line"><a id="l00062" name="l00062"></a><span class="lineno">   62</span>        dispatch_release(m_handle);</div>
+<div class="line"><a id="l00063" name="l00063"></a><span class="lineno">   63</span><span class="preprocessor">  #endif</span></div>
+<div class="line"><a id="l00064" name="l00064"></a><span class="lineno">   64</span><span class="preprocessor">#else</span></div>
+<div class="line"><a id="l00065" name="l00065"></a><span class="lineno">   65</span>        [[maybe_unused]] <span class="keywordtype">int</span> ret = sem_destroy(&amp;m_handle);</div>
+<div class="line"><a id="l00066" name="l00066"></a><span class="lineno">   66</span>        GAIA_ASSERT(ret == 0);</div>
+<div class="line"><a id="l00067" name="l00067"></a><span class="lineno">   67</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00068" name="l00068"></a><span class="lineno">   68</span>      }</div>
+<div class="line"><a id="l00069" name="l00069"></a><span class="lineno">   69</span> </div>
+<div class="line"><a id="l00070" name="l00070"></a><span class="lineno">   70</span>    <span class="keyword">public</span>:</div>
+<div class="foldopen" id="foldopen00073" data-start="{" data-end="}">
+<div class="line"><a id="l00073" name="l00073"></a><span class="lineno"><a class="line" href="classgaia_1_1mt_1_1Semaphore.html#a3521ad655ba39a62b6c7aaf8fff5cbc8">   73</a></span>      <span class="keyword">explicit</span> <a class="code hl_function" href="classgaia_1_1mt_1_1Semaphore.html#a3521ad655ba39a62b6c7aaf8fff5cbc8">Semaphore</a>(int32_t count = 0) {</div>
+<div class="line"><a id="l00074" name="l00074"></a><span class="lineno">   74</span>        init(count);</div>
+<div class="line"><a id="l00075" name="l00075"></a><span class="lineno">   75</span>      }</div>
 </div>
-<div class="line"><a id="l00074" name="l00074"></a><span class="lineno">   74</span> </div>
-<div class="line"><a id="l00075" name="l00075"></a><span class="lineno">   75</span>      <a class="code hl_class" href="classgaia_1_1mt_1_1Semaphore.html">~Semaphore</a>() {</div>
-<div class="line"><a id="l00076" name="l00076"></a><span class="lineno">   76</span>        done();</div>
-<div class="line"><a id="l00077" name="l00077"></a><span class="lineno">   77</span>      }</div>
-<div class="line"><a id="l00078" name="l00078"></a><span class="lineno">   78</span></div>
-<div class="foldopen" id="foldopen00081" data-start="{" data-end="}">
-<div class="line"><a id="l00081" name="l00081"></a><span class="lineno"><a class="line" href="classgaia_1_1mt_1_1Semaphore.html#a752f44883e1b30fb69790b4e5e2a63d4">   81</a></span>      <span class="keywordtype">void</span> <a class="code hl_function" href="classgaia_1_1mt_1_1Semaphore.html#a752f44883e1b30fb69790b4e5e2a63d4">release</a>(int32_t count) {</div>
-<div class="line"><a id="l00082" name="l00082"></a><span class="lineno">   82</span>        GAIA_ASSERT(count &gt; 0);</div>
-<div class="line"><a id="l00083" name="l00083"></a><span class="lineno">   83</span> </div>
-<div class="line"><a id="l00084" name="l00084"></a><span class="lineno">   84</span><span class="preprocessor">#if GAIA_PLATFORM_WINDOWS</span></div>
-<div class="line"><a id="l00085" name="l00085"></a><span class="lineno">   85</span>        [[maybe_unused]] <span class="keywordtype">long</span> prev = 0;</div>
-<div class="line"><a id="l00086" name="l00086"></a><span class="lineno">   86</span>        [[maybe_unused]] <span class="keywordtype">int</span> res = ::ReleaseSemaphore(m_handle, count, &amp;prev);</div>
-<div class="line"><a id="l00087" name="l00087"></a><span class="lineno">   87</span>        GAIA_ASSERT(res != 0);</div>
-<div class="line"><a id="l00088" name="l00088"></a><span class="lineno">   88</span><span class="preprocessor">#elif GAIA_PLATFORM_APPLE</span></div>
-<div class="line"><a id="l00089" name="l00089"></a><span class="lineno">   89</span>        <span class="keywordflow">do</span> {</div>
-<div class="line"><a id="l00090" name="l00090"></a><span class="lineno">   90</span>          dispatch_semaphore_signal(m_handle);</div>
-<div class="line"><a id="l00091" name="l00091"></a><span class="lineno">   91</span>        } <span class="keywordflow">while</span> ((--count) != 0);</div>
-<div class="line"><a id="l00092" name="l00092"></a><span class="lineno">   92</span><span class="preprocessor">#else</span></div>
-<div class="line"><a id="l00093" name="l00093"></a><span class="lineno">   93</span>        <span class="keywordflow">do</span> {</div>
-<div class="line"><a id="l00094" name="l00094"></a><span class="lineno">   94</span>          [[maybe_unused]] <span class="keyword">const</span> <span class="keyword">auto</span> ret = sem_post(&amp;m_handle);</div>
-<div class="line"><a id="l00095" name="l00095"></a><span class="lineno">   95</span>          GAIA_ASSERT(ret == 0);</div>
-<div class="line"><a id="l00096" name="l00096"></a><span class="lineno">   96</span>        } <span class="keywordflow">while</span> ((--count) != 0);</div>
-<div class="line"><a id="l00097" name="l00097"></a><span class="lineno">   97</span><span class="preprocessor">#endif</span></div>
-<div class="line"><a id="l00098" name="l00098"></a><span class="lineno">   98</span>      }</div>
+<div class="line"><a id="l00076" name="l00076"></a><span class="lineno">   76</span> </div>
+<div class="line"><a id="l00077" name="l00077"></a><span class="lineno">   77</span>      <a class="code hl_class" href="classgaia_1_1mt_1_1Semaphore.html">~Semaphore</a>() {</div>
+<div class="line"><a id="l00078" name="l00078"></a><span class="lineno">   78</span>        done();</div>
+<div class="line"><a id="l00079" name="l00079"></a><span class="lineno">   79</span>      }</div>
+<div class="line"><a id="l00080" name="l00080"></a><span class="lineno">   80</span></div>
+<div class="foldopen" id="foldopen00083" data-start="{" data-end="}">
+<div class="line"><a id="l00083" name="l00083"></a><span class="lineno"><a class="line" href="classgaia_1_1mt_1_1Semaphore.html#a752f44883e1b30fb69790b4e5e2a63d4">   83</a></span>      <span class="keywordtype">void</span> <a class="code hl_function" href="classgaia_1_1mt_1_1Semaphore.html#a752f44883e1b30fb69790b4e5e2a63d4">release</a>(int32_t count) {</div>
+<div class="line"><a id="l00084" name="l00084"></a><span class="lineno">   84</span>        GAIA_ASSERT(count &gt; 0);</div>
+<div class="line"><a id="l00085" name="l00085"></a><span class="lineno">   85</span> </div>
+<div class="line"><a id="l00086" name="l00086"></a><span class="lineno">   86</span><span class="preprocessor">#if GAIA_PLATFORM_WINDOWS</span></div>
+<div class="line"><a id="l00087" name="l00087"></a><span class="lineno">   87</span>        [[maybe_unused]] <span class="keywordtype">long</span> prev = 0;</div>
+<div class="line"><a id="l00088" name="l00088"></a><span class="lineno">   88</span>        [[maybe_unused]] <span class="keywordtype">int</span> res = ::ReleaseSemaphore(m_handle, count, &amp;prev);</div>
+<div class="line"><a id="l00089" name="l00089"></a><span class="lineno">   89</span>        GAIA_ASSERT(res != 0);</div>
+<div class="line"><a id="l00090" name="l00090"></a><span class="lineno">   90</span><span class="preprocessor">#elif GAIA_PLATFORM_APPLE</span></div>
+<div class="line"><a id="l00091" name="l00091"></a><span class="lineno">   91</span>        <span class="keywordflow">do</span> {</div>
+<div class="line"><a id="l00092" name="l00092"></a><span class="lineno">   92</span>          dispatch_semaphore_signal(m_handle);</div>
+<div class="line"><a id="l00093" name="l00093"></a><span class="lineno">   93</span>        } <span class="keywordflow">while</span> ((--count) != 0);</div>
+<div class="line"><a id="l00094" name="l00094"></a><span class="lineno">   94</span><span class="preprocessor">#else</span></div>
+<div class="line"><a id="l00095" name="l00095"></a><span class="lineno">   95</span>        <span class="keywordflow">do</span> {</div>
+<div class="line"><a id="l00096" name="l00096"></a><span class="lineno">   96</span>          [[maybe_unused]] <span class="keyword">const</span> <span class="keyword">auto</span> ret = sem_post(&amp;m_handle);</div>
+<div class="line"><a id="l00097" name="l00097"></a><span class="lineno">   97</span>          GAIA_ASSERT(ret == 0);</div>
+<div class="line"><a id="l00098" name="l00098"></a><span class="lineno">   98</span>        } <span class="keywordflow">while</span> ((--count) != 0);</div>
+<div class="line"><a id="l00099" name="l00099"></a><span class="lineno">   99</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00100" name="l00100"></a><span class="lineno">  100</span>      }</div>
 </div>
-<div class="line"><a id="l00099" name="l00099"></a><span class="lineno">   99</span></div>
-<div class="foldopen" id="foldopen00104" data-start="{" data-end="}">
-<div class="line"><a id="l00104" name="l00104"></a><span class="lineno"><a class="line" href="classgaia_1_1mt_1_1Semaphore.html#ac289e1f68ccc1ac6b9980014ffcdb211">  104</a></span>      <span class="keywordtype">bool</span> <a class="code hl_function" href="classgaia_1_1mt_1_1Semaphore.html#ac289e1f68ccc1ac6b9980014ffcdb211">wait</a>() {</div>
-<div class="line"><a id="l00105" name="l00105"></a><span class="lineno">  105</span><span class="preprocessor">#if GAIA_PLATFORM_WINDOWS</span></div>
-<div class="line"><a id="l00106" name="l00106"></a><span class="lineno">  106</span>        GAIA_ASSERT(m_handle != <span class="keyword">nullptr</span>);</div>
-<div class="line"><a id="l00107" name="l00107"></a><span class="lineno">  107</span>        <span class="keyword">const</span> <span class="keywordtype">unsigned</span> <span class="keywordtype">long</span> ret = ::WaitForSingleObject(m_handle, win32::Infinite);</div>
-<div class="line"><a id="l00108" name="l00108"></a><span class="lineno">  108</span>        GAIA_ASSERT(ret == win32::WaitObject0);</div>
-<div class="line"><a id="l00109" name="l00109"></a><span class="lineno">  109</span>        <span class="keywordflow">return</span> (ret == win32::WaitObject0);</div>
-<div class="line"><a id="l00110" name="l00110"></a><span class="lineno">  110</span><span class="preprocessor">#elif GAIA_PLATFORM_APPLE</span></div>
-<div class="line"><a id="l00111" name="l00111"></a><span class="lineno">  111</span>        <span class="keyword">const</span> <span class="keyword">auto</span> res = dispatch_semaphore_wait(m_handle, DISPATCH_TIME_FOREVER);</div>
-<div class="line"><a id="l00112" name="l00112"></a><span class="lineno">  112</span>        GAIA_ASSERT(res == 0);</div>
-<div class="line"><a id="l00113" name="l00113"></a><span class="lineno">  113</span>        <span class="keywordflow">return</span> (res == 0);</div>
-<div class="line"><a id="l00114" name="l00114"></a><span class="lineno">  114</span><span class="preprocessor">#else</span></div>
-<div class="line"><a id="l00115" name="l00115"></a><span class="lineno">  115</span>        <span class="keywordtype">int</span> res;</div>
-<div class="line"><a id="l00116" name="l00116"></a><span class="lineno">  116</span>        <span class="keywordflow">do</span> {</div>
-<div class="line"><a id="l00117" name="l00117"></a><span class="lineno">  117</span>          res = sem_wait(&amp;m_handle);</div>
-<div class="line"><a id="l00118" name="l00118"></a><span class="lineno">  118</span>        } <span class="keywordflow">while</span> (res == -1 &amp;&amp; errno == EINTR); <span class="comment">// handle interrupts</span></div>
-<div class="line"><a id="l00119" name="l00119"></a><span class="lineno">  119</span> </div>
-<div class="line"><a id="l00120" name="l00120"></a><span class="lineno">  120</span>        GAIA_ASSERT(res == 0);</div>
-<div class="line"><a id="l00121" name="l00121"></a><span class="lineno">  121</span>        <span class="keywordflow">return</span> (res == 0);</div>
-<div class="line"><a id="l00122" name="l00122"></a><span class="lineno">  122</span><span class="preprocessor">#endif</span></div>
-<div class="line"><a id="l00123" name="l00123"></a><span class="lineno">  123</span>      }</div>
+<div class="line"><a id="l00101" name="l00101"></a><span class="lineno">  101</span></div>
+<div class="foldopen" id="foldopen00106" data-start="{" data-end="}">
+<div class="line"><a id="l00106" name="l00106"></a><span class="lineno"><a class="line" href="classgaia_1_1mt_1_1Semaphore.html#ac289e1f68ccc1ac6b9980014ffcdb211">  106</a></span>      <span class="keywordtype">bool</span> <a class="code hl_function" href="classgaia_1_1mt_1_1Semaphore.html#ac289e1f68ccc1ac6b9980014ffcdb211">wait</a>() {</div>
+<div class="line"><a id="l00107" name="l00107"></a><span class="lineno">  107</span><span class="preprocessor">#if GAIA_PLATFORM_WINDOWS</span></div>
+<div class="line"><a id="l00108" name="l00108"></a><span class="lineno">  108</span>        GAIA_ASSERT(m_handle != <span class="keyword">nullptr</span>);</div>
+<div class="line"><a id="l00109" name="l00109"></a><span class="lineno">  109</span>        <span class="keyword">const</span> <span class="keywordtype">unsigned</span> <span class="keywordtype">long</span> ret = ::WaitForSingleObject(m_handle, win32::Infinite);</div>
+<div class="line"><a id="l00110" name="l00110"></a><span class="lineno">  110</span>        GAIA_ASSERT(ret == win32::WaitObject0);</div>
+<div class="line"><a id="l00111" name="l00111"></a><span class="lineno">  111</span>        <span class="keywordflow">return</span> (ret == win32::WaitObject0);</div>
+<div class="line"><a id="l00112" name="l00112"></a><span class="lineno">  112</span><span class="preprocessor">#elif GAIA_PLATFORM_APPLE</span></div>
+<div class="line"><a id="l00113" name="l00113"></a><span class="lineno">  113</span>        <span class="keyword">const</span> <span class="keyword">auto</span> res = dispatch_semaphore_wait(m_handle, DISPATCH_TIME_FOREVER);</div>
+<div class="line"><a id="l00114" name="l00114"></a><span class="lineno">  114</span>        GAIA_ASSERT(res == 0);</div>
+<div class="line"><a id="l00115" name="l00115"></a><span class="lineno">  115</span>        <span class="keywordflow">return</span> (res == 0);</div>
+<div class="line"><a id="l00116" name="l00116"></a><span class="lineno">  116</span><span class="preprocessor">#else</span></div>
+<div class="line"><a id="l00117" name="l00117"></a><span class="lineno">  117</span>        <span class="keywordtype">int</span> res;</div>
+<div class="line"><a id="l00118" name="l00118"></a><span class="lineno">  118</span>        <span class="keywordflow">do</span> {</div>
+<div class="line"><a id="l00119" name="l00119"></a><span class="lineno">  119</span>          res = sem_wait(&amp;m_handle);</div>
+<div class="line"><a id="l00120" name="l00120"></a><span class="lineno">  120</span>        } <span class="keywordflow">while</span> (res == -1 &amp;&amp; errno == EINTR); <span class="comment">// handle interrupts</span></div>
+<div class="line"><a id="l00121" name="l00121"></a><span class="lineno">  121</span> </div>
+<div class="line"><a id="l00122" name="l00122"></a><span class="lineno">  122</span>        GAIA_ASSERT(res == 0);</div>
+<div class="line"><a id="l00123" name="l00123"></a><span class="lineno">  123</span>        <span class="keywordflow">return</span> (res == 0);</div>
+<div class="line"><a id="l00124" name="l00124"></a><span class="lineno">  124</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00125" name="l00125"></a><span class="lineno">  125</span>      }</div>
 </div>
-<div class="line"><a id="l00124" name="l00124"></a><span class="lineno">  124</span>    };</div>
+<div class="line"><a id="l00126" name="l00126"></a><span class="lineno">  126</span>    };</div>
 </div>
-<div class="line"><a id="l00125" name="l00125"></a><span class="lineno">  125</span>  } <span class="comment">// namespace mt</span></div>
-<div class="line"><a id="l00126" name="l00126"></a><span class="lineno">  126</span>} <span class="comment">// namespace gaia</span></div>
+<div class="line"><a id="l00127" name="l00127"></a><span class="lineno">  127</span>  } <span class="comment">// namespace mt</span></div>
+<div class="line"><a id="l00128" name="l00128"></a><span class="lineno">  128</span>} <span class="comment">// namespace gaia</span></div>
 <div class="ttc" id="aclassgaia_1_1mt_1_1Semaphore_html"><div class="ttname"><a href="classgaia_1_1mt_1_1Semaphore.html">gaia::mt::Semaphore</a></div><div class="ttdoc">Portable counting semaphore with indefinite waits.</div><div class="ttdef"><b>Definition</b> semaphore.h:22</div></div>
-<div class="ttc" id="aclassgaia_1_1mt_1_1Semaphore_html_a3521ad655ba39a62b6c7aaf8fff5cbc8"><div class="ttname"><a href="classgaia_1_1mt_1_1Semaphore.html#a3521ad655ba39a62b6c7aaf8fff5cbc8">gaia::mt::Semaphore::Semaphore</a></div><div class="ttdeci">Semaphore(int32_t count=0)</div><div class="ttdoc">Creates a semaphore with an initial count.</div><div class="ttdef"><b>Definition</b> semaphore.h:71</div></div>
-<div class="ttc" id="aclassgaia_1_1mt_1_1Semaphore_html_a752f44883e1b30fb69790b4e5e2a63d4"><div class="ttname"><a href="classgaia_1_1mt_1_1Semaphore.html#a752f44883e1b30fb69790b4e5e2a63d4">gaia::mt::Semaphore::release</a></div><div class="ttdeci">void release(int32_t count)</div><div class="ttdoc">Increments semaphore count by the specified amount.</div><div class="ttdef"><b>Definition</b> semaphore.h:81</div></div>
-<div class="ttc" id="aclassgaia_1_1mt_1_1Semaphore_html_ac289e1f68ccc1ac6b9980014ffcdb211"><div class="ttname"><a href="classgaia_1_1mt_1_1Semaphore.html#ac289e1f68ccc1ac6b9980014ffcdb211">gaia::mt::Semaphore::wait</a></div><div class="ttdeci">bool wait()</div><div class="ttdoc">Decrements semaphore count by 1. If the count is already 0, it waits indefinitely until semaphore cou...</div><div class="ttdef"><b>Definition</b> semaphore.h:104</div></div>
+<div class="ttc" id="aclassgaia_1_1mt_1_1Semaphore_html_a3521ad655ba39a62b6c7aaf8fff5cbc8"><div class="ttname"><a href="classgaia_1_1mt_1_1Semaphore.html#a3521ad655ba39a62b6c7aaf8fff5cbc8">gaia::mt::Semaphore::Semaphore</a></div><div class="ttdeci">Semaphore(int32_t count=0)</div><div class="ttdoc">Creates a semaphore with an initial count.</div><div class="ttdef"><b>Definition</b> semaphore.h:73</div></div>
+<div class="ttc" id="aclassgaia_1_1mt_1_1Semaphore_html_a752f44883e1b30fb69790b4e5e2a63d4"><div class="ttname"><a href="classgaia_1_1mt_1_1Semaphore.html#a752f44883e1b30fb69790b4e5e2a63d4">gaia::mt::Semaphore::release</a></div><div class="ttdeci">void release(int32_t count)</div><div class="ttdoc">Increments semaphore count by the specified amount.</div><div class="ttdef"><b>Definition</b> semaphore.h:83</div></div>
+<div class="ttc" id="aclassgaia_1_1mt_1_1Semaphore_html_ac289e1f68ccc1ac6b9980014ffcdb211"><div class="ttname"><a href="classgaia_1_1mt_1_1Semaphore.html#ac289e1f68ccc1ac6b9980014ffcdb211">gaia::mt::Semaphore::wait</a></div><div class="ttdeci">bool wait()</div><div class="ttdoc">Decrements semaphore count by 1. If the count is already 0, it waits indefinitely until semaphore cou...</div><div class="ttdef"><b>Definition</b> semaphore.h:106</div></div>
 <div class="ttc" id="anamespacegaia_1_1mt_html"><div class="ttname"><a href="namespacegaia_1_1mt.html">gaia::mt</a></div><div class="ttdef"><b>Definition</b> event.h:17</div></div>
 <div class="ttc" id="anamespacegaia_html"><div class="ttname"><a href="namespacegaia.html">gaia</a></div><div class="ttdef"><b>Definition</b> bitset.h:9</div></div>
 </div><!-- fragment --></div><!-- contents -->

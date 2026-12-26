@@ -52,9 +52,9 @@ var searchData=
   ['set_5fcomponent_5fsparse_5fstorage_49',['set_component_sparse_storage',['../classgaia_1_1ecs_1_1World.html#a19ae85a92bf78dcf23c711ed26f59a9f',1,'gaia::ecs::World']]],
   ['set_5fdefault_5fmax_5flifespan_50',['set_default_max_lifespan',['../classgaia_1_1ecs_1_1World.html#afe0e99765cc12385a5f014a7d2f482db',1,'gaia::ecs::World']]],
   ['set_5fdep_5fflag_51',['set_dep_flag',['../structgaia_1_1ecs_1_1QueryCtx_1_1Data_1_1Dependencies.html#a11859a84a93024e44a88023b8a9ec4d7',1,'gaia::ecs::QueryCtx::Data::Dependencies']]],
-  ['set_5fgen_52',['set_gen',['../structgaia_1_1cnt_1_1ilist__item__traits.html#ae2910ff205be2aa8218a925206c2e470',1,'gaia::cnt::ilist_item_traits']]],
+  ['set_5fgen_52',['set_gen',['../structgaia_1_1cnt_1_1ilist__item__traits.html#ad86c8330ae5e62f67ec90bfc8c55b697',1,'gaia::cnt::ilist_item_traits']]],
   ['set_5fhashes_53',['set_hashes',['../classgaia_1_1ecs_1_1Archetype.html#a1513e1e7f43df3dacac6def5b8b765be',1,'gaia::ecs::Archetype']]],
-  ['set_5fidx_54',['set_idx',['../structgaia_1_1cnt_1_1ilist__item__traits.html#a3fd6a9200be6478ddb357968e4b78ff9',1,'gaia::cnt::ilist_item_traits::set_idx()'],['../classgaia_1_1ecs_1_1Chunk.html#a107f4e14badc8d77b7a2d5487978e710',1,'gaia::ecs::Chunk::set_idx(uint16_t row, uint32_t compIdx)'],['../classgaia_1_1ecs_1_1Chunk.html#a7f2accc665b79788b742924dc5fd7163',1,'gaia::ecs::Chunk::set_idx(uint32_t value)']]],
+  ['set_5fidx_54',['set_idx',['../structgaia_1_1cnt_1_1ilist__item__traits.html#a46437c9d852658715f791277f1aedb84',1,'gaia::cnt::ilist_item_traits::set_idx()'],['../classgaia_1_1ecs_1_1Chunk.html#a107f4e14badc8d77b7a2d5487978e710',1,'gaia::ecs::Chunk::set_idx(uint16_t row, uint32_t compIdx)'],['../classgaia_1_1ecs_1_1Chunk.html#a7f2accc665b79788b742924dc5fd7163',1,'gaia::ecs::Chunk::set_idx(uint32_t value)']]],
   ['set_5flog_5fflush_5ffunc_55',['set_log_flush_func',['../namespacegaia_1_1util.html#a4f47b8f8ad012b1ae7040bb033296d16',1,'gaia::util']]],
   ['set_5flog_5ffunc_56',['set_log_func',['../namespacegaia_1_1util.html#a303c50c0e02ba4b68a3b623087f51772',1,'gaia::util']]],
   ['set_5flog_5fline_5ffunc_57',['set_log_line_func',['../namespacegaia_1_1util.html#acfbb89b704a28c1316546417b20c48ed',1,'gaia::util']]],
@@ -162,6 +162,5 @@ var searchData=
   ['sync_5fcomponent_5frecord_159',['sync_component_record',['../classgaia_1_1ecs_1_1World.html#a0d2437c803eca9c87c8e17c9329bb606',1,'gaia::ecs::World']]],
   ['sync_5fqueries_160',['sync_queries',['../classgaia_1_1ecs_1_1World.html#ab1476980c44eecd1f465440098402bcb',1,'gaia::ecs::World']]],
   ['sync_5fresult_5fcache_5ffrom_5fseed_5fcache_161',['sync_result_cache_from_seed_cache',['../classgaia_1_1ecs_1_1QueryInfo.html#a9461017f71e740826c7337cc53215ede',1,'gaia::ecs::QueryInfo']]],
-  ['sync_5funcached_5fcaches_162',['sync_uncached_caches',['../classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a7bbf3f8f451b224605bc8d306fcd8adf',1,'gaia::ecs::detail::QueryImpl']]],
-  ['systemdepdepthkey_163',['SystemDepDepthKey',['../structgaia_1_1ecs_1_1detail_1_1SystemDepDepthKey.html#a2cc10d57bfbd907b51102b743e88eeec',1,'gaia::ecs::detail::SystemDepDepthKey']]]
+  ['sync_5funcached_5fcaches_162',['sync_uncached_caches',['../classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a7bbf3f8f451b224605bc8d306fcd8adf',1,'gaia::ecs::detail::QueryImpl']]]
 ];

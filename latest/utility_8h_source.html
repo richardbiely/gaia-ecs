@@ -301,236 +301,249 @@ $(function(){initNavTree('utility_8h_source.html','',''); });
 <div class="line"><a id="l00218" name="l00218"></a><span class="lineno">  218</span>    <span class="comment">// Element swapping</span></div>
 <div class="line"><a id="l00219" name="l00219"></a><span class="lineno">  219</span>    <span class="comment">//----------------------------------------------------------------------</span></div>
 <div class="line"><a id="l00220" name="l00220"></a><span class="lineno">  220</span></div>
-<div class="line"><a id="l00225" name="l00225"></a><span class="lineno">  225</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
-<div class="foldopen" id="foldopen00226" data-start="{" data-end="}">
-<div class="line"><a id="l00226" name="l00226"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#ac2e653f1bf52609dac5bb186e86e9ce7">  226</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#ac2e653f1bf52609dac5bb186e86e9ce7">swap</a>(T&amp; left, T&amp; right) {</div>
-<div class="line"><a id="l00227" name="l00227"></a><span class="lineno">  227</span>      T tmp = GAIA_MOV(left);</div>
-<div class="line"><a id="l00228" name="l00228"></a><span class="lineno">  228</span>      left = GAIA_MOV(right);</div>
-<div class="line"><a id="l00229" name="l00229"></a><span class="lineno">  229</span>      right = GAIA_MOV(tmp);</div>
-<div class="line"><a id="l00230" name="l00230"></a><span class="lineno">  230</span>    }</div>
+<div class="line"><a id="l00222" name="l00222"></a><span class="lineno">  222</span>    <span class="keyword">namespace </span>detail {</div>
+<div class="line"><a id="l00223" name="l00223"></a><span class="lineno">  223</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T, <span class="keyword">typename</span> = <span class="keywordtype">void</span>&gt;</div>
+<div class="line"><a id="l00224" name="l00224"></a><span class="lineno">  224</span>      <span class="keyword">struct </span>has_proxy_swap: std::false_type {};</div>
+<div class="line"><a id="l00225" name="l00225"></a><span class="lineno">  225</span> </div>
+<div class="line"><a id="l00226" name="l00226"></a><span class="lineno">  226</span>      <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
+<div class="line"><a id="l00227" name="l00227"></a><span class="lineno">  227</span>      <span class="keyword">struct </span>has_proxy_swap&lt;T, std::void_t&lt;decltype(std::declval&lt;T&amp;&gt;().proxy_swap(std::declval&lt;T&amp;&gt;()))&gt;&gt;:</div>
+<div class="line"><a id="l00228" name="l00228"></a><span class="lineno">  228</span>          std::true_type {};</div>
+<div class="line"><a id="l00229" name="l00229"></a><span class="lineno">  229</span>    } <span class="comment">// namespace detail</span></div>
+<div class="line"><a id="l00231" name="l00231"></a><span class="lineno">  231</span></div>
+<div class="line"><a id="l00236" name="l00236"></a><span class="lineno">  236</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
+<div class="foldopen" id="foldopen00237" data-start="{" data-end="}">
+<div class="line"><a id="l00237" name="l00237"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#ac2e653f1bf52609dac5bb186e86e9ce7">  237</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#ac2e653f1bf52609dac5bb186e86e9ce7">swap</a>(T&amp; left, T&amp; right) {</div>
+<div class="line"><a id="l00238" name="l00238"></a><span class="lineno">  238</span>      <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (detail::has_proxy_swap&lt;T&gt;::value) {</div>
+<div class="line"><a id="l00239" name="l00239"></a><span class="lineno">  239</span>        left.proxy_swap(right);</div>
+<div class="line"><a id="l00240" name="l00240"></a><span class="lineno">  240</span>      } <span class="keywordflow">else</span> {</div>
+<div class="line"><a id="l00241" name="l00241"></a><span class="lineno">  241</span>        T tmp = GAIA_MOV(left);</div>
+<div class="line"><a id="l00242" name="l00242"></a><span class="lineno">  242</span>        left = GAIA_MOV(right);</div>
+<div class="line"><a id="l00243" name="l00243"></a><span class="lineno">  243</span>        right = GAIA_MOV(tmp);</div>
+<div class="line"><a id="l00244" name="l00244"></a><span class="lineno">  244</span>      }</div>
+<div class="line"><a id="l00245" name="l00245"></a><span class="lineno">  245</span>    }</div>
 </div>
-<div class="line"><a id="l00231" name="l00231"></a><span class="lineno">  231</span> </div>
-<div class="line"><a id="l00232" name="l00232"></a><span class="lineno">  232</span>    <span class="comment">//----------------------------------------------------------------------</span></div>
-<div class="line"><a id="l00233" name="l00233"></a><span class="lineno">  233</span>    <span class="comment">// Value range checking</span></div>
-<div class="line"><a id="l00234" name="l00234"></a><span class="lineno">  234</span>    <span class="comment">//----------------------------------------------------------------------</span></div>
-<div class="line"><a id="l00235" name="l00235"></a><span class="lineno">  235</span></div>
-<div class="line"><a id="l00241" name="l00241"></a><span class="lineno">  241</span>    <span class="keyword">template</span> &lt;<span class="keyword">class</span> T&gt;</div>
-<div class="foldopen" id="foldopen00242" data-start="{" data-end="}">
-<div class="line"><a id="l00242" name="l00242"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#a95bac028f20eea2bbd8822ee19a7ff30">  242</a></span>    <span class="keyword">constexpr</span> <span class="keyword">const</span> T&amp; <a class="code hl_function" href="namespacegaia_1_1core.html#a95bac028f20eea2bbd8822ee19a7ff30">get_min</a>(<span class="keyword">const</span> T&amp; a, <span class="keyword">const</span> T&amp; b) {</div>
-<div class="line"><a id="l00243" name="l00243"></a><span class="lineno">  243</span>      <span class="keywordflow">return</span> (b &lt; a) ? b : a;</div>
-<div class="line"><a id="l00244" name="l00244"></a><span class="lineno">  244</span>    }</div>
+<div class="line"><a id="l00246" name="l00246"></a><span class="lineno">  246</span> </div>
+<div class="line"><a id="l00247" name="l00247"></a><span class="lineno">  247</span>    <span class="comment">//----------------------------------------------------------------------</span></div>
+<div class="line"><a id="l00248" name="l00248"></a><span class="lineno">  248</span>    <span class="comment">// Value range checking</span></div>
+<div class="line"><a id="l00249" name="l00249"></a><span class="lineno">  249</span>    <span class="comment">//----------------------------------------------------------------------</span></div>
+<div class="line"><a id="l00250" name="l00250"></a><span class="lineno">  250</span></div>
+<div class="line"><a id="l00256" name="l00256"></a><span class="lineno">  256</span>    <span class="keyword">template</span> &lt;<span class="keyword">class</span> T&gt;</div>
+<div class="foldopen" id="foldopen00257" data-start="{" data-end="}">
+<div class="line"><a id="l00257" name="l00257"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#a95bac028f20eea2bbd8822ee19a7ff30">  257</a></span>    <span class="keyword">constexpr</span> <span class="keyword">const</span> T&amp; <a class="code hl_function" href="namespacegaia_1_1core.html#a95bac028f20eea2bbd8822ee19a7ff30">get_min</a>(<span class="keyword">const</span> T&amp; a, <span class="keyword">const</span> T&amp; b) {</div>
+<div class="line"><a id="l00258" name="l00258"></a><span class="lineno">  258</span>      <span class="keywordflow">return</span> (b &lt; a) ? b : a;</div>
+<div class="line"><a id="l00259" name="l00259"></a><span class="lineno">  259</span>    }</div>
 </div>
-<div class="line"><a id="l00245" name="l00245"></a><span class="lineno">  245</span></div>
-<div class="line"><a id="l00251" name="l00251"></a><span class="lineno">  251</span>    <span class="keyword">template</span> &lt;<span class="keyword">class</span> T&gt;</div>
-<div class="foldopen" id="foldopen00252" data-start="{" data-end="}">
-<div class="line"><a id="l00252" name="l00252"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#a4b28928f710351bb7ea3a68fe497b748">  252</a></span>    <span class="keyword">constexpr</span> <span class="keyword">const</span> T&amp; <a class="code hl_function" href="namespacegaia_1_1core.html#a4b28928f710351bb7ea3a68fe497b748">get_max</a>(<span class="keyword">const</span> T&amp; a, <span class="keyword">const</span> T&amp; b) {</div>
-<div class="line"><a id="l00253" name="l00253"></a><span class="lineno">  253</span>      <span class="keywordflow">return</span> (b &gt; a) ? b : a;</div>
-<div class="line"><a id="l00254" name="l00254"></a><span class="lineno">  254</span>    }</div>
+<div class="line"><a id="l00260" name="l00260"></a><span class="lineno">  260</span></div>
+<div class="line"><a id="l00266" name="l00266"></a><span class="lineno">  266</span>    <span class="keyword">template</span> &lt;<span class="keyword">class</span> T&gt;</div>
+<div class="foldopen" id="foldopen00267" data-start="{" data-end="}">
+<div class="line"><a id="l00267" name="l00267"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#a4b28928f710351bb7ea3a68fe497b748">  267</a></span>    <span class="keyword">constexpr</span> <span class="keyword">const</span> T&amp; <a class="code hl_function" href="namespacegaia_1_1core.html#a4b28928f710351bb7ea3a68fe497b748">get_max</a>(<span class="keyword">const</span> T&amp; a, <span class="keyword">const</span> T&amp; b) {</div>
+<div class="line"><a id="l00268" name="l00268"></a><span class="lineno">  268</span>      <span class="keywordflow">return</span> (b &gt; a) ? b : a;</div>
+<div class="line"><a id="l00269" name="l00269"></a><span class="lineno">  269</span>    }</div>
 </div>
-<div class="line"><a id="l00255" name="l00255"></a><span class="lineno">  255</span> </div>
-<div class="line"><a id="l00256" name="l00256"></a><span class="lineno">  256</span>    <span class="comment">//----------------------------------------------------------------------</span></div>
-<div class="line"><a id="l00257" name="l00257"></a><span class="lineno">  257</span>    <span class="comment">// Comparison</span></div>
-<div class="line"><a id="l00258" name="l00258"></a><span class="lineno">  258</span>    <span class="comment">//----------------------------------------------------------------------</span></div>
-<div class="line"><a id="l00259" name="l00259"></a><span class="lineno">  259</span></div>
-<div class="line"><a id="l00262" name="l00262"></a><span class="lineno">  262</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
-<div class="foldopen" id="foldopen00263" data-start="{" data-end="};">
-<div class="line"><a id="l00263" name="l00263"></a><span class="lineno"><a class="line" href="structgaia_1_1core_1_1equal__to.html">  263</a></span>    <span class="keyword">struct </span><a class="code hl_struct" href="structgaia_1_1core_1_1equal__to.html">equal_to</a> {</div>
-<div class="foldopen" id="foldopen00268" data-start="{" data-end="}">
-<div class="line"><a id="l00268" name="l00268"></a><span class="lineno"><a class="line" href="structgaia_1_1core_1_1equal__to.html#aed2455b8e1b986f01d5f76d3f01d805e">  268</a></span>      <span class="keyword">constexpr</span> <span class="keywordtype">bool</span> <a class="code hl_function" href="structgaia_1_1core_1_1equal__to.html#aed2455b8e1b986f01d5f76d3f01d805e">operator()</a>(<span class="keyword">const</span> T&amp; lhs, <span class="keyword">const</span> T&amp; rhs)<span class="keyword"> const </span>{</div>
-<div class="line"><a id="l00269" name="l00269"></a><span class="lineno">  269</span>        <span class="keywordflow">return</span> lhs == rhs;</div>
-<div class="line"><a id="l00270" name="l00270"></a><span class="lineno">  270</span>      }</div>
+<div class="line"><a id="l00270" name="l00270"></a><span class="lineno">  270</span> </div>
+<div class="line"><a id="l00271" name="l00271"></a><span class="lineno">  271</span>    <span class="comment">//----------------------------------------------------------------------</span></div>
+<div class="line"><a id="l00272" name="l00272"></a><span class="lineno">  272</span>    <span class="comment">// Comparison</span></div>
+<div class="line"><a id="l00273" name="l00273"></a><span class="lineno">  273</span>    <span class="comment">//----------------------------------------------------------------------</span></div>
+<div class="line"><a id="l00274" name="l00274"></a><span class="lineno">  274</span></div>
+<div class="line"><a id="l00277" name="l00277"></a><span class="lineno">  277</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
+<div class="foldopen" id="foldopen00278" data-start="{" data-end="};">
+<div class="line"><a id="l00278" name="l00278"></a><span class="lineno"><a class="line" href="structgaia_1_1core_1_1equal__to.html">  278</a></span>    <span class="keyword">struct </span><a class="code hl_struct" href="structgaia_1_1core_1_1equal__to.html">equal_to</a> {</div>
+<div class="foldopen" id="foldopen00283" data-start="{" data-end="}">
+<div class="line"><a id="l00283" name="l00283"></a><span class="lineno"><a class="line" href="structgaia_1_1core_1_1equal__to.html#aed2455b8e1b986f01d5f76d3f01d805e">  283</a></span>      <span class="keyword">constexpr</span> <span class="keywordtype">bool</span> <a class="code hl_function" href="structgaia_1_1core_1_1equal__to.html#aed2455b8e1b986f01d5f76d3f01d805e">operator()</a>(<span class="keyword">const</span> T&amp; lhs, <span class="keyword">const</span> T&amp; rhs)<span class="keyword"> const </span>{</div>
+<div class="line"><a id="l00284" name="l00284"></a><span class="lineno">  284</span>        <span class="keywordflow">return</span> lhs == rhs;</div>
+<div class="line"><a id="l00285" name="l00285"></a><span class="lineno">  285</span>      }</div>
 </div>
-<div class="line"><a id="l00271" name="l00271"></a><span class="lineno">  271</span>    };</div>
+<div class="line"><a id="l00286" name="l00286"></a><span class="lineno">  286</span>    };</div>
 </div>
-<div class="line"><a id="l00272" name="l00272"></a><span class="lineno">  272</span></div>
-<div class="line"><a id="l00275" name="l00275"></a><span class="lineno">  275</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
-<div class="foldopen" id="foldopen00276" data-start="{" data-end="};">
-<div class="line"><a id="l00276" name="l00276"></a><span class="lineno"><a class="line" href="structgaia_1_1core_1_1is__smaller.html">  276</a></span>    <span class="keyword">struct </span><a class="code hl_struct" href="structgaia_1_1core_1_1is__smaller.html">is_smaller</a> {</div>
-<div class="foldopen" id="foldopen00281" data-start="{" data-end="}">
-<div class="line"><a id="l00281" name="l00281"></a><span class="lineno"><a class="line" href="structgaia_1_1core_1_1is__smaller.html#abe76d8c34251dca34bb03be1f5fc48bb">  281</a></span>      <span class="keyword">constexpr</span> <span class="keywordtype">bool</span> <a class="code hl_function" href="structgaia_1_1core_1_1is__smaller.html#abe76d8c34251dca34bb03be1f5fc48bb">operator()</a>(<span class="keyword">const</span> T&amp; lhs, <span class="keyword">const</span> T&amp; rhs)<span class="keyword"> const </span>{</div>
-<div class="line"><a id="l00282" name="l00282"></a><span class="lineno">  282</span>        <span class="keywordflow">return</span> lhs &lt; rhs;</div>
-<div class="line"><a id="l00283" name="l00283"></a><span class="lineno">  283</span>      }</div>
+<div class="line"><a id="l00287" name="l00287"></a><span class="lineno">  287</span></div>
+<div class="line"><a id="l00290" name="l00290"></a><span class="lineno">  290</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
+<div class="foldopen" id="foldopen00291" data-start="{" data-end="};">
+<div class="line"><a id="l00291" name="l00291"></a><span class="lineno"><a class="line" href="structgaia_1_1core_1_1is__smaller.html">  291</a></span>    <span class="keyword">struct </span><a class="code hl_struct" href="structgaia_1_1core_1_1is__smaller.html">is_smaller</a> {</div>
+<div class="foldopen" id="foldopen00296" data-start="{" data-end="}">
+<div class="line"><a id="l00296" name="l00296"></a><span class="lineno"><a class="line" href="structgaia_1_1core_1_1is__smaller.html#abe76d8c34251dca34bb03be1f5fc48bb">  296</a></span>      <span class="keyword">constexpr</span> <span class="keywordtype">bool</span> <a class="code hl_function" href="structgaia_1_1core_1_1is__smaller.html#abe76d8c34251dca34bb03be1f5fc48bb">operator()</a>(<span class="keyword">const</span> T&amp; lhs, <span class="keyword">const</span> T&amp; rhs)<span class="keyword"> const </span>{</div>
+<div class="line"><a id="l00297" name="l00297"></a><span class="lineno">  297</span>        <span class="keywordflow">return</span> lhs &lt; rhs;</div>
+<div class="line"><a id="l00298" name="l00298"></a><span class="lineno">  298</span>      }</div>
 </div>
-<div class="line"><a id="l00284" name="l00284"></a><span class="lineno">  284</span>    };</div>
+<div class="line"><a id="l00299" name="l00299"></a><span class="lineno">  299</span>    };</div>
 </div>
-<div class="line"><a id="l00285" name="l00285"></a><span class="lineno">  285</span></div>
-<div class="line"><a id="l00288" name="l00288"></a><span class="lineno">  288</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
-<div class="foldopen" id="foldopen00289" data-start="{" data-end="};">
-<div class="line"><a id="l00289" name="l00289"></a><span class="lineno"><a class="line" href="structgaia_1_1core_1_1is__smaller__or__equal.html">  289</a></span>    <span class="keyword">struct </span><a class="code hl_struct" href="structgaia_1_1core_1_1is__smaller__or__equal.html">is_smaller_or_equal</a> {</div>
-<div class="foldopen" id="foldopen00294" data-start="{" data-end="}">
-<div class="line"><a id="l00294" name="l00294"></a><span class="lineno"><a class="line" href="structgaia_1_1core_1_1is__smaller__or__equal.html#aa1374829058f49ee7a502324797002ac">  294</a></span>      <span class="keyword">constexpr</span> <span class="keywordtype">bool</span> <a class="code hl_function" href="structgaia_1_1core_1_1is__smaller__or__equal.html#aa1374829058f49ee7a502324797002ac">operator()</a>(<span class="keyword">const</span> T&amp; lhs, <span class="keyword">const</span> T&amp; rhs)<span class="keyword"> const </span>{</div>
-<div class="line"><a id="l00295" name="l00295"></a><span class="lineno">  295</span>        <span class="keywordflow">return</span> lhs &lt;= rhs;</div>
-<div class="line"><a id="l00296" name="l00296"></a><span class="lineno">  296</span>      }</div>
+<div class="line"><a id="l00300" name="l00300"></a><span class="lineno">  300</span></div>
+<div class="line"><a id="l00303" name="l00303"></a><span class="lineno">  303</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
+<div class="foldopen" id="foldopen00304" data-start="{" data-end="};">
+<div class="line"><a id="l00304" name="l00304"></a><span class="lineno"><a class="line" href="structgaia_1_1core_1_1is__smaller__or__equal.html">  304</a></span>    <span class="keyword">struct </span><a class="code hl_struct" href="structgaia_1_1core_1_1is__smaller__or__equal.html">is_smaller_or_equal</a> {</div>
+<div class="foldopen" id="foldopen00309" data-start="{" data-end="}">
+<div class="line"><a id="l00309" name="l00309"></a><span class="lineno"><a class="line" href="structgaia_1_1core_1_1is__smaller__or__equal.html#aa1374829058f49ee7a502324797002ac">  309</a></span>      <span class="keyword">constexpr</span> <span class="keywordtype">bool</span> <a class="code hl_function" href="structgaia_1_1core_1_1is__smaller__or__equal.html#aa1374829058f49ee7a502324797002ac">operator()</a>(<span class="keyword">const</span> T&amp; lhs, <span class="keyword">const</span> T&amp; rhs)<span class="keyword"> const </span>{</div>
+<div class="line"><a id="l00310" name="l00310"></a><span class="lineno">  310</span>        <span class="keywordflow">return</span> lhs &lt;= rhs;</div>
+<div class="line"><a id="l00311" name="l00311"></a><span class="lineno">  311</span>      }</div>
 </div>
-<div class="line"><a id="l00297" name="l00297"></a><span class="lineno">  297</span>    };</div>
+<div class="line"><a id="l00312" name="l00312"></a><span class="lineno">  312</span>    };</div>
 </div>
-<div class="line"><a id="l00298" name="l00298"></a><span class="lineno">  298</span></div>
-<div class="line"><a id="l00301" name="l00301"></a><span class="lineno">  301</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
-<div class="foldopen" id="foldopen00302" data-start="{" data-end="};">
-<div class="line"><a id="l00302" name="l00302"></a><span class="lineno"><a class="line" href="structgaia_1_1core_1_1is__greater.html">  302</a></span>    <span class="keyword">struct </span><a class="code hl_struct" href="structgaia_1_1core_1_1is__greater.html">is_greater</a> {</div>
-<div class="foldopen" id="foldopen00307" data-start="{" data-end="}">
-<div class="line"><a id="l00307" name="l00307"></a><span class="lineno"><a class="line" href="structgaia_1_1core_1_1is__greater.html#ac88c346074638005df62aa530adfcf01">  307</a></span>      <span class="keyword">constexpr</span> <span class="keywordtype">bool</span> <a class="code hl_function" href="structgaia_1_1core_1_1is__greater.html#ac88c346074638005df62aa530adfcf01">operator()</a>(<span class="keyword">const</span> T&amp; lhs, <span class="keyword">const</span> T&amp; rhs)<span class="keyword"> const </span>{</div>
-<div class="line"><a id="l00308" name="l00308"></a><span class="lineno">  308</span>        <span class="keywordflow">return</span> lhs &gt; rhs;</div>
-<div class="line"><a id="l00309" name="l00309"></a><span class="lineno">  309</span>      }</div>
+<div class="line"><a id="l00313" name="l00313"></a><span class="lineno">  313</span></div>
+<div class="line"><a id="l00316" name="l00316"></a><span class="lineno">  316</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> T&gt;</div>
+<div class="foldopen" id="foldopen00317" data-start="{" data-end="};">
+<div class="line"><a id="l00317" name="l00317"></a><span class="lineno"><a class="line" href="structgaia_1_1core_1_1is__greater.html">  317</a></span>    <span class="keyword">struct </span><a class="code hl_struct" href="structgaia_1_1core_1_1is__greater.html">is_greater</a> {</div>
+<div class="foldopen" id="foldopen00322" data-start="{" data-end="}">
+<div class="line"><a id="l00322" name="l00322"></a><span class="lineno"><a class="line" href="structgaia_1_1core_1_1is__greater.html#ac88c346074638005df62aa530adfcf01">  322</a></span>      <span class="keyword">constexpr</span> <span class="keywordtype">bool</span> <a class="code hl_function" href="structgaia_1_1core_1_1is__greater.html#ac88c346074638005df62aa530adfcf01">operator()</a>(<span class="keyword">const</span> T&amp; lhs, <span class="keyword">const</span> T&amp; rhs)<span class="keyword"> const </span>{</div>
+<div class="line"><a id="l00323" name="l00323"></a><span class="lineno">  323</span>        <span class="keywordflow">return</span> lhs &gt; rhs;</div>
+<div class="line"><a id="l00324" name="l00324"></a><span class="lineno">  324</span>      }</div>
 </div>
-<div class="line"><a id="l00310" name="l00310"></a><span class="lineno">  310</span>    };</div>
+<div class="line"><a id="l00325" name="l00325"></a><span class="lineno">  325</span>    };</div>
 </div>
-<div class="line"><a id="l00311" name="l00311"></a><span class="lineno">  311</span> </div>
-<div class="line"><a id="l00312" name="l00312"></a><span class="lineno">  312</span>    <span class="comment">//----------------------------------------------------------------------</span></div>
-<div class="line"><a id="l00313" name="l00313"></a><span class="lineno">  313</span>    <span class="comment">// Looping</span></div>
-<div class="line"><a id="l00314" name="l00314"></a><span class="lineno">  314</span>    <span class="comment">//----------------------------------------------------------------------</span></div>
-<div class="line"><a id="l00315" name="l00315"></a><span class="lineno">  315</span></div>
-<div class="line"><a id="l00317" name="l00317"></a><span class="lineno">  317</span>    <span class="keyword">namespace </span>detail {</div>
-<div class="line"><a id="l00324" name="l00324"></a><span class="lineno">  324</span>      <span class="keyword">template</span> &lt;<span class="keyword">auto</span> FirstIdx, <span class="keyword">auto</span> Iters, <span class="keyword">typename</span> Func, <span class="keyword">auto</span>... Is&gt;</div>
-<div class="line"><a id="l00325" name="l00325"></a><span class="lineno">  325</span>      <span class="keyword">constexpr</span> <span class="keywordtype">void</span> each_impl(Func func, std::integer_sequence&lt;<span class="keyword">decltype</span>(Iters), Is...&gt; <span class="comment">/*no_name*/</span>) {</div>
-<div class="line"><a id="l00326" name="l00326"></a><span class="lineno">  326</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> ((std::is_invocable_v&lt;Func&amp;&amp;, std::integral_constant&lt;<span class="keyword">decltype</span>(Is), Is&gt;&gt; &amp;&amp; ...))</div>
-<div class="line"><a id="l00327" name="l00327"></a><span class="lineno">  327</span>          (func(std::integral_constant&lt;<span class="keyword">decltype</span>(Is), FirstIdx + Is&gt;{}), ...);</div>
-<div class="line"><a id="l00328" name="l00328"></a><span class="lineno">  328</span>        <span class="keywordflow">else</span></div>
-<div class="line"><a id="l00329" name="l00329"></a><span class="lineno">  329</span>          (((<span class="keywordtype">void</span>)Is, func()), ...);</div>
-<div class="line"><a id="l00330" name="l00330"></a><span class="lineno">  330</span>      }</div>
-<div class="line"><a id="l00331" name="l00331"></a><span class="lineno">  331</span></div>
-<div class="line"><a id="l00338" name="l00338"></a><span class="lineno">  338</span>      <span class="keyword">template</span> &lt;<span class="keyword">auto</span> FirstIdx, <span class="keyword">typename</span> Tuple, <span class="keyword">typename</span> Func, <span class="keyword">auto</span>... Is&gt;</div>
-<div class="line"><a id="l00339" name="l00339"></a><span class="lineno">  339</span>      <span class="keywordtype">void</span> each_tuple_impl(Func func, std::integer_sequence&lt;<span class="keyword">decltype</span>(FirstIdx), Is...&gt; <span class="comment">/*no_name*/</span>) {</div>
-<div class="line"><a id="l00340" name="l00340"></a><span class="lineno">  340</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (</div>
-<div class="line"><a id="l00341" name="l00341"></a><span class="lineno">  341</span>            (std::is_invocable_v&lt;</div>
-<div class="line"><a id="l00342" name="l00342"></a><span class="lineno">  342</span>                 Func&amp;&amp;, <span class="keyword">decltype</span>(std::tuple_element_t&lt;FirstIdx + Is, Tuple&gt;{}),</div>
-<div class="line"><a id="l00343" name="l00343"></a><span class="lineno">  343</span>                 std::integral_constant&lt;<span class="keyword">decltype</span>(FirstIdx), Is&gt;&gt; &amp;&amp;</div>
-<div class="line"><a id="l00344" name="l00344"></a><span class="lineno">  344</span>             ...))</div>
-<div class="line"><a id="l00345" name="l00345"></a><span class="lineno">  345</span>          <span class="comment">// func(Args&amp;&amp; arg, uint32_t idx)</span></div>
-<div class="line"><a id="l00346" name="l00346"></a><span class="lineno">  346</span>          (func(</div>
-<div class="line"><a id="l00347" name="l00347"></a><span class="lineno">  347</span>               std::tuple_element_t&lt;FirstIdx + Is, Tuple&gt;{},</div>
-<div class="line"><a id="l00348" name="l00348"></a><span class="lineno">  348</span>               std::integral_constant&lt;<span class="keyword">decltype</span>(FirstIdx), FirstIdx + Is&gt;{}),</div>
-<div class="line"><a id="l00349" name="l00349"></a><span class="lineno">  349</span>           ...);</div>
-<div class="line"><a id="l00350" name="l00350"></a><span class="lineno">  350</span>        <span class="keywordflow">else</span></div>
-<div class="line"><a id="l00351" name="l00351"></a><span class="lineno">  351</span>          <span class="comment">// func(Args&amp;&amp; arg)</span></div>
-<div class="line"><a id="l00352" name="l00352"></a><span class="lineno">  352</span>          (func(std::tuple_element_t&lt;FirstIdx + Is, Tuple&gt;{}), ...);</div>
-<div class="line"><a id="l00353" name="l00353"></a><span class="lineno">  353</span>      }</div>
-<div class="line"><a id="l00354" name="l00354"></a><span class="lineno">  354</span></div>
-<div class="line"><a id="l00362" name="l00362"></a><span class="lineno">  362</span>      <span class="keyword">template</span> &lt;<span class="keyword">auto</span> FirstIdx, <span class="keyword">typename</span> Tuple, <span class="keyword">typename</span> Func, <span class="keyword">auto</span>... Is&gt;</div>
-<div class="line"><a id="l00363" name="l00363"></a><span class="lineno">  363</span>      <span class="keywordtype">void</span> each_tuple_impl(Tuple&amp;&amp; tuple, Func func, std::integer_sequence&lt;<span class="keyword">decltype</span>(FirstIdx), Is...&gt; <span class="comment">/*no_name*/</span>) {</div>
-<div class="line"><a id="l00364" name="l00364"></a><span class="lineno">  364</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (</div>
-<div class="line"><a id="l00365" name="l00365"></a><span class="lineno">  365</span>            (std::is_invocable_v&lt;</div>
-<div class="line"><a id="l00366" name="l00366"></a><span class="lineno">  366</span>                 Func&amp;&amp;, <span class="keyword">decltype</span>(std::get&lt;FirstIdx + Is&gt;(tuple)), std::integral_constant&lt;<span class="keyword">decltype</span>(FirstIdx), Is&gt;&gt; &amp;&amp;</div>
-<div class="line"><a id="l00367" name="l00367"></a><span class="lineno">  367</span>             ...))</div>
-<div class="line"><a id="l00368" name="l00368"></a><span class="lineno">  368</span>          <span class="comment">// func(Args&amp;&amp; arg, uint32_t idx)</span></div>
-<div class="line"><a id="l00369" name="l00369"></a><span class="lineno">  369</span>          (func(std::get&lt;FirstIdx + Is&gt;(tuple), std::integral_constant&lt;<span class="keyword">decltype</span>(FirstIdx), FirstIdx + Is&gt;{}), ...);</div>
-<div class="line"><a id="l00370" name="l00370"></a><span class="lineno">  370</span>        <span class="keywordflow">else</span></div>
-<div class="line"><a id="l00371" name="l00371"></a><span class="lineno">  371</span>          <span class="comment">// func(Args&amp;&amp; arg)</span></div>
-<div class="line"><a id="l00372" name="l00372"></a><span class="lineno">  372</span>          (func(std::get&lt;FirstIdx + Is&gt;(tuple)), ...);</div>
-<div class="line"><a id="l00373" name="l00373"></a><span class="lineno">  373</span>      }</div>
-<div class="line"><a id="l00374" name="l00374"></a><span class="lineno">  374</span>    } <span class="comment">// namespace detail</span></div>
-<div class="line"><a id="l00376" name="l00376"></a><span class="lineno">  376</span></div>
-<div class="line"><a id="l00393" name="l00393"></a><span class="lineno">  393</span>    <span class="keyword">template</span> &lt;auto Iters, <span class="keyword">typename</span> Func&gt;</div>
-<div class="foldopen" id="foldopen00394" data-start="{" data-end="}">
-<div class="line"><a id="l00394" name="l00394"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#a00878ab0e950060e7b2a404ce4346e05">  394</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#a3e3b0c75799f3708220deb129ef4eb1a">each</a>(Func func) {</div>
-<div class="line"><a id="l00395" name="l00395"></a><span class="lineno">  395</span>      <span class="keyword">using </span>TIters = <span class="keyword">decltype</span>(Iters);</div>
-<div class="line"><a id="l00396" name="l00396"></a><span class="lineno">  396</span>      <span class="keyword">constexpr</span> TIters First = 0;</div>
-<div class="line"><a id="l00397" name="l00397"></a><span class="lineno">  397</span>      detail::each_impl&lt;First, Iters, Func&gt;(func, std::make_integer_sequence&lt;TIters, Iters&gt;());</div>
-<div class="line"><a id="l00398" name="l00398"></a><span class="lineno">  398</span>    }</div>
+<div class="line"><a id="l00326" name="l00326"></a><span class="lineno">  326</span> </div>
+<div class="line"><a id="l00327" name="l00327"></a><span class="lineno">  327</span>    <span class="comment">//----------------------------------------------------------------------</span></div>
+<div class="line"><a id="l00328" name="l00328"></a><span class="lineno">  328</span>    <span class="comment">// Looping</span></div>
+<div class="line"><a id="l00329" name="l00329"></a><span class="lineno">  329</span>    <span class="comment">//----------------------------------------------------------------------</span></div>
+<div class="line"><a id="l00330" name="l00330"></a><span class="lineno">  330</span></div>
+<div class="line"><a id="l00332" name="l00332"></a><span class="lineno">  332</span>    <span class="keyword">namespace </span>detail {</div>
+<div class="line"><a id="l00339" name="l00339"></a><span class="lineno">  339</span>      <span class="keyword">template</span> &lt;<span class="keyword">auto</span> FirstIdx, <span class="keyword">auto</span> Iters, <span class="keyword">typename</span> Func, <span class="keyword">auto</span>... Is&gt;</div>
+<div class="line"><a id="l00340" name="l00340"></a><span class="lineno">  340</span>      <span class="keyword">constexpr</span> <span class="keywordtype">void</span> each_impl(Func func, std::integer_sequence&lt;<span class="keyword">decltype</span>(Iters), Is...&gt; <span class="comment">/*no_name*/</span>) {</div>
+<div class="line"><a id="l00341" name="l00341"></a><span class="lineno">  341</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> ((std::is_invocable_v&lt;Func&amp;&amp;, std::integral_constant&lt;<span class="keyword">decltype</span>(Is), Is&gt;&gt; &amp;&amp; ...))</div>
+<div class="line"><a id="l00342" name="l00342"></a><span class="lineno">  342</span>          (func(std::integral_constant&lt;<span class="keyword">decltype</span>(Is), FirstIdx + Is&gt;{}), ...);</div>
+<div class="line"><a id="l00343" name="l00343"></a><span class="lineno">  343</span>        <span class="keywordflow">else</span></div>
+<div class="line"><a id="l00344" name="l00344"></a><span class="lineno">  344</span>          (((<span class="keywordtype">void</span>)Is, func()), ...);</div>
+<div class="line"><a id="l00345" name="l00345"></a><span class="lineno">  345</span>      }</div>
+<div class="line"><a id="l00346" name="l00346"></a><span class="lineno">  346</span></div>
+<div class="line"><a id="l00353" name="l00353"></a><span class="lineno">  353</span>      <span class="keyword">template</span> &lt;<span class="keyword">auto</span> FirstIdx, <span class="keyword">typename</span> Tuple, <span class="keyword">typename</span> Func, <span class="keyword">auto</span>... Is&gt;</div>
+<div class="line"><a id="l00354" name="l00354"></a><span class="lineno">  354</span>      <span class="keywordtype">void</span> each_tuple_impl(Func func, std::integer_sequence&lt;<span class="keyword">decltype</span>(FirstIdx), Is...&gt; <span class="comment">/*no_name*/</span>) {</div>
+<div class="line"><a id="l00355" name="l00355"></a><span class="lineno">  355</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (</div>
+<div class="line"><a id="l00356" name="l00356"></a><span class="lineno">  356</span>            (std::is_invocable_v&lt;</div>
+<div class="line"><a id="l00357" name="l00357"></a><span class="lineno">  357</span>                 Func&amp;&amp;, <span class="keyword">decltype</span>(std::tuple_element_t&lt;FirstIdx + Is, Tuple&gt;{}),</div>
+<div class="line"><a id="l00358" name="l00358"></a><span class="lineno">  358</span>                 std::integral_constant&lt;<span class="keyword">decltype</span>(FirstIdx), Is&gt;&gt; &amp;&amp;</div>
+<div class="line"><a id="l00359" name="l00359"></a><span class="lineno">  359</span>             ...))</div>
+<div class="line"><a id="l00360" name="l00360"></a><span class="lineno">  360</span>          <span class="comment">// func(Args&amp;&amp; arg, uint32_t idx)</span></div>
+<div class="line"><a id="l00361" name="l00361"></a><span class="lineno">  361</span>          (func(</div>
+<div class="line"><a id="l00362" name="l00362"></a><span class="lineno">  362</span>               std::tuple_element_t&lt;FirstIdx + Is, Tuple&gt;{},</div>
+<div class="line"><a id="l00363" name="l00363"></a><span class="lineno">  363</span>               std::integral_constant&lt;<span class="keyword">decltype</span>(FirstIdx), FirstIdx + Is&gt;{}),</div>
+<div class="line"><a id="l00364" name="l00364"></a><span class="lineno">  364</span>           ...);</div>
+<div class="line"><a id="l00365" name="l00365"></a><span class="lineno">  365</span>        <span class="keywordflow">else</span></div>
+<div class="line"><a id="l00366" name="l00366"></a><span class="lineno">  366</span>          <span class="comment">// func(Args&amp;&amp; arg)</span></div>
+<div class="line"><a id="l00367" name="l00367"></a><span class="lineno">  367</span>          (func(std::tuple_element_t&lt;FirstIdx + Is, Tuple&gt;{}), ...);</div>
+<div class="line"><a id="l00368" name="l00368"></a><span class="lineno">  368</span>      }</div>
+<div class="line"><a id="l00369" name="l00369"></a><span class="lineno">  369</span></div>
+<div class="line"><a id="l00377" name="l00377"></a><span class="lineno">  377</span>      <span class="keyword">template</span> &lt;<span class="keyword">auto</span> FirstIdx, <span class="keyword">typename</span> Tuple, <span class="keyword">typename</span> Func, <span class="keyword">auto</span>... Is&gt;</div>
+<div class="line"><a id="l00378" name="l00378"></a><span class="lineno">  378</span>      <span class="keywordtype">void</span> each_tuple_impl(Tuple&amp;&amp; tuple, Func func, std::integer_sequence&lt;<span class="keyword">decltype</span>(FirstIdx), Is...&gt; <span class="comment">/*no_name*/</span>) {</div>
+<div class="line"><a id="l00379" name="l00379"></a><span class="lineno">  379</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (</div>
+<div class="line"><a id="l00380" name="l00380"></a><span class="lineno">  380</span>            (std::is_invocable_v&lt;</div>
+<div class="line"><a id="l00381" name="l00381"></a><span class="lineno">  381</span>                 Func&amp;&amp;, <span class="keyword">decltype</span>(std::get&lt;FirstIdx + Is&gt;(tuple)), std::integral_constant&lt;<span class="keyword">decltype</span>(FirstIdx), Is&gt;&gt; &amp;&amp;</div>
+<div class="line"><a id="l00382" name="l00382"></a><span class="lineno">  382</span>             ...))</div>
+<div class="line"><a id="l00383" name="l00383"></a><span class="lineno">  383</span>          <span class="comment">// func(Args&amp;&amp; arg, uint32_t idx)</span></div>
+<div class="line"><a id="l00384" name="l00384"></a><span class="lineno">  384</span>          (func(std::get&lt;FirstIdx + Is&gt;(tuple), std::integral_constant&lt;<span class="keyword">decltype</span>(FirstIdx), FirstIdx + Is&gt;{}), ...);</div>
+<div class="line"><a id="l00385" name="l00385"></a><span class="lineno">  385</span>        <span class="keywordflow">else</span></div>
+<div class="line"><a id="l00386" name="l00386"></a><span class="lineno">  386</span>          <span class="comment">// func(Args&amp;&amp; arg)</span></div>
+<div class="line"><a id="l00387" name="l00387"></a><span class="lineno">  387</span>          (func(std::get&lt;FirstIdx + Is&gt;(tuple)), ...);</div>
+<div class="line"><a id="l00388" name="l00388"></a><span class="lineno">  388</span>      }</div>
+<div class="line"><a id="l00389" name="l00389"></a><span class="lineno">  389</span>    } <span class="comment">// namespace detail</span></div>
+<div class="line"><a id="l00391" name="l00391"></a><span class="lineno">  391</span></div>
+<div class="line"><a id="l00408" name="l00408"></a><span class="lineno">  408</span>    <span class="keyword">template</span> &lt;auto Iters, <span class="keyword">typename</span> Func&gt;</div>
+<div class="foldopen" id="foldopen00409" data-start="{" data-end="}">
+<div class="line"><a id="l00409" name="l00409"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#a00878ab0e950060e7b2a404ce4346e05">  409</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#a3e3b0c75799f3708220deb129ef4eb1a">each</a>(Func func) {</div>
+<div class="line"><a id="l00410" name="l00410"></a><span class="lineno">  410</span>      <span class="keyword">using </span>TIters = <span class="keyword">decltype</span>(Iters);</div>
+<div class="line"><a id="l00411" name="l00411"></a><span class="lineno">  411</span>      <span class="keyword">constexpr</span> TIters First = 0;</div>
+<div class="line"><a id="l00412" name="l00412"></a><span class="lineno">  412</span>      detail::each_impl&lt;First, Iters, Func&gt;(func, std::make_integer_sequence&lt;TIters, Iters&gt;());</div>
+<div class="line"><a id="l00413" name="l00413"></a><span class="lineno">  413</span>    }</div>
 </div>
-<div class="line"><a id="l00399" name="l00399"></a><span class="lineno">  399</span></div>
-<div class="line"><a id="l00418" name="l00418"></a><span class="lineno">  418</span>    <span class="keyword">template</span> &lt;auto FirstIdx, auto LastIdx, <span class="keyword">typename</span> Func&gt;</div>
-<div class="foldopen" id="foldopen00419" data-start="{" data-end="}">
-<div class="line"><a id="l00419" name="l00419"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#a4acb645e18169c91361106ea0c3eca54">  419</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#a4acb645e18169c91361106ea0c3eca54">each_ext</a>(Func func) {</div>
-<div class="line"><a id="l00420" name="l00420"></a><span class="lineno">  420</span>      <span class="keyword">static_assert</span>(LastIdx &gt;= FirstIdx);</div>
-<div class="line"><a id="l00421" name="l00421"></a><span class="lineno">  421</span>      <span class="keyword">const</span> <span class="keyword">auto</span> Iters = LastIdx - FirstIdx;</div>
-<div class="line"><a id="l00422" name="l00422"></a><span class="lineno">  422</span>      detail::each_impl&lt;FirstIdx, Iters, Func&gt;(func, std::make_integer_sequence&lt;<span class="keyword">decltype</span>(Iters), Iters&gt;());</div>
-<div class="line"><a id="l00423" name="l00423"></a><span class="lineno">  423</span>    }</div>
+<div class="line"><a id="l00414" name="l00414"></a><span class="lineno">  414</span></div>
+<div class="line"><a id="l00433" name="l00433"></a><span class="lineno">  433</span>    <span class="keyword">template</span> &lt;auto FirstIdx, auto LastIdx, <span class="keyword">typename</span> Func&gt;</div>
+<div class="foldopen" id="foldopen00434" data-start="{" data-end="}">
+<div class="line"><a id="l00434" name="l00434"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#a4acb645e18169c91361106ea0c3eca54">  434</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#a4acb645e18169c91361106ea0c3eca54">each_ext</a>(Func func) {</div>
+<div class="line"><a id="l00435" name="l00435"></a><span class="lineno">  435</span>      <span class="keyword">static_assert</span>(LastIdx &gt;= FirstIdx);</div>
+<div class="line"><a id="l00436" name="l00436"></a><span class="lineno">  436</span>      <span class="keyword">const</span> <span class="keyword">auto</span> Iters = LastIdx - FirstIdx;</div>
+<div class="line"><a id="l00437" name="l00437"></a><span class="lineno">  437</span>      detail::each_impl&lt;FirstIdx, Iters, Func&gt;(func, std::make_integer_sequence&lt;<span class="keyword">decltype</span>(Iters), Iters&gt;());</div>
+<div class="line"><a id="l00438" name="l00438"></a><span class="lineno">  438</span>    }</div>
 </div>
-<div class="line"><a id="l00424" name="l00424"></a><span class="lineno">  424</span></div>
-<div class="line"><a id="l00444" name="l00444"></a><span class="lineno">  444</span>    <span class="keyword">template</span> &lt;auto FirstIdx, auto LastIdx, auto Inc, <span class="keyword">typename</span> Func&gt;</div>
-<div class="foldopen" id="foldopen00445" data-start="{" data-end="}">
-<div class="line"><a id="l00445" name="l00445"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#a4bd577776f837fefab5ab7acf8dc0dab">  445</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#a4acb645e18169c91361106ea0c3eca54">each_ext</a>(Func func) {</div>
-<div class="line"><a id="l00446" name="l00446"></a><span class="lineno">  446</span>      <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (FirstIdx &lt; LastIdx) {</div>
-<div class="line"><a id="l00447" name="l00447"></a><span class="lineno">  447</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (std::is_invocable_v&lt;Func&amp;&amp;, std::integral_constant&lt;<span class="keyword">decltype</span>(FirstIdx), FirstIdx&gt;&gt;)</div>
-<div class="line"><a id="l00448" name="l00448"></a><span class="lineno">  448</span>          func(std::integral_constant&lt;<span class="keyword">decltype</span>(FirstIdx), FirstIdx&gt;());</div>
-<div class="line"><a id="l00449" name="l00449"></a><span class="lineno">  449</span>        <span class="keywordflow">else</span></div>
-<div class="line"><a id="l00450" name="l00450"></a><span class="lineno">  450</span>          func();</div>
-<div class="line"><a id="l00451" name="l00451"></a><span class="lineno">  451</span> </div>
-<div class="line"><a id="l00452" name="l00452"></a><span class="lineno">  452</span>        <a class="code hl_function" href="namespacegaia_1_1core.html#a4acb645e18169c91361106ea0c3eca54">each_ext&lt;FirstIdx + Inc, LastIdx, Inc&gt;</a>(func);</div>
-<div class="line"><a id="l00453" name="l00453"></a><span class="lineno">  453</span>      }</div>
-<div class="line"><a id="l00454" name="l00454"></a><span class="lineno">  454</span>    }</div>
+<div class="line"><a id="l00439" name="l00439"></a><span class="lineno">  439</span></div>
+<div class="line"><a id="l00459" name="l00459"></a><span class="lineno">  459</span>    <span class="keyword">template</span> &lt;auto FirstIdx, auto LastIdx, auto Inc, <span class="keyword">typename</span> Func&gt;</div>
+<div class="foldopen" id="foldopen00460" data-start="{" data-end="}">
+<div class="line"><a id="l00460" name="l00460"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#a4bd577776f837fefab5ab7acf8dc0dab">  460</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#a4acb645e18169c91361106ea0c3eca54">each_ext</a>(Func func) {</div>
+<div class="line"><a id="l00461" name="l00461"></a><span class="lineno">  461</span>      <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (FirstIdx &lt; LastIdx) {</div>
+<div class="line"><a id="l00462" name="l00462"></a><span class="lineno">  462</span>        <span class="keywordflow">if</span> <span class="keyword">constexpr</span> (std::is_invocable_v&lt;Func&amp;&amp;, std::integral_constant&lt;<span class="keyword">decltype</span>(FirstIdx), FirstIdx&gt;&gt;)</div>
+<div class="line"><a id="l00463" name="l00463"></a><span class="lineno">  463</span>          func(std::integral_constant&lt;<span class="keyword">decltype</span>(FirstIdx), FirstIdx&gt;());</div>
+<div class="line"><a id="l00464" name="l00464"></a><span class="lineno">  464</span>        <span class="keywordflow">else</span></div>
+<div class="line"><a id="l00465" name="l00465"></a><span class="lineno">  465</span>          func();</div>
+<div class="line"><a id="l00466" name="l00466"></a><span class="lineno">  466</span> </div>
+<div class="line"><a id="l00467" name="l00467"></a><span class="lineno">  467</span>        <a class="code hl_function" href="namespacegaia_1_1core.html#a4acb645e18169c91361106ea0c3eca54">each_ext&lt;FirstIdx + Inc, LastIdx, Inc&gt;</a>(func);</div>
+<div class="line"><a id="l00468" name="l00468"></a><span class="lineno">  468</span>      }</div>
+<div class="line"><a id="l00469" name="l00469"></a><span class="lineno">  469</span>    }</div>
 </div>
-<div class="line"><a id="l00455" name="l00455"></a><span class="lineno">  455</span></div>
-<div class="line"><a id="l00470" name="l00470"></a><span class="lineno">  470</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Func, <span class="keyword">typename</span>... Args&gt;</div>
-<div class="foldopen" id="foldopen00471" data-start="{" data-end="}">
-<div class="line"><a id="l00471" name="l00471"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#a5a9456f790d80f3e355e86280a1c0018">  471</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#a5a9456f790d80f3e355e86280a1c0018">each_pack</a>(Func func, Args&amp;&amp;... args) {</div>
-<div class="line"><a id="l00472" name="l00472"></a><span class="lineno">  472</span>      (func(GAIA_FWD(args)), ...);</div>
-<div class="line"><a id="l00473" name="l00473"></a><span class="lineno">  473</span>    }</div>
+<div class="line"><a id="l00470" name="l00470"></a><span class="lineno">  470</span></div>
+<div class="line"><a id="l00485" name="l00485"></a><span class="lineno">  485</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Func, <span class="keyword">typename</span>... Args&gt;</div>
+<div class="foldopen" id="foldopen00486" data-start="{" data-end="}">
+<div class="line"><a id="l00486" name="l00486"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#a5a9456f790d80f3e355e86280a1c0018">  486</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#a5a9456f790d80f3e355e86280a1c0018">each_pack</a>(Func func, Args&amp;&amp;... args) {</div>
+<div class="line"><a id="l00487" name="l00487"></a><span class="lineno">  487</span>      (func(GAIA_FWD(args)), ...);</div>
+<div class="line"><a id="l00488" name="l00488"></a><span class="lineno">  488</span>    }</div>
 </div>
-<div class="line"><a id="l00474" name="l00474"></a><span class="lineno">  474</span></div>
-<div class="line"><a id="l00492" name="l00492"></a><span class="lineno">  492</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Tuple, <span class="keyword">typename</span> Func&gt;</div>
-<div class="foldopen" id="foldopen00493" data-start="{" data-end="}">
-<div class="line"><a id="l00493" name="l00493"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#a14f553e6938d7cebcdaaf2539dae439a">  493</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#a14f553e6938d7cebcdaaf2539dae439a">each_tuple</a>(Tuple&amp;&amp; tuple, Func func) {</div>
-<div class="line"><a id="l00494" name="l00494"></a><span class="lineno">  494</span>      <span class="keyword">using </span>TTSize = uint32_t;</div>
-<div class="line"><a id="l00495" name="l00495"></a><span class="lineno">  495</span>      <span class="keyword">constexpr</span> <span class="keyword">auto</span> TSize = (TTSize)std::tuple_size&lt;std::remove_reference_t&lt;Tuple&gt;&gt;::value;</div>
-<div class="line"><a id="l00496" name="l00496"></a><span class="lineno">  496</span>      detail::each_tuple_impl&lt;(TTSize)0&gt;(GAIA_FWD(tuple), func, std::make_integer_sequence&lt;TTSize, TSize&gt;{});</div>
-<div class="line"><a id="l00497" name="l00497"></a><span class="lineno">  497</span>    }</div>
+<div class="line"><a id="l00489" name="l00489"></a><span class="lineno">  489</span></div>
+<div class="line"><a id="l00507" name="l00507"></a><span class="lineno">  507</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Tuple, <span class="keyword">typename</span> Func&gt;</div>
+<div class="foldopen" id="foldopen00508" data-start="{" data-end="}">
+<div class="line"><a id="l00508" name="l00508"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#a14f553e6938d7cebcdaaf2539dae439a">  508</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#a14f553e6938d7cebcdaaf2539dae439a">each_tuple</a>(Tuple&amp;&amp; tuple, Func func) {</div>
+<div class="line"><a id="l00509" name="l00509"></a><span class="lineno">  509</span>      <span class="keyword">using </span>TTSize = uint32_t;</div>
+<div class="line"><a id="l00510" name="l00510"></a><span class="lineno">  510</span>      <span class="keyword">constexpr</span> <span class="keyword">auto</span> TSize = (TTSize)std::tuple_size&lt;std::remove_reference_t&lt;Tuple&gt;&gt;::value;</div>
+<div class="line"><a id="l00511" name="l00511"></a><span class="lineno">  511</span>      detail::each_tuple_impl&lt;(TTSize)0&gt;(GAIA_FWD(tuple), func, std::make_integer_sequence&lt;TTSize, TSize&gt;{});</div>
+<div class="line"><a id="l00512" name="l00512"></a><span class="lineno">  512</span>    }</div>
 </div>
-<div class="line"><a id="l00498" name="l00498"></a><span class="lineno">  498</span></div>
-<div class="line"><a id="l00517" name="l00517"></a><span class="lineno">  517</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Tuple, <span class="keyword">typename</span> Func&gt;</div>
-<div class="foldopen" id="foldopen00518" data-start="{" data-end="}">
-<div class="line"><a id="l00518" name="l00518"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#ad4cb6904c9e9ec556c0e1a2f2248e5c7">  518</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#a14f553e6938d7cebcdaaf2539dae439a">each_tuple</a>(Func func) {</div>
-<div class="line"><a id="l00519" name="l00519"></a><span class="lineno">  519</span>      <span class="keyword">using </span>TTSize = uint32_t;</div>
-<div class="line"><a id="l00520" name="l00520"></a><span class="lineno">  520</span>      <span class="keyword">constexpr</span> <span class="keyword">auto</span> TSize = (TTSize)std::tuple_size&lt;std::remove_reference_t&lt;Tuple&gt;&gt;::value;</div>
-<div class="line"><a id="l00521" name="l00521"></a><span class="lineno">  521</span>      detail::each_tuple_impl&lt;(TTSize)0, Tuple&gt;(func, std::make_integer_sequence&lt;TTSize, TSize&gt;{});</div>
-<div class="line"><a id="l00522" name="l00522"></a><span class="lineno">  522</span>    }</div>
+<div class="line"><a id="l00513" name="l00513"></a><span class="lineno">  513</span></div>
+<div class="line"><a id="l00532" name="l00532"></a><span class="lineno">  532</span>    <span class="keyword">template</span> &lt;<span class="keyword">typename</span> Tuple, <span class="keyword">typename</span> Func&gt;</div>
+<div class="foldopen" id="foldopen00533" data-start="{" data-end="}">
+<div class="line"><a id="l00533" name="l00533"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#ad4cb6904c9e9ec556c0e1a2f2248e5c7">  533</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#a14f553e6938d7cebcdaaf2539dae439a">each_tuple</a>(Func func) {</div>
+<div class="line"><a id="l00534" name="l00534"></a><span class="lineno">  534</span>      <span class="keyword">using </span>TTSize = uint32_t;</div>
+<div class="line"><a id="l00535" name="l00535"></a><span class="lineno">  535</span>      <span class="keyword">constexpr</span> <span class="keyword">auto</span> TSize = (TTSize)std::tuple_size&lt;std::remove_reference_t&lt;Tuple&gt;&gt;::value;</div>
+<div class="line"><a id="l00536" name="l00536"></a><span class="lineno">  536</span>      detail::each_tuple_impl&lt;(TTSize)0, Tuple&gt;(func, std::make_integer_sequence&lt;TTSize, TSize&gt;{});</div>
+<div class="line"><a id="l00537" name="l00537"></a><span class="lineno">  537</span>    }</div>
 </div>
-<div class="line"><a id="l00523" name="l00523"></a><span class="lineno">  523</span></div>
-<div class="line"><a id="l00543" name="l00543"></a><span class="lineno">  543</span>    <span class="keyword">template</span> &lt;auto FirstIdx, auto LastIdx, <span class="keyword">typename</span> Tuple, <span class="keyword">typename</span> Func&gt;</div>
-<div class="foldopen" id="foldopen00544" data-start="{" data-end="}">
-<div class="line"><a id="l00544" name="l00544"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#ac417c3dccaae72ead9a3448a584fd63b">  544</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#ac417c3dccaae72ead9a3448a584fd63b">each_tuple_ext</a>(Tuple&amp;&amp; tuple, Func func) {</div>
-<div class="line"><a id="l00545" name="l00545"></a><span class="lineno">  545</span>      <span class="keyword">constexpr</span> <span class="keyword">auto</span> TSize = std::tuple_size&lt;std::remove_reference_t&lt;Tuple&gt;&gt;::value;</div>
-<div class="line"><a id="l00546" name="l00546"></a><span class="lineno">  546</span>      <span class="keyword">static_assert</span>(LastIdx &gt;= FirstIdx);</div>
-<div class="line"><a id="l00547" name="l00547"></a><span class="lineno">  547</span>      <span class="keyword">static_assert</span>(LastIdx &lt;= TSize);</div>
-<div class="line"><a id="l00548" name="l00548"></a><span class="lineno">  548</span>      <span class="keyword">constexpr</span> <span class="keyword">auto</span> Iters = LastIdx - FirstIdx;</div>
-<div class="line"><a id="l00549" name="l00549"></a><span class="lineno">  549</span>      detail::each_tuple_impl&lt;FirstIdx&gt;(GAIA_FWD(tuple), func, std::make_integer_sequence&lt;<span class="keyword">decltype</span>(FirstIdx), Iters&gt;{});</div>
-<div class="line"><a id="l00550" name="l00550"></a><span class="lineno">  550</span>    }</div>
+<div class="line"><a id="l00538" name="l00538"></a><span class="lineno">  538</span></div>
+<div class="line"><a id="l00558" name="l00558"></a><span class="lineno">  558</span>    <span class="keyword">template</span> &lt;auto FirstIdx, auto LastIdx, <span class="keyword">typename</span> Tuple, <span class="keyword">typename</span> Func&gt;</div>
+<div class="foldopen" id="foldopen00559" data-start="{" data-end="}">
+<div class="line"><a id="l00559" name="l00559"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#ac417c3dccaae72ead9a3448a584fd63b">  559</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#ac417c3dccaae72ead9a3448a584fd63b">each_tuple_ext</a>(Tuple&amp;&amp; tuple, Func func) {</div>
+<div class="line"><a id="l00560" name="l00560"></a><span class="lineno">  560</span>      <span class="keyword">constexpr</span> <span class="keyword">auto</span> TSize = std::tuple_size&lt;std::remove_reference_t&lt;Tuple&gt;&gt;::value;</div>
+<div class="line"><a id="l00561" name="l00561"></a><span class="lineno">  561</span>      <span class="keyword">static_assert</span>(LastIdx &gt;= FirstIdx);</div>
+<div class="line"><a id="l00562" name="l00562"></a><span class="lineno">  562</span>      <span class="keyword">static_assert</span>(LastIdx &lt;= TSize);</div>
+<div class="line"><a id="l00563" name="l00563"></a><span class="lineno">  563</span>      <span class="keyword">constexpr</span> <span class="keyword">auto</span> Iters = LastIdx - FirstIdx;</div>
+<div class="line"><a id="l00564" name="l00564"></a><span class="lineno">  564</span>      detail::each_tuple_impl&lt;FirstIdx&gt;(GAIA_FWD(tuple), func, std::make_integer_sequence&lt;<span class="keyword">decltype</span>(FirstIdx), Iters&gt;{});</div>
+<div class="line"><a id="l00565" name="l00565"></a><span class="lineno">  565</span>    }</div>
 </div>
-<div class="line"><a id="l00551" name="l00551"></a><span class="lineno">  551</span></div>
-<div class="line"><a id="l00572" name="l00572"></a><span class="lineno">  572</span>    <span class="keyword">template</span> &lt;auto FirstIdx, auto LastIdx, <span class="keyword">typename</span> Tuple, <span class="keyword">typename</span> Func&gt;</div>
-<div class="foldopen" id="foldopen00573" data-start="{" data-end="}">
-<div class="line"><a id="l00573" name="l00573"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#ad49ddfc3b59c778b9982d66adfe13a1e">  573</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#ac417c3dccaae72ead9a3448a584fd63b">each_tuple_ext</a>(Func func) {</div>
-<div class="line"><a id="l00574" name="l00574"></a><span class="lineno">  574</span>      <span class="keyword">constexpr</span> <span class="keyword">auto</span> TSize = std::tuple_size&lt;std::remove_reference_t&lt;Tuple&gt;&gt;::value;</div>
-<div class="line"><a id="l00575" name="l00575"></a><span class="lineno">  575</span>      <span class="keyword">static_assert</span>(LastIdx &gt;= FirstIdx);</div>
-<div class="line"><a id="l00576" name="l00576"></a><span class="lineno">  576</span>      <span class="keyword">static_assert</span>(LastIdx &lt;= TSize);</div>
-<div class="line"><a id="l00577" name="l00577"></a><span class="lineno">  577</span>      <span class="keyword">constexpr</span> <span class="keyword">auto</span> Iters = LastIdx - FirstIdx;</div>
-<div class="line"><a id="l00578" name="l00578"></a><span class="lineno">  578</span>      detail::each_tuple_impl&lt;FirstIdx, Tuple&gt;(func, std::make_integer_sequence&lt;<span class="keyword">decltype</span>(FirstIdx), Iters&gt;{});</div>
-<div class="line"><a id="l00579" name="l00579"></a><span class="lineno">  579</span>    }</div>
+<div class="line"><a id="l00566" name="l00566"></a><span class="lineno">  566</span></div>
+<div class="line"><a id="l00587" name="l00587"></a><span class="lineno">  587</span>    <span class="keyword">template</span> &lt;auto FirstIdx, auto LastIdx, <span class="keyword">typename</span> Tuple, <span class="keyword">typename</span> Func&gt;</div>
+<div class="foldopen" id="foldopen00588" data-start="{" data-end="}">
+<div class="line"><a id="l00588" name="l00588"></a><span class="lineno"><a class="line" href="namespacegaia_1_1core.html#ad49ddfc3b59c778b9982d66adfe13a1e">  588</a></span>    <span class="keyword">constexpr</span> <span class="keywordtype">void</span> <a class="code hl_function" href="namespacegaia_1_1core.html#ac417c3dccaae72ead9a3448a584fd63b">each_tuple_ext</a>(Func func) {</div>
+<div class="line"><a id="l00589" name="l00589"></a><span class="lineno">  589</span>      <span class="keyword">constexpr</span> <span class="keyword">auto</span> TSize = std::tuple_size&lt;std::remove_reference_t&lt;Tuple&gt;&gt;::value;</div>
+<div class="line"><a id="l00590" name="l00590"></a><span class="lineno">  590</span>      <span class="keyword">static_assert</span>(LastIdx &gt;= FirstIdx);</div>
+<div class="line"><a id="l00591" name="l00591"></a><span class="lineno">  591</span>      <span class="keyword">static_assert</span>(LastIdx &lt;= TSize);</div>
+<div class="line"><a id="l00592" name="l00592"></a><span class="lineno">  592</span>      <span class="keyword">constexpr</span> <span class="keyword">auto</span> Iters = LastIdx - FirstIdx;</div>
+<div class="line"><a id="l00593" name="l00593"></a><span class="lineno">  593</span>      detail::each_tuple_impl&lt;FirstIdx, Tuple&gt;(func, std::make_integer_sequence&lt;<span class="keyword">decltype</span>(FirstIdx), Iters&gt;{});</div>
+<div class="line"><a id="l00594" name="l00594"></a><span class="lineno">  594</span>    }</div>
 </div>
-<div class="line"><a id="l00580" name="l00580"></a><span class="lineno">  580</span>  } <span class="comment">// namespace core</span></div>
-<div class="line"><a id="l00581" name="l00581"></a><span class="lineno">  581</span>} <span class="comment">// namespace gaia</span></div>
+<div class="line"><a id="l00595" name="l00595"></a><span class="lineno">  595</span>  } <span class="comment">// namespace core</span></div>
+<div class="line"><a id="l00596" name="l00596"></a><span class="lineno">  596</span>} <span class="comment">// namespace gaia</span></div>
 <div class="ttc" id="anamespacegaia_1_1cnt_html"><div class="ttname"><a href="namespacegaia_1_1cnt.html">gaia::cnt</a></div><div class="ttdef"><b>Definition</b> bitset.h:10</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html"><div class="ttname"><a href="namespacegaia_1_1core.html">gaia::core</a></div><div class="ttdef"><b>Definition</b> sarray_ext_impl.h:640</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_a0addcb0ec5043a16a9cfbf3349f7d8f6"><div class="ttname"><a href="namespacegaia_1_1core.html#a0addcb0ec5043a16a9cfbf3349f7d8f6">gaia::core::call_ctor</a></div><div class="ttdeci">void call_ctor(T *pData)</div><div class="ttdoc">Constructs an object of type T at the given memory address.</div><div class="ttdef"><b>Definition</b> utility.h:158</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_a0eb672401dd59944d0eae3ddcc3703c7"><div class="ttname"><a href="namespacegaia_1_1core.html#a0eb672401dd59944d0eae3ddcc3703c7">gaia::core::check_alignment</a></div><div class="ttdeci">constexpr bool check_alignment(const T *ptr) noexcept</div><div class="ttdoc">Checks whether ptr satisfies the alignment requirements of T.</div><div class="ttdef"><b>Definition</b> utility.h:74</div></div>
-<div class="ttc" id="anamespacegaia_1_1core_html_a14f553e6938d7cebcdaaf2539dae439a"><div class="ttname"><a href="namespacegaia_1_1core.html#a14f553e6938d7cebcdaaf2539dae439a">gaia::core::each_tuple</a></div><div class="ttdeci">constexpr void each_tuple(Tuple &amp;&amp;tuple, Func func)</div><div class="ttdoc">Compile-time for loop over tuples and other objects implementing tuple_size (sarray,...</div><div class="ttdef"><b>Definition</b> utility.h:493</div></div>
+<div class="ttc" id="anamespacegaia_1_1core_html_a14f553e6938d7cebcdaaf2539dae439a"><div class="ttname"><a href="namespacegaia_1_1core.html#a14f553e6938d7cebcdaaf2539dae439a">gaia::core::each_tuple</a></div><div class="ttdeci">constexpr void each_tuple(Tuple &amp;&amp;tuple, Func func)</div><div class="ttdoc">Compile-time for loop over tuples and other objects implementing tuple_size (sarray,...</div><div class="ttdef"><b>Definition</b> utility.h:508</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_a295df67d6d1d214c7f1ba4811653908f"><div class="ttname"><a href="namespacegaia_1_1core.html#a295df67d6d1d214c7f1ba4811653908f">gaia::core::call_ctor_val</a></div><div class="ttdeci">void call_ctor_val(T *pData)</div><div class="ttdoc">Value-constructs an object of type T in the uninitialized storage at the memory address pData.</div><div class="ttdef"><b>Definition</b> utility.h:135</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_a34727fe8a5b09c2c8bf5bfc65e890f22"><div class="ttname"><a href="namespacegaia_1_1core.html#a34727fe8a5b09c2c8bf5bfc65e890f22">gaia::core::call_ctor_n</a></div><div class="ttdeci">void call_ctor_n(T *pData, size_t cnt)</div><div class="ttdoc">Constructs cnt objects of type T at the memory address pData.</div><div class="ttdef"><b>Definition</b> utility.h:170</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_a35ed5fc7e07b3d4ba9fa198d71762440"><div class="ttname"><a href="namespacegaia_1_1core.html#a35ed5fc7e07b3d4ba9fa198d71762440">gaia::core::call_dtor</a></div><div class="ttdeci">void call_dtor(T *pData)</div><div class="ttdoc">Destructs an object of type T at the given memory address.</div><div class="ttdef"><b>Definition</b> utility.h:197</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_a3ac59173e286302735c343d2203f72bc"><div class="ttname"><a href="namespacegaia_1_1core.html#a3ac59173e286302735c343d2203f72bc">gaia::core::call_ctor_val_n</a></div><div class="ttdeci">void call_ctor_val_n(T *pData, size_t cnt)</div><div class="ttdoc">Value-constructs cnt objects of type T in the uninitialized storage at the memory address pData.</div><div class="ttdef"><b>Definition</b> utility.h:145</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_a3e3b0c75799f3708220deb129ef4eb1a"><div class="ttname"><a href="namespacegaia_1_1core.html#a3e3b0c75799f3708220deb129ef4eb1a">gaia::core::each</a></div><div class="ttdeci">constexpr Func each(InputIt first, InputIt last, Func func)</div><div class="ttdoc">Applies func to every element in the iterator range [first, last).</div><div class="ttdef"><b>Definition</b> algorithm.h:127</div></div>
-<div class="ttc" id="anamespacegaia_1_1core_html_a4acb645e18169c91361106ea0c3eca54"><div class="ttname"><a href="namespacegaia_1_1core.html#a4acb645e18169c91361106ea0c3eca54">gaia::core::each_ext</a></div><div class="ttdeci">constexpr void each_ext(Func func)</div><div class="ttdoc">Compile-time for loop with adjustable range. Iteration starts at FirstIdx and ends at LastIdx,...</div><div class="ttdef"><b>Definition</b> utility.h:419</div></div>
-<div class="ttc" id="anamespacegaia_1_1core_html_a4b28928f710351bb7ea3a68fe497b748"><div class="ttname"><a href="namespacegaia_1_1core.html#a4b28928f710351bb7ea3a68fe497b748">gaia::core::get_max</a></div><div class="ttdeci">constexpr const T &amp; get_max(const T &amp;a, const T &amp;b)</div><div class="ttdoc">Returns the greater of two values.</div><div class="ttdef"><b>Definition</b> utility.h:252</div></div>
-<div class="ttc" id="anamespacegaia_1_1core_html_a5a9456f790d80f3e355e86280a1c0018"><div class="ttname"><a href="namespacegaia_1_1core.html#a5a9456f790d80f3e355e86280a1c0018">gaia::core::each_pack</a></div><div class="ttdeci">constexpr void each_pack(Func func, Args &amp;&amp;... args)</div><div class="ttdoc">Compile-time for loop over parameter packs.</div><div class="ttdef"><b>Definition</b> utility.h:471</div></div>
-<div class="ttc" id="anamespacegaia_1_1core_html_a95bac028f20eea2bbd8822ee19a7ff30"><div class="ttname"><a href="namespacegaia_1_1core.html#a95bac028f20eea2bbd8822ee19a7ff30">gaia::core::get_min</a></div><div class="ttdeci">constexpr const T &amp; get_min(const T &amp;a, const T &amp;b)</div><div class="ttdoc">Returns the smaller of two values.</div><div class="ttdef"><b>Definition</b> utility.h:242</div></div>
+<div class="ttc" id="anamespacegaia_1_1core_html_a4acb645e18169c91361106ea0c3eca54"><div class="ttname"><a href="namespacegaia_1_1core.html#a4acb645e18169c91361106ea0c3eca54">gaia::core::each_ext</a></div><div class="ttdeci">constexpr void each_ext(Func func)</div><div class="ttdoc">Compile-time for loop with adjustable range. Iteration starts at FirstIdx and ends at LastIdx,...</div><div class="ttdef"><b>Definition</b> utility.h:434</div></div>
+<div class="ttc" id="anamespacegaia_1_1core_html_a4b28928f710351bb7ea3a68fe497b748"><div class="ttname"><a href="namespacegaia_1_1core.html#a4b28928f710351bb7ea3a68fe497b748">gaia::core::get_max</a></div><div class="ttdeci">constexpr const T &amp; get_max(const T &amp;a, const T &amp;b)</div><div class="ttdoc">Returns the greater of two values.</div><div class="ttdef"><b>Definition</b> utility.h:267</div></div>
+<div class="ttc" id="anamespacegaia_1_1core_html_a5a9456f790d80f3e355e86280a1c0018"><div class="ttname"><a href="namespacegaia_1_1core.html#a5a9456f790d80f3e355e86280a1c0018">gaia::core::each_pack</a></div><div class="ttdeci">constexpr void each_pack(Func func, Args &amp;&amp;... args)</div><div class="ttdoc">Compile-time for loop over parameter packs.</div><div class="ttdef"><b>Definition</b> utility.h:486</div></div>
+<div class="ttc" id="anamespacegaia_1_1core_html_a95bac028f20eea2bbd8822ee19a7ff30"><div class="ttname"><a href="namespacegaia_1_1core.html#a95bac028f20eea2bbd8822ee19a7ff30">gaia::core::get_min</a></div><div class="ttdeci">constexpr const T &amp; get_min(const T &amp;a, const T &amp;b)</div><div class="ttdoc">Returns the smaller of two values.</div><div class="ttdef"><b>Definition</b> utility.h:257</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_a95f5986c986a5b64f692b320bb2dd268"><div class="ttname"><a href="namespacegaia_1_1core.html#a95f5986c986a5b64f692b320bb2dd268">gaia::core::zero</a></div><div class="ttdeci">constexpr zero_t zero</div><div class="ttdoc">Shared zero-initialization tag instance.</div><div class="ttdef"><b>Definition</b> utility.h:45</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_aac63132486ad640dc568185efb6f86bf"><div class="ttname"><a href="namespacegaia_1_1core.html#aac63132486ad640dc568185efb6f86bf">gaia::core::call_ctor_raw</a></div><div class="ttdeci">void call_ctor_raw(T *pData)</div><div class="ttdoc">Constructs an object of type T in the uninitialized storage at the memory address pData.</div><div class="ttdef"><b>Definition</b> utility.h:113</div></div>
-<div class="ttc" id="anamespacegaia_1_1core_html_ac2e653f1bf52609dac5bb186e86e9ce7"><div class="ttname"><a href="namespacegaia_1_1core.html#ac2e653f1bf52609dac5bb186e86e9ce7">gaia::core::swap</a></div><div class="ttdeci">constexpr void swap(T &amp;left, T &amp;right)</div><div class="ttdoc">Swaps left and right using move operations.</div><div class="ttdef"><b>Definition</b> utility.h:226</div></div>
-<div class="ttc" id="anamespacegaia_1_1core_html_ac417c3dccaae72ead9a3448a584fd63b"><div class="ttname"><a href="namespacegaia_1_1core.html#ac417c3dccaae72ead9a3448a584fd63b">gaia::core::each_tuple_ext</a></div><div class="ttdeci">constexpr void each_tuple_ext(Tuple &amp;&amp;tuple, Func func)</div><div class="ttdoc">Compile-time for loop over tuples and other objects implementing tuple_size (sarray,...</div><div class="ttdef"><b>Definition</b> utility.h:544</div></div>
+<div class="ttc" id="anamespacegaia_1_1core_html_ac2e653f1bf52609dac5bb186e86e9ce7"><div class="ttname"><a href="namespacegaia_1_1core.html#ac2e653f1bf52609dac5bb186e86e9ce7">gaia::core::swap</a></div><div class="ttdeci">constexpr void swap(T &amp;left, T &amp;right)</div><div class="ttdoc">Swaps left and right using move operations, or proxy_swap for value proxies.</div><div class="ttdef"><b>Definition</b> utility.h:237</div></div>
+<div class="ttc" id="anamespacegaia_1_1core_html_ac417c3dccaae72ead9a3448a584fd63b"><div class="ttname"><a href="namespacegaia_1_1core.html#ac417c3dccaae72ead9a3448a584fd63b">gaia::core::each_tuple_ext</a></div><div class="ttdeci">constexpr void each_tuple_ext(Tuple &amp;&amp;tuple, Func func)</div><div class="ttdoc">Compile-time for loop over tuples and other objects implementing tuple_size (sarray,...</div><div class="ttdef"><b>Definition</b> utility.h:559</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_ad09aa617fbd787a173b3d4ca2f742ba6"><div class="ttname"><a href="namespacegaia_1_1core.html#ad09aa617fbd787a173b3d4ca2f742ba6">gaia::core::addressof</a></div><div class="ttdeci">constexpr T * addressof(T &amp;obj) noexcept</div><div class="ttdoc">Obtains the actual address of an object, even in the presence of overloaded operator&amp;.</div><div class="ttdef"><b>Definition</b> utility.h:52</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_ad9c74703bee60369368d3132e617280c"><div class="ttname"><a href="namespacegaia_1_1core.html#ad9c74703bee60369368d3132e617280c">gaia::core::call_dtor_n</a></div><div class="ttdeci">void call_dtor_n(T *pData, size_t cnt)</div><div class="ttdoc">Destructs cnt objects of type T at the memory address pData.</div><div class="ttdef"><b>Definition</b> utility.h:209</div></div>
 <div class="ttc" id="anamespacegaia_1_1core_html_afa62b150418f1c4b5a39fb0f3ca0caad"><div class="ttname"><a href="namespacegaia_1_1core.html#afa62b150418f1c4b5a39fb0f3ca0caad">gaia::core::call_ctor_raw_n</a></div><div class="ttdeci">void call_ctor_raw_n(T *pData, size_t cnt)</div><div class="ttdoc">Constructs cnt objects of type T in the uninitialized storage at the memory address pData.</div><div class="ttdef"><b>Definition</b> utility.h:123</div></div>
 <div class="ttc" id="anamespacegaia_html"><div class="ttname"><a href="namespacegaia.html">gaia</a></div><div class="ttdef"><b>Definition</b> bitset.h:9</div></div>
 <div class="ttc" id="anamespacegaia_html_af64083bad9dffeca6c16b532da4a4d18"><div class="ttname"><a href="namespacegaia.html#af64083bad9dffeca6c16b532da4a4d18">gaia::BadIndex</a></div><div class="ttdeci">constexpr uint32_t BadIndex</div><div class="ttdoc">Sentinel index value returned by helpers when a lookup fails.</div><div class="ttdef"><b>Definition</b> utility.h:20</div></div>
-<div class="ttc" id="astructgaia_1_1core_1_1equal__to_html"><div class="ttname"><a href="structgaia_1_1core_1_1equal__to.html">gaia::core::equal_to</a></div><div class="ttdoc">Equality comparison functor using operator==.</div><div class="ttdef"><b>Definition</b> utility.h:263</div></div>
-<div class="ttc" id="astructgaia_1_1core_1_1equal__to_html_aed2455b8e1b986f01d5f76d3f01d805e"><div class="ttname"><a href="structgaia_1_1core_1_1equal__to.html#aed2455b8e1b986f01d5f76d3f01d805e">gaia::core::equal_to::operator()</a></div><div class="ttdeci">constexpr bool operator()(const T &amp;lhs, const T &amp;rhs) const</div><div class="ttdoc">Compares two values for equality.</div><div class="ttdef"><b>Definition</b> utility.h:268</div></div>
-<div class="ttc" id="astructgaia_1_1core_1_1is__greater_html"><div class="ttname"><a href="structgaia_1_1core_1_1is__greater.html">gaia::core::is_greater</a></div><div class="ttdoc">Strict weak ordering functor using operator&gt;.</div><div class="ttdef"><b>Definition</b> utility.h:302</div></div>
-<div class="ttc" id="astructgaia_1_1core_1_1is__greater_html_ac88c346074638005df62aa530adfcf01"><div class="ttname"><a href="structgaia_1_1core_1_1is__greater.html#ac88c346074638005df62aa530adfcf01">gaia::core::is_greater::operator()</a></div><div class="ttdeci">constexpr bool operator()(const T &amp;lhs, const T &amp;rhs) const</div><div class="ttdoc">Compares whether the left value is greater than the right value.</div><div class="ttdef"><b>Definition</b> utility.h:307</div></div>
-<div class="ttc" id="astructgaia_1_1core_1_1is__smaller__or__equal_html"><div class="ttname"><a href="structgaia_1_1core_1_1is__smaller__or__equal.html">gaia::core::is_smaller_or_equal</a></div><div class="ttdoc">Comparison functor using operator&lt;=.</div><div class="ttdef"><b>Definition</b> utility.h:289</div></div>
-<div class="ttc" id="astructgaia_1_1core_1_1is__smaller__or__equal_html_aa1374829058f49ee7a502324797002ac"><div class="ttname"><a href="structgaia_1_1core_1_1is__smaller__or__equal.html#aa1374829058f49ee7a502324797002ac">gaia::core::is_smaller_or_equal::operator()</a></div><div class="ttdeci">constexpr bool operator()(const T &amp;lhs, const T &amp;rhs) const</div><div class="ttdoc">Compares whether the left value is smaller than or equal to the right value.</div><div class="ttdef"><b>Definition</b> utility.h:294</div></div>
-<div class="ttc" id="astructgaia_1_1core_1_1is__smaller_html"><div class="ttname"><a href="structgaia_1_1core_1_1is__smaller.html">gaia::core::is_smaller</a></div><div class="ttdoc">Strict weak ordering functor using operator&lt;.</div><div class="ttdef"><b>Definition</b> utility.h:276</div></div>
-<div class="ttc" id="astructgaia_1_1core_1_1is__smaller_html_abe76d8c34251dca34bb03be1f5fc48bb"><div class="ttname"><a href="structgaia_1_1core_1_1is__smaller.html#abe76d8c34251dca34bb03be1f5fc48bb">gaia::core::is_smaller::operator()</a></div><div class="ttdeci">constexpr bool operator()(const T &amp;lhs, const T &amp;rhs) const</div><div class="ttdoc">Compares whether the left value is smaller than the right value.</div><div class="ttdef"><b>Definition</b> utility.h:281</div></div>
+<div class="ttc" id="astructgaia_1_1core_1_1equal__to_html"><div class="ttname"><a href="structgaia_1_1core_1_1equal__to.html">gaia::core::equal_to</a></div><div class="ttdoc">Equality comparison functor using operator==.</div><div class="ttdef"><b>Definition</b> utility.h:278</div></div>
+<div class="ttc" id="astructgaia_1_1core_1_1equal__to_html_aed2455b8e1b986f01d5f76d3f01d805e"><div class="ttname"><a href="structgaia_1_1core_1_1equal__to.html#aed2455b8e1b986f01d5f76d3f01d805e">gaia::core::equal_to::operator()</a></div><div class="ttdeci">constexpr bool operator()(const T &amp;lhs, const T &amp;rhs) const</div><div class="ttdoc">Compares two values for equality.</div><div class="ttdef"><b>Definition</b> utility.h:283</div></div>
+<div class="ttc" id="astructgaia_1_1core_1_1is__greater_html"><div class="ttname"><a href="structgaia_1_1core_1_1is__greater.html">gaia::core::is_greater</a></div><div class="ttdoc">Strict weak ordering functor using operator&gt;.</div><div class="ttdef"><b>Definition</b> utility.h:317</div></div>
+<div class="ttc" id="astructgaia_1_1core_1_1is__greater_html_ac88c346074638005df62aa530adfcf01"><div class="ttname"><a href="structgaia_1_1core_1_1is__greater.html#ac88c346074638005df62aa530adfcf01">gaia::core::is_greater::operator()</a></div><div class="ttdeci">constexpr bool operator()(const T &amp;lhs, const T &amp;rhs) const</div><div class="ttdoc">Compares whether the left value is greater than the right value.</div><div class="ttdef"><b>Definition</b> utility.h:322</div></div>
+<div class="ttc" id="astructgaia_1_1core_1_1is__smaller__or__equal_html"><div class="ttname"><a href="structgaia_1_1core_1_1is__smaller__or__equal.html">gaia::core::is_smaller_or_equal</a></div><div class="ttdoc">Comparison functor using operator&lt;=.</div><div class="ttdef"><b>Definition</b> utility.h:304</div></div>
+<div class="ttc" id="astructgaia_1_1core_1_1is__smaller__or__equal_html_aa1374829058f49ee7a502324797002ac"><div class="ttname"><a href="structgaia_1_1core_1_1is__smaller__or__equal.html#aa1374829058f49ee7a502324797002ac">gaia::core::is_smaller_or_equal::operator()</a></div><div class="ttdeci">constexpr bool operator()(const T &amp;lhs, const T &amp;rhs) const</div><div class="ttdoc">Compares whether the left value is smaller than or equal to the right value.</div><div class="ttdef"><b>Definition</b> utility.h:309</div></div>
+<div class="ttc" id="astructgaia_1_1core_1_1is__smaller_html"><div class="ttname"><a href="structgaia_1_1core_1_1is__smaller.html">gaia::core::is_smaller</a></div><div class="ttdoc">Strict weak ordering functor using operator&lt;.</div><div class="ttdef"><b>Definition</b> utility.h:291</div></div>
+<div class="ttc" id="astructgaia_1_1core_1_1is__smaller_html_abe76d8c34251dca34bb03be1f5fc48bb"><div class="ttname"><a href="structgaia_1_1core_1_1is__smaller.html#abe76d8c34251dca34bb03be1f5fc48bb">gaia::core::is_smaller::operator()</a></div><div class="ttdeci">constexpr bool operator()(const T &amp;lhs, const T &amp;rhs) const</div><div class="ttdoc">Compares whether the left value is smaller than the right value.</div><div class="ttdef"><b>Definition</b> utility.h:296</div></div>
 <div class="ttc" id="astructgaia_1_1core_1_1lock__scope_html_a44ffd77951f5d8e0b13029cde541c79e"><div class="ttname"><a href="structgaia_1_1core_1_1lock__scope.html#a44ffd77951f5d8e0b13029cde541c79e">gaia::core::lock_scope::m_ctx</a></div><div class="ttdeci">T &amp; m_ctx</div><div class="ttdoc">Guarded lockable object.</div><div class="ttdef"><b>Definition</b> utility.h:83</div></div>
 <div class="ttc" id="astructgaia_1_1core_1_1lock__scope_html_a58495bd63491328679dcbcedabddd943"><div class="ttname"><a href="structgaia_1_1core_1_1lock__scope.html#a58495bd63491328679dcbcedabddd943">gaia::core::lock_scope::operator=</a></div><div class="ttdeci">lock_scope &amp; operator=(const lock_scope &amp;)=delete</div><div class="ttdoc">Copy assignment is disabled because the lock ownership is scoped.</div></div>
 <div class="ttc" id="astructgaia_1_1core_1_1lock__scope_html_a70b0d34daca9a8ad4a3d254998c64bf1"><div class="ttname"><a href="structgaia_1_1core_1_1lock__scope.html#a70b0d34daca9a8ad4a3d254998c64bf1">gaia::core::lock_scope::lock_scope</a></div><div class="ttdeci">lock_scope(lock_scope &amp;&amp;)=delete</div><div class="ttdoc">Move construction is disabled because the lock ownership is scoped.</div></div>

@@ -18,6 +18,5 @@ var searchData=
   ['lookup_5fhash_15',['lookup_hash',['../classgaia_1_1ecs_1_1Archetype.html#a7b5811187ccb6bc9755c7dc92b82a467',1,'gaia::ecs::Archetype']]],
   ['lookup_5fkeys_5fequal_16',['lookup_keys_equal',['../structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#ad500bc2699fd7124c4074e9d10d930b9',1,'gaia::ecs::QueryCtx::Data']]],
   ['lookup_5fpath_17',['lookup_path',['../classgaia_1_1ecs_1_1World.html#a8f5b06977b8b60942f8accc21cf1d770',1,'gaia::ecs::World::lookup_path() const'],['../classgaia_1_1ecs_1_1World.html#a218403b8accf45e60aac615f1261d7b6',1,'gaia::ecs::World::lookup_path(std::span&lt; const Entity &gt; scopes)']]],
-  ['lookup_5fterms_5fview_18',['lookup_terms_view',['../structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#a6ecb5e19b3d226717f28d40e4c53c4fd',1,'gaia::ecs::QueryCtx::Data']]],
-  ['lookup_5fterms_5fview_5fmut_19',['lookup_terms_view_mut',['../structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#a62a3118c1768965e93020580b5cba984',1,'gaia::ecs::QueryCtx::Data']]]
+  ['lookup_5fterms_5fview_18',['lookup_terms_view',['../structgaia_1_1ecs_1_1QueryCtx_1_1Data.html#a6ecb5e19b3d226717f28d40e4c53c4fd',1,'gaia::ecs::QueryCtx::Data']]]
 ];

@@ -120,6 +120,12 @@ Public Types</h2></td></tr>
 <tr class="memitem:ab356e4db1ae749bcf4954b0af4aec53b" id="r_ab356e4db1ae749bcf4954b0af4aec53b"><td class="memItemLeft" align="right" valign="top"><a id="ab356e4db1ae749bcf4954b0af4aec53b" name="ab356e4db1ae749bcf4954b0af4aec53b"></a>
 using&#160;</td><td class="memItemRight" valign="bottom"><b>value_type</b> = T</td></tr>
 <tr class="memdesc:ab356e4db1ae749bcf4954b0af4aec53b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Element view type returned by value. <br /></td></tr>
+<tr class="memitem:a5a0a4f1716ce39bbde9140636a6496d8" id="r_a5a0a4f1716ce39bbde9140636a6496d8"><td class="memItemLeft" align="right" valign="top"><a id="a5a0a4f1716ce39bbde9140636a6496d8" name="a5a0a4f1716ce39bbde9140636a6496d8"></a>
+using&#160;</td><td class="memItemRight" valign="bottom"><b>pointer</b> = void</td></tr>
+<tr class="memdesc:a5a0a4f1716ce39bbde9140636a6496d8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Pointer type (unused for proxy-by-value views). <br /></td></tr>
+<tr class="memitem:ac76bd36cd56f66d724631e5ff208e962" id="r_ac76bd36cd56f66d724631e5ff208e962"><td class="memItemLeft" align="right" valign="top"><a id="ac76bd36cd56f66d724631e5ff208e962" name="ac76bd36cd56f66d724631e5ff208e962"></a>
+using&#160;</td><td class="memItemRight" valign="bottom"><b>reference</b> = T</td></tr>
+<tr class="memdesc:ac76bd36cd56f66d724631e5ff208e962"><td class="mdescLeft">&#160;</td><td class="mdescRight">Reference type (returned by value for SoA views). <br /></td></tr>
 <tr class="memitem:a54ec84d93b167b5c8750964b98a7b077" id="r_a54ec84d93b167b5c8750964b98a7b077"><td class="memItemLeft" align="right" valign="top"><a id="a54ec84d93b167b5c8750964b98a7b077" name="a54ec84d93b167b5c8750964b98a7b077"></a>
 using&#160;</td><td class="memItemRight" valign="bottom"><b>difference_type</b> = detail::difference_type</td></tr>
 <tr class="memdesc:a54ec84d93b167b5c8750964b98a7b077"><td class="mdescLeft">&#160;</td><td class="mdescRight">Type used for iterator distances. <br /></td></tr>
@@ -129,9 +135,9 @@ using&#160;</td><td class="memItemRight" valign="bottom"><b>size_type</b> = deta
 <tr class="memitem:a0803c3535decf3297c5b32524388cf05" id="r_a0803c3535decf3297c5b32524388cf05"><td class="memItemLeft" align="right" valign="top"><a id="a0803c3535decf3297c5b32524388cf05" name="a0803c3535decf3297c5b32524388cf05"></a>
 using&#160;</td><td class="memItemRight" valign="bottom"><b>iterator</b> = <a class="el" href="#ad9364f0470385dd6a6d56341ccb354b1">page_iterator_soa</a></td></tr>
 <tr class="memdesc:a0803c3535decf3297c5b32524388cf05"><td class="mdescLeft">&#160;</td><td class="mdescRight">Iterator type. <br /></td></tr>
-<tr class="memitem:a2d68e29fe8e96d0b653825b955e88cdb" id="r_a2d68e29fe8e96d0b653825b955e88cdb"><td class="memItemLeft" align="right" valign="top"><a id="a2d68e29fe8e96d0b653825b955e88cdb" name="a2d68e29fe8e96d0b653825b955e88cdb"></a>
-using&#160;</td><td class="memItemRight" valign="bottom"><b>iterator_category</b> = <a class="el" href="structgaia_1_1core_1_1bidirectional__iterator__tag.html">core::bidirectional_iterator_tag</a></td></tr>
-<tr class="memdesc:a2d68e29fe8e96d0b653825b955e88cdb"><td class="mdescLeft">&#160;</td><td class="mdescRight">Iterator category tag. <br /></td></tr>
+<tr class="memitem:afaff49aaaff880d0ffd2fa592c363fbd" id="r_afaff49aaaff880d0ffd2fa592c363fbd"><td class="memItemLeft" align="right" valign="top"><a id="afaff49aaaff880d0ffd2fa592c363fbd" name="afaff49aaaff880d0ffd2fa592c363fbd"></a>
+using&#160;</td><td class="memItemRight" valign="bottom"><b>iterator_category</b> = <a class="el" href="structgaia_1_1core_1_1forward__iterator__tag.html">core::forward_iterator_tag</a></td></tr>
+<tr class="memdesc:afaff49aaaff880d0ffd2fa592c363fbd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Iterator category tag. <br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-methods" class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Member Functions</h2></td></tr>
@@ -141,8 +147,8 @@ Public Member Functions</h2></td></tr>
 <tr class="memdesc:aeee11ce9734ba3b4c4d95f01fef06290"><td class="mdescLeft">&#160;</td><td class="mdescRight">Constructs an iterator over a page range.  <br /></td></tr>
 <tr class="memitem:ac781905791977b86c5291138ad6402f8" id="r_ac781905791977b86c5291138ad6402f8"><td class="memItemLeft" align="right" valign="top"><a class="el" href="#ab356e4db1ae749bcf4954b0af4aec53b">value_type</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac781905791977b86c5291138ad6402f8">operator*</a> () const</td></tr>
 <tr class="memdesc:ac781905791977b86c5291138ad6402f8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Accesses the current element view.  <br /></td></tr>
-<tr class="memitem:ad1df73e0a2a60e622dd5a546aa9b9d6f" id="r_ad1df73e0a2a60e622dd5a546aa9b9d6f"><td class="memItemLeft" align="right" valign="top"><a class="el" href="#ab356e4db1ae749bcf4954b0af4aec53b">value_type</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad1df73e0a2a60e622dd5a546aa9b9d6f">operator-&gt;</a> () const</td></tr>
-<tr class="memdesc:ad1df73e0a2a60e622dd5a546aa9b9d6f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Accesses the current element view through arrow syntax.  <br /></td></tr>
+<tr class="memitem:a21b5075ff3b31fa40e999ad24779ce25" id="r_a21b5075ff3b31fa40e999ad24779ce25"><td class="memItemLeft" align="right" valign="top">auto&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a21b5075ff3b31fa40e999ad24779ce25">operator-&gt;</a> () const</td></tr>
+<tr class="memdesc:a21b5075ff3b31fa40e999ad24779ce25"><td class="mdescLeft">&#160;</td><td class="mdescRight">Accesses the current element view through arrow syntax.  <br /></td></tr>
 <tr class="memitem:a2567b28192f1f78614ec7a472020e6b1" id="r_a2567b28192f1f78614ec7a472020e6b1"><td class="memItemLeft" align="right" valign="top"><a class="el" href="#a0803c3535decf3297c5b32524388cf05">iterator</a> &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2567b28192f1f78614ec7a472020e6b1">operator++</a> ()</td></tr>
 <tr class="memdesc:a2567b28192f1f78614ec7a472020e6b1"><td class="mdescLeft">&#160;</td><td class="mdescRight">Advances to the next element.  <br /></td></tr>
 <tr class="memitem:a92e17bb5eda44e6f434e125958a2eff0" id="r_a92e17bb5eda44e6f434e125958a2eff0"><td class="memItemLeft" align="right" valign="top"><a class="el" href="#a0803c3535decf3297c5b32524388cf05">iterator</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a92e17bb5eda44e6f434e125958a2eff0">operator++</a> (int)</td></tr>
@@ -366,8 +372,8 @@ template&lt;typename T, typename Allocator, bool IsFwd&gt; </div>
 
 </div>
 </div>
-<a id="ad1df73e0a2a60e622dd5a546aa9b9d6f" name="ad1df73e0a2a60e622dd5a546aa9b9d6f"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ad1df73e0a2a60e622dd5a546aa9b9d6f">&#9670;&#160;</a></span>operator-&gt;()</h2>
+<a id="a21b5075ff3b31fa40e999ad24779ce25" name="a21b5075ff3b31fa40e999ad24779ce25"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a21b5075ff3b31fa40e999ad24779ce25">&#9670;&#160;</a></span>operator-&gt;()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -378,7 +384,7 @@ template&lt;typename T, typename Allocator, bool IsFwd&gt; </div>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname"><a class="el" href="#ab356e4db1ae749bcf4954b0af4aec53b">value_type</a> <a class="el" href="structgaia_1_1cnt_1_1page__iterator__soa.html">gaia::cnt::page_iterator_soa</a>&lt; T, Allocator, IsFwd &gt;::operator-&gt; </td>
+          <td class="memname">auto <a class="el" href="structgaia_1_1cnt_1_1page__iterator__soa.html">gaia::cnt::page_iterator_soa</a>&lt; T, Allocator, IsFwd &gt;::operator-&gt; </td>
           <td>(</td>
           <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
           <td> const</td>
@@ -392,7 +398,7 @@ template&lt;typename T, typename Allocator, bool IsFwd&gt; </div>
 </div><div class="memdoc">
 
 <p>Accesses the current element view through arrow syntax. </p>
-<dl class="section return"><dt>Returns</dt><dd>View of the current element. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>Arrow proxy wrapping the current element view. </dd></dl>
 
 </div>
 </div>

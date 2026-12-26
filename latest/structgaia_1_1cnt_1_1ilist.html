@@ -153,6 +153,14 @@ using&#160;</td><td class="memItemRight" valign="bottom"><b>iterator_category</b
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-methods" class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Member Functions</h2></td></tr>
+<tr class="memitem:a34cf79d4f48245351df88e7f71d49472" id="r_a34cf79d4f48245351df88e7f71d49472"><td class="memItemLeft" align="right" valign="top"><a id="a34cf79d4f48245351df88e7f71d49472" name="a34cf79d4f48245351df88e7f71d49472"></a>
+&#160;</td><td class="memItemRight" valign="bottom"><b>ilist</b> (const ilist &amp;)=default</td></tr>
+<tr class="memitem:afd30ac9cf9fbc2d081c8d492f532b693" id="r_afd30ac9cf9fbc2d081c8d492f532b693"><td class="memItemLeft" align="right" valign="top"><a id="afd30ac9cf9fbc2d081c8d492f532b693" name="afd30ac9cf9fbc2d081c8d492f532b693"></a>
+ilist &amp;&#160;</td><td class="memItemRight" valign="bottom"><b>operator=</b> (const ilist &amp;)=default</td></tr>
+<tr class="memitem:a8adc466722e5d2e90aceba7b387c7b81" id="r_a8adc466722e5d2e90aceba7b387c7b81"><td class="memItemLeft" align="right" valign="top">&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8adc466722e5d2e90aceba7b387c7b81">ilist</a> (ilist &amp;&amp;other) noexcept</td></tr>
+<tr class="memdesc:a8adc466722e5d2e90aceba7b387c7b81"><td class="mdescLeft">&#160;</td><td class="mdescRight">Move-constructs an implicit list and resets the source free list.  <br /></td></tr>
+<tr class="memitem:a5e3861c750fd04c0a583056bf81931c1" id="r_a5e3861c750fd04c0a583056bf81931c1"><td class="memItemLeft" align="right" valign="top">ilist &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5e3861c750fd04c0a583056bf81931c1">operator=</a> (ilist &amp;&amp;other) noexcept</td></tr>
+<tr class="memdesc:a5e3861c750fd04c0a583056bf81931c1"><td class="mdescLeft">&#160;</td><td class="mdescRight">Move-assigns an implicit list and resets the source free list.  <br /></td></tr>
 <tr class="memitem:a4f36184d6ff16bdba21d479899023c36" id="r_a4f36184d6ff16bdba21d479899023c36"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="#ad468eadbc23d3ae393720c84d164a053">pointer</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4f36184d6ff16bdba21d479899023c36">data</a> () noexcept</td></tr>
 <tr class="memdesc:a4f36184d6ff16bdba21d479899023c36"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns contiguous item storage.  <br /></td></tr>
 <tr class="memitem:a516f7ec9809546d9bcdc40d59dd75f31" id="r_a516f7ec9809546d9bcdc40d59dd75f31"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="#a149d8b40e88f429e60e208ce2fe0549c">const_pointer</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a516f7ec9809546d9bcdc40d59dd75f31">data</a> () const noexcept</td></tr>
@@ -224,7 +232,43 @@ struct gaia::cnt::ilist&lt; TListItem, TItemHandle, TInternalStorage &gt;</div><
   </table>
   </dd>
 </dl>
-</div><a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Member Function Documentation</h2>
+</div><a name="doc-constructors" id="doc-constructors"></a><h2 id="header-doc-constructors" class="groupheader">Constructor &amp; Destructor Documentation</h2>
+<a id="a8adc466722e5d2e90aceba7b387c7b81" name="a8adc466722e5d2e90aceba7b387c7b81"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a8adc466722e5d2e90aceba7b387c7b81">&#9670;&#160;</a></span>ilist()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;typename TListItem, typename TItemHandle, typename TInternalStorage = darray_ilist_storage&lt;TListItem&gt;&gt; </div>
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="structgaia_1_1cnt_1_1ilist.html">gaia::cnt::ilist</a>&lt; TListItem, TItemHandle, TInternalStorage &gt;::ilist </td>
+          <td>(</td>
+          <td class="paramtype">ilist&lt; TListItem, TItemHandle, TInternalStorage &gt; &amp;&amp;</td>          <td class="paramname"><span class="paramname"><em>other</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel noexcept">noexcept</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Move-constructs an implicit list and resets the source free list. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">other</td><td>Implicit list whose slots are transferred. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Member Function Documentation</h2>
 <a id="aa8b676613fdc99260525e91deb1b4eca" name="aa8b676613fdc99260525e91deb1b4eca"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#aa8b676613fdc99260525e91deb1b4eca">&#9670;&#160;</a></span>alloc() <span class="overload">[1/2]</span></h2>
 
@@ -715,6 +759,42 @@ template&lt;typename TListItem, typename TItemHandle, typename TInternalStorage 
 
 <p>Returns the number of live items. </p>
 <dl class="section return"><dt>Returns</dt><dd>Total slot count minus recyclable slot count. </dd></dl>
+
+</div>
+</div>
+<a id="a5e3861c750fd04c0a583056bf81931c1" name="a5e3861c750fd04c0a583056bf81931c1"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a5e3861c750fd04c0a583056bf81931c1">&#9670;&#160;</a></span>operator=()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;typename TListItem, typename TItemHandle, typename TInternalStorage = darray_ilist_storage&lt;TListItem&gt;&gt; </div>
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">ilist &amp; <a class="el" href="structgaia_1_1cnt_1_1ilist.html">gaia::cnt::ilist</a>&lt; TListItem, TItemHandle, TInternalStorage &gt;::operator= </td>
+          <td>(</td>
+          <td class="paramtype">ilist&lt; TListItem, TItemHandle, TInternalStorage &gt; &amp;&amp;</td>          <td class="paramname"><span class="paramname"><em>other</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel noexcept">noexcept</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Move-assigns an implicit list and resets the source free list. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">other</td><td>Implicit list whose slots are transferred. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>This implicit list. </dd></dl>
 
 </div>
 </div>

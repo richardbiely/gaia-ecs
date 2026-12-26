@@ -8,9 +8,6 @@ var searchData=
   ['opaqueastype_5',['opaqueAsType',['../structgaia_1_1ecs_1_1RuntimeTypeDesc.html#ad6a12ba45b12a612389c3082d17d4787',1,'gaia::ecs::RuntimeTypeDesc']]],
   ['opidxend_6',['opIdxEnd',['../structgaia_1_1ecs_1_1CommandBufferSlice.html#ae74b44fa86b973b75991d75ada5ece7e',1,'gaia::ecs::CommandBufferSlice']]],
   ['opidxstart_7',['opIdxStart',['../structgaia_1_1ecs_1_1CommandBufferSlice.html#ac50c1f537abdf3e47402921eb9e29b07',1,'gaia::ecs::CommandBufferSlice']]],
-  ['order_8',['order',['../structgaia_1_1ecs_1_1detail_1_1SystemPhaseScheduleItem.html#aed0700f4ebde319dea8ff019e7eb35ce',1,'gaia::ecs::detail::SystemPhaseScheduleItem']]],
-  ['ordered_9',['ordered',['../structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a8106f4f37d73ef6b99d66df21042ed53',1,'gaia::ecs::detail::SystemScheduleScratch']]],
-  ['orderedposbyoldidx_10',['orderedPosByOldIdx',['../structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html#a8958b36b826907ed39cca3dfb311b233',1,'gaia::ecs::detail::SystemScheduleScratch']]],
-  ['overflowed_11',['overflowed',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1DynamicCacheState_1_1TraversedSourcePayload.html#afd4b3501017cb419aecafbccce9a6172',1,'gaia::ecs::QueryInfo::QueryState::DynamicCacheState::TraversedSourcePayload']]],
-  ['owner_12',['owner',['../structgaia_1_1ecs_1_1QueryJobBatch_1_1Handle.html#ad54d500c1c40e79de4beeb57a91db51f',1,'gaia::ecs::QueryJobBatch::Handle']]]
+  ['overflowed_8',['overflowed',['../structgaia_1_1ecs_1_1QueryInfo_1_1QueryState_1_1DynamicCacheState_1_1TraversedSourcePayload.html#afd4b3501017cb419aecafbccce9a6172',1,'gaia::ecs::QueryInfo::QueryState::DynamicCacheState::TraversedSourcePayload']]],
+  ['owner_9',['owner',['../structgaia_1_1ecs_1_1QueryJobBatch_1_1Handle.html#ad54d500c1c40e79de4beeb57a91db51f',1,'gaia::ecs::QueryJobBatch::Handle']]]
 ];

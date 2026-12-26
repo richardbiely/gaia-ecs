@@ -117,14 +117,18 @@ $(function(){initNavTree('structgaia_1_1cnt_1_1ilist__item__traits.html','','str
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-static-methods" class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
 Static Public Member Functions</h2></td></tr>
-<tr class="memitem:acc85b650f9c5c0fba210d92af32a4f2d" id="r_acc85b650f9c5c0fba210d92af32a4f2d"><td class="memItemLeft" align="right" valign="top">static GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#acc85b650f9c5c0fba210d92af32a4f2d">idx</a> (const TListItem &amp;item) noexcept</td></tr>
-<tr class="memdesc:acc85b650f9c5c0fba210d92af32a4f2d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns an item's slot index or free-list link.  <br /></td></tr>
-<tr class="memitem:a3fd6a9200be6478ddb357968e4b78ff9" id="r_a3fd6a9200be6478ddb357968e4b78ff9"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3fd6a9200be6478ddb357968e4b78ff9">set_idx</a> (TListItem &amp;item, uint32_t value) noexcept</td></tr>
-<tr class="memdesc:a3fd6a9200be6478ddb357968e4b78ff9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sets an item's slot index or free-list link.  <br /></td></tr>
-<tr class="memitem:a768230dc253a1344b664d2271747c36a" id="r_a768230dc253a1344b664d2271747c36a"><td class="memItemLeft" align="right" valign="top">static GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a768230dc253a1344b664d2271747c36a">gen</a> (const TListItem &amp;item) noexcept</td></tr>
-<tr class="memdesc:a768230dc253a1344b664d2271747c36a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns an item's generation.  <br /></td></tr>
-<tr class="memitem:ae2910ff205be2aa8218a925206c2e470" id="r_ae2910ff205be2aa8218a925206c2e470"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae2910ff205be2aa8218a925206c2e470">set_gen</a> (TListItem &amp;item, uint32_t value) noexcept</td></tr>
-<tr class="memdesc:ae2910ff205be2aa8218a925206c2e470"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sets an item's generation.  <br /></td></tr>
+<tr class="memitem:a02d4067191d5e1447f62794fcf00f558" id="r_a02d4067191d5e1447f62794fcf00f558"><td class="memTemplParams" colspan="2">template&lt;typename U = TListItem, typename = std::enable_if_t&lt;detail::ilist_has_idx_member&lt;U&gt;::value&gt;&gt; </td></tr>
+<tr class="memitem:a02d4067191d5e1447f62794fcf00f558 template"><td class="memItemLeft" align="right" valign="top">static GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a02d4067191d5e1447f62794fcf00f558">idx</a> (const TListItem &amp;item) noexcept</td></tr>
+<tr class="memdesc:a02d4067191d5e1447f62794fcf00f558"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns an item's slot index or free-list link.  <br /></td></tr>
+<tr class="memitem:a46437c9d852658715f791277f1aedb84" id="r_a46437c9d852658715f791277f1aedb84"><td class="memTemplParams" colspan="2">template&lt;typename U = TListItem, typename = std::enable_if_t&lt;detail::ilist_has_idx_member&lt;U&gt;::value&gt;&gt; </td></tr>
+<tr class="memitem:a46437c9d852658715f791277f1aedb84 template"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a46437c9d852658715f791277f1aedb84">set_idx</a> (TListItem &amp;item, uint32_t value) noexcept</td></tr>
+<tr class="memdesc:a46437c9d852658715f791277f1aedb84"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sets an item's slot index or free-list link.  <br /></td></tr>
+<tr class="memitem:aba876b19574a928c302e26687907db59" id="r_aba876b19574a928c302e26687907db59"><td class="memTemplParams" colspan="2">template&lt;typename U = TListItem, typename = std::enable_if_t&lt;							detail::ilist_has_gen_member&lt;U&gt;::value || detail::ilist_has_data_gen_member&lt;U&gt;::value&gt;&gt; </td></tr>
+<tr class="memitem:aba876b19574a928c302e26687907db59 template"><td class="memItemLeft" align="right" valign="top">static GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aba876b19574a928c302e26687907db59">gen</a> (const TListItem &amp;item) noexcept</td></tr>
+<tr class="memdesc:aba876b19574a928c302e26687907db59"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns an item's generation.  <br /></td></tr>
+<tr class="memitem:ad86c8330ae5e62f67ec90bfc8c55b697" id="r_ad86c8330ae5e62f67ec90bfc8c55b697"><td class="memTemplParams" colspan="2">template&lt;typename U = TListItem, typename = std::enable_if_t&lt;							detail::ilist_has_gen_member&lt;U&gt;::value || detail::ilist_has_data_gen_member&lt;U&gt;::value&gt;&gt; </td></tr>
+<tr class="memitem:ad86c8330ae5e62f67ec90bfc8c55b697 template"><td class="memItemLeft" align="right" valign="top">static void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad86c8330ae5e62f67ec90bfc8c55b697">set_gen</a> (TListItem &amp;item, uint32_t value) noexcept</td></tr>
+<tr class="memdesc:ad86c8330ae5e62f67ec90bfc8c55b697"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sets an item's generation.  <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><div class="compoundTemplParams">template&lt;typename TListItem&gt;<br />
@@ -137,13 +141,15 @@ struct gaia::cnt::ilist_item_traits&lt; TListItem &gt;</div><p>Access policy for
   </dd>
 </dl>
 </div><a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Member Function Documentation</h2>
-<a id="a768230dc253a1344b664d2271747c36a" name="a768230dc253a1344b664d2271747c36a"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a768230dc253a1344b664d2271747c36a">&#9670;&#160;</a></span>gen()</h2>
+<a id="aba876b19574a928c302e26687907db59" name="aba876b19574a928c302e26687907db59"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aba876b19574a928c302e26687907db59">&#9670;&#160;</a></span>gen()</h2>
 
 <div class="memitem">
 <div class="memproto">
 <div class="memtemplate">
 template&lt;typename TListItem&gt; </div>
+<div class="memtemplate">
+template&lt;typename U = TListItem, typename = std::enable_if_t&lt;							detail::ilist_has_gen_member&lt;U&gt;::value || detail::ilist_has_data_gen_member&lt;U&gt;::value&gt;&gt; </div>
 <table class="mlabels">
   <tr>
   <td class="mlabels-left">
@@ -173,13 +179,15 @@ template&lt;typename TListItem&gt; </div>
 
 </div>
 </div>
-<a id="acc85b650f9c5c0fba210d92af32a4f2d" name="acc85b650f9c5c0fba210d92af32a4f2d"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#acc85b650f9c5c0fba210d92af32a4f2d">&#9670;&#160;</a></span>idx()</h2>
+<a id="a02d4067191d5e1447f62794fcf00f558" name="a02d4067191d5e1447f62794fcf00f558"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a02d4067191d5e1447f62794fcf00f558">&#9670;&#160;</a></span>idx()</h2>
 
 <div class="memitem">
 <div class="memproto">
 <div class="memtemplate">
 template&lt;typename TListItem&gt; </div>
+<div class="memtemplate">
+template&lt;typename U = TListItem, typename = std::enable_if_t&lt;detail::ilist_has_idx_member&lt;U&gt;::value&gt;&gt; </div>
 <table class="mlabels">
   <tr>
   <td class="mlabels-left">
@@ -209,13 +217,15 @@ template&lt;typename TListItem&gt; </div>
 
 </div>
 </div>
-<a id="ae2910ff205be2aa8218a925206c2e470" name="ae2910ff205be2aa8218a925206c2e470"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ae2910ff205be2aa8218a925206c2e470">&#9670;&#160;</a></span>set_gen()</h2>
+<a id="ad86c8330ae5e62f67ec90bfc8c55b697" name="ad86c8330ae5e62f67ec90bfc8c55b697"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ad86c8330ae5e62f67ec90bfc8c55b697">&#9670;&#160;</a></span>set_gen()</h2>
 
 <div class="memitem">
 <div class="memproto">
 <div class="memtemplate">
 template&lt;typename TListItem&gt; </div>
+<div class="memtemplate">
+template&lt;typename U = TListItem, typename = std::enable_if_t&lt;							detail::ilist_has_gen_member&lt;U&gt;::value || detail::ilist_has_data_gen_member&lt;U&gt;::value&gt;&gt; </div>
 <table class="mlabels">
   <tr>
   <td class="mlabels-left">
@@ -249,13 +259,15 @@ template&lt;typename TListItem&gt; </div>
 
 </div>
 </div>
-<a id="a3fd6a9200be6478ddb357968e4b78ff9" name="a3fd6a9200be6478ddb357968e4b78ff9"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a3fd6a9200be6478ddb357968e4b78ff9">&#9670;&#160;</a></span>set_idx()</h2>
+<a id="a46437c9d852658715f791277f1aedb84" name="a46437c9d852658715f791277f1aedb84"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a46437c9d852658715f791277f1aedb84">&#9670;&#160;</a></span>set_idx()</h2>
 
 <div class="memitem">
 <div class="memproto">
 <div class="memtemplate">
 template&lt;typename TListItem&gt; </div>
+<div class="memtemplate">
+template&lt;typename U = TListItem, typename = std::enable_if_t&lt;detail::ilist_has_idx_member&lt;U&gt;::value&gt;&gt; </div>
 <table class="mlabels">
   <tr>
   <td class="mlabels-left">

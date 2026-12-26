@@ -119,12 +119,24 @@ $(function(){initNavTree('classgaia_1_1mem_1_1data__view__policy__soa_1_1accesso
 Public Member Functions</h2></td></tr>
 <tr class="memitem:aaa75c8e90567ba56095e1afd19348da3" id="r_aaa75c8e90567ba56095e1afd19348da3"><td class="memItemLeft" align="right" valign="top">constexpr&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aaa75c8e90567ba56095e1afd19348da3">accessor</a> (std::span&lt; uint8_t &gt; data, size_t idx)</td></tr>
 <tr class="memdesc:aaa75c8e90567ba56095e1afd19348da3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Creates a value proxy.  <br /></td></tr>
+<tr class="memitem:ab0e263bfff7b8002406a695060c9110d" id="r_ab0e263bfff7b8002406a695060c9110d"><td class="memItemLeft" align="right" valign="top"><a id="ab0e263bfff7b8002406a695060c9110d" name="ab0e263bfff7b8002406a695060c9110d"></a>
+constexpr&#160;</td><td class="memItemRight" valign="bottom"><b>accessor</b> (const accessor &amp;) noexcept=default</td></tr>
+<tr class="memdesc:ab0e263bfff7b8002406a695060c9110d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Copy-constructs the proxy binding. <br /></td></tr>
+<tr class="memitem:a51c7be98246b09410f7ac6d65dc9867b" id="r_a51c7be98246b09410f7ac6d65dc9867b"><td class="memItemLeft" align="right" valign="top">constexpr void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a51c7be98246b09410f7ac6d65dc9867b">operator=</a> (const <a class="el" href="#aaa75c8e90567ba56095e1afd19348da3">accessor</a> &amp;other) noexcept</td></tr>
+<tr class="memdesc:a51c7be98246b09410f7ac6d65dc9867b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Copies the value referenced by another proxy into this slot.  <br /></td></tr>
+<tr class="memitem:a4496f6a17b42935fb0188cce4b44f40e" id="r_a4496f6a17b42935fb0188cce4b44f40e"><td class="memItemLeft" align="right" valign="top">constexpr void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4496f6a17b42935fb0188cce4b44f40e">proxy_swap</a> (<a class="el" href="#aaa75c8e90567ba56095e1afd19348da3">accessor</a> &amp;other) noexcept</td></tr>
+<tr class="memdesc:a4496f6a17b42935fb0188cce4b44f40e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Swaps the underlying values referenced by this proxy and <em class="arg">other</em>.  <br /></td></tr>
 <tr class="memitem:a6a327de5c6ce121734bef60a4efda57b" id="r_a6a327de5c6ce121734bef60a4efda57b"><td class="memItemLeft" align="right" valign="top">constexpr void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6a327de5c6ce121734bef60a4efda57b">operator=</a> (const ValueType &amp;val) noexcept</td></tr>
 <tr class="memdesc:a6a327de5c6ce121734bef60a4efda57b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Assigns a copied value to the selected SoA fields.  <br /></td></tr>
 <tr class="memitem:aaf7a5230fdc7fb9c749308704e8a1395" id="r_aaf7a5230fdc7fb9c749308704e8a1395"><td class="memItemLeft" align="right" valign="top">constexpr void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aaf7a5230fdc7fb9c749308704e8a1395">operator=</a> (ValueType &amp;&amp;val) noexcept</td></tr>
 <tr class="memdesc:aaf7a5230fdc7fb9c749308704e8a1395"><td class="mdescLeft">&#160;</td><td class="mdescRight">Assigns a moved value to the selected SoA fields.  <br /></td></tr>
 <tr class="memitem:a0f01ba8ef400d0802b95cbe42fa51624" id="r_a0f01ba8ef400d0802b95cbe42fa51624"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD constexpr&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0f01ba8ef400d0802b95cbe42fa51624">operator ValueType</a> () const noexcept</td></tr>
 <tr class="memdesc:a0f01ba8ef400d0802b95cbe42fa51624"><td class="mdescLeft">&#160;</td><td class="mdescRight">Reconstructs the selected value.  <br /></td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 id="header-friends" class="groupheader"><a id="friends" name="friends"></a>
+Friends</h2></td></tr>
+<tr class="memitem:af1bb97dba78c435085e5f080ebe509d3" id="r_af1bb97dba78c435085e5f080ebe509d3"><td class="memItemLeft" align="right" valign="top">constexpr void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af1bb97dba78c435085e5f080ebe509d3">swap</a> (<a class="el" href="#aaa75c8e90567ba56095e1afd19348da3">accessor</a> lhs, <a class="el" href="#aaa75c8e90567ba56095e1afd19348da3">accessor</a> rhs) noexcept</td></tr>
+<tr class="memdesc:af1bb97dba78c435085e5f080ebe509d3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Swaps the underlying values referenced by two proxies via ADL.  <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><div class="compoundTemplParams">template&lt;<a class="el" href="namespacegaia_1_1mem.html#ac9817a3a320cc24ba08d37e8316c6bcb">DataLayout</a> TDataLayout, typename ValueType&gt;<br />
@@ -201,8 +213,43 @@ template&lt;<a class="el" href="namespacegaia_1_1mem.html#ac9817a3a320cc24ba08d3
 
 </div>
 </div>
+<a id="a51c7be98246b09410f7ac6d65dc9867b" name="a51c7be98246b09410f7ac6d65dc9867b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a51c7be98246b09410f7ac6d65dc9867b">&#9670;&#160;</a></span>operator=() <span class="overload">[1/3]</span></h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;<a class="el" href="namespacegaia_1_1mem.html#ac9817a3a320cc24ba08d37e8316c6bcb">DataLayout</a> TDataLayout, typename ValueType&gt; </div>
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void <a class="el" href="structgaia_1_1mem_1_1data__view__policy__soa.html">gaia::mem::data_view_policy_soa</a>&lt; TDataLayout, ValueType &gt;::accessor::operator= </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="#aaa75c8e90567ba56095e1afd19348da3">accessor</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>other</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel constexpr">constexpr</span><span class="mlabel noexcept">noexcept</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Copies the value referenced by another proxy into this slot. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">other</td><td>Source proxy. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
 <a id="a6a327de5c6ce121734bef60a4efda57b" name="a6a327de5c6ce121734bef60a4efda57b"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a6a327de5c6ce121734bef60a4efda57b">&#9670;&#160;</a></span>operator=() <span class="overload">[1/2]</span></h2>
+<h2 class="memtitle"><span class="permalink"><a href="#a6a327de5c6ce121734bef60a4efda57b">&#9670;&#160;</a></span>operator=() <span class="overload">[2/3]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -237,7 +284,7 @@ template&lt;<a class="el" href="namespacegaia_1_1mem.html#ac9817a3a320cc24ba08d3
 </div>
 </div>
 <a id="aaf7a5230fdc7fb9c749308704e8a1395" name="aaf7a5230fdc7fb9c749308704e8a1395"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#aaf7a5230fdc7fb9c749308704e8a1395">&#9670;&#160;</a></span>operator=() <span class="overload">[2/2]</span></h2>
+<h2 class="memtitle"><span class="permalink"><a href="#aaf7a5230fdc7fb9c749308704e8a1395">&#9670;&#160;</a></span>operator=() <span class="overload">[3/3]</span></h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -265,6 +312,82 @@ template&lt;<a class="el" href="namespacegaia_1_1mem.html#ac9817a3a320cc24ba08d3
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">val</td><td>Source value. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a id="a4496f6a17b42935fb0188cce4b44f40e" name="a4496f6a17b42935fb0188cce4b44f40e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a4496f6a17b42935fb0188cce4b44f40e">&#9670;&#160;</a></span>proxy_swap()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;<a class="el" href="namespacegaia_1_1mem.html#ac9817a3a320cc24ba08d37e8316c6bcb">DataLayout</a> TDataLayout, typename ValueType&gt; </div>
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void <a class="el" href="structgaia_1_1mem_1_1data__view__policy__soa.html">gaia::mem::data_view_policy_soa</a>&lt; TDataLayout, ValueType &gt;::accessor::proxy_swap </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="#aaa75c8e90567ba56095e1afd19348da3">accessor</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>other</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span><span class="mlabel constexpr">constexpr</span><span class="mlabel noexcept">noexcept</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Swaps the underlying values referenced by this proxy and <em class="arg">other</em>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">other</td><td>Other value proxy. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
+<a name="doc-related-members" id="doc-related-members"></a><h2 id="header-doc-related-members" class="groupheader">Friends And Related Symbol Documentation</h2>
+<a id="af1bb97dba78c435085e5f080ebe509d3" name="af1bb97dba78c435085e5f080ebe509d3"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af1bb97dba78c435085e5f080ebe509d3">&#9670;&#160;</a></span>swap</h2>
+
+<div class="memitem">
+<div class="memproto">
+<div class="memtemplate">
+template&lt;<a class="el" href="namespacegaia_1_1mem.html#ac9817a3a320cc24ba08d37e8316c6bcb">DataLayout</a> TDataLayout, typename ValueType&gt; </div>
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void swap </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="#aaa75c8e90567ba56095e1afd19348da3">accessor</a></td>          <td class="paramname"><span class="paramname"><em>lhs</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="#aaa75c8e90567ba56095e1afd19348da3">accessor</a></td>          <td class="paramname"><span class="paramname"><em>rhs</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel friend">friend</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Swaps the underlying values referenced by two proxies via ADL. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">lhs</td><td>First proxy. </td></tr>
+    <tr><td class="paramname">rhs</td><td>Second proxy. </td></tr>
   </table>
   </dd>
 </dl>

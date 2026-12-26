@@ -321,6 +321,13 @@ template&lt;typename TType&gt; </div>
 </div><div class="memdoc">
 
 <p>Inserts the item <em class="arg">arg</em> into the storage. </p>
+<dl class="section pre"><dt>Precondition</dt><dd>The page index <span class="tt">(<a class="el" href="structgaia_1_1cnt_1_1to__sparse__id.html" title="Converts an item to the sparse identifier used by sparse_storage.">to_sparse_id</a>&lt;T&gt;::get(arg) &gt;&gt; to_page_index)</span> must be less than <span class="tt"><a class="el" href="namespacegaia.html#af64083bad9dffeca6c16b532da4a4d18" title="Sentinel index value returned by helpers when a lookup fails.">BadIndex</a></span>. </dd></dl>
+<dl class="tparams"><dt>Template Parameters</dt><dd>
+  <table class="tparams">
+    <tr><td class="paramname">TType</td><td>Inserted value type. </td></tr>
+  </table>
+  </dd>
+</dl>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">arg</td><td>Data </td></tr>
@@ -328,12 +335,6 @@ template&lt;typename TType&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Reference to the inserted record or nothing in case it is has a SoA layout. </dd></dl>
-<dl class="tparams"><dt>Template Parameters</dt><dd>
-  <table class="tparams">
-    <tr><td class="paramname">TType</td><td>Inserted value type. </td></tr>
-  </table>
-  </dd>
-</dl>
 
 </div>
 </div>

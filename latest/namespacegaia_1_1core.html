@@ -416,7 +416,7 @@ Functions</h2></td></tr>
 <tr class="memdesc:ad9c74703bee60369368d3132e617280c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Destructs <em class="arg">cnt</em> objects of type <em class="arg">T</em> at the memory address <em class="arg">pData</em>.  <br /></td></tr>
 <tr class="memitem:ac2e653f1bf52609dac5bb186e86e9ce7" id="r_ac2e653f1bf52609dac5bb186e86e9ce7"><td class="memTemplParams" colspan="2">template&lt;typename T&gt; </td></tr>
 <tr class="memitem:ac2e653f1bf52609dac5bb186e86e9ce7 template"><td class="memItemLeft" align="right" valign="top">constexpr void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac2e653f1bf52609dac5bb186e86e9ce7">swap</a> (T &amp;left, T &amp;right)</td></tr>
-<tr class="memdesc:ac2e653f1bf52609dac5bb186e86e9ce7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Swaps <em class="arg">left</em> and <em class="arg">right</em> using move operations.  <br /></td></tr>
+<tr class="memdesc:ac2e653f1bf52609dac5bb186e86e9ce7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Swaps <em class="arg">left</em> and <em class="arg">right</em> using move operations, or proxy_swap for value proxies.  <br /></td></tr>
 <tr class="memitem:a95bac028f20eea2bbd8822ee19a7ff30" id="r_a95bac028f20eea2bbd8822ee19a7ff30"><td class="memTemplParams" colspan="2">template&lt;class T&gt; </td></tr>
 <tr class="memitem:a95bac028f20eea2bbd8822ee19a7ff30 template"><td class="memItemLeft" align="right" valign="top">constexpr const T &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a95bac028f20eea2bbd8822ee19a7ff30">get_min</a> (const T &amp;a, const T &amp;b)</td></tr>
 <tr class="memdesc:a95bac028f20eea2bbd8822ee19a7ff30"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the smaller of two values.  <br /></td></tr>
@@ -3741,7 +3741,7 @@ template&lt;typename T&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Swaps <em class="arg">left</em> and <em class="arg">right</em> using move operations. </p>
+<p>Swaps <em class="arg">left</em> and <em class="arg">right</em> using move operations, or proxy_swap for value proxies. </p>
 <dl class="tparams"><dt>Template Parameters</dt><dd>
   <table class="tparams">
     <tr><td class="paramname">T</td><td>Value type. </td></tr>

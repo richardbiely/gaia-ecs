@@ -61,12 +61,5 @@ var searchData=
   ['str_5fview_58',['str_view',['../structgaia_1_1util_1_1str__view.html',1,'gaia::util']]],
   ['stringlookupkey_59',['StringLookupKey',['../structgaia_1_1core_1_1StringLookupKey.html',1,'gaia::core']]],
   ['symbolid_60',['SymbolId',['../structgaia_1_1ecs_1_1SymbolId.html',1,'gaia::ecs']]],
-  ['system_5f_61',['System_',['../structgaia_1_1ecs_1_1System__.html',1,'gaia::ecs']]],
-  ['systemcollectctx_62',['SystemCollectCtx',['../structgaia_1_1ecs_1_1detail_1_1SystemCollectCtx.html',1,'gaia::ecs::detail']]],
-  ['systemdepdepthkey_63',['SystemDepDepthKey',['../structgaia_1_1ecs_1_1detail_1_1SystemDepDepthKey.html',1,'gaia::ecs::detail']]],
-  ['systemphasescheduleitem_64',['SystemPhaseScheduleItem',['../structgaia_1_1ecs_1_1detail_1_1SystemPhaseScheduleItem.html',1,'gaia::ecs::detail']]],
-  ['systemrunctx_65',['SystemRunCtx',['../structgaia_1_1ecs_1_1detail_1_1SystemRunCtx.html',1,'gaia::ecs::detail']]],
-  ['systemscheduleedge_66',['SystemScheduleEdge',['../structgaia_1_1ecs_1_1detail_1_1SystemScheduleEdge.html',1,'gaia::ecs::detail']]],
-  ['systemscheduleitem_67',['SystemScheduleItem',['../structgaia_1_1ecs_1_1detail_1_1SystemScheduleItem.html',1,'gaia::ecs::detail']]],
-  ['systemschedulescratch_68',['SystemScheduleScratch',['../structgaia_1_1ecs_1_1detail_1_1SystemScheduleScratch.html',1,'gaia::ecs::detail']]]
+  ['system_5f_61',['System_',['../structgaia_1_1ecs_1_1System__.html',1,'gaia::ecs']]]
 ];

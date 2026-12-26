@@ -367,6 +367,7 @@ template&lt;typename T, uint32_t PageCapacity, typename Allocator&gt; </div>
 </div><div class="memdoc">
 
 <p>Registers a new sparse id. </p>
+<dl class="section pre"><dt>Precondition</dt><dd>The page index <span class="tt">(sid &gt;&gt; to_page_index)</span> must be less than <span class="tt"><a class="el" href="namespacegaia.html#af64083bad9dffeca6c16b532da4a4d18" title="Sentinel index value returned by helpers when a lookup fails.">BadIndex</a></span>. </dd></dl>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">sid</td><td>Sparse id </td></tr>

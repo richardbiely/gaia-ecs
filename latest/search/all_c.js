@@ -1,7 +1,7 @@
 var searchData=
 [
   ['job_0',['Job',['../structgaia_1_1mt_1_1Job.html',1,'gaia::mt']]],
-  ['job_1',['job',['../structgaia_1_1ecs_1_1detail_1_1PendingSystemJob.html#a5bf97548f10d1f3269b5e335bd94b3cd',1,'gaia::ecs::detail::PendingSystemJob::job'],['../classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a3d2db72de0c03289aef489383cc3e0d2',1,'gaia::ecs::detail::QueryImpl::job()']]],
+  ['job_1',['job',['../classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a3d2db72de0c03289aef489383cc3e0d2',1,'gaia::ecs::detail::QueryImpl']]],
   ['job_20behavior_2',['Job behavior',['../index.html#job-behavior',1,'']]],
   ['job_20dependencies_3',['Job dependencies',['../index.html#job-dependencies',1,'']]],
   ['joballocctx_4',['JobAllocCtx',['../structgaia_1_1mt_1_1JobAllocCtx.html',1,'gaia::mt']]],

@@ -119,8 +119,6 @@ $(function(){initNavTree('structgaia_1_1ecs_1_1QueryCtx_1_1Data.html','','struct
 Classes</h2></td></tr>
 <tr class="memitem:Dependencies" id="r_Dependencies"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data_1_1Dependencies.html">Dependencies</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Deduplicated entities and flags that can invalidate or update a query cache.  <a href="structgaia_1_1ecs_1_1QueryCtx_1_1Data_1_1Dependencies.html#details">More...</a><br /></td></tr>
-<tr class="memitem:LookupIdentity" id="r_LookupIdentity"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data_1_1LookupIdentity.html">LookupIdentity</a></td></tr>
-<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Cold canonical payload used exclusively by shared-query hashing and equality.  <a href="structgaia_1_1ecs_1_1QueryCtx_1_1Data_1_1LookupIdentity.html#details">More...</a><br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-methods" class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Member Functions</h2></td></tr>
@@ -135,19 +133,13 @@ Public Member Functions</h2></td></tr>
 <tr class="memitem:a79a254b1a9dbd7142710246475adb90c" id="r_a79a254b1a9dbd7142710246475adb90c"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD std::span&lt; const <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a79a254b1a9dbd7142710246475adb90c">group_deps_view</a> () const</td></tr>
 <tr class="memdesc:a79a254b1a9dbd7142710246475adb90c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns explicit grouping invalidation dependencies.  <br /></td></tr>
 <tr class="memitem:a6ecb5e19b3d226717f28d40e4c53c4fd" id="r_a6ecb5e19b3d226717f28d40e4c53c4fd"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD std::span&lt; const <a class="el" href="structgaia_1_1ecs_1_1QueryTerm.html">QueryTerm</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6ecb5e19b3d226717f28d40e4c53c4fd">lookup_terms_view</a> () const</td></tr>
-<tr class="memdesc:a6ecb5e19b3d226717f28d40e4c53c4fd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns canonicalized lookup terms used by shared query deduplication.  <br /></td></tr>
+<tr class="memdesc:a6ecb5e19b3d226717f28d40e4c53c4fd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns canonicalized lookup terms used by shared query deduplication. Canonical order is established by <a class="el" href="namespacegaia_1_1ecs.html#aee323f32ab8fc3505ebf3e118f13ae9b" title="Sorts internal component arrays.">sort(QueryCtx&amp;)</a>.  <br /></td></tr>
 <tr class="memitem:a5ba742b855eae0df9429ffaf6f0a301e" id="r_a5ba742b855eae0df9429ffaf6f0a301e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5ba742b855eae0df9429ffaf6f0a301e">uses_term_access_identity</a> () const</td></tr>
 <tr class="memdesc:a5ba742b855eae0df9429ffaf6f0a301e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether canonical term access and field order define query identity.  <br /></td></tr>
-<tr class="memitem:a62a3118c1768965e93020580b5cba984" id="r_a62a3118c1768965e93020580b5cba984"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD std::span&lt; <a class="el" href="structgaia_1_1ecs_1_1QueryTerm.html">QueryTerm</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a62a3118c1768965e93020580b5cba984">lookup_terms_view_mut</a> ()</td></tr>
-<tr class="memdesc:a62a3118c1768965e93020580b5cba984"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns mutable canonicalized lookup terms used by shared query deduplication.  <br /></td></tr>
 <tr class="memitem:a66fa371a055d9d2ada63ad2552b76515" id="r_a66fa371a055d9d2ada63ad2552b76515"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD std::span&lt; const <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a66fa371a055d9d2ada63ad2552b76515">changed_lookup_view</a> () const</td></tr>
-<tr class="memdesc:a66fa371a055d9d2ada63ad2552b76515"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns canonicalized changed-filter lookup ids used by shared query deduplication.  <br /></td></tr>
-<tr class="memitem:ab589331d49878253c40999c668a3376b" id="r_ab589331d49878253c40999c668a3376b"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD std::span&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab589331d49878253c40999c668a3376b">changed_lookup_view_mut</a> ()</td></tr>
-<tr class="memdesc:ab589331d49878253c40999c668a3376b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns mutable canonicalized changed-filter lookup ids used by shared query deduplication.  <br /></td></tr>
+<tr class="memdesc:a66fa371a055d9d2ada63ad2552b76515"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns canonicalized changed-filter lookup ids used by shared query deduplication. Canonical order is established by <a class="el" href="namespacegaia_1_1ecs.html#aee323f32ab8fc3505ebf3e118f13ae9b" title="Sorts internal component arrays.">sort(QueryCtx&amp;)</a>.  <br /></td></tr>
 <tr class="memitem:a9400247315b869311f1f3368bd28aaa3" id="r_a9400247315b869311f1f3368bd28aaa3"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD std::span&lt; const <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9400247315b869311f1f3368bd28aaa3">group_deps_lookup_view</a> () const</td></tr>
-<tr class="memdesc:a9400247315b869311f1f3368bd28aaa3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns canonicalized group dependency lookup ids used by shared query deduplication.  <br /></td></tr>
-<tr class="memitem:aa517d9e4231380aae852c324de6a0182" id="r_aa517d9e4231380aae852c324de6a0182"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD std::span&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa517d9e4231380aae852c324de6a0182">group_deps_lookup_view_mut</a> ()</td></tr>
-<tr class="memdesc:aa517d9e4231380aae852c324de6a0182"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns mutable canonicalized group dependency lookup ids used by shared query deduplication.  <br /></td></tr>
+<tr class="memdesc:a9400247315b869311f1f3368bd28aaa3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns canonicalized group dependency lookup ids used by shared query deduplication. Canonical order is established by <a class="el" href="namespacegaia_1_1ecs.html#aee323f32ab8fc3505ebf3e118f13ae9b" title="Sorts internal component arrays.">sort(QueryCtx&amp;)</a>.  <br /></td></tr>
 <tr class="memitem:a2afc29af74f608d7cf1142955c37cd38" id="r_a2afc29af74f608d7cf1142955c37cd38"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2afc29af74f608d7cf1142955c37cd38">add_group_dep</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> relation)</td></tr>
 <tr class="memdesc:a2afc29af74f608d7cf1142955c37cd38"><td class="mdescLeft">&#160;</td><td class="mdescRight">Adds a declared grouping invalidation dependency.  <br /></td></tr>
 <tr class="memitem:a81bf063ca593f3031c98af14a6b55ff1" id="r_a81bf063ca593f3031c98af14a6b55ff1"><td class="memItemLeft" align="right" valign="top"><a id="a81bf063ca593f3031c98af14a6b55ff1" name="a81bf063ca593f3031c98af14a6b55ff1"></a>
@@ -165,13 +157,10 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>add_group_deps</b> ()
 <tr class="memdesc:a44fef2e67cfb4f3bc18d719c0f219686"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether reusable dynamic-cache checks use a traversed source closure snapshot.  <br /></td></tr>
 <tr class="memitem:acebac4c691c7cabde80b660199b1ba63" id="r_acebac4c691c7cabde80b660199b1ba63"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#acebac4c691c7cabde80b660199b1ba63">calc_can_reuse_dynamic_cache</a> () const</td></tr>
 <tr class="memdesc:acebac4c691c7cabde80b660199b1ba63"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns whether the current query shape can reuse dynamic-cache results.  <br /></td></tr>
-<tr class="memitem:a6c9dfb2d992ef8a655b463c3edb5d357" id="r_a6c9dfb2d992ef8a655b463c3edb5d357"><td class="memItemLeft" align="right" valign="top"><a id="a6c9dfb2d992ef8a655b463c3edb5d357" name="a6c9dfb2d992ef8a655b463c3edb5d357"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>refresh_lookup_keys</b> ()</td></tr>
-<tr class="memdesc:a6c9dfb2d992ef8a655b463c3edb5d357"><td class="mdescLeft">&#160;</td><td class="mdescRight">Refreshes canonical lookup arrays used by shared query deduplication. <br /></td></tr>
 <tr class="memitem:ad500bc2699fd7124c4074e9d10d930b9" id="r_ad500bc2699fd7124c4074e9d10d930b9"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad500bc2699fd7124c4074e9d10d930b9">lookup_keys_equal</a> (const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data.html">Data</a> &amp;other) const</td></tr>
 <tr class="memdesc:ad500bc2699fd7124c4074e9d10d930b9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns true when canonical lookup arrays match another query context payload.  <br /></td></tr>
 <tr class="memitem:a87e06678ad49aa494d6d1c1fecbcb971" id="r_a87e06678ad49aa494d6d1c1fecbcb971"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint16_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a87e06678ad49aa494d6d1c1fecbcb971">canonical_read_write_mask</a> () const</td></tr>
-<tr class="memdesc:a87e06678ad49aa494d6d1c1fecbcb971"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the read-write bitmask aligned with canonical <span class="tt"><a class="el" href="#a6ecb5e19b3d226717f28d40e4c53c4fd" title="Returns canonicalized lookup terms used by shared query deduplication.">lookup_terms_view()</a></span> order.  <br /></td></tr>
+<tr class="memdesc:a87e06678ad49aa494d6d1c1fecbcb971"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the read-write bitmask aligned with canonical <span class="tt"><a class="el" href="#a6ecb5e19b3d226717f28d40e4c53c4fd" title="Returns canonicalized lookup terms used by shared query deduplication. Canonical order is established...">lookup_terms_view()</a></span> order.  <br /></td></tr>
 <tr class="memitem:a4482a08870c69aaa26b6542c69645070" id="r_a4482a08870c69aaa26b6542c69645070"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="structgaia_1_1core_1_1direct__hash__key.html#a204343e7281518bd514c2c6b6066484a">QueryLookupHash::Type</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4482a08870c69aaa26b6542c69645070">hash_lookup_key_payload</a> () const</td></tr>
 <tr class="memdesc:a4482a08870c69aaa26b6542c69645070"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the hash contribution from canonical lookup-key payload arrays.  <br /></td></tr>
 <tr class="memitem:ad2af6b97aafb6416ac719b0b5f0f0d8e" id="r_ad2af6b97aafb6416ac719b0b5f0f0d8e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad2af6b97aafb6416ac719b0b5f0f0d8e">grouping_payload_equal</a> (const <a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data.html">Data</a> &amp;other) const</td></tr>
@@ -298,9 +287,6 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>canReuseDynamicCache<
 <tr class="memitem:a94125c6fa03139fe79a66e81a31381e6" id="r_a94125c6fa03139fe79a66e81a31381e6"><td class="memItemLeft" align="right" valign="top"><a id="a94125c6fa03139fe79a66e81a31381e6" name="a94125c6fa03139fe79a66e81a31381e6"></a>
 <a class="el" href="structgaia_1_1ecs_1_1QueryCtx.html#adb9e3e7d3f0ff86c236849de7c619ee6">DynamicCacheKind</a>&#160;</td><td class="memItemRight" valign="bottom"><b>dynamicCacheKind</b> = <a class="el" href="structgaia_1_1ecs_1_1QueryCtx.html#adb9e3e7d3f0ff86c236849de7c619ee6a6adf97f83acf6453d4a6a4b1070f3754">DynamicCacheKind::None</a></td></tr>
 <tr class="memdesc:a94125c6fa03139fe79a66e81a31381e6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Dynamic-cache dependency shape derived from compiled query metadata. <br /></td></tr>
-<tr class="memitem:ae533b8a63b2d93f56008493ebd8b5a57" id="r_ae533b8a63b2d93f56008493ebd8b5a57"><td class="memItemLeft" align="right" valign="top"><a id="ae533b8a63b2d93f56008493ebd8b5a57" name="ae533b8a63b2d93f56008493ebd8b5a57"></a>
-<a class="el" href="structgaia_1_1ecs_1_1QueryCtx_1_1Data_1_1LookupIdentity.html">LookupIdentity</a>&#160;</td><td class="memItemRight" valign="bottom"><b>lookupIdentity</b></td></tr>
-<tr class="memdesc:ae533b8a63b2d93f56008493ebd8b5a57"><td class="mdescLeft">&#160;</td><td class="mdescRight">Cold canonical shared-query identity payload. <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Compact compiled query payload used by matching, identity, and cache maintenance. </p>
@@ -445,8 +431,8 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>canReuseDynamicCache<
 </table>
 </div><div class="memdoc">
 
-<p>Returns the read-write bitmask aligned with canonical <span class="tt"><a class="el" href="#a6ecb5e19b3d226717f28d40e4c53c4fd" title="Returns canonicalized lookup terms used by shared query deduplication.">lookup_terms_view()</a></span> order. </p>
-<dl class="section return"><dt>Returns</dt><dd>Bitmask where bit <span class="tt">i</span> is set when <span class="tt"><a class="el" href="#a6ecb5e19b3d226717f28d40e4c53c4fd" title="Returns canonicalized lookup terms used by shared query deduplication.">lookup_terms_view()</a>[i].access == <a class="el" href="namespacegaia_1_1ecs.html#afd0dc696ebdfac3e6d99b1880eb92102a1129c0e4d43f2d121652a7302712cff6" title="Mutable component access.">QueryAccess::Write</a></span>. </dd></dl>
+<p>Returns the read-write bitmask aligned with canonical <span class="tt"><a class="el" href="#a6ecb5e19b3d226717f28d40e4c53c4fd" title="Returns canonicalized lookup terms used by shared query deduplication. Canonical order is established...">lookup_terms_view()</a></span> order. </p>
+<dl class="section return"><dt>Returns</dt><dd>Bitmask where bit <span class="tt">i</span> is set when <span class="tt"><a class="el" href="#a6ecb5e19b3d226717f28d40e4c53c4fd" title="Returns canonicalized lookup terms used by shared query deduplication. Canonical order is established...">lookup_terms_view()</a>[i].access == <a class="el" href="namespacegaia_1_1ecs.html#afd0dc696ebdfac3e6d99b1880eb92102a1129c0e4d43f2d121652a7302712cff6" title="Mutable component access.">QueryAccess::Write</a></span>. </dd></dl>
 
 </div>
 </div>
@@ -501,36 +487,8 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>canReuseDynamicCache<
 </table>
 </div><div class="memdoc">
 
-<p>Returns canonicalized changed-filter lookup ids used by shared query deduplication. </p>
+<p>Returns canonicalized changed-filter lookup ids used by shared query deduplication. Canonical order is established by <a class="el" href="namespacegaia_1_1ecs.html#aee323f32ab8fc3505ebf3e118f13ae9b" title="Sorts internal component arrays.">sort(QueryCtx&amp;)</a>. </p>
 <dl class="section return"><dt>Returns</dt><dd>Read-only canonical changed-filter view. </dd></dl>
-
-</div>
-</div>
-<a id="ab589331d49878253c40999c668a3376b" name="ab589331d49878253c40999c668a3376b"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ab589331d49878253c40999c668a3376b">&#9670;&#160;</a></span>changed_lookup_view_mut()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">GAIA_NODISCARD std::span&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> &gt; gaia::ecs::QueryCtx::Data::changed_lookup_view_mut </td>
-          <td>(</td>
-          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Returns mutable canonicalized changed-filter lookup ids used by shared query deduplication. </p>
-<dl class="section return"><dt>Returns</dt><dd>Mutable canonical changed-filter view. </dd></dl>
 
 </div>
 </div>
@@ -585,36 +543,8 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>canReuseDynamicCache<
 </table>
 </div><div class="memdoc">
 
-<p>Returns canonicalized group dependency lookup ids used by shared query deduplication. </p>
+<p>Returns canonicalized group dependency lookup ids used by shared query deduplication. Canonical order is established by <a class="el" href="namespacegaia_1_1ecs.html#aee323f32ab8fc3505ebf3e118f13ae9b" title="Sorts internal component arrays.">sort(QueryCtx&amp;)</a>. </p>
 <dl class="section return"><dt>Returns</dt><dd>Read-only canonical grouping-dependency view. </dd></dl>
-
-</div>
-</div>
-<a id="aa517d9e4231380aae852c324de6a0182" name="aa517d9e4231380aae852c324de6a0182"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#aa517d9e4231380aae852c324de6a0182">&#9670;&#160;</a></span>group_deps_lookup_view_mut()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">GAIA_NODISCARD std::span&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> &gt; gaia::ecs::QueryCtx::Data::group_deps_lookup_view_mut </td>
-          <td>(</td>
-          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Returns mutable canonicalized group dependency lookup ids used by shared query deduplication. </p>
-<dl class="section return"><dt>Returns</dt><dd>Mutable canonical grouping-dependency view. </dd></dl>
 
 </div>
 </div>
@@ -967,36 +897,8 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>canReuseDynamicCache<
 </table>
 </div><div class="memdoc">
 
-<p>Returns canonicalized lookup terms used by shared query deduplication. </p>
+<p>Returns canonicalized lookup terms used by shared query deduplication. Canonical order is established by <a class="el" href="namespacegaia_1_1ecs.html#aee323f32ab8fc3505ebf3e118f13ae9b" title="Sorts internal component arrays.">sort(QueryCtx&amp;)</a>. </p>
 <dl class="section return"><dt>Returns</dt><dd>Read-only canonical term view. </dd></dl>
-
-</div>
-</div>
-<a id="a62a3118c1768965e93020580b5cba984" name="a62a3118c1768965e93020580b5cba984"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a62a3118c1768965e93020580b5cba984">&#9670;&#160;</a></span>lookup_terms_view_mut()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">GAIA_NODISCARD std::span&lt; <a class="el" href="structgaia_1_1ecs_1_1QueryTerm.html">QueryTerm</a> &gt; gaia::ecs::QueryCtx::Data::lookup_terms_view_mut </td>
-          <td>(</td>
-          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Returns mutable canonicalized lookup terms used by shared query deduplication. </p>
-<dl class="section return"><dt>Returns</dt><dd>Mutable canonical term view. </dd></dl>
 
 </div>
 </div>
