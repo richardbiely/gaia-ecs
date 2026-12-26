@@ -28123,6 +28123,56 @@ namespace gaia {
 				return consume(ch);
 			}
 
+			//! Opens a JSON object ('{') or array ('[') and reports whether it is non-empty.
+			//! \param open Opening delimiter ('{' or '[').
+			//! \param[out] more Set to true when at least one element follows, false when the container closed immediately.
+			//! \return False when the opening delimiter is missing.
+			// Keep forced inline so GCC does not outline tight container parser loops.
+			GAIA_FORCEINLINE bool parse_open(char open, bool& more) {
+				GAIA_ASSERT(open == '{' || open == '[');
+				if (!expect(open))
+					return false;
+				const char close = open == '{' ? '}' : ']';
+				more = !consume(close);
+				return true;
+			}
+
+			//! Advances past a comma or closing delimiter inside a JSON object or array.
+			//! Trailing commas are rejected because consuming ',' sets \a more without accepting \a close.
+			//! \param close Closing delimiter ('}' or ']').
+			//! \param[out] more Set to true when another element follows, false when \a close was consumed.
+			//! \return False when neither ',' nor \a close is present.
+			// Keep forced inline so GCC does not outline tight container parser loops.
+			GAIA_FORCEINLINE bool parse_next(char close, bool& more) {
+				if (consume(',')) {
+					more = true;
+					return true;
+				}
+				if (consume(close)) {
+					more = false;
+					return true;
+				}
+				return false;
+			}
+
+			//! Parses an object member key followed by ':', pinning escaped text into \a pin so \a key survives nested reads.
+			//! \param[out] key Receives the decoded key view.
+			//! \param[out] pin Owns unescaped text when the key contained escape sequences.
+			//! \param[out] fromScratch Optional flag receiving whether the key required unescaping.
+			//! \return False when the key string or ':' separator is missing or invalid.
+			bool parse_key(json_str_view& key, json_str& pin, bool* fromScratch = nullptr) {
+				bool escaped = false;
+				if (!parse_string_view(key, &escaped))
+					return false;
+				if (escaped) {
+					pin.assign(key.data(), key.size());
+					key = pin;
+				}
+				if (fromScratch != nullptr)
+					*fromScratch = escaped;
+				return expect(':');
+			}
+
 			bool parse_literal(const char* lit) {
 				ws();
 				if (m_it == nullptr || m_end == nullptr || lit == nullptr)
@@ -28475,45 +28525,30 @@ namespace gaia {
 					return false;
 
 				if (*m_it == '{') {
-					++m_it;
-					ws();
-					if (consume('}'))
-						return true;
-
-					while (true) {
-						json_str_view key;
-						if (!parse_string_view(key))
-							return false;
-						if (!expect(':'))
-							return false;
-						if (!skip_value(depth + 1U))
-							return false;
-
-						ws();
-						if (consume(','))
-							continue;
-						if (consume('}'))
-							return true;
+					bool more = false;
+					if (!parse_open('{', more))
 						return false;
+
+					while (more) {
+						json_str_view key;
+						if (!parse_string_view(key) || !expect(':') || !skip_value(depth + 1U))
+							return false;
+						if (!parse_next('}', more))
+							return false;
 					}
+					return true;
 				}
 
 				if (*m_it == '[') {
-					++m_it;
-					ws();
-					if (consume(']'))
-						return true;
-
-					while (true) {
-						if (!skip_value(depth + 1U))
-							return false;
-						ws();
-						if (consume(','))
-							continue;
-						if (consume(']'))
-							return true;
+					bool more = false;
+					if (!parse_open('[', more))
 						return false;
+
+					while (more) {
+						if (!skip_value(depth + 1U) || !parse_next(']', more))
+							return false;
 					}
+					return true;
 				}
 
 				if (*m_it == '"') {
@@ -28804,16 +28839,15 @@ namespace gaia {
 
 			template <typename TByteSink>
 			inline bool parse_json_byte_array(ser_json& reader, TByteSink& out) {
-				if (!reader.expect('['))
+				bool more = false;
+				if (!reader.parse_open('[', more))
 					return false;
-
-				reader.ws();
-				if (reader.consume(']'))
+				if (!more)
 					return true;
 
 				uint8_t buf[256];
 				uint32_t buffered = 0;
-				while (true) {
+				while (more) {
 					uint8_t byte = 0;
 					if (!reader.parse_byte(byte))
 						return false;
@@ -28824,16 +28858,13 @@ namespace gaia {
 						buffered = 0;
 					}
 
-					reader.ws();
-					if (reader.consume(','))
-						continue;
-					if (reader.consume(']')) {
-						if (buffered != 0U)
-							out.save_raw(buf, buffered, serialization_type_id::u8);
-						return true;
-					}
-					return false;
+					if (!reader.parse_next(']', more))
+						return false;
 				}
+
+				if (buffered != 0U)
+					out.save_raw(buf, buffered, serialization_type_id::u8);
+				return true;
 			}
 			//! \endcond
 		} // namespace detail
@@ -96162,20 +96193,18 @@ namespace gaia {
 					return false;
 
 				ser::ser_json counter(start, (uint32_t)(end - start));
-				if (!counter.expect('['))
+				bool more = false;
+				if (!counter.parse_open('[', more))
 					return false;
-				counter.ws();
-				if (counter.consume(']'))
-					return true;
 
-				while (true) {
+				while (more) {
 					if (!counter.skip_value())
 						return false;
 					++outCount;
-					if (counter.consume(','))
-						continue;
-					return counter.consume(']');
+					if (!counter.parse_next(']', more))
+						return false;
 				}
+				return true;
 			}
 
 			//! Writes one reflected runtime value recursively.
@@ -96714,7 +96743,8 @@ namespace gaia {
 					return true;
 				}
 
-				if (!reader.expect('{'))
+				bool more = false;
+				if (!reader.parse_open('{', more))
 					return false;
 
 				// Only a strict import pays for tracking which fields the object names.
@@ -96722,27 +96752,10 @@ namespace gaia {
 				if (ctx.policy.requireAllFields)
 					seen.resize(item.field_count(), 0);
 
-				reader.ws();
-				if (reader.consume('}')) {
-					if (ctx.policy.requireAllFields)
-						report_missing_runtime_json_fields(ctx, item, seen, path);
-					return true;
-				}
-
-				while (true) {
+				ser::json_str keyStorage;
+				while (more) {
 					ser::json_str_view key;
-					bool keyFromScratch = false;
-					if (!reader.parse_string_view(key, &keyFromScratch))
-						return false;
-
-					// Escaped names are temporary, so keep a copy while reading the field value.
-					ser::json_str keyStorage;
-					if (keyFromScratch) {
-						keyStorage.assign(key.data(), key.size());
-						key = keyStorage;
-					}
-
-					if (!reader.expect(':'))
+					if (!reader.parse_key(key, keyStorage))
 						return false;
 
 					const auto* pField = item.field(util::str_view(key.data(), (uint32_t)key.size()));
@@ -96760,12 +96773,8 @@ namespace gaia {
 							return false;
 					}
 
-					reader.ws();
-					if (reader.consume(','))
-						continue;
-					if (reader.consume('}'))
-						break;
-					return false;
+					if (!reader.parse_next('}', more))
+						return false;
 				}
 
 				if (ctx.policy.requireAllFields)
@@ -97077,50 +97086,44 @@ namespace gaia {
 					uint32_t valueSize, const RuntimeJsonDiagPath& path) {
 				auto& reader = ctx.reader;
 
-				if (!reader.expect('['))
+				bool more = false;
+				if (!reader.parse_open('[', more))
 					return false;
 
 				uint64_t valueBits = 0;
 				bool symbolsOk = true;
 
-				reader.ws();
-				if (!reader.consume(']')) {
-					while (true) {
-						ser::json_str_view symbol;
-						if (!reader.parse_string_view(symbol))
-							return false;
-
-						// Keep reading after a bad name so the next JSON value starts in the right place.
-						if (symbolsOk) {
-							const auto* pConstant = item.constant(util::str_view(symbol.data(), (uint32_t)symbol.size()));
-							uint64_t flagBits = 0;
-
-							if (pConstant == nullptr) {
-								symbolsOk = false;
-								ctx.ok = false;
-								warn_runtime_json(
-										ctx.diagnostics, ser::JsonDiagReason::UnknownRuntimeConstant, path,
-										"Runtime bitmask symbol is unknown.");
-							} else if (
-									!runtime_json_constant_bits(type, pConstant->value, flagBits) || flagBits == 0 ||
-									(flagBits & (flagBits - 1)) != 0 || (valueBits & flagBits) != 0) {
-								symbolsOk = false;
-								ctx.ok = false;
-								warn_runtime_json(
-										ctx.diagnostics, ser::JsonDiagReason::InvalidRuntimeConstant, path,
-										"Runtime bitmask symbol is not a distinct one-bit flag.");
-							} else {
-								valueBits |= flagBits;
-							}
-						}
-
-						reader.ws();
-						if (reader.consume(','))
-							continue;
-						if (reader.consume(']'))
-							break;
+				while (more) {
+					ser::json_str_view symbol;
+					if (!reader.parse_string_view(symbol))
 						return false;
+
+					// Keep reading after a bad name so the next JSON value starts in the right place.
+					if (symbolsOk) {
+						const auto* pConstant = item.constant(util::str_view(symbol.data(), (uint32_t)symbol.size()));
+						uint64_t flagBits = 0;
+
+						if (pConstant == nullptr) {
+							symbolsOk = false;
+							ctx.ok = false;
+							warn_runtime_json(
+									ctx.diagnostics, ser::JsonDiagReason::UnknownRuntimeConstant, path,
+									"Runtime bitmask symbol is unknown.");
+						} else if (
+								!runtime_json_constant_bits(type, pConstant->value, flagBits) || flagBits == 0 ||
+								(flagBits & (flagBits - 1)) != 0 || (valueBits & flagBits) != 0) {
+							symbolsOk = false;
+							ctx.ok = false;
+							warn_runtime_json(
+									ctx.diagnostics, ser::JsonDiagReason::InvalidRuntimeConstant, path,
+									"Runtime bitmask symbol is not a distinct one-bit flag.");
+						} else {
+							valueBits |= flagBits;
+						}
 					}
+
+					if (!reader.parse_next(']', more))
+						return false;
 				}
 
 				// Leave the old value alone if any name is invalid.
@@ -97289,7 +97292,8 @@ namespace gaia {
 			ser::ser_buffer_binary rawPayload;
 			auto* pBase = reinterpret_cast<uint8_t*>(pComponentData);
 
-			if (!reader.expect('{'))
+			bool more = false;
+			if (!reader.parse_open('{', more))
 				return false;
 
 			// Only a strict import pays for tracking which fields the object names.
@@ -97298,8 +97302,7 @@ namespace gaia {
 			if (requireAllFields)
 				seen.resize(item.field_count(), 0);
 
-			reader.ws();
-			if (reader.consume('}')) {
+			if (!more) {
 				detail::warn_runtime_json(
 						diagnostics, ser::JsonDiagReason::MissingRuntimeFieldsOrRawPayload, rootPath,
 						"Component object is empty and contains no runtime fields or $raw payload.");
@@ -97308,20 +97311,10 @@ namespace gaia {
 				return true;
 			}
 
-			while (true) {
+			ser::json_str keyStorage;
+			while (more) {
 				ser::json_str_view key;
-				bool keyFromScratch = false;
-				if (!reader.parse_string_view(key, &keyFromScratch))
-					return false;
-
-				// Escaped names are temporary, so keep a copy while reading the component value.
-				ser::json_str keyStorage;
-				if (keyFromScratch) {
-					keyStorage.assign(key.data(), key.size());
-					key = keyStorage;
-				}
-
-				if (!reader.expect(':'))
+				if (!reader.parse_key(key, keyStorage))
 					return false;
 
 				const detail::RuntimeJsonDiagPath fieldPath(rootPath, key);
@@ -97354,12 +97347,8 @@ namespace gaia {
 						return false;
 				}
 
-				reader.ws();
-				if (reader.consume(','))
-					continue;
-				if (reader.consume('}'))
-					break;
-				return false;
+				if (!reader.parse_next('}', more))
+					return false;
 			}
 
 			if (rawFound) {
@@ -97769,7 +97758,8 @@ namespace gaia {
 			// Validate top-level metadata, collect any binary snapshot, and locate archetype slices in one pass.
 			{
 				ser::ser_json header(json, dataLen);
-				if (!header.expect('{')) {
+				bool more = false;
+				if (!header.parse_open('{', more)) {
 					error(ser::JsonDiagReason::InvalidJson, "$", "Root JSON value must be an object.");
 					return false;
 				}
@@ -97777,53 +97767,44 @@ namespace gaia {
 				bool hasFormat = false;
 				uint32_t formatValue = 0;
 
-				header.ws();
-				if (!header.consume('}')) {
-					while (true) {
-						ser::json_str_view key;
-						if (!header.parse_string_view(key))
-							return false;
-						if (!header.expect(':'))
-							return false;
-
-						if (key == "format") {
-							double d = 0.0;
-							if (!header.parse_number(d))
-								return false;
-							if (d < 0.0 || d > 4294967295.0)
-								return false;
-							const auto v = (uint32_t)d;
-							if ((double)v != d)
-								return false;
-							formatValue = v;
-							hasFormat = true;
-						} else if (key == "binary") {
-							if (hasBinarySnapshot)
-								return false;
-							hasBinarySnapshot = true;
-							if (!ser::detail::parse_json_byte_array(header, binarySnapshot))
-								return false;
-						} else if (key == "archetypes") {
-							header.ws();
-							const char* archBegin = header.pos();
-							if (!header.skip_value())
-								return false;
-							const char* archEnd = header.pos();
-							if (archBegin == nullptr || archEnd == nullptr || archEnd < archBegin)
-								return false;
-							archetypeSlices.push_back(ser::json_str_view(archBegin, (uint32_t)(archEnd - archBegin)));
-						} else {
-							if (!header.skip_value())
-								return false;
-						}
-
-						header.ws();
-						if (header.consume(','))
-							continue;
-						if (header.consume('}'))
-							break;
+				while (more) {
+					ser::json_str_view key;
+					if (!header.parse_string_view(key) || !header.expect(':'))
 						return false;
+
+					if (key == "format") {
+						double d = 0.0;
+						if (!header.parse_number(d))
+							return false;
+						if (d < 0.0 || d > 4294967295.0)
+							return false;
+						const auto v = (uint32_t)d;
+						if ((double)v != d)
+							return false;
+						formatValue = v;
+						hasFormat = true;
+					} else if (key == "binary") {
+						if (hasBinarySnapshot)
+							return false;
+						hasBinarySnapshot = true;
+						if (!ser::detail::parse_json_byte_array(header, binarySnapshot))
+							return false;
+					} else if (key == "archetypes") {
+						header.ws();
+						const char* archBegin = header.pos();
+						if (!header.skip_value())
+							return false;
+						const char* archEnd = header.pos();
+						if (archBegin == nullptr || archEnd == nullptr || archEnd < archBegin)
+							return false;
+						archetypeSlices.push_back(ser::json_str_view(archBegin, (uint32_t)(archEnd - archBegin)));
+					} else {
+						if (!header.skip_value())
+							return false;
 					}
+
+					if (!header.parse_next('}', more))
+						return false;
 				}
 
 				header.ws();
@@ -97981,19 +97962,14 @@ namespace gaia {
 			};
 
 			auto parse_entity_meta = [&](EntityParseState& state) -> bool {
-				if (!jp.expect('{'))
+				bool more = false;
+				if (!jp.parse_open('{', more))
 					return false;
 
 				state.hasEntityMeta = true;
-				jp.ws();
-				if (jp.consume('}'))
-					return true;
-
-				while (true) {
+				while (more) {
 					ser::json_str_view key;
-					if (!jp.parse_string_view(key))
-						return false;
-					if (!jp.expect(':'))
+					if (!jp.parse_string_view(key) || !jp.expect(':'))
 						return false;
 
 					if (key == "pair") {
@@ -98007,39 +97983,23 @@ namespace gaia {
 							return false;
 					}
 
-					jp.ws();
-					if (jp.consume(','))
-						continue;
-					if (jp.consume('}'))
-						break;
-					return false;
+					if (!jp.parse_next('}', more))
+						return false;
 				}
 
 				return true;
 			};
 
 			auto parse_components_for_entity = [&](ser::ser_json& reader, EntityParseState& state) -> bool {
-				if (!reader.expect('{'))
+				bool more = false;
+				if (!reader.parse_open('{', more))
 					return false;
 
-				reader.ws();
-				if (reader.consume('}'))
-					return true;
-
-				while (true) {
+				ser::json_str compNameStorage;
+				while (more) {
 					ser::json_str_view compName;
 					bool compNameFromScratch = false;
-					if (!reader.parse_string_view(compName, &compNameFromScratch))
-						return false;
-
-					// Escaped names are temporary, so keep a copy while reading the component value.
-					ser::json_str compNameStorage;
-					if (compNameFromScratch) {
-						compNameStorage.assign(compName.data(), compName.size());
-						compName = compNameStorage;
-					}
-
-					if (!reader.expect(':'))
+					if (!reader.parse_key(compName, compNameStorage, &compNameFromScratch))
 						return false;
 
 					if (state.isPair) {
@@ -98103,19 +98063,16 @@ namespace gaia {
 						}
 					}
 
-					reader.ws();
-					if (reader.consume(','))
-						continue;
-					if (reader.consume('}'))
-						break;
-					return false;
+					if (!reader.parse_next('}', more))
+						return false;
 				}
 
 				return true;
 			};
 
 			auto parse_entity_entry = [&]() -> bool {
-				if (!jp.expect('{')) {
+				bool more = false;
+				if (!jp.parse_open('{', more)) {
 					error(ser::JsonDiagReason::InvalidJson, "entities", "Entity entry must be a JSON object.");
 					return false;
 				}
@@ -98124,15 +98081,9 @@ namespace gaia {
 				ser::json_str_view deferredComponents;
 				bool hasDeferredComponents = false;
 
-				jp.ws();
-				if (jp.consume('}'))
-					return true;
-
-				while (true) {
+				while (more) {
 					ser::json_str_view key;
-					if (!jp.parse_string_view(key))
-						return false;
-					if (!jp.expect(':'))
+					if (!jp.parse_string_view(key) || !jp.expect(':'))
 						return false;
 
 					if (key == "entity") {
@@ -98168,12 +98119,8 @@ namespace gaia {
 							return false;
 					}
 
-					jp.ws();
-					if (jp.consume(','))
-						continue;
-					if (jp.consume('}'))
-						break;
-					return false;
+					if (!jp.parse_next('}', more))
+						return false;
 				}
 
 				if (hasDeferredComponents) {
@@ -98189,64 +98136,40 @@ namespace gaia {
 			};
 
 			auto parse_archetypes = [&]() -> bool {
-				if (!jp.expect('['))
+				bool moreArch = false;
+				if (!jp.parse_open('[', moreArch))
 					return false;
 
-				jp.ws();
-				if (jp.consume(']'))
-					return true;
-
-				while (true) {
-					if (!jp.expect('{'))
+				while (moreArch) {
+					bool moreFields = false;
+					if (!jp.parse_open('{', moreFields))
 						return false;
 
-					jp.ws();
-					if (!jp.consume('}')) {
-						while (true) {
-							ser::json_str_view key;
-							if (!jp.parse_string_view(key))
+					while (moreFields) {
+						ser::json_str_view key;
+						if (!jp.parse_string_view(key) || !jp.expect(':'))
+							return false;
+
+						if (key == "entities") {
+							bool moreEnts = false;
+							if (!jp.parse_open('[', moreEnts))
 								return false;
-							if (!jp.expect(':'))
-								return false;
 
-							if (key == "entities") {
-								if (!jp.expect('['))
-									return false;
-
-								jp.ws();
-								if (!jp.consume(']')) {
-									while (true) {
-										if (!parse_entity_entry())
-											return false;
-
-										jp.ws();
-										if (jp.consume(','))
-											continue;
-										if (jp.consume(']'))
-											break;
-										return false;
-									}
-								}
-							} else {
-								if (!jp.skip_value())
+							while (moreEnts) {
+								if (!parse_entity_entry() || !jp.parse_next(']', moreEnts))
 									return false;
 							}
-
-							jp.ws();
-							if (jp.consume(','))
-								continue;
-							if (jp.consume('}'))
-								break;
-							return false;
+						} else {
+							if (!jp.skip_value())
+								return false;
 						}
+
+						if (!jp.parse_next('}', moreFields))
+							return false;
 					}
 
-					jp.ws();
-					if (jp.consume(','))
-						continue;
-					if (jp.consume(']'))
-						break;
-					return false;
+					if (!jp.parse_next(']', moreArch))
+						return false;
 				}
 
 				return true;

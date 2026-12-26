@@ -643,6 +643,56 @@ namespace gaia {
 				return consume(ch);
 			}
 
+			//! Opens a JSON object ('{') or array ('[') and reports whether it is non-empty.
+			//! \param open Opening delimiter ('{' or '[').
+			//! \param[out] more Set to true when at least one element follows, false when the container closed immediately.
+			//! \return False when the opening delimiter is missing.
+			// Keep forced inline so GCC does not outline tight container parser loops.
+			GAIA_FORCEINLINE bool parse_open(char open, bool& more) {
+				GAIA_ASSERT(open == '{' || open == '[');
+				if (!expect(open))
+					return false;
+				const char close = open == '{' ? '}' : ']';
+				more = !consume(close);
+				return true;
+			}
+
+			//! Advances past a comma or closing delimiter inside a JSON object or array.
+			//! Trailing commas are rejected because consuming ',' sets \a more without accepting \a close.
+			//! \param close Closing delimiter ('}' or ']').
+			//! \param[out] more Set to true when another element follows, false when \a close was consumed.
+			//! \return False when neither ',' nor \a close is present.
+			// Keep forced inline so GCC does not outline tight container parser loops.
+			GAIA_FORCEINLINE bool parse_next(char close, bool& more) {
+				if (consume(',')) {
+					more = true;
+					return true;
+				}
+				if (consume(close)) {
+					more = false;
+					return true;
+				}
+				return false;
+			}
+
+			//! Parses an object member key followed by ':', pinning escaped text into \a pin so \a key survives nested reads.
+			//! \param[out] key Receives the decoded key view.
+			//! \param[out] pin Owns unescaped text when the key contained escape sequences.
+			//! \param[out] fromScratch Optional flag receiving whether the key required unescaping.
+			//! \return False when the key string or ':' separator is missing or invalid.
+			bool parse_key(json_str_view& key, json_str& pin, bool* fromScratch = nullptr) {
+				bool escaped = false;
+				if (!parse_string_view(key, &escaped))
+					return false;
+				if (escaped) {
+					pin.assign(key.data(), key.size());
+					key = pin;
+				}
+				if (fromScratch != nullptr)
+					*fromScratch = escaped;
+				return expect(':');
+			}
+
 			bool parse_literal(const char* lit) {
 				ws();
 				if (m_it == nullptr || m_end == nullptr || lit == nullptr)
@@ -995,45 +1045,30 @@ namespace gaia {
 					return false;
 
 				if (*m_it == '{') {
-					++m_it;
-					ws();
-					if (consume('}'))
-						return true;
-
-					while (true) {
-						json_str_view key;
-						if (!parse_string_view(key))
-							return false;
-						if (!expect(':'))
-							return false;
-						if (!skip_value(depth + 1U))
-							return false;
-
-						ws();
-						if (consume(','))
-							continue;
-						if (consume('}'))
-							return true;
+					bool more = false;
+					if (!parse_open('{', more))
 						return false;
+
+					while (more) {
+						json_str_view key;
+						if (!parse_string_view(key) || !expect(':') || !skip_value(depth + 1U))
+							return false;
+						if (!parse_next('}', more))
+							return false;
 					}
+					return true;
 				}
 
 				if (*m_it == '[') {
-					++m_it;
-					ws();
-					if (consume(']'))
-						return true;
-
-					while (true) {
-						if (!skip_value(depth + 1U))
-							return false;
-						ws();
-						if (consume(','))
-							continue;
-						if (consume(']'))
-							return true;
+					bool more = false;
+					if (!parse_open('[', more))
 						return false;
+
+					while (more) {
+						if (!skip_value(depth + 1U) || !parse_next(']', more))
+							return false;
 					}
+					return true;
 				}
 
 				if (*m_it == '"') {
@@ -1324,16 +1359,15 @@ namespace gaia {
 
 			template <typename TByteSink>
 			inline bool parse_json_byte_array(ser_json& reader, TByteSink& out) {
-				if (!reader.expect('['))
+				bool more = false;
+				if (!reader.parse_open('[', more))
 					return false;
-
-				reader.ws();
-				if (reader.consume(']'))
+				if (!more)
 					return true;
 
 				uint8_t buf[256];
 				uint32_t buffered = 0;
-				while (true) {
+				while (more) {
 					uint8_t byte = 0;
 					if (!reader.parse_byte(byte))
 						return false;
@@ -1344,16 +1378,13 @@ namespace gaia {
 						buffered = 0;
 					}
 
-					reader.ws();
-					if (reader.consume(','))
-						continue;
-					if (reader.consume(']')) {
-						if (buffered != 0U)
-							out.save_raw(buf, buffered, serialization_type_id::u8);
-						return true;
-					}
-					return false;
+					if (!reader.parse_next(']', more))
+						return false;
 				}
+
+				if (buffered != 0U)
+					out.save_raw(buf, buffered, serialization_type_id::u8);
+				return true;
 			}
 			//! \endcond
 		} // namespace detail

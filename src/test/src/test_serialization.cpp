@@ -8611,6 +8611,24 @@ TEST_CASE("JSON - trailing commas, stableId formatting, and range/missing diagno
 			CHECK(sawRange);
 			CHECK(sawMissing);
 		}
+
+		// Empty component object reports MissingRuntimeFieldsOrRawPayload plus MissingField when requireAllFields is set.
+		{
+			const char* emptyObj = "{}";
+			ser::ser_json r(emptyObj, (uint32_t)strlen(emptyObj));
+			ser::JsonDiagnostics diag;
+			CHECK(ecs::json_to_component(compCI, &out, r, diag, policy));
+			bool sawEmpty = false;
+			uint32_t missingCount = 0;
+			for (const auto& item: diag.items) {
+				if (item.reason == ser::JsonDiagReason::MissingRuntimeFieldsOrRawPayload)
+					sawEmpty = true;
+				if (item.reason == ser::JsonDiagReason::MissingField)
+					++missingCount;
+			}
+			CHECK(sawEmpty);
+			CHECK(missingCount == 2U);
+		}
 	}
 }
 #endif
