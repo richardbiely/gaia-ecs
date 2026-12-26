@@ -312,6 +312,59 @@ namespace gaia {
 				}
 			}
 
+			//! Validates an RFC 8259 number token starting at m_it without advancing it.
+			//! \return Validated token length in bytes, or 0 when the token is empty, too long, or invalid.
+			// Keep forced inline so GCC does not outline the scanner across parse_number and skip_number.
+			GAIA_NODISCARD GAIA_FORCEINLINE uint32_t scan_number_token() const {
+				if (m_it == nullptr || m_end == nullptr || m_it >= m_end)
+					return 0;
+
+				uint32_t len = 0;
+				while (m_it + len < m_end) {
+					const char ch = m_it[len];
+					if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == ',' || ch == ']' || ch == '}')
+						break;
+					if (++len >= MaxNumberLength)
+						return 0;
+				}
+				if (len == 0)
+					return 0;
+
+				// Enforce RFC 8259 number syntax so non-JSON forms (hex, nan, inf, +1, .5) fail.
+				uint32_t pos = 0;
+				if (m_it[pos] == '-')
+					++pos;
+				if (pos >= len)
+					return 0;
+				if (m_it[pos] == '0') {
+					++pos;
+					if (pos < len && m_it[pos] >= '0' && m_it[pos] <= '9')
+						return 0;
+				} else if (m_it[pos] >= '1' && m_it[pos] <= '9') {
+					while (pos < len && m_it[pos] >= '0' && m_it[pos] <= '9')
+						++pos;
+				} else {
+					return 0;
+				}
+				if (pos < len && m_it[pos] == '.') {
+					++pos;
+					if (pos >= len || m_it[pos] < '0' || m_it[pos] > '9')
+						return 0;
+					while (pos < len && m_it[pos] >= '0' && m_it[pos] <= '9')
+						++pos;
+				}
+				if (pos < len && (m_it[pos] == 'e' || m_it[pos] == 'E')) {
+					++pos;
+					if (pos < len && (m_it[pos] == '+' || m_it[pos] == '-'))
+						++pos;
+					if (pos >= len || m_it[pos] < '0' || m_it[pos] > '9')
+						return 0;
+					while (pos < len && m_it[pos] >= '0' && m_it[pos] <= '9')
+						++pos;
+				}
+				return pos == len ? len : 0;
+			}
+
 		public:
 			ser_json() = default;
 
@@ -840,60 +893,15 @@ namespace gaia {
 			//! \return False when the token is empty, longer than 127 bytes, or not a whole number.
 			bool parse_number(double& value) {
 				ws();
-				if (m_it == nullptr || m_end == nullptr || m_it >= m_end)
+				const uint32_t len = scan_number_token();
+				if (len == 0)
 					return false;
 
 				// std::strtod reads until a byte that cannot continue the number and ignores m_end. Copy the token
 				// into a null-terminated buffer so it stops where the input does.
-				uint32_t len = 0;
-				while (m_it + len < m_end) {
-					const char ch = m_it[len];
-					if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == ',' || ch == ']' || ch == '}')
-						break;
-					if (++len >= MaxNumberLength)
-						return false;
-				}
-				if (len == 0)
-					return false;
-
 				char token[MaxNumberLength];
 				memcpy(token, m_it, len);
 				token[len] = 0;
-
-				// Enforce RFC 8259 number syntax before std::strtod so non-JSON forms (hex, nan, inf, +1, .5) fail.
-				uint32_t pos = 0;
-				if (token[pos] == '-')
-					++pos;
-				if (pos >= len)
-					return false;
-				if (token[pos] == '0') {
-					++pos;
-					if (pos < len && token[pos] >= '0' && token[pos] <= '9')
-						return false;
-				} else if (token[pos] >= '1' && token[pos] <= '9') {
-					while (pos < len && token[pos] >= '0' && token[pos] <= '9')
-						++pos;
-				} else {
-					return false;
-				}
-				if (pos < len && token[pos] == '.') {
-					++pos;
-					if (pos >= len || token[pos] < '0' || token[pos] > '9')
-						return false;
-					while (pos < len && token[pos] >= '0' && token[pos] <= '9')
-						++pos;
-				}
-				if (pos < len && (token[pos] == 'e' || token[pos] == 'E')) {
-					++pos;
-					if (pos < len && (token[pos] == '+' || token[pos] == '-'))
-						++pos;
-					if (pos >= len || token[pos] < '0' || token[pos] > '9')
-						return false;
-					while (pos < len && token[pos] >= '0' && token[pos] <= '9')
-						++pos;
-				}
-				if (pos != len)
-					return false;
 
 				char* pEnd = nullptr;
 				const double parsed = std::strtod(token, &pEnd);
@@ -909,52 +917,8 @@ namespace gaia {
 			//! \return True when a syntactically valid RFC 8259 number was consumed.
 			bool skip_number() {
 				ws();
-				if (m_it == nullptr || m_end == nullptr || m_it >= m_end)
-					return false;
-
-				uint32_t len = 0;
-				while (m_it + len < m_end) {
-					const char ch = m_it[len];
-					if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == ',' || ch == ']' || ch == '}')
-						break;
-					if (++len >= MaxNumberLength)
-						return false;
-				}
+				const uint32_t len = scan_number_token();
 				if (len == 0)
-					return false;
-
-				uint32_t pos = 0;
-				if (m_it[pos] == '-')
-					++pos;
-				if (pos >= len)
-					return false;
-				if (m_it[pos] == '0') {
-					++pos;
-					if (pos < len && m_it[pos] >= '0' && m_it[pos] <= '9')
-						return false;
-				} else if (m_it[pos] >= '1' && m_it[pos] <= '9') {
-					while (pos < len && m_it[pos] >= '0' && m_it[pos] <= '9')
-						++pos;
-				} else {
-					return false;
-				}
-				if (pos < len && m_it[pos] == '.') {
-					++pos;
-					if (pos >= len || m_it[pos] < '0' || m_it[pos] > '9')
-						return false;
-					while (pos < len && m_it[pos] >= '0' && m_it[pos] <= '9')
-						++pos;
-				}
-				if (pos < len && (m_it[pos] == 'e' || m_it[pos] == 'E')) {
-					++pos;
-					if (pos < len && (m_it[pos] == '+' || m_it[pos] == '-'))
-						++pos;
-					if (pos >= len || m_it[pos] < '0' || m_it[pos] > '9')
-						return false;
-					while (pos < len && m_it[pos] >= '0' && m_it[pos] <= '9')
-						++pos;
-				}
-				if (pos != len)
 					return false;
 
 				m_it += len;
@@ -1206,8 +1170,7 @@ namespace gaia {
 				}
 
 				if constexpr (sizeof(TFloat) < sizeof(double)) {
-					if (d < (double)(std::numeric_limits<TFloat>::lowest)() ||
-							d > (double)(std::numeric_limits<TFloat>::max)()) {
+					if (d < (double)(std::numeric_limits<TFloat>::lowest)() || d > (double)(std::numeric_limits<TFloat>::max)()) {
 						ok = false;
 						const TFloat v = (TFloat)0;
 						copy_field_bytes(pFieldData, size, v);
