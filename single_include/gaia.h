@@ -97403,13 +97403,14 @@ namespace gaia {
 			const bool includeBinarySnapshot = (flags & ser::JsonSaveFlags::BinarySnapshot) != 0;
 			const bool allowRawFallback = (flags & ser::JsonSaveFlags::RawFallback) != 0;
 
-			auto write_component_key = [&](Entity component, const ComponentCacheItem* pItem) {
+			auto resolve_component_key = [&](Entity component, const ComponentCacheItem* pItem, util::str_view& outView,
+																			 util::str& outOwned) {
 				if (!component.pair()) {
 					// A plain entity used as a tag has no component cache item, so it goes by its entity name
 					const auto componentName = pItem != nullptr ? comp_cache().symbol_name(*pItem) : name(component);
 					if (componentName.empty())
 						return false;
-					writer.key(componentName.data(), componentName.size());
+					outView = componentName;
 					return true;
 				}
 
@@ -97424,13 +97425,23 @@ namespace gaia {
 				if (relationName.empty() || targetName.empty())
 					return false;
 
-				util::str pairName;
-				pairName.append("(");
-				pairName.append(relationName.data(), relationName.size());
-				pairName.append(",");
-				pairName.append(targetName.data(), targetName.size());
-				pairName.append(")");
-				writer.key(pairName.data(), pairName.size());
+				outOwned.clear();
+				outOwned.reserve(relationName.size() + targetName.size() + 3U);
+				outOwned.append("(");
+				outOwned.append(relationName.data(), relationName.size());
+				outOwned.append(",");
+				outOwned.append(targetName.data(), targetName.size());
+				outOwned.append(")");
+				outView = util::str_view(outOwned.data(), outOwned.size());
+				return true;
+			};
+
+			util::str sparsePairKey;
+			auto write_component_key = [&](Entity component, const ComponentCacheItem* pItem) {
+				util::str_view keyView{};
+				if (!resolve_component_key(component, pItem, keyView, sparsePairKey))
+					return false;
+				writer.key(keyView.data(), keyView.size());
 				return true;
 			};
 
@@ -97571,34 +97582,7 @@ namespace gaia {
 							col.isPair = component.pair();
 							col.isTag = rec.comp.size() == 0;
 
-							if (!col.isPair) {
-								const auto componentName =
-										rec.pItem != nullptr ? comp_cache().symbol_name(*rec.pItem) : name(component);
-								if (componentName.empty())
-									col.keyMissing = true;
-								else
-									col.keyView = componentName;
-							} else {
-								const auto relation = pair_rel(*this, component);
-								auto relationName = symbol(relation);
-								if (relationName.empty())
-									relationName = name(relation);
-								const auto target = pair_tgt(*this, component);
-								auto targetName = symbol(target);
-								if (targetName.empty())
-									targetName = name(target);
-								if (relationName.empty() || targetName.empty()) {
-									col.keyMissing = true;
-								} else {
-									col.ownedPairKey.reserve(relationName.size() + targetName.size() + 3U);
-									col.ownedPairKey.append("(");
-									col.ownedPairKey.append(relationName.data(), relationName.size());
-									col.ownedPairKey.append(",");
-									col.ownedPairKey.append(targetName.data(), targetName.size());
-									col.ownedPairKey.append(")");
-									col.keyView = util::str_view(col.ownedPairKey.data(), col.ownedPairKey.size());
-								}
-							}
+							col.keyMissing = !resolve_component_key(component, rec.pItem, col.keyView, col.ownedPairKey);
 
 							if (!col.isTag) {
 								GAIA_ASSERT(rec.pItem != nullptr);
@@ -98081,23 +98065,27 @@ namespace gaia {
 				ser::json_str_view deferredComponents;
 				bool hasDeferredComponents = false;
 
+				auto flush_deferred_components = [&]() -> bool {
+					if (!hasDeferredComponents)
+						return true;
+					ser::ser_json deferredReader(deferredComponents.data(), deferredComponents.size());
+					if (!parse_components_for_entity(deferredReader, state))
+						return false;
+					deferredReader.ws();
+					if (!deferredReader.eof())
+						return false;
+					hasDeferredComponents = false;
+					return true;
+				};
+
 				while (more) {
 					ser::json_str_view key;
 					if (!jp.parse_string_view(key) || !jp.expect(':'))
 						return false;
 
 					if (key == "entity") {
-						if (!parse_entity_meta(state))
+						if (!parse_entity_meta(state) || !flush_deferred_components())
 							return false;
-						if (hasDeferredComponents) {
-							ser::ser_json deferredReader(deferredComponents.data(), deferredComponents.size());
-							if (!parse_components_for_entity(deferredReader, state))
-								return false;
-							deferredReader.ws();
-							if (!deferredReader.eof())
-								return false;
-							hasDeferredComponents = false;
-						}
 					} else if (key == "components") {
 						if (state.hasEntityMeta) {
 							if (!parse_components_for_entity(jp, state))
@@ -98123,16 +98111,7 @@ namespace gaia {
 						return false;
 				}
 
-				if (hasDeferredComponents) {
-					ser::ser_json deferredReader(deferredComponents.data(), deferredComponents.size());
-					if (!parse_components_for_entity(deferredReader, state))
-						return false;
-					deferredReader.ws();
-					if (!deferredReader.eof())
-						return false;
-				}
-
-				return true;
+				return flush_deferred_components();
 			};
 
 			auto parse_archetypes = [&]() -> bool {
