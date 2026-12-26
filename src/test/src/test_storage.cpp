@@ -3170,6 +3170,160 @@ TEST_CASE("Runtime SoA default save and load") {
 	CHECK(dy == -7.25f);
 }
 
+TEST_CASE("ComponentCacheItem transfer methods cover AoS, SoA, empty, and non-trivial components") {
+	TestWorld twld;
+
+	// 1. Runtime AoS (plain memcpy/memmove fallback)
+	{
+		const auto& item = add_runtime_component(
+				wld, "Runtime_Transfer_AoS", sizeof(uint32_t) * 2, ecs::DataStorageType::Table, alignof(uint32_t));
+		uint32_t src[6] = {10u, 20u, 30u, 40u, 50u, 60u};
+		uint32_t dst[6] = {};
+		item.ctor_copy(dst, src, 1, 2, 3, 3);
+		CHECK(dst[2] == 50u);
+		CHECK(dst[3] == 60u);
+		item.ctor_move(dst, src, 0, 1, 3, 3);
+		CHECK(dst[0] == 30u);
+		CHECK(dst[1] == 40u);
+		item.copy(dst, src, 2, 0, 3, 3);
+		CHECK(dst[4] == 10u);
+		CHECK(dst[5] == 20u);
+		// Same-buffer move between distinct rows
+		item.move(dst, dst, 0, 2, 3, 3);
+		CHECK(dst[0] == 10u);
+		CHECK(dst[1] == 20u);
+	}
+
+	// 2. Runtime SoA
+	{
+		const uint8_t soaSizes[2] = {sizeof(float), sizeof(int32_t)};
+		ecs::ComponentDesc soaDesc{};
+		soaDesc.name = util::str_view("Runtime_Transfer_SoA");
+		soaDesc.size = sizeof(float) + sizeof(int32_t);
+		soaDesc.alig = alignof(float);
+		soaDesc.soa = 2;
+		soaDesc.pSoaSizes = soaSizes;
+		const auto& soaItem = wld.add(soaDesc);
+		const std::span<const uint8_t> fieldSpan{soaSizes, 2};
+
+		alignas(16) uint8_t srcBuf[64]{};
+		alignas(16) uint8_t dstBuf[64]{};
+		const float fVal = 6.25f;
+		const int32_t iVal = -99;
+		memcpy(mem::data_view_policy_soa_erased::set(srcBuf, alignof(float), fieldSpan, 0, 1, 4), &fVal, sizeof(float));
+		memcpy(mem::data_view_policy_soa_erased::set(srcBuf, alignof(float), fieldSpan, 1, 1, 4), &iVal, sizeof(int32_t));
+
+		soaItem.ctor_copy(dstBuf, srcBuf, 2, 1, 4, 4);
+		float outF = 0.0f;
+		int32_t outI = 0;
+		memcpy(&outF, mem::data_view_policy_soa_erased::get(dstBuf, alignof(float), fieldSpan, 0, 2, 4), sizeof(float));
+		memcpy(&outI, mem::data_view_policy_soa_erased::get(dstBuf, alignof(float), fieldSpan, 1, 2, 4), sizeof(int32_t));
+		CHECK(outF == 6.25f);
+		CHECK(outI == -99);
+
+		soaItem.ctor_move(dstBuf, dstBuf, 3, 2, 4, 4);
+		outF = 0.0f;
+		outI = 0;
+		memcpy(&outF, mem::data_view_policy_soa_erased::get(dstBuf, alignof(float), fieldSpan, 0, 3, 4), sizeof(float));
+		memcpy(&outI, mem::data_view_policy_soa_erased::get(dstBuf, alignof(float), fieldSpan, 1, 3, 4), sizeof(int32_t));
+		CHECK(outF == 6.25f);
+		CHECK(outI == -99);
+	}
+
+	// 3. Size-0 empty runtime tag (no-op fallback)
+	{
+		const auto& emptyItem =
+				add_runtime_component(wld, "Runtime_Transfer_Empty", 0, ecs::DataStorageType::Table, 1);
+		uint8_t dummyA[2] = {1, 3};
+		uint8_t dummyB[2] = {2, 4};
+		emptyItem.ctor_copy(dummyA, dummyB, 0, 1, 2, 2);
+		emptyItem.ctor_move(dummyA, dummyB, 0, 1, 2, 2);
+		emptyItem.copy(dummyA, dummyB, 0, 1, 2, 2);
+		emptyItem.move(dummyA, dummyB, 0, 1, 2, 2);
+		CHECK(dummyA[0] == 1);
+		CHECK(dummyA[1] == 3);
+		CHECK(dummyB[0] == 2);
+		CHECK(dummyB[1] == 4);
+	}
+
+	// 4. Typed non-trivial component (dispatches lifecycle callbacks)
+	{
+		const auto& ntItem = wld.add<PositionNonTrivial>();
+		alignas(PositionNonTrivial) uint8_t srcStorage[sizeof(PositionNonTrivial) * 2]{};
+		alignas(PositionNonTrivial) uint8_t dstStorage[sizeof(PositionNonTrivial) * 2]{};
+		auto* pSrc = reinterpret_cast<PositionNonTrivial*>(srcStorage);
+		auto* pDst = reinterpret_cast<PositionNonTrivial*>(dstStorage);
+		new (&pSrc[0]) PositionNonTrivial{1.0f, 2.0f, 3.0f};
+		new (&pSrc[1]) PositionNonTrivial{4.0f, 5.0f, 6.0f};
+
+		ntItem.ctor_copy(dstStorage, srcStorage, 0, 0, 2, 2);
+		ntItem.ctor_move(dstStorage, srcStorage, 1, 1, 2, 2);
+		CHECK(pDst[0].x == 1.0f);
+		CHECK(pDst[0].z == 3.0f);
+		CHECK(pDst[1].x == 4.0f);
+		CHECK(pDst[1].z == 6.0f);
+
+		ntItem.copy(dstStorage, srcStorage, 1, 0, 2, 2);
+		CHECK(pDst[1].x == 1.0f);
+		ntItem.move(dstStorage, dstStorage, 0, 1, 2, 2);
+		CHECK(pDst[0].x == 1.0f);
+
+		pDst[0].~PositionNonTrivial();
+		pDst[1].~PositionNonTrivial();
+		pSrc[0].~PositionNonTrivial();
+		pSrc[1].~PositionNonTrivial();
+	}
+}
+
+TEST_CASE("Chunk::modify works on typed pairs with version bump and set hook") {
+	struct PairModifyTag {};
+	TestWorld twld;
+
+	const auto e = wld.add();
+	wld.add<ecs::pair<Position, PairModifyTag>>(e, {1.0f, 2.0f, 3.0f});
+	const auto& posItem = wld.add<Position>();
+	const auto& tagItem = wld.add<PairModifyTag>();
+	const auto pairId = ecs::Pair(posItem.entity, tagItem.entity);
+
+#if GAIA_ENABLE_SET_HOOKS
+	static uint32_t pairSetHookHits = 0;
+	pairSetHookHits = 0;
+	ecs::ComponentCache::hooks(posItem).func_set = [](const ecs::World&, const ecs::ComponentRecord&, ecs::Chunk&) {
+		++pairSetHookHits;
+	};
+#endif
+
+	auto qChanged = wld.query().all<ecs::pair<Position, PairModifyTag>>().changed(pairId);
+	uint32_t hits = 0;
+	qChanged.each([&](ecs::Iter&) {
+		++hits;
+	});
+	CHECK(hits == 1);
+	wld.update();
+	CHECK(qChanged.count() == 0);
+
+	auto& ec = wld.fetch(e);
+	ec.pChunk->modify<ecs::pair<Position, PairModifyTag>, false>();
+	CHECK(qChanged.count() == 1);
+#if GAIA_ENABLE_SET_HOOKS
+	CHECK(pairSetHookHits == 0);
+#endif
+
+	hits = 0;
+	qChanged.each([&](ecs::Iter&) {
+		++hits;
+	});
+	CHECK(hits == 1);
+	wld.update();
+	CHECK(qChanged.count() == 0);
+
+	ec.pChunk->modify<ecs::pair<Position, PairModifyTag>, true>();
+	CHECK(qChanged.count() == 1);
+#if GAIA_ENABLE_SET_HOOKS
+	CHECK(pairSetHookHits == 1);
+#endif
+}
+
 TEST_CASE("DontFragment component detached when component entity is deleted") {
 	TestWorld twld;
 	const auto& dfItem = add_runtime_component(

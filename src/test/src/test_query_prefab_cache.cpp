@@ -2443,6 +2443,65 @@ TEST_CASE("Query - sorted query merges disabled and enabled partitions across ch
 		for (uint32_t i = 1; i < xs.size(); ++i)
 			CHECK(xs[i - 1] < xs[i]);
 	}
+
+	SUBCASE("Multi-chunk entity-id sort with mixed disabled and enabled rows") {
+		TestWorld twld;
+
+		const auto e0 = wld.add();
+		wld.build(e0).add<Position>().add<BigSortPad>();
+		const uint32_t cap = wld.fetch(e0).pArchetype->props().capacity;
+		const uint32_t total = cap * 2 + 1;
+		wld.del(e0);
+
+		ecs::Entity lastEnt = ecs::EntityBad;
+		uint32_t enabledCnt = 0;
+		uint32_t disabledCnt = 0;
+		for (uint32_t i = 0; i < total; ++i) {
+			const auto e = wld.add();
+			wld.build(e).add<Position>().add<BigSortPad>();
+			if (i % 2U == 0U) {
+				wld.enable(e, false);
+				++disabledCnt;
+			} else {
+				++enabledCnt;
+			}
+			lastEnt = e;
+		}
+
+		CHECK(wld.fetch(lastEnt).pArchetype->chunks().size() >= 2);
+		auto sortEntityDesc = [](const ecs::World&, const void* pA, const void* pB) -> int {
+			const auto a = *(const ecs::Entity*)pA;
+			const auto b = *(const ecs::Entity*)pB;
+			if (a.id() > b.id())
+				return -1;
+			if (a.id() < b.id())
+				return 1;
+			return 0;
+		};
+		auto q = wld.query().all<Position>().sort_by(ecs::EntityBad, sortEntityDesc);
+
+		cnt::darray<ecs::Entity> enabledIds;
+		q.each(
+				[&](ecs::Iter& it) {
+					auto ents = it.view<ecs::Entity>();
+					GAIA_EACH(it) enabledIds.push_back(ents[i]);
+				},
+				ecs::Constraints::EnabledOnly);
+		CHECK(enabledIds.size() == enabledCnt);
+		for (uint32_t i = 1; i < enabledIds.size(); ++i)
+			CHECK(enabledIds[i - 1].id() > enabledIds[i].id());
+
+		cnt::darray<ecs::Entity> disabledIds;
+		q.each(
+				[&](ecs::Iter& it) {
+					auto ents = it.view<ecs::Entity>();
+					GAIA_EACH(it) disabledIds.push_back(ents[i]);
+				},
+				ecs::Constraints::DisabledOnly);
+		CHECK(disabledIds.size() == disabledCnt);
+		for (uint32_t i = 1; i < disabledIds.size(); ++i)
+			CHECK(disabledIds[i - 1].id() > disabledIds[i].id());
+	}
 }
 
 TEST_CASE("Query - sorted query slice clamping skips excluded slices without underflow") {
