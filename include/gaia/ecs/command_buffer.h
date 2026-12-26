@@ -807,6 +807,64 @@ namespace gaia {
 					}
 				}
 
+				//! Accumulates one component operation into a group's lifetime mask and latest payload offset.
+				//! \param op Recorded operation.
+				//! \param mask Surviving operation bitmask for the current lifetime.
+				//! \param dataPos Latest serialized payload offset in the current lifetime.
+				static GAIA_FORCEINLINE void accumulate_component_op(const Op& op, uint8_t& mask, uint32_t& dataPos) {
+					switch (op.type) {
+						case OpType::ADD_COMPONENT:
+							mask |= F_ADD;
+							break;
+						case OpType::ADD_COMPONENT_DATA:
+							mask |= F_ADD_DATA;
+							dataPos = op.off;
+							break;
+						case OpType::SET_COMPONENT:
+							mask |= F_SET;
+							dataPos = op.off;
+							break;
+						case OpType::DEL_COMPONENT:
+							// A delete discards payloads from the preceding component lifetime.
+							mask = F_DEL;
+							break;
+						default:
+							break;
+					}
+				}
+
+				//! Checks world-level policy and observer preconditions shared by command-buffer reduction paths.
+				//! \return True when no global add/del policies or observers prevent collapsing component ops.
+				GAIA_NODISCARD bool can_reduce_world_state() const {
+					if (m_world.m_hasRequiresPolicy || m_world.m_hasCantCombinePolicy)
+						return false;
+#if GAIA_OBSERVERS_ENABLED
+					if (m_world.m_observers.has_on_add_observers() || m_world.m_observers.has_on_del_observers())
+						return false;
+#endif
+					return true;
+				}
+
+				//! Checks component lifecycle and hook preconditions shared by command-buffer reduction paths.
+				//! \param pItem Component cache item, or nullptr for unregistered tag entities.
+				//! \return True when the component has no lifecycle destructor, tag ctor, or hooks blocking reduction.
+				GAIA_NODISCARD static bool can_reduce_component_item(const ComponentCacheItem* pItem) {
+					if (pItem == nullptr)
+						return true;
+					// Tags with constructors need World's chunk-backed construction path.
+					if (pItem->func_dtor != nullptr || (pItem->comp.size() == 0 && pItem->func_ctor != nullptr))
+						return false;
+#if GAIA_ENABLE_ADD_DEL_HOOKS
+					if (pItem->hooks().func_add != nullptr || pItem->hooks().func_del != nullptr)
+						return false;
+#endif
+#if GAIA_ENABLE_SET_HOOKS
+					if (pItem->hooks().func_set != nullptr)
+						return false;
+#endif
+					return true;
+				}
+
 				//! Reduces a deletion-containing group or replays policy-sensitive operations in order.
 				//! Keeping this work out of line avoids inflating the add/set-only commit path.
 				//! \param i First recorded operation in the group.
@@ -819,8 +877,7 @@ namespace gaia {
 				replay_merged(uint32_t i, uint32_t j, Entity target, Entity object, uint8_t mask, uint32_t dataPos) {
 					// Reduce ordinary component lifetimes when intermediate mutations have no ECS side effects.
 					bool canReduce = !object.pair() && object.id() > GAIA_ID(LastCoreComponent).id() &&
-													 !m_world.m_hasRequiresPolicy && !m_world.m_hasCantCombinePolicy &&
-													 !m_world.has_direct(object, Requires);
+													 can_reduce_world_state() && !m_world.has_direct(object, Requires);
 					if (canReduce) {
 						const auto* pEc = m_world.try_live_record(target);
 						// A base supplied by a derived column ignores bare deletes and cannot drop surrounding writes.
@@ -830,24 +887,14 @@ namespace gaia {
 					}
 #if GAIA_OBSERVERS_ENABLED
 					// A derived id also notifies OnSet observers of its bases, so those block the reduction too
-					canReduce = canReduce && !m_world.m_observers.has_on_add_observers() &&
-											!m_world.m_observers.has_on_del_observers() &&
-											!(m_world.m_observers.has_on_set_observers() &&
-												(m_world.m_observers.has_on_set_observers(object) || m_world.on_set_reaches_related(object)));
+					canReduce = canReduce && !(m_world.m_observers.has_on_set_observers() &&
+																		 (m_world.m_observers.has_on_set_observers(object) ||
+																			m_world.on_set_reaches_related(object)));
 #endif
 					const bool initial = canReduce && m_world.has_direct(target, object);
 					const bool hasAdd = (mask & (F_ADD | F_ADD_DATA)) != 0;
 					const auto* pItem = canReduce ? m_world.comp_cache().find(object) : nullptr;
-					if (pItem != nullptr) {
-						// Tags with constructors need World's chunk-backed construction path.
-						canReduce = pItem->func_dtor == nullptr && (pItem->comp.size() != 0 || pItem->func_ctor == nullptr);
-#if GAIA_ENABLE_ADD_DEL_HOOKS
-						canReduce = canReduce && pItem->hooks().func_add == nullptr && pItem->hooks().func_del == nullptr;
-#endif
-#if GAIA_ENABLE_SET_HOOKS
-						canReduce = canReduce && pItem->hooks().func_set == nullptr;
-#endif
-					}
+					canReduce = canReduce && can_reduce_component_item(pItem);
 					if (canReduce) {
 						const bool hasData = (mask & (F_ADD_DATA | F_SET)) != 0;
 						GAIA_ASSERT(!hasData || hasAdd);
@@ -906,12 +953,8 @@ namespace gaia {
 				//! \param target Resolved entity being modified.
 				//! \return True when at least two component groups were applied.
 				GAIA_NOINLINE bool replay_batch(uint32_t& p, uint32_t q, Entity target) {
-					if (target.pair() || m_world.m_hasRequiresPolicy || m_world.m_hasCantCombinePolicy)
+					if (target.pair() || !can_reduce_world_state())
 						return false;
-#if GAIA_OBSERVERS_ENABLED
-					if (m_world.m_observers.has_on_add_observers() || m_world.m_observers.has_on_del_observers())
-						return false;
-#endif
 					struct Group {
 						Entity object;
 						uint32_t dataPos;
@@ -923,7 +966,7 @@ namespace gaia {
 					const Archetype* pArchetype = nullptr;
 					uint32_t end = p;
 					for (uint32_t i = p; i < q;) {
-						// Allocation records were already applied; entity deletion remains deferred.
+						// Allocation records were already applied, entity deletion remains deferred.
 						if (m_ops[i].type < OpType::ADD_COMPONENT) {
 							++i;
 							continue;
@@ -934,19 +977,9 @@ namespace gaia {
 						if (object == EntityBad || object.pair() || object.id() <= GAIA_ID(LastCoreComponent).id())
 							break;
 						const auto* pItem = m_world.comp_cache().find(object);
-						if (pItem != nullptr) {
-							if (pItem->comp.storage_type() == DataStorageType::Sparse || pItem->func_dtor != nullptr ||
-									(pItem->comp.size() == 0 && pItem->func_ctor != nullptr))
-								break;
-#if GAIA_ENABLE_ADD_DEL_HOOKS
-							if (pItem->hooks().func_add != nullptr || pItem->hooks().func_del != nullptr)
-								break;
-#endif
-#if GAIA_ENABLE_SET_HOOKS
-							if (pItem->hooks().func_set != nullptr)
-								break;
-#endif
-						}
+						if ((pItem != nullptr && pItem->comp.storage_type() == DataStorageType::Sparse) ||
+								!can_reduce_component_item(pItem))
+							break;
 						// Inheritance-related components can alias and depend on recorded operation order across ids,
 						// so replay them sequentially instead of flattening into one EntityBuilder batch.
 						if GAIA_UNLIKELY (m_world.on_set_reaches_related(object))
@@ -963,25 +996,7 @@ namespace gaia {
 						GAIA_ASSERT(pArchetype->has(object) == group.initial);
 						const Entity key = m_ops[i].other;
 						do {
-							const Op& op = m_ops[i];
-							switch (op.type) {
-								case OpType::ADD_COMPONENT:
-									group.mask |= F_ADD;
-									break;
-								case OpType::ADD_COMPONENT_DATA:
-									group.mask |= F_ADD_DATA;
-									group.dataPos = op.off;
-									break;
-								case OpType::SET_COMPONENT:
-									group.mask |= F_SET;
-									group.dataPos = op.off;
-									break;
-								case OpType::DEL_COMPONENT:
-									group.mask = F_DEL;
-									break;
-								default:
-									break;
-							}
+							accumulate_component_op(m_ops[i], group.mask, group.dataPos);
 							++i;
 						} while (i < q && m_ops[i].other == key && m_ops[i].pairTarget == EntityBad);
 						if ((group.mask & F_DEL) != 0 && m_world.has_direct(object, Requires))
@@ -1407,28 +1422,8 @@ namespace gaia {
 										uint8_t mask = 0;
 										uint32_t dataPos = 0;
 
-										for (uint32_t k = i; k < j; ++k) {
-											const Op& op = m_ops[k];
-											switch (op.type) {
-												case OpType::ADD_COMPONENT:
-													mask |= F_ADD;
-													break;
-												case OpType::ADD_COMPONENT_DATA:
-													mask |= F_ADD_DATA;
-													dataPos = op.off;
-													break;
-												case OpType::SET_COMPONENT:
-													mask |= F_SET;
-													dataPos = op.off;
-													break;
-												case OpType::DEL_COMPONENT:
-													// A delete discards payloads from the preceding component lifetime.
-													mask = F_DEL;
-													break;
-												default:
-													break;
-											}
-										}
+										for (uint32_t k = i; k < j; ++k)
+											accumulate_component_op(m_ops[k], mask, dataPos);
 
 										const bool hasAdd = mask & F_ADD;
 										const bool hasAddData = mask & F_ADD_DATA;
