@@ -1989,6 +1989,107 @@ TEST_CASE("Sparse prefab sync keeps copied sparse payload after prefab delete") 
 	CHECK(pos.z == doctest::Approx(6.0f));
 }
 
+namespace {
+	struct SyncDontFragComp {
+		GAIA_STORAGE(DontFragment);
+		int value = 0;
+	};
+	struct SyncDontFragPairRel {
+		GAIA_STORAGE(DontFragment);
+		int weight = 0;
+	};
+} // namespace
+
+TEST_CASE("Sparse prefab sync updates DontFragment queries, attaches sparse pairs, and honors CantCombine") {
+	// 1. DontFragment sparse component synced onto an existing instance must invalidate cached queries
+	{
+		SparseTestWorld twld;
+		const auto prefab = wld.prefab();
+		const auto instance = wld.instantiate(prefab);
+
+		auto q = wld.query().all<SyncDontFragComp>();
+		CHECK(q.count() == 0);
+
+		wld.add<SyncDontFragComp>(prefab, {42});
+		CHECK(wld.sync(prefab) == 1);
+		CHECK(wld.has<SyncDontFragComp>(instance));
+		CHECK(wld.get<SyncDontFragComp>(instance).value == 42);
+		CHECK(q.count() == 1);
+	}
+
+	// 2. DontFragment + Exclusive sparse pair synced onto an existing instance must attach the relation pair
+	{
+		SparseTestWorld twld;
+		const auto rel = wld.add<SyncDontFragPairRel>().entity;
+		wld.add(rel, ecs::Exclusive);
+		const auto tgt = wld.add();
+		const auto prefab = wld.prefab();
+		const auto instance = wld.instantiate(prefab);
+
+		wld.add(prefab, ecs::Pair(rel, tgt), SyncDontFragPairRel{77});
+		CHECK(wld.sync(prefab) == 1);
+		CHECK(wld.has(instance, ecs::Pair(rel, tgt)));
+		CHECK(wld.target(instance, rel) == tgt);
+		CHECK(wld.get<SyncDontFragPairRel>(instance, ecs::Pair(rel, tgt)).weight == 77);
+	}
+
+	// 3. Requires policy on a sparse component is applied when syncing onto an existing instance
+	{
+		SparseTestWorld twld;
+		const auto reqTag = wld.add();
+		const auto compDontFrag = wld.add<SyncDontFragComp>().entity;
+		const auto prefab = wld.prefab();
+		const auto instance = wld.instantiate(prefab);
+
+		wld.add<SyncDontFragComp>(prefab, {55});
+		wld.add(compDontFrag, ecs::Pair(ecs::Requires, reqTag));
+		CHECK_FALSE(wld.has(instance, reqTag));
+
+		CHECK(wld.sync(prefab) == 1);
+		CHECK(wld.has<SyncDontFragComp>(instance));
+		CHECK(wld.get<SyncDontFragComp>(instance).value == 55);
+		CHECK(wld.has(instance, reqTag));
+	}
+
+#if !GAIA_ASSERT_ENABLED
+	// 4. CantCombine rejection during sparse prefab sync leaves no orphan payload and emits no OnAdd
+	{
+		SparseTestWorld twld;
+		const auto compPos = wld.add<Position>().entity;
+		const auto compFragSparse = wld.add<PositionSparse>().entity;
+		const auto compDontFrag = wld.add<SyncDontFragComp>().entity;
+		wld.add(compFragSparse, ecs::Pair(ecs::CantCombine, compPos));
+		wld.add(compDontFrag, ecs::Pair(ecs::CantCombine, compPos));
+
+		uint32_t fragAddHits = 0;
+		uint32_t dontFragAddHits = 0;
+		wld.observer().event(ecs::ObserverEvent::OnAdd).all<PositionSparse>().on_each([&](ecs::Iter&) {
+			++fragAddHits;
+		});
+		wld.observer().event(ecs::ObserverEvent::OnAdd).all<SyncDontFragComp>().on_each([&](ecs::Iter&) {
+			++dontFragAddHits;
+		});
+
+		const auto prefab = wld.prefab();
+		const auto instance = wld.instantiate(prefab);
+		wld.add<Position>(instance, {1.0f, 2.0f, 3.0f});
+
+		wld.add<PositionSparse>(prefab, {10.0f, 20.0f, 30.0f});
+		wld.add<SyncDontFragComp>(prefab, {99});
+		fragAddHits = 0;
+		dontFragAddHits = 0;
+
+		CHECK(wld.sync(prefab) == 0);
+		CHECK_FALSE(wld.has<PositionSparse>(instance));
+		CHECK_FALSE(wld.has<SyncDontFragComp>(instance));
+		CHECK_FALSE(wld.get_raw(instance, compFragSparse).valid());
+		CHECK_FALSE(wld.get_raw(instance, compDontFrag).valid());
+		CHECK(fragAddHits == 0);
+		CHECK(dontFragAddHits == 0);
+	}
+#endif
+}
+
 TEST_CASE("Chunk-backed query view keeps contiguous data access") {
 	TestWorld twld;
 

@@ -7393,7 +7393,7 @@ namespace gaia {
 			}
 
 			//! Copies an owned sparse payload from \a srcEntity to \a dstEntity and reports the add.
-			//! Fragmenting components are also made direct on the destination archetype.
+			//! Fragmenting components and non-fragmenting pairs are also attached through normal add validation.
 			//! \param srcEntity Source entity owning the payload.
 			//! \param dstEntity Destination entity receiving the payload.
 			//! \param object Sparse component or exact pair id being copied.
@@ -7404,51 +7404,18 @@ namespace gaia {
 				GAIA_ASSERT(valid(object));
 				GAIA_ASSERT(sparse_storage_mode(object) != SparseStorageMode::None);
 
-				const auto mode = sparse_storage_mode(object);
-				if (mode == SparseStorageMode::Fragmenting) {
-#if GAIA_OBSERVERS_ENABLED
-					const bool hasDiffAdd = m_observers.has_diff_on_add_observers();
-					auto addDiffCtx = hasDiffAdd
-																? m_observers.prepare_diff(
-																			*this, ObserverEvent::OnAdd, EntitySpan{&object, 1}, EntitySpan{&dstEntity, 1})
-																: ObserverRegistry::DiffDispatchCtx{};
-#endif
-					if (!copy_sparse_payload_inter(dstEntity, srcEntity, object))
-						return false;
-
-					make_sparse_copy_direct_inter(dstEntity, object);
-					notify_add_single(dstEntity, object);
-#if GAIA_OBSERVERS_ENABLED
-					if (hasDiffAdd)
-						m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
-#endif
-					return true;
-				}
-#if GAIA_OBSERVERS_ENABLED
-				const bool hasDiffAdd = m_observers.has_diff_on_add_observers();
-				auto addDiffCtx = hasDiffAdd
-															? m_observers.prepare_diff(
-																		*this, ObserverEvent::OnAdd, EntitySpan{&object, 1}, EntitySpan{&dstEntity, 1})
-															: ObserverRegistry::DiffDispatchCtx{};
-#endif
-				if (!copy_sparse_payload_inter(dstEntity, srcEntity, object))
+				if (has_direct(dstEntity, object))
 					return false;
-				notify_add_single(dstEntity, object);
-#if GAIA_OBSERVERS_ENABLED
-				if (hasDiffAdd)
-					m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
-#endif
-				return true;
-			}
 
-			//! Makes a copied fragmenting sparse component directly owned.
-			//! \param entity Destination entity.
-			//! \param object Sparse component id.
-			void make_sparse_copy_direct_inter(Entity entity, Entity object) {
-				GAIA_ASSERT(sparse_storage_mode(object) == SparseStorageMode::Fragmenting);
-				EntityBuilder eb(*this, entity);
-				eb.add_inter_init(object);
-				eb.commit();
+				const auto mode = sparse_storage_mode(object);
+				const auto itSparseStore = m_sparseComponentsByComp.find(EntityLookupKey(object));
+				if (itSparseStore == m_sparseComponentsByComp.end() ||
+						!itSparseStore->second.func_has(itSparseStore->second.pStore, srcEntity))
+					return false;
+
+				return add_sparse_component_inter(dstEntity, object, mode, [&]() {
+					(void)copy_sparse_payload_inter(dstEntity, srcEntity, object);
+				});
 			}
 
 			//! Copies payload bytes when at least one side stores \a object in a derived column.
