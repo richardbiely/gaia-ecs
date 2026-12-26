@@ -319,10 +319,7 @@ namespace gaia {
 							pPairIndex->pairsAsIndexBuffer[pPairIndex->pairCntIs++] = (uint8_t)i;
 					}
 
-					if (pPairIndex->pairCnt == 0) {
-						destroy(pPairIndex);
-						return nullptr;
-					}
+					GAIA_ASSERT(pPairIndex->pairCnt > 0);
 
 					PairBucketFillDesc fillDesc;
 					fillDesc.pairIdsIndices = {pPairIndex->pairIndexBuffer, pPairIndex->pairCnt};
