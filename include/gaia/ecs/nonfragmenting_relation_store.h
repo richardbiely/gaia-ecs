@@ -178,11 +178,14 @@ namespace gaia {
 				//! Binds \a source to \a target.
 				//! \param source Source entity.
 				//! \param target Target entity.
+				//! \param pOutPrevTarget Optional output receiving the previously bound target, or EntityBad.
 				//! \return True when the stored binding changed.
-				GAIA_NODISCARD bool set(Entity source, Entity target) {
+				GAIA_NODISCARD bool set(Entity source, Entity target, Entity* pOutPrevTarget = nullptr) {
 					if GAIA_LIKELY (!source.pair())
 						ensure_source_capacity(source);
 					const auto oldTarget = this->target(source);
+					if (pOutPrevTarget != nullptr)
+						*pOutPrevTarget = oldTarget;
 					if (oldTarget != EntityBad) {
 						if (oldTarget == target)
 							return false;

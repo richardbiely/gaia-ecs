@@ -3326,3 +3326,71 @@ TEST_CASE("Query - typed mapped each with entity-filter terms only finalizes wri
 		run_case(false);
 	}
 }
+
+TEST_CASE("Query - reparenting an Is base invalidates cached inherited Parent queries for the old parent") {
+	const auto runCase = [](bool withObserver) {
+		TestWorld twld;
+		wld.add(ecs::Parent, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		if (withObserver) {
+			wld.observer().event(ecs::ObserverEvent::OnAdd).all<Rotation>().on_each([](ecs::Iter&) {});
+		}
+
+		const auto parentA = wld.add();
+		const auto parentB = wld.add();
+		const auto base = wld.prefab();
+		wld.parent(base, parentA);
+
+		const auto inst = wld.add();
+		wld.add<Position>(inst, {1.0f, 2.0f, 3.0f});
+		wld.as(inst, base);
+
+		auto qOld = wld.query().all<Position>().all(ecs::Pair(ecs::Parent, parentA)).any<Scale>();
+		auto qNoOld = wld.query().all<Position>().no(ecs::Pair(ecs::Parent, parentA)).any<Scale>();
+		auto qNew = wld.query().all<Position>().all(ecs::Pair(ecs::Parent, parentB)).any<Scale>();
+		auto qWildTgt = wld.query().all<Position>().all(ecs::Pair(ecs::All, parentA)).any<Scale>();
+		auto qNoWildTgt = wld.query().all<Position>().no(ecs::Pair(ecs::All, parentA)).any<Scale>();
+		CHECK(qOld.count() == 1);
+		CHECK(qNoOld.count() == 0);
+		CHECK(qNew.count() == 0);
+		CHECK(qWildTgt.count() == 1);
+		CHECK(qNoWildTgt.count() == 0);
+
+		wld.parent(base, parentB);
+		CHECK(qOld.count() == 0);
+		CHECK(qNoOld.count() == 1);
+		CHECK(qNew.count() == 1);
+		CHECK(qWildTgt.count() == 0);
+		CHECK(qNoWildTgt.count() == 1);
+	};
+
+	SUBCASE("Without observers") {
+		runCase(false);
+	}
+	SUBCASE("With observers") {
+		runCase(true);
+	}
+	SUBCASE("Exact-pair inherit policy on displaced parent only") {
+		TestWorld twld;
+		const auto parentA = wld.add();
+		const auto parentB = wld.add();
+		const auto oldPair = ecs::Pair(ecs::Parent, parentA);
+
+		const auto base = wld.prefab();
+		wld.parent(base, parentA);
+		wld.add(oldPair, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto inst = wld.add();
+		wld.add<Position>(inst, {1.0f, 2.0f, 3.0f});
+		wld.as(inst, base);
+
+		auto qOld = wld.query().all<Position>().all(oldPair).any<Scale>();
+		auto qNew = wld.query().all<Position>().all(ecs::Pair(ecs::Parent, parentB)).any<Scale>();
+		CHECK(qOld.count() == 1);
+		CHECK(qNew.count() == 0);
+
+		wld.parent(base, parentB);
+		CHECK(qOld.count() == 0);
+		CHECK(qNew.count() == 0);
+	}
+}

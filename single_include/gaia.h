@@ -49406,11 +49406,14 @@ namespace gaia {
 				//! Binds \a source to \a target.
 				//! \param source Source entity.
 				//! \param target Target entity.
+				//! \param pOutPrevTarget Optional output receiving the previously bound target, or EntityBad.
 				//! \return True when the stored binding changed.
-				GAIA_NODISCARD bool set(Entity source, Entity target) {
+				GAIA_NODISCARD bool set(Entity source, Entity target, Entity* pOutPrevTarget = nullptr) {
 					if GAIA_LIKELY (!source.pair())
 						ensure_source_capacity(source);
 					const auto oldTarget = this->target(source);
+					if (pOutPrevTarget != nullptr)
+						*pOutPrevTarget = oldTarget;
 					if (oldTarget != EntityBad) {
 						if (oldTarget == target)
 							return false;
@@ -74130,7 +74133,8 @@ namespace gaia {
 			void
 			nonfragmenting_relation_set(NonFragmentingRelationStore& store, Entity source, Entity relation, Entity target) {
 				GAIA_ASSERT(relation_uses_non_fragmenting_storage(relation));
-				if (store.set(source, target)) {
+				Entity prevTarget = EntityBad;
+				if (store.set(source, target, &prevTarget)) {
 					invalidate_relation_caches(relation);
 					bump_src_entity_versions_for_mutation(source);
 					if GAIA_UNLIKELY (relation == OnInstantiate)
@@ -74138,6 +74142,11 @@ namespace gaia {
 					else if GAIA_UNLIKELY (
 							!m_entityToAsRelations.empty() &&
 							m_entityToAsRelations.find(EntityLookupKey(source)) != m_entityToAsRelations.end()) {
+						if (prevTarget != EntityBad) {
+							const Entity prevPair = Pair(relation, prevTarget);
+							if (id_uses_inherit_policy(prevPair))
+								invalidate_queries_for_inherited_term(prevPair);
+						}
 						const Entity pair = Pair(relation, target);
 						if (id_uses_inherit_policy(pair))
 							invalidate_queries_for_inherited_term(pair);
