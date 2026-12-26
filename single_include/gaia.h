@@ -616,18 +616,21 @@ namespace gaia {
 	#define GAIA_MSVC_WARNING_ERROR(warningId)
 #endif
 
+#if GAIA_COMPILER_CLANG || GAIA_COMPILER_GCC
+	#define GAIA_DO_PRAGMA_(x) _Pragma(#x)
+	#define GAIA_DO_PRAGMA(x) GAIA_DO_PRAGMA_(x)
+#endif
+
 #if GAIA_COMPILER_CLANG
-	#define DO_PRAGMA_(x) _Pragma(#x)
-	#define DO_PRAGMA(x) DO_PRAGMA_(x)
 	#define GAIA_CLANG_WARNING_PUSH() _Pragma("clang diagnostic push")
 	#define GAIA_CLANG_WARNING_POP() _Pragma("clang diagnostic pop")
 	// Ignore unknown warning groups first so version-specific disables stay
 	// portable under -Werror -Wunknown-warning-option (e.g. Clang 18 vs 21).
 	#define GAIA_CLANG_WARNING_DISABLE(warningId)                                                                        \
-		DO_PRAGMA(clang diagnostic ignored "-Wunknown-warning-option")                                                     \
-		DO_PRAGMA(clang diagnostic ignored warningId)
-	#define GAIA_CLANG_WARNING_ERROR(warningId) DO_PRAGMA(clang diagnostic error warningId)
-	#define GAIA_CLANG_WARNING_ALLOW(warningId) DO_PRAGMA(clang diagnostic warning warningId)
+		GAIA_DO_PRAGMA(clang diagnostic ignored "-Wunknown-warning-option")                                                \
+		GAIA_DO_PRAGMA(clang diagnostic ignored warningId)
+	#define GAIA_CLANG_WARNING_ERROR(warningId) GAIA_DO_PRAGMA(clang diagnostic error warningId)
+	#define GAIA_CLANG_WARNING_ALLOW(warningId) GAIA_DO_PRAGMA(clang diagnostic warning warningId)
 #else
 	#define GAIA_CLANG_WARNING_PUSH()
 	#define GAIA_CLANG_WARNING_POP()
@@ -637,15 +640,14 @@ namespace gaia {
 #endif
 
 #if GAIA_COMPILER_GCC
-	#define DO_PRAGMA_(x) _Pragma(#x)
-	#define DO_PRAGMA(x) DO_PRAGMA_(x)
 	#define GAIA_GCC_WARNING_PUSH() _Pragma("GCC diagnostic push")
 	#define GAIA_GCC_WARNING_POP() _Pragma("GCC diagnostic pop")
-	#define GAIA_GCC_WARNING_ERROR(warningId) DO_PRAGMA(GCC diagnostic error warningId)
-	#define GAIA_GCC_WARNING_DISABLE(warningId) DO_PRAGMA(GCC diagnostic ignored warningId)
+	#define GAIA_GCC_WARNING_ERROR(warningId) GAIA_DO_PRAGMA(GCC diagnostic error warningId)
+	#define GAIA_GCC_WARNING_DISABLE(warningId) GAIA_DO_PRAGMA(GCC diagnostic ignored warningId)
 #else
 	#define GAIA_GCC_WARNING_PUSH()
 	#define GAIA_GCC_WARNING_POP()
+	#define GAIA_GCC_WARNING_ERROR(warningId)
 	#define GAIA_GCC_WARNING_DISABLE(warningId)
 #endif
 
@@ -1175,14 +1177,6 @@ inline bool gaia_is_logging_enabled(gaia::util::LogLevelType level) {
 //------------------------------------------------------------------------------
 // DO NOT MODIFY THIS FILE
 //------------------------------------------------------------------------------
-
-//------------------------------------------------------------------------------
-// External code settings
-//------------------------------------------------------------------------------
-
-#ifndef TCB_SPAN_NO_CONTRACT_CHECKING
-// #define TCB_SPAN_NO_CONTRACT_CHECKING
-#endif
 
 //------------------------------------------------------------------------------
 // Debug features
