@@ -3527,3 +3527,120 @@ TEST_CASE("SoA ECS view proxy-to-proxy assignment writes through") {
 									ecs::detail::SoATermFieldWriteProxyEntity<PositionSoA, 1, true>::ElementProxy>);
 	}
 }
+
+TEST_CASE("Indexed sview_any_mut and entity-backed SoA fallback views") {
+	SUBCASE("sview_any_mut(termIdx) writes AoS, SoA, and sparse values without triggering OnSet") {
+		TestWorld twld;
+		const auto e0 = wld.add();
+		const auto e1 = wld.add();
+		wld.add<Position>(e0, {1.0f, 2.0f, 3.0f});
+		wld.add<Position>(e1, {4.0f, 5.0f, 6.0f});
+		wld.add<PositionSoA>(e0, {10.0f, 20.0f, 30.0f});
+		wld.add<PositionSoA>(e1, {40.0f, 50.0f, 60.0f});
+		wld.add<PositionSparse>(e0, {7.0f, 8.0f, 9.0f});
+		wld.add<PositionSparse>(e1, {11.0f, 12.0f, 13.0f});
+
+		uint32_t posSetHits = 0;
+		uint32_t soaSetHits = 0;
+		uint32_t spSetHits = 0;
+#if GAIA_OBSERVERS_ENABLED
+		wld.observer().event(ecs::ObserverEvent::OnSet).all<Position>().on_each([&](ecs::Iter&) {
+			++posSetHits;
+		});
+		wld.observer().event(ecs::ObserverEvent::OnSet).all<PositionSoA>().on_each([&](ecs::Iter&) {
+			++soaSetHits;
+		});
+		wld.observer().event(ecs::ObserverEvent::OnSet).all<PositionSparse>().on_each([&](ecs::Iter&) {
+			++spSetHits;
+		});
+#endif
+
+		auto qChanged = wld.query().all<Position>().changed<Position>();
+		qChanged.each([](const Position&) {});
+
+		wld.query().all<Position&>().all<PositionSoA&>().all<PositionSparse&>().each([](ecs::Iter& it) {
+			auto pv = it.sview_any_mut<Position>(0);
+			auto sv = it.sview_any_mut<PositionSoA>(1);
+			auto spv = it.sview_any_mut<PositionSparse>(2);
+			auto sy = sv.set<1>();
+			GAIA_FOR(it.size()) {
+				pv[i].x += 100.0f;
+				sy[i] += 5.0f;
+				spv[i].z += 1.0f;
+			}
+		});
+
+		CHECK(wld.get<Position>(e0).x == 101.0f);
+		CHECK(wld.get<Position>(e1).x == 104.0f);
+		CHECK(wld.get<PositionSoA>(e0).y == 25.0f);
+		CHECK(wld.get<PositionSoA>(e1).y == 55.0f);
+		CHECK(wld.get<PositionSparse>(e0).z == 10.0f);
+		CHECK(wld.get<PositionSparse>(e1).z == 14.0f);
+		CHECK(posSetHits == 0U);
+		CHECK(soaSetHits == 0U);
+		CHECK(spSetHits == 0U);
+		CHECK(qChanged.count() == 0U);
+	}
+
+	SUBCASE("entity-backed inherited SoA view_any, view_any_mut, and sview_any_mut proxies") {
+		TestWorld twld;
+		const auto soaId = wld.add<PositionSoA>().entity;
+		wld.add(soaId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto prefab = wld.prefab();
+		wld.add<PositionSoA>(prefab, {1.0f, 10.0f, 100.0f});
+		const auto inst0 = wld.instantiate(prefab);
+		const auto inst1 = wld.instantiate(prefab);
+		wld.add<Position>(inst0, {1.0f, 0.0f, 0.0f});
+		wld.add<Position>(inst1, {2.0f, 0.0f, 0.0f});
+
+		// Read inherited SoA via entity-backed view_any row and field accessors
+		wld.query().all<Position>().all<PositionSoA>().each([](ecs::Iter& it) {
+			const auto v = it.view_any<PositionSoA>();
+			const auto y = v.get<1>();
+			GAIA_FOR(it.size()) {
+				CHECK(v[i].x == 1.0f);
+				CHECK(y[i] == 10.0f);
+			}
+		});
+
+		// Silent field write materializes local override and preserves prefab value
+		wld.query().all<Position>().all<PositionSoA&>().each([](ecs::Iter& it) {
+			const auto pv = it.view<Position>();
+			auto v = it.sview_any_mut<PositionSoA>();
+			auto x = v.set<0>();
+			auto y = v.set<1>();
+			GAIA_FOR(it.size()) {
+				if (pv[i].x == 1.0f)
+					x[i] = 5.0f;
+				else
+					y[i] += 7.0f;
+			}
+		});
+		CHECK(wld.get<PositionSoA>(prefab) == PositionSoA{1.0f, 10.0f, 100.0f});
+		CHECK(wld.get<PositionSoA>(inst0) == PositionSoA{5.0f, 10.0f, 100.0f});
+		CHECK(wld.get<PositionSoA>(inst1) == PositionSoA{1.0f, 17.0f, 100.0f});
+
+		// Tracked row and field writes on fresh entity-backed inherited instances
+		const auto inst2 = wld.instantiate(prefab);
+		const auto inst3 = wld.instantiate(prefab);
+		wld.add<Position>(inst2, {3.0f, 0.0f, 0.0f});
+		wld.add<Position>(inst3, {4.0f, 0.0f, 0.0f});
+		wld.query().all<Position>().all<PositionSoA&>().each([](ecs::Iter& it) {
+			const auto pv = it.view<Position>();
+			auto v = it.view_any_mut<PositionSoA>();
+			auto z = v.set<2>();
+			GAIA_FOR(it.size()) {
+				if (pv[i].x == 3.0f) {
+					const auto cur = (PositionSoA)v[i];
+					v[i] = PositionSoA{cur.x + 2.0f, cur.y + 3.0f, cur.z};
+				} else if (pv[i].x == 4.0f) {
+					z[i] += 50.0f;
+				}
+			}
+		});
+		CHECK(wld.get<PositionSoA>(prefab) == PositionSoA{1.0f, 10.0f, 100.0f});
+		CHECK(wld.get<PositionSoA>(inst2) == PositionSoA{3.0f, 13.0f, 100.0f});
+		CHECK(wld.get<PositionSoA>(inst3) == PositionSoA{1.0f, 10.0f, 150.0f});
+	}
+}

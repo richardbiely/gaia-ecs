@@ -9657,3 +9657,138 @@ TEST_CASE("Query - match_one agrees with full match for unbound source variables
 	}
 #endif
 }
+
+namespace {
+	struct ParallelDfFilterComp {
+		GAIA_STORAGE(DontFragment);
+		int value = 0;
+	};
+} // namespace
+
+TEST_CASE("Query - parallel grouped, ungrouped group_id, and DontFragment Iter paths") {
+	SUBCASE("parallel typed and constrained Iter each with group_id") {
+		TestWorld twld;
+		const auto grpRel = wld.add();
+		const auto gA = wld.add();
+		const auto gB = wld.add();
+
+		const auto eA0 = wld.add();
+		const auto eA1 = wld.add();
+		const auto eA2 = wld.add();
+		const auto eB0 = wld.add();
+		wld.add<Position>(eA0, {1.0f, 0.0f, 0.0f});
+		wld.add<Position>(eA1, {2.0f, 0.0f, 0.0f});
+		wld.add<Position>(eA2, {3.0f, 0.0f, 0.0f});
+		wld.add<Position>(eB0, {10.0f, 0.0f, 0.0f});
+		wld.add(eA0, ecs::Pair(grpRel, gA));
+		wld.add(eA1, ecs::Pair(grpRel, gA));
+		wld.add(eA2, ecs::Pair(grpRel, gA));
+		wld.add(eB0, ecs::Pair(grpRel, gB));
+		wld.enable(eA2, false);
+
+		auto q = wld.query().all<Position>().group_by(grpRel);
+		auto qGroupA = q.group_id(gA);
+
+		// Parallel typed each (EnabledOnly)
+		std::atomic_uint32_t typedCount{0};
+		std::atomic_int typedSum{0};
+		qGroupA.each(
+				[&](const Position& p) {
+					typedCount.fetch_add(1U, std::memory_order_relaxed);
+					typedSum.fetch_add((int)p.x, std::memory_order_relaxed);
+				},
+				ecs::QueryExecType::Parallel);
+		CHECK(typedCount.load() == 2U);
+		CHECK(typedSum.load() == 3);
+
+		// Parallel Iter each with DisabledOnly
+		std::atomic_uint32_t disabledCount{0};
+		qGroupA.each(
+				[&](ecs::Iter& it) {
+					CHECK(it.group_id() == gA.id());
+					disabledCount.fetch_add(it.size(), std::memory_order_relaxed);
+				},
+				ecs::QueryExecType::Parallel, ecs::Constraints::DisabledOnly);
+		CHECK(disabledCount.load() == 1U);
+
+		// Parallel Iter each with AcceptAll
+		std::atomic_uint32_t allCount{0};
+		qGroupA.each(
+				[&](ecs::Iter& it) {
+					CHECK(it.group_id() == gA.id());
+					allCount.fetch_add(it.size(), std::memory_order_relaxed);
+				},
+				ecs::QueryExecType::Parallel, ecs::Constraints::AcceptAll);
+		CHECK(allCount.load() == 3U);
+
+		// Absent group returns immediately without executing
+		const auto gMissing = wld.add();
+		std::atomic_uint32_t missingCount{0};
+		q.group_id(gMissing).each(
+				[&](const Position&) {
+					missingCount.fetch_add(1U, std::memory_order_relaxed);
+				},
+				ecs::QueryExecType::Parallel);
+		CHECK(missingCount.load() == 0U);
+	}
+
+	SUBCASE("group_id set on ungrouped query executes without debug assert") {
+		TestWorld twld;
+		const auto dummyGroup = wld.add();
+		for (uint32_t i = 0; i < 4; ++i) {
+			const auto e = wld.add();
+			wld.add<Position>(e, {(float)(i + 1), 0.0f, 0.0f});
+		}
+
+		auto q = wld.query().all<Position>().group_id(dummyGroup);
+		uint32_t serialCount = 0;
+		q.each([&](const Position&) {
+			++serialCount;
+		});
+		CHECK(serialCount == 4U);
+
+		std::atomic_uint32_t parCount{0};
+		q.each(
+				[&](const Position&) {
+					parCount.fetch_add(1U, std::memory_order_relaxed);
+				},
+				ecs::QueryExecType::Parallel);
+		CHECK(parCount.load() == 4U);
+
+		std::atomic_uint32_t parIterCount{0};
+		q.each(
+				[&](ecs::Iter& it) {
+					parIterCount.fetch_add(it.size(), std::memory_order_relaxed);
+				},
+				ecs::QueryExecType::Parallel);
+		CHECK(parIterCount.load() == 4U);
+	}
+
+	SUBCASE("parallel Iter with DontFragment entity filter splits chunks") {
+		TestWorld twld;
+		for (uint32_t i = 0; i < 10; ++i) {
+			const auto e = wld.add();
+			wld.add<Position>(e, {(float)i, 0.0f, 0.0f});
+			if ((i % 2U) == 0U)
+				wld.add<ParallelDfFilterComp>(e, {(int)(i * 10U)});
+		}
+
+		std::atomic_uint32_t matched{0};
+		std::atomic_int sum{0};
+		wld.query()
+				.all<Position>()
+				.all<ParallelDfFilterComp>()
+				.each(
+						[&](ecs::Iter& it) {
+							const auto pv = it.view_any<Position>();
+							const auto dfv = it.view_any<ParallelDfFilterComp>();
+							GAIA_FOR(it.size()) {
+								matched.fetch_add(1U, std::memory_order_relaxed);
+								sum.fetch_add(dfv[i].value + (int)pv[i].x, std::memory_order_relaxed);
+							}
+						},
+						ecs::QueryExecType::Parallel);
+		CHECK(matched.load() == 5U);
+		CHECK(sum.load() == (0 + 22 + 44 + 66 + 88));
+	}
+}
