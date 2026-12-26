@@ -549,6 +549,7 @@ namespace gaia {
 
 				observer.event = event;
 				observer.monitorsQuery = false;
+				runtime.event = event;
 				runtime.plan.monitorsQuery = false;
 				runtime.plan.refresh_exec_kind();
 				rebuild_indices(runtime);
@@ -772,7 +773,7 @@ namespace gaia {
 				auto* pCtx = m_world.observers().data_try(m_entity);
 				if (pCtx == nullptr)
 					return;
-				pCtx->exec(iter, targets, data().event);
+				pCtx->exec(iter, targets, pCtx->event);
 			}
 		};
 

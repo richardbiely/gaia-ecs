@@ -234,6 +234,8 @@ namespace gaia {
 			cnt::darray_ext<ObserverIndexEntry, 8> indexEntries;
 			//! Bitmask of global diff observer lists currently referencing this observer.
 			uint8_t diffListMask = 0;
+			//! Logical event configured on the observer, mirrored from Observer_::event to avoid chunk lookups.
+			ObserverEvent event = ObserverEvent::OnAdd;
 
 			//! Records a map bucket entry if not already tracked for this observer.
 			//! \param key Lookup key stored in the index map.

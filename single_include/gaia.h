@@ -70675,6 +70675,8 @@ namespace gaia {
 			cnt::darray_ext<ObserverIndexEntry, 8> indexEntries;
 			//! Bitmask of global diff observer lists currently referencing this observer.
 			uint8_t diffListMask = 0;
+			//! Logical event configured on the observer, mirrored from Observer_::event to avoid chunk lookups.
+			ObserverEvent event = ObserverEvent::OnAdd;
 
 			//! Records a map bucket entry if not already tracked for this observer.
 			//! \param key Lookup key stored in the index map.
@@ -93009,12 +93011,8 @@ namespace gaia {
 				ctx.observers.push_back({});
 				auto& snapshot = ctx.observers.back();
 				snapshot.observer = pObs->entity;
-
-				const auto observerCompIdx = pEcObserver->pChunk->comp_idx(Observer);
-				const auto& observerData =
-						*reinterpret_cast<const Observer_*>(pEcObserver->pChunk->comp_ptr(observerCompIdx, pEcObserver->row));
-				snapshot.event = observerData.event;
-				snapshot.monitorsQuery = observerData.monitorsQuery;
+				snapshot.event = pObs->event;
+				snapshot.monitorsQuery = pObs->plan.monitorsQuery;
 				if (!ctx.resetTraversalCaches && observer_uses_changed_traversal_relation(world, *pObs, terms))
 					ctx.resetTraversalCaches = true;
 
@@ -93098,19 +93096,16 @@ namespace gaia {
 				if (pEcObserver == nullptr)
 					continue;
 
-				const auto observerCompIdx = pEcObserver->pChunk->comp_idx(Observer);
-				const auto& observerData =
-						*reinterpret_cast<const Observer_*>(pEcObserver->pChunk->comp_ptr(observerCompIdx, pEcObserver->row));
 				// A newly created entity cannot leave a query because it had no prior membership.
-				if (observerData.event != ObserverEvent::OnAdd && !observerData.monitorsQuery)
+				if (pObs->event != ObserverEvent::OnAdd && !pObs->plan.monitorsQuery)
 					continue;
 
 				if (!ctx.resetTraversalCaches && observer_uses_changed_traversal_relation(world, *pObs, terms))
 					ctx.resetTraversalCaches = true;
 				ctx.observers.push_back({});
 				ctx.observers.back().observer = pObs->entity;
-				ctx.observers.back().event = observerData.event;
-				ctx.observers.back().monitorsQuery = observerData.monitorsQuery;
+				ctx.observers.back().event = pObs->event;
+				ctx.observers.back().monitorsQuery = pObs->plan.monitorsQuery;
 			}
 			ctx.active = !ctx.observers.empty();
 
@@ -94270,12 +94265,15 @@ namespace gaia {
 			if (pEc == nullptr)
 				return;
 
-			const auto& ec = *pEc;
-			const auto compIdx = ec.pChunk->comp_idx(Observer);
-			const auto& obs = *reinterpret_cast<const Observer_*>(ec.pChunk->comp_ptr(compIdx, ec.row));
+			auto* pObsData = data_try(observer);
+			GAIA_ASSERT(pObsData != nullptr);
+			if (pObsData == nullptr)
+				return;
 
-			if (!obs.monitorsQuery) {
-				switch (obs.event) {
+			const bool monitorsQuery = pObsData->plan.monitorsQuery;
+			const auto obsEvent = pObsData->event;
+			if (!monitorsQuery) {
+				switch (obsEvent) {
 					case ObserverEvent::OnAdd:
 					case ObserverEvent::OnDel:
 						break;
@@ -94284,11 +94282,6 @@ namespace gaia {
 						return;
 				}
 			}
-
-			auto* pObsData = data_try(observer);
-			GAIA_ASSERT(pObsData != nullptr);
-			if (pObsData == nullptr)
-				return;
 
 			const auto register_index = [&](ObserverEvent ev) {
 				const bool isAddIndex = ev == ObserverEvent::OnAdd;
@@ -94360,13 +94353,13 @@ namespace gaia {
 				}
 			};
 
-			if (obs.monitorsQuery) {
+			if (monitorsQuery) {
 				// Whole-query membership can change in either direction for every term,
 				// including negative terms, so monitors listen to both mutation indexes.
 				register_index(ObserverEvent::OnAdd);
 				register_index(ObserverEvent::OnDel);
 			} else {
-				register_index(structural_event(obs.event, op));
+				register_index(structural_event(obsEvent, op));
 			}
 		}
 
@@ -94432,14 +94425,12 @@ namespace gaia {
 			if (pObsData == nullptr)
 				return;
 
-			const auto compIdx = pEc->pChunk->comp_idx(Observer);
-			const auto& obs = *reinterpret_cast<const Observer_*>(pEc->pChunk->comp_ptr(compIdx, pEc->row));
 			auto register_direct = [&](ObserverIndexKind kind, Entity key) {
 				add_observer_to_map(index_map(kind), key, observer);
 				pObsData->record_index_entry(key, kind);
 			};
 
-			if (obs.monitorsQuery) {
+			if (pObsData->plan.monitorsQuery) {
 				register_direct(ObserverIndexKind::Add, term);
 				register_direct(ObserverIndexKind::Del, term);
 				if (is_semantic_is_term(term, matchKind)) {
@@ -94448,7 +94439,7 @@ namespace gaia {
 					register_direct(ObserverIndexKind::DelIs, target);
 				}
 			} else
-				switch (structural_event(obs.event, op)) {
+				switch (structural_event(pObsData->event, op)) {
 					case ObserverEvent::OnAdd:
 						register_direct(ObserverIndexKind::Add, term);
 						if (is_semantic_is_term(term, matchKind))
@@ -95088,6 +95079,7 @@ namespace gaia {
 
 				observer.event = event;
 				observer.monitorsQuery = false;
+				runtime.event = event;
 				runtime.plan.monitorsQuery = false;
 				runtime.plan.refresh_exec_kind();
 				rebuild_indices(runtime);
@@ -95311,7 +95303,7 @@ namespace gaia {
 				auto* pCtx = m_world.observers().data_try(m_entity);
 				if (pCtx == nullptr)
 					return;
-				pCtx->exec(iter, targets, data().event);
+				pCtx->exec(iter, targets, pCtx->event);
 			}
 		};
 
