@@ -296,6 +296,82 @@ namespace gaia {
 				}
 			}
 
+			//! Parameters for merging columns across chunks of different archetypes.
+			struct ForeignRowTransferDesc {
+				//! Source chunk.
+				Chunk* pSrcChunk = nullptr;
+				//! Destination chunk.
+				Chunk* pDstChunk = nullptr;
+				//! Row in \a pSrcChunk.
+				uint32_t srcRow = 0;
+				//! First destination row in \a pDstChunk.
+				uint32_t dstRow = 0;
+				//! Number of destination rows to initialize.
+				uint32_t dstCount = 1;
+			};
+
+			//! Transfers matching table columns from \a pSrcChunk into \a pDstChunk and default-constructs unmatched ones.
+			//! \tparam Move True to move-construct one destination row, false to copy-construct \a dstCount rows.
+			//! \param desc Source and destination chunk rows.
+			template <bool Move>
+			static GAIA_FORCEINLINE void transfer_foreign_entity_data(const ForeignRowTransferDesc& desc) {
+				GAIA_ASSERT(desc.pSrcChunk != nullptr);
+				GAIA_ASSERT(desc.pDstChunk != nullptr);
+				GAIA_ASSERT(desc.srcRow < desc.pSrcChunk->size());
+				GAIA_ASSERT(desc.dstRow + desc.dstCount <= desc.pDstChunk->size());
+				GAIA_ASSERT(!Move || desc.dstCount == 1);
+
+				auto srcIds = desc.pSrcChunk->ids_view();
+				auto dstIds = desc.pDstChunk->ids_view();
+				auto dstRecs = desc.pDstChunk->comp_rec_view();
+
+				auto constructDstCol = [&](uint32_t colIdx) {
+					const auto& rec = dstRecs[colIdx];
+					if (rec.pItem != nullptr && rec.pItem->func_ctor != nullptr && //
+							component_uses_table_storage(rec.comp)) {
+						auto* pDst = (void*)desc.pDstChunk->comp_ptr_mut(colIdx, desc.dstRow);
+						rec.pItem->func_ctor(pDst, desc.dstCount);
+					}
+				};
+
+				// Find intersection of the two sorted component lists and construct unmatched destination columns.
+				uint32_t i = 0;
+				uint32_t j = 0;
+				while (i < desc.pSrcChunk->m_header.cntEntities && j < desc.pDstChunk->m_header.cntEntities) {
+					const auto oldId = srcIds[i];
+					const auto newId = dstIds[j];
+
+					if (oldId == newId) {
+						const auto& rec = dstRecs[j];
+						if (component_uses_table_storage(rec.comp)) {
+							auto* pSrc = (void*)desc.pSrcChunk->comp_ptr_mut(i);
+							auto* pDst = (void*)desc.pDstChunk->comp_ptr_mut(j);
+							if constexpr (Move) {
+								rec.pItem->ctor_move(
+										pDst, pSrc, desc.dstRow, desc.srcRow, desc.pDstChunk->capacity(), desc.pSrcChunk->capacity());
+							} else {
+								GAIA_FOR_(desc.dstCount, rowOffset) {
+									rec.pItem->ctor_copy(
+											pDst, pSrc, desc.dstRow + rowOffset, desc.srcRow, desc.pDstChunk->capacity(),
+											desc.pSrcChunk->capacity());
+								}
+							}
+						}
+
+						++i;
+						++j;
+					} else if (SortComponentCond{}.operator()(oldId, newId)) {
+						++i;
+					} else {
+						constructDstCol(j);
+						++j;
+					}
+				}
+
+				for (; j < desc.pDstChunk->m_header.cntEntities; ++j)
+					constructDstCol(j);
+			}
+
 		public:
 			//! Returns a read-write span of the component data. Also updates the world version for the component.
 			//! \warning It is expected the component with \a compIdx is present. Undefined behavior otherwise.
@@ -1025,57 +1101,7 @@ namespace gaia {
 			static void copy_foreign_entity_data_n(
 					Chunk* pSrcChunk, uint32_t srcRow, Chunk* pDstChunk, uint32_t dstRow, uint32_t dstCount) {
 				GAIA_PROF_SCOPE(Chunk::copy_foreign_entity_data_n);
-
-				GAIA_ASSERT(pSrcChunk != nullptr);
-				GAIA_ASSERT(pDstChunk != nullptr);
-				GAIA_ASSERT(srcRow < pSrcChunk->size());
-				GAIA_ASSERT(dstRow + dstCount <= pDstChunk->size());
-
-				auto srcIds = pSrcChunk->ids_view();
-				auto dstIds = pDstChunk->ids_view();
-				auto dstRecs = pDstChunk->comp_rec_view();
-
-				uint32_t i = 0;
-				uint32_t j = 0;
-				while (i < pSrcChunk->m_header.cntEntities && j < pDstChunk->m_header.cntEntities) {
-					const auto oldId = srcIds[i];
-					const auto newId = dstIds[j];
-
-					if (oldId == newId) {
-						const auto& rec = dstRecs[j];
-						if (component_uses_table_storage(rec.comp)) {
-							auto* pSrc = (void*)pSrcChunk->comp_ptr_mut(i);
-							auto* pDst = (void*)pDstChunk->comp_ptr_mut(j);
-							GAIA_FOR_(dstCount, rowOffset) {
-								rec.pItem->ctor_copy(
-										pDst, pSrc, dstRow + rowOffset, srcRow, pDstChunk->capacity(), pSrcChunk->capacity());
-							}
-						}
-
-						++i;
-						++j;
-					} else if (SortComponentCond{}.operator()(oldId, newId)) {
-						++i;
-					} else {
-						const auto& rec = dstRecs[j];
-						if (rec.pItem != nullptr && rec.pItem->func_ctor != nullptr && //
-								component_uses_table_storage(rec.comp)) {
-							auto* pDst = (void*)pDstChunk->comp_ptr_mut(j, dstRow);
-							rec.pItem->func_ctor(pDst, dstCount);
-						}
-
-						++j;
-					}
-				}
-
-				for (; j < pDstChunk->m_header.cntEntities; ++j) {
-					const auto& rec = dstRecs[j];
-					if (rec.pItem != nullptr && rec.pItem->func_ctor != nullptr && //
-							component_uses_table_storage(rec.comp)) {
-						auto* pDst = (void*)pDstChunk->comp_ptr_mut(j, dstRow);
-						rec.pItem->func_ctor(pDst, dstCount);
-					}
-				}
+				transfer_foreign_entity_data<false>({pSrcChunk, pDstChunk, srcRow, dstRow, dstCount});
 			}
 
 			//! Moves all data associated with \a entity into the chunk so that it is stored at the row \a row.
@@ -1108,61 +1134,7 @@ namespace gaia {
 			//! \param dstRow Row in destination chunk
 			static void copy_foreign_entity_data(Chunk* pSrcChunk, uint32_t srcRow, Chunk* pDstChunk, uint32_t dstRow) {
 				GAIA_PROF_SCOPE(Chunk::copy_foreign_entity_data);
-
-				GAIA_ASSERT(pSrcChunk != nullptr);
-				GAIA_ASSERT(pDstChunk != nullptr);
-				GAIA_ASSERT(srcRow < pSrcChunk->size());
-				GAIA_ASSERT(dstRow < pDstChunk->size());
-
-				auto srcIds = pSrcChunk->ids_view();
-				auto dstIds = pDstChunk->ids_view();
-				auto dstRecs = pDstChunk->comp_rec_view();
-
-				// Find intersection of the two component lists.
-				// Arrays are sorted so we can do linear intersection lookup.
-				// Call constructor on each match.
-				{
-					uint32_t i = 0;
-					uint32_t j = 0;
-					while (i < pSrcChunk->m_header.cntEntities && j < pDstChunk->m_header.cntEntities) {
-						const auto oldId = srcIds[i];
-						const auto newId = dstIds[j];
-
-						if (oldId == newId) {
-							const auto& rec = dstRecs[j];
-							if (component_uses_table_storage(rec.comp)) {
-								auto* pSrc = (void*)pSrcChunk->comp_ptr_mut(i);
-								auto* pDst = (void*)pDstChunk->comp_ptr_mut(j);
-								rec.pItem->ctor_copy(pDst, pSrc, dstRow, srcRow, pDstChunk->capacity(), pSrcChunk->capacity());
-							}
-
-							++i;
-							++j;
-						} else if (SortComponentCond{}.operator()(oldId, newId)) {
-							++i;
-						} else {
-							// No match with the old chunk. Construct the component
-							const auto& rec = dstRecs[j];
-							if (rec.pItem != nullptr && rec.pItem->func_ctor != nullptr && //
-									component_uses_table_storage(rec.comp)) {
-								auto* pDst = (void*)pDstChunk->comp_ptr_mut(j, dstRow);
-								rec.pItem->func_ctor(pDst, 1);
-							}
-
-							++j;
-						}
-					}
-
-					// Initialize remaining destination columns.
-					for (; j < pDstChunk->m_header.cntEntities; ++j) {
-						const auto& rec = dstRecs[j];
-						if (rec.pItem != nullptr && rec.pItem->func_ctor != nullptr && //
-								component_uses_table_storage(rec.comp)) {
-							auto* pDst = (void*)pDstChunk->comp_ptr_mut(j, dstRow);
-							rec.pItem->func_ctor(pDst, 1);
-						}
-					}
-				}
+				transfer_foreign_entity_data<false>({pSrcChunk, pDstChunk, srcRow, dstRow, 1});
 			}
 
 			//! Moves all data associated with \a entity into the chunk so that it is stored at the row \a row.
@@ -1172,61 +1144,7 @@ namespace gaia {
 			//! \param dstRow Row in destination chunk
 			static void move_foreign_entity_data(Chunk* pSrcChunk, uint32_t srcRow, Chunk* pDstChunk, uint32_t dstRow) {
 				GAIA_PROF_SCOPE(Chunk::move_foreign_entity_data);
-
-				GAIA_ASSERT(pSrcChunk != nullptr);
-				GAIA_ASSERT(pDstChunk != nullptr);
-				GAIA_ASSERT(srcRow < pSrcChunk->size());
-				GAIA_ASSERT(dstRow < pDstChunk->size());
-
-				auto srcIds = pSrcChunk->ids_view();
-				auto dstIds = pDstChunk->ids_view();
-				auto dstRecs = pDstChunk->comp_rec_view();
-
-				// Find intersection of the two component lists.
-				// Arrays are sorted so we can do linear intersection lookup.
-				// Call constructor on each match.
-				{
-					uint32_t i = 0;
-					uint32_t j = 0;
-					while (i < pSrcChunk->m_header.cntEntities && j < pDstChunk->m_header.cntEntities) {
-						const auto oldId = srcIds[i];
-						const auto newId = dstIds[j];
-
-						if (oldId == newId) {
-							const auto& rec = dstRecs[j];
-							if (component_uses_table_storage(rec.comp)) {
-								auto* pSrc = (void*)pSrcChunk->comp_ptr_mut(i);
-								auto* pDst = (void*)pDstChunk->comp_ptr_mut(j);
-								rec.pItem->ctor_move(pDst, pSrc, dstRow, srcRow, pDstChunk->capacity(), pSrcChunk->capacity());
-							}
-
-							++i;
-							++j;
-						} else if (SortComponentCond{}.operator()(oldId, newId)) {
-							++i;
-						} else {
-							// No match with the old chunk. Construct the component
-							const auto& rec = dstRecs[j];
-							if (rec.pItem != nullptr && rec.pItem->func_ctor != nullptr && //
-									component_uses_table_storage(rec.comp)) {
-								auto* pDst = (void*)pDstChunk->comp_ptr_mut(j, dstRow);
-								rec.pItem->func_ctor(pDst, 1);
-							}
-
-							++j;
-						}
-					}
-
-					// Initialize remaining destination columns.
-					for (; j < pDstChunk->m_header.cntEntities; ++j) {
-						const auto& rec = dstRecs[j];
-						if (rec.pItem != nullptr && rec.pItem->func_ctor != nullptr && //
-								component_uses_table_storage(rec.comp)) {
-							auto* pDst = (void*)pDstChunk->comp_ptr_mut(j, dstRow);
-							rec.pItem->func_ctor(pDst, 1);
-						}
-					}
-				}
+				transfer_foreign_entity_data<true>({pSrcChunk, pDstChunk, srcRow, dstRow, 1});
 			}
 
 			//! Tries to remove the entity at \a row.
