@@ -168,8 +168,12 @@ namespace gaia {
 			DiffDelSourceTerm,
 			DiffDelTraversalRelation,
 			DiffDelPairRelation,
-			DiffDelPairTarget
+			DiffDelPairTarget,
+			Count
 		};
+
+		//! Total number of dispatch index maps stored in ObserverRegistry.
+		inline static constexpr uint32_t ObserverIndexKindCount = (uint32_t)ObserverIndexKind::Count;
 
 		//! Tracks one dispatch map bucket containing an observer so unregistration runs in O(K).
 		struct ObserverIndexEntry {
@@ -195,13 +199,13 @@ namespace gaia {
 		struct ObserverRuntimeData {
 			using TObserverIterFunc = util::MoveFunc<void(Iter&)>;
 
-			//! Bitmask flag indicating presence in m_diff_index_add.all.
+			//! Bitmask flag indicating presence in m_diff_lists_add.all.
 			static constexpr uint8_t DiffListAddAll = 1U << 0;
-			//! Bitmask flag indicating presence in m_diff_index_add.global.
+			//! Bitmask flag indicating presence in m_diff_lists_add.global.
 			static constexpr uint8_t DiffListAddGlobal = 1U << 1;
-			//! Bitmask flag indicating presence in m_diff_index_del.all.
+			//! Bitmask flag indicating presence in m_diff_lists_del.all.
 			static constexpr uint8_t DiffListDelAll = 1U << 2;
-			//! Bitmask flag indicating presence in m_diff_index_del.global.
+			//! Bitmask flag indicating presence in m_diff_lists_del.global.
 			static constexpr uint8_t DiffListDelGlobal = 1U << 3;
 
 			ObserverRuntimeData() {

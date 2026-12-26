@@ -1914,4 +1914,58 @@ TEST_CASE("Observer - propagated target cache evicts deleted entities and clears
 }
 #endif
 
+TEST_CASE("Observer - recycled pair relation preserves live observer source-term gate") {
+	TestWorld twld;
+
+	const auto target = wld.add();
+	const auto rel1 = wld.add();
+	const auto src = wld.add();
+	const auto child = wld.add();
+	wld.add<Position>(child, {1.0f, 2.0f, 3.0f});
+
+	uint32_t obs1Hits = 0;
+	const auto obs1 = wld.observer()
+												.event(ecs::ObserverEvent::OnAdd)
+												.all<Position>()
+												.all(ecs::Pair(rel1, target), ecs::QueryTermOptions().src(src))
+												.on_each([&](ecs::Entity) {
+													++obs1Hits;
+												})
+												.entity();
+
+	// Attach Pair(rel1, target) to a carrier entity so World::assign_pair() creates a real pair record
+	// that reaches ObserverRegistry::del() when rel1 is deleted.
+	const auto carrier = wld.add();
+	wld.add(carrier, ecs::Pair(rel1, target));
+
+	// Delete rel1 and finalize so its entity id is recycled into rel2 with the same pair key.
+	wld.del(rel1);
+	wld.update();
+
+	const auto rel2 = wld.add();
+	CHECK(rel2.id() == rel1.id());
+	CHECK(rel2 != rel1);
+
+	uint32_t obs2Hits = 0;
+	const auto obs2 = wld.observer()
+												.event(ecs::ObserverEvent::OnAdd)
+												.all<Position>()
+												.all(ecs::Pair(rel2, target), ecs::QueryTermOptions().src(src))
+												.on_each([&](ecs::Entity e) {
+													if (e == child)
+														++obs2Hits;
+												})
+												.entity();
+
+	// Deleting obs1 after rel1's id was recycled must not drop obs2's source-term entry.
+	wld.del(obs1);
+	wld.update();
+
+	wld.add(src, ecs::Pair(rel2, target));
+	CHECK(obs1Hits == 0U);
+	CHECK(obs2Hits == 1U);
+
+	wld.del(obs2);
+}
+
 #endif

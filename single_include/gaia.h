@@ -70609,8 +70609,12 @@ namespace gaia {
 			DiffDelSourceTerm,
 			DiffDelTraversalRelation,
 			DiffDelPairRelation,
-			DiffDelPairTarget
+			DiffDelPairTarget,
+			Count
 		};
+
+		//! Total number of dispatch index maps stored in ObserverRegistry.
+		inline static constexpr uint32_t ObserverIndexKindCount = (uint32_t)ObserverIndexKind::Count;
 
 		//! Tracks one dispatch map bucket containing an observer so unregistration runs in O(K).
 		struct ObserverIndexEntry {
@@ -70636,13 +70640,13 @@ namespace gaia {
 		struct ObserverRuntimeData {
 			using TObserverIterFunc = util::MoveFunc<void(Iter&)>;
 
-			//! Bitmask flag indicating presence in m_diff_index_add.all.
+			//! Bitmask flag indicating presence in m_diff_lists_add.all.
 			static constexpr uint8_t DiffListAddAll = 1U << 0;
-			//! Bitmask flag indicating presence in m_diff_index_add.global.
+			//! Bitmask flag indicating presence in m_diff_lists_add.global.
 			static constexpr uint8_t DiffListAddGlobal = 1U << 1;
-			//! Bitmask flag indicating presence in m_diff_index_del.all.
+			//! Bitmask flag indicating presence in m_diff_lists_del.all.
 			static constexpr uint8_t DiffListDelAll = 1U << 2;
-			//! Bitmask flag indicating presence in m_diff_index_del.global.
+			//! Bitmask flag indicating presence in m_diff_lists_del.global.
 			static constexpr uint8_t DiffListDelGlobal = 1U << 3;
 
 			ObserverRuntimeData() {
@@ -70740,27 +70744,38 @@ namespace gaia {
 			friend class ObserverBuilder;
 			friend struct ObserverRuntimeData;
 
-			struct DiffObserverIndex {
-				//! Exact direct term to diff observer mapping.
-				cnt::map<EntityLookupKey, cnt::darray<Entity>> direct;
-				//! Source-evaluated term to diff observer mapping.
-				cnt::map<EntityLookupKey, cnt::darray<Entity>> sourceTerm;
-				//! Traversal relation to diff observer mapping.
-				cnt::map<EntityLookupKey, cnt::darray<Entity>> traversalRelation;
-				//! Pair relation to diff observer mapping for wildcard/variable target terms.
-				cnt::map<EntityLookupKey, cnt::darray<Entity>> pairRelation;
-				//! Pair target to diff observer mapping for wildcard/variable relation terms.
-				cnt::map<EntityLookupKey, cnt::darray<Entity>> pairTarget;
+			using ObserverEntityMap = cnt::map<EntityLookupKey, cnt::darray<Entity>>;
+
+			enum class DiffMapSlot : uint8_t {
+				Direct = 0,
+				SourceTerm = 1,
+				TraversalRelation = 2,
+				PairRelation = 3,
+				PairTarget = 4
+			};
+
+			static_assert((uint8_t)ObserverIndexKind::DiffAddSourceTerm == (uint8_t)ObserverIndexKind::DiffAddDirect + 1U);
+			static_assert(
+					(uint8_t)ObserverIndexKind::DiffAddTraversalRelation == (uint8_t)ObserverIndexKind::DiffAddDirect + 2U);
+			static_assert((uint8_t)ObserverIndexKind::DiffAddPairRelation == (uint8_t)ObserverIndexKind::DiffAddDirect + 3U);
+			static_assert((uint8_t)ObserverIndexKind::DiffAddPairTarget == (uint8_t)ObserverIndexKind::DiffAddDirect + 4U);
+			static_assert((uint8_t)ObserverIndexKind::DiffDelSourceTerm == (uint8_t)ObserverIndexKind::DiffDelDirect + 1U);
+			static_assert(
+					(uint8_t)ObserverIndexKind::DiffDelTraversalRelation == (uint8_t)ObserverIndexKind::DiffDelDirect + 2U);
+			static_assert((uint8_t)ObserverIndexKind::DiffDelPairRelation == (uint8_t)ObserverIndexKind::DiffDelDirect + 3U);
+			static_assert((uint8_t)ObserverIndexKind::DiffDelPairTarget == (uint8_t)ObserverIndexKind::DiffDelDirect + 4U);
+
+			struct DiffObserverLists {
 				//! Full diff observer set for call sites without precise changed-term spans.
 				cnt::darray<Entity> all;
 				//! Broad fallback list for diff observers that cannot be narrowed by changed terms.
 				cnt::darray<Entity> global;
 
-				//! Returns true when no observer can be matched for this event.
-				//! \return True when every dependency index and fallback list is empty.
+				//! Returns true when no diff observer is registered for this event.
+				//! Every diff observer is registered in \a all, so emptiness matches all.empty().
+				//! \return True when no observer can be matched for this event.
 				GAIA_NODISCARD bool empty() const {
-					return direct.empty() && sourceTerm.empty() && traversalRelation.empty() && pairRelation.empty() &&
-								 pairTarget.empty() && all.empty() && global.empty();
+					return all.empty();
 				}
 			};
 
@@ -71228,22 +71243,14 @@ namespace gaia {
 			cnt::darray<Entity> m_retired_observer_data;
 			//! Number of active, possibly nested observer dispatches.
 			uint32_t m_dispatch_depth = 0;
-			//! Component to OnAdd observer mapping.
-			cnt::map<EntityLookupKey, cnt::darray<Entity>> m_observer_map_add;
-			//! Component to OnDel observer mapping.
-			cnt::map<EntityLookupKey, cnt::darray<Entity>> m_observer_map_del;
-			//! Component to OnSet observer mapping.
-			cnt::map<EntityLookupKey, cnt::darray<Entity>> m_observer_map_set;
+			//! Enum-indexed dispatch maps covering direct, semantic-Is, and diff observer buckets.
+			cnt::sarray<ObserverEntityMap, ObserverIndexKindCount> m_index_maps;
 			//! True when any OnSet observer is registered. Avoids a map probe on the common no-observer write path.
 			bool m_hasOnSetObservers = false;
-			//! Semantic `Is` target to OnAdd observer mapping.
-			cnt::map<EntityLookupKey, cnt::darray<Entity>> m_observer_map_add_is;
-			//! Semantic `Is` target to OnDel observer mapping.
-			cnt::map<EntityLookupKey, cnt::darray<Entity>> m_observer_map_del_is;
-			//! OnAdd diff observer dependency index.
-			DiffObserverIndex m_diff_index_add;
-			//! OnDel diff observer dependency index.
-			DiffObserverIndex m_diff_index_del;
+			//! OnAdd diff observer global and full fallback lists.
+			DiffObserverLists m_diff_lists_add;
+			//! OnDel diff observer global and full fallback lists.
+			DiffObserverLists m_diff_lists_del;
 			//! Cached propagated observer targets keyed by changed source root entity for O(1) eviction.
 			cnt::map<EntityLookupKey, cnt::darray_ext<PropagatedTargetCacheRecord, 2>> m_propagated_target_cache;
 			//! Monotonically increasing stamp used for O(1) deduplication.
@@ -71330,20 +71337,49 @@ namespace gaia {
 					m_retired_observer_data.push_back(handle);
 			}
 
-			//! Returns the mutable diff index for an add or delete event.
-			//! \param event Observer event whose index is requested.
-			//! \return Mutable event index.
-			GAIA_NODISCARD DiffObserverIndex& diff_index(ObserverEvent event) {
-				GAIA_ASSERT(event == ObserverEvent::OnAdd || event == ObserverEvent::OnDel);
-				return event == ObserverEvent::OnAdd ? m_diff_index_add : m_diff_index_del;
+			//! Returns the mutable dispatch index map for \a kind.
+			GAIA_NODISCARD ObserverEntityMap& index_map(ObserverIndexKind kind) {
+				return m_index_maps[(uint8_t)kind];
 			}
 
-			//! Returns the read-only diff index for an add or delete event.
-			//! \param event Observer event whose index is requested.
-			//! \return Read-only event index.
-			GAIA_NODISCARD const DiffObserverIndex& diff_index(ObserverEvent event) const {
+			//! Returns the read-only dispatch index map for \a kind.
+			GAIA_NODISCARD const ObserverEntityMap& index_map(ObserverIndexKind kind) const {
+				return m_index_maps[(uint8_t)kind];
+			}
+
+			//! Resolves the diff index map kind for an event and slot.
+			GAIA_NODISCARD static constexpr ObserverIndexKind diff_map_kind(ObserverEvent event, DiffMapSlot slot) {
+				const uint8_t base = (uint8_t)(event == ObserverEvent::OnAdd ? ObserverIndexKind::DiffAddDirect
+																																		 : ObserverIndexKind::DiffDelDirect);
+				return (ObserverIndexKind)(base + (uint8_t)slot);
+			}
+
+			//! Returns the mutable diff map for \a event and \a slot.
+			GAIA_NODISCARD ObserverEntityMap& diff_map(ObserverEvent event, DiffMapSlot slot) {
 				GAIA_ASSERT(event == ObserverEvent::OnAdd || event == ObserverEvent::OnDel);
-				return event == ObserverEvent::OnAdd ? m_diff_index_add : m_diff_index_del;
+				return index_map(diff_map_kind(event, slot));
+			}
+
+			//! Returns the read-only diff map for \a event and \a slot.
+			GAIA_NODISCARD const ObserverEntityMap& diff_map(ObserverEvent event, DiffMapSlot slot) const {
+				GAIA_ASSERT(event == ObserverEvent::OnAdd || event == ObserverEvent::OnDel);
+				return index_map(diff_map_kind(event, slot));
+			}
+
+			//! Returns the mutable diff fallback lists for an add or delete event.
+			//! \param event Observer event whose lists are requested.
+			//! \return Mutable diff lists.
+			GAIA_NODISCARD DiffObserverLists& diff_lists(ObserverEvent event) {
+				GAIA_ASSERT(event == ObserverEvent::OnAdd || event == ObserverEvent::OnDel);
+				return event == ObserverEvent::OnAdd ? m_diff_lists_add : m_diff_lists_del;
+			}
+
+			//! Returns the read-only diff fallback lists for an add or delete event.
+			//! \param event Observer event whose lists are requested.
+			//! \return Read-only diff lists.
+			GAIA_NODISCARD const DiffObserverLists& diff_lists(ObserverEvent event) const {
+				GAIA_ASSERT(event == ObserverEvent::OnAdd || event == ObserverEvent::OnDel);
+				return event == ObserverEvent::OnAdd ? m_diff_lists_add : m_diff_lists_del;
 			}
 
 			//! Maps a logical observer event and query operation to the structural mutation that can trigger it.
@@ -71361,9 +71397,9 @@ namespace gaia {
 			//! \return True when at least one live observer is registered for the term.
 			GAIA_NODISCARD bool has_observers_for_term(Entity term) const {
 				const auto termKey = EntityLookupKey(term);
-				return observer_map_has_observers(m_observer_map_add, termKey) ||
-							 observer_map_has_observers(m_observer_map_del, termKey) ||
-							 observer_map_has_observers(m_observer_map_set, termKey);
+				return observer_map_has_observers(index_map(ObserverIndexKind::Add), termKey) ||
+							 observer_map_has_observers(index_map(ObserverIndexKind::Del), termKey) ||
+							 observer_map_has_observers(index_map(ObserverIndexKind::Set), termKey);
 			}
 
 			//! Checks whether a term has storage that can carry the observed flag.
@@ -71577,25 +71613,27 @@ namespace gaia {
 			//! Returns whether any direct OnAdd observer can be dispatched.
 			//! \return True if at least one direct OnAdd observer is registered.
 			GAIA_NODISCARD bool has_direct_on_add_observers() const {
-				return !m_observer_map_add.empty() || !m_observer_map_add_is.empty();
+				return !index_map(ObserverIndexKind::Add).empty() || !index_map(ObserverIndexKind::AddIs).empty();
 			}
 
 			//! Returns whether any diff-dispatched OnAdd observer is registered.
 			//! \return True if at least one diff OnAdd observer is registered.
 			GAIA_NODISCARD bool has_diff_on_add_observers() const {
-				return !m_diff_index_add.all.empty();
+				return !m_diff_lists_add.all.empty();
 			}
 
 			//! Returns whether any OnAdd observer can be dispatched.
 			//! \return True if at least one OnAdd observer is registered.
 			GAIA_NODISCARD bool has_on_add_observers() const {
-				return !m_observer_map_add.empty() || !m_observer_map_add_is.empty() || !m_diff_index_add.empty();
+				return !index_map(ObserverIndexKind::Add).empty() || !index_map(ObserverIndexKind::AddIs).empty() ||
+							 !m_diff_lists_add.empty();
 			}
 
 			//! Returns whether any OnDel observer can be dispatched.
 			//! \return True if at least one OnDel observer is registered.
 			GAIA_NODISCARD bool has_on_del_observers() const {
-				return !m_observer_map_del.empty() || !m_observer_map_del_is.empty() || !m_diff_index_del.empty();
+				return !index_map(ObserverIndexKind::Del).empty() || !index_map(ObserverIndexKind::DelIs).empty() ||
+							 !m_diff_lists_del.empty();
 			}
 
 			//! Returns whether any OnSet observer is registered.
@@ -71611,16 +71649,17 @@ namespace gaia {
 				if (!m_hasOnSetObservers)
 					return false;
 
-				if (observer_map_has_observers(m_observer_map_set, EntityLookupKey(term)))
+				const auto& setMap = index_map(ObserverIndexKind::Set);
+				if (observer_map_has_observers(setMap, EntityLookupKey(term)))
 					return true;
 				if (!term.pair())
 					return false;
 
 				Entity rel, tgt;
 				pair_endpoint_entities(term, rel, tgt);
-				return observer_map_has_observers(m_observer_map_set, EntityLookupKey(Pair(rel, All))) ||
-							 observer_map_has_observers(m_observer_map_set, EntityLookupKey(Pair(All, tgt))) ||
-							 observer_map_has_observers(m_observer_map_set, EntityLookupKey(Pair(All, All)));
+				return observer_map_has_observers(setMap, EntityLookupKey(Pair(rel, All))) ||
+							 observer_map_has_observers(setMap, EntityLookupKey(Pair(All, tgt))) ||
+							 observer_map_has_observers(setMap, EntityLookupKey(Pair(All, All)));
 			}
 
 			//! Adds one observer query term to the indexes used by before-and-after dispatch.
@@ -71677,14 +71716,11 @@ namespace gaia {
 					delete pCandidates;
 				m_nested_candidate_observers = {};
 				m_candidate_depth = 0;
-				m_observer_map_add = {};
-				m_observer_map_del = {};
-				m_observer_map_set = {};
+				for (auto& map: m_index_maps)
+					map = {};
 				m_hasOnSetObservers = false;
-				m_observer_map_add_is = {};
-				m_observer_map_del_is = {};
-				m_diff_index_add = {};
-				m_diff_index_del = {};
+				m_diff_lists_add = {};
+				m_diff_lists_del = {};
 				m_propagated_target_cache = {};
 			}
 
@@ -92832,9 +92868,15 @@ namespace gaia {
 				ObserverRegistry& registry, World& world, ObserverEvent event, EntitySpan terms, EntitySpan targetEntities) {
 			Context ctx{};
 			ctx.event = event;
-			const auto& index = registry.diff_index(event);
-			if (index.empty())
+			const auto& lists = registry.diff_lists(event);
+			if (lists.empty())
 				return ctx;
+
+			const auto& directMap = registry.diff_map(event, DiffMapSlot::Direct);
+			const auto& sourceTermMap = registry.diff_map(event, DiffMapSlot::SourceTerm);
+			const auto& travRelMap = registry.diff_map(event, DiffMapSlot::TraversalRelation);
+			const auto& pairRelMap = registry.diff_map(event, DiffMapSlot::PairRelation);
+			const auto& pairTgtMap = registry.diff_map(event, DiffMapSlot::PairTarget);
 
 			// Creating or deleting an entity also changes whether that entity itself can be
 			// used as a query term. Such changes may affect entities beyond the supplied targets.
@@ -92862,10 +92904,10 @@ namespace gaia {
 			auto& relevantObservers = candidateScope.candidates();
 			const auto matchStamp = ++registry.m_current_match_stamp;
 			if (terms.empty()) {
-				SharedDispatch::collect_diff_from_list(registry, world, index.all, matchStamp, relevantObservers);
+				SharedDispatch::collect_diff_from_list(registry, world, lists.all, matchStamp, relevantObservers);
 			} else {
 				for (auto term: terms) {
-					SharedDispatch::collect_from_map<true>(registry, world, index.direct, term, matchStamp, relevantObservers);
+					SharedDispatch::collect_from_map<true>(registry, world, directMap, term, matchStamp, relevantObservers);
 
 					if (!term.pair())
 						continue;
@@ -92874,9 +92916,9 @@ namespace gaia {
 						const auto relation = entity_from_id(world, term.id());
 						if (world.valid(relation)) {
 							SharedDispatch::collect_from_map<true>(
-									registry, world, index.traversalRelation, relation, matchStamp, relevantObservers);
+									registry, world, travRelMap, relation, matchStamp, relevantObservers);
 							SharedDispatch::collect_from_map<true>(
-									registry, world, index.pairRelation, relation, matchStamp, relevantObservers);
+									registry, world, pairRelMap, relation, matchStamp, relevantObservers);
 						}
 					}
 
@@ -92884,7 +92926,7 @@ namespace gaia {
 						const auto target = world.get(term.gen());
 						if (world.valid(target))
 							SharedDispatch::collect_from_map<true>(
-									registry, world, index.pairTarget, target, matchStamp, relevantObservers);
+									registry, world, pairTgtMap, target, matchStamp, relevantObservers);
 					}
 				}
 			}
@@ -92892,9 +92934,9 @@ namespace gaia {
 			// Entity lifetime changes and globally dynamic terms cannot be represented by
 			// a single exact index lookup, so include their broader observer lists.
 			if (hasEntityLifecycleTerm)
-				SharedDispatch::collect_diff_from_list(registry, world, index.all, matchStamp, relevantObservers);
+				SharedDispatch::collect_diff_from_list(registry, world, lists.all, matchStamp, relevantObservers);
 			if (!terms.empty() && !hasEntityLifecycleTerm)
-				SharedDispatch::collect_diff_from_list(registry, world, index.global, matchStamp, relevantObservers);
+				SharedDispatch::collect_diff_from_list(registry, world, lists.global, matchStamp, relevantObservers);
 
 			if (relevantObservers.empty())
 				return ctx;
@@ -92902,8 +92944,8 @@ namespace gaia {
 			// Use the supplied targets only when no observer depends on a source or relation
 			// that can carry the change to other entities.
 			if (!hasEntityLifecycleTerm && !targetEntities.empty() && !terms.empty() &&
-					!SharedDispatch::has_terms(index.sourceTerm, terms) &&
-					!SharedDispatch::has_pair_relations(world, index.traversalRelation, terms)) {
+					!SharedDispatch::has_terms(sourceTermMap, terms) &&
+					!SharedDispatch::has_pair_relations(world, travRelMap, terms)) {
 				ctx.targeted = true;
 				ctx.targets.reserve((uint32_t)targetEntities.size());
 				add_valid_targets(world, ctx.targets, targetEntities);
@@ -93001,14 +93043,20 @@ namespace gaia {
 		ObserverRegistry::DiffDispatcher::prepare_add_new(ObserverRegistry& registry, World& world, EntitySpan terms) {
 			Context ctx{};
 			ctx.event = ObserverEvent::OnAdd;
-			const auto& index = registry.diff_index(ObserverEvent::OnAdd);
-			if (index.empty())
+			const auto& lists = registry.diff_lists(ObserverEvent::OnAdd);
+			if (lists.empty())
 				return ctx;
+
+			const auto& directMap = registry.diff_map(ObserverEvent::OnAdd, DiffMapSlot::Direct);
+			const auto& sourceTermMap = registry.diff_map(ObserverEvent::OnAdd, DiffMapSlot::SourceTerm);
+			const auto& travRelMap = registry.diff_map(ObserverEvent::OnAdd, DiffMapSlot::TraversalRelation);
+			const auto& pairRelMap = registry.diff_map(ObserverEvent::OnAdd, DiffMapSlot::PairRelation);
+			const auto& pairTgtMap = registry.diff_map(ObserverEvent::OnAdd, DiffMapSlot::PairTarget);
 
 			// Source and traversal observers can affect existing entities. They require the
 			// normal before snapshot even though the directly created entities are new.
-			if (terms.empty() || SharedDispatch::has_terms(index.sourceTerm, terms) ||
-					SharedDispatch::has_pair_relations(world, index.traversalRelation, terms)) {
+			if (terms.empty() || SharedDispatch::has_terms(sourceTermMap, terms) ||
+					SharedDispatch::has_pair_relations(world, travRelMap, terms)) {
 				return prepare(registry, world, ObserverEvent::OnAdd, terms);
 			}
 
@@ -93017,7 +93065,7 @@ namespace gaia {
 			auto& relevantObservers = candidateScope.candidates();
 			const auto matchStamp = ++registry.m_current_match_stamp;
 			for (auto term: terms) {
-				SharedDispatch::collect_from_map<true>(registry, world, index.direct, term, matchStamp, relevantObservers);
+				SharedDispatch::collect_from_map<true>(registry, world, directMap, term, matchStamp, relevantObservers);
 
 				if (!term.pair())
 					continue;
@@ -93026,17 +93074,16 @@ namespace gaia {
 					const auto relation = entity_from_id(world, term.id());
 					if (world.valid(relation))
 						SharedDispatch::collect_from_map<true>(
-								registry, world, index.pairRelation, relation, matchStamp, relevantObservers);
+								registry, world, pairRelMap, relation, matchStamp, relevantObservers);
 				}
 
 				if (!is_wildcard(term.gen()) && world.valid_entity_id((EntityId)term.gen())) {
 					const auto target = world.get(term.gen());
 					if (world.valid(target))
-						SharedDispatch::collect_from_map<true>(
-								registry, world, index.pairTarget, target, matchStamp, relevantObservers);
+						SharedDispatch::collect_from_map<true>(registry, world, pairTgtMap, target, matchStamp, relevantObservers);
 				}
 			}
-			SharedDispatch::collect_diff_from_list(registry, world, index.global, matchStamp, relevantObservers);
+			SharedDispatch::collect_diff_from_list(registry, world, lists.global, matchStamp, relevantObservers);
 
 			if (relevantObservers.empty())
 				return ctx;
@@ -93279,18 +93326,10 @@ namespace gaia {
 			auto& registry = desc.registry;
 			auto& world = desc.world;
 			const auto& archetype = desc.archetype;
-			const auto& map = [&]() -> const auto& {
-				if constexpr (Event == ObserverEvent::OnAdd)
-					return registry.m_observer_map_add;
-				else
-					return registry.m_observer_map_del;
-			}();
-			const auto& isMap = [&]() -> const auto& {
-				if constexpr (Event == ObserverEvent::OnAdd)
-					return registry.m_observer_map_add_is;
-				else
-					return registry.m_observer_map_del_is;
-			}();
+			const auto& map =
+					registry.index_map(Event == ObserverEvent::OnAdd ? ObserverIndexKind::Add : ObserverIndexKind::Del);
+			const auto& isMap =
+					registry.index_map(Event == ObserverEvent::OnAdd ? ObserverIndexKind::AddIs : ObserverIndexKind::DelIs);
 			const auto terms = desc.terms;
 			const auto targets = desc.targets;
 
@@ -93476,20 +93515,17 @@ namespace gaia {
 
 			// A concrete pair can satisfy observers registered for the exact pair, either
 			// wildcard endpoint, or both wildcard endpoints.
+			const auto& setMap = registry.index_map(ObserverIndexKind::Set);
 			CandidateScope candidateScope(registry);
 			auto& relevantObservers = candidateScope.candidates();
 			const auto matchStamp = ++registry.m_current_match_stamp;
-			SharedDispatch::collect_from_map<false>(
-					registry, world, registry.m_observer_map_set, term, matchStamp, relevantObservers);
+			SharedDispatch::collect_from_map<false>(registry, world, setMap, term, matchStamp, relevantObservers);
 			if (term.pair()) {
 				Entity rel, tgt;
 				pair_endpoint_entities(term, rel, tgt);
-				SharedDispatch::collect_from_map<false>(
-						registry, world, registry.m_observer_map_set, Pair(rel, All), matchStamp, relevantObservers);
-				SharedDispatch::collect_from_map<false>(
-						registry, world, registry.m_observer_map_set, Pair(All, tgt), matchStamp, relevantObservers);
-				SharedDispatch::collect_from_map<false>(
-						registry, world, registry.m_observer_map_set, Pair(All, All), matchStamp, relevantObservers);
+				SharedDispatch::collect_from_map<false>(registry, world, setMap, Pair(rel, All), matchStamp, relevantObservers);
+				SharedDispatch::collect_from_map<false>(registry, world, setMap, Pair(All, tgt), matchStamp, relevantObservers);
+				SharedDispatch::collect_from_map<false>(registry, world, setMap, Pair(All, All), matchStamp, relevantObservers);
 			}
 			// With component inheritance one column can carry the written id, the derived id storing it and the bases
 			// that column supplies. A write through any of them is a write of all of them. Every target shares one
@@ -93504,12 +93540,11 @@ namespace gaia {
 						col = pBases->find(term);
 					if (col != BadIndex) {
 						if (ids[col] != term)
-							SharedDispatch::collect_from_map<false>(
-									registry, world, registry.m_observer_map_set, ids[col], matchStamp, relevantObservers);
+							SharedDispatch::collect_from_map<false>(registry, world, setMap, ids[col], matchStamp, relevantObservers);
 						GAIA_EACH(pBases->bases) {
 							if (pBases->compIdx[i] == col && pBases->bases[i] != term)
 								SharedDispatch::collect_from_map<false>(
-										registry, world, registry.m_observer_map_set, pBases->bases[i], matchStamp, relevantObservers);
+										registry, world, setMap, pBases->bases[i], matchStamp, relevantObservers);
 						}
 					}
 				}
@@ -93975,66 +94010,23 @@ namespace gaia {
 			};
 
 			for (const auto& entry: obsData.indexEntries) {
-				switch (entry.kind) {
-					case ObserverIndexKind::Add:
-						remove_from_bucket(m_observer_map_add, entry.key, true, false);
-						break;
-					case ObserverIndexKind::Del:
-						remove_from_bucket(m_observer_map_del, entry.key, true, false);
-						break;
-					case ObserverIndexKind::Set:
-						remove_from_bucket(m_observer_map_set, entry.key, true, true);
-						break;
-					case ObserverIndexKind::AddIs:
-						remove_from_bucket(m_observer_map_add_is, entry.key, false, false);
-						break;
-					case ObserverIndexKind::DelIs:
-						remove_from_bucket(m_observer_map_del_is, entry.key, false, false);
-						break;
-					case ObserverIndexKind::DiffAddDirect:
-						remove_from_bucket(m_diff_index_add.direct, entry.key, false, false);
-						break;
-					case ObserverIndexKind::DiffAddSourceTerm:
-						remove_from_bucket(m_diff_index_add.sourceTerm, entry.key, false, false);
-						break;
-					case ObserverIndexKind::DiffAddTraversalRelation:
-						remove_from_bucket(m_diff_index_add.traversalRelation, entry.key, false, false);
-						break;
-					case ObserverIndexKind::DiffAddPairRelation:
-						remove_from_bucket(m_diff_index_add.pairRelation, entry.key, false, false);
-						break;
-					case ObserverIndexKind::DiffAddPairTarget:
-						remove_from_bucket(m_diff_index_add.pairTarget, entry.key, false, false);
-						break;
-					case ObserverIndexKind::DiffDelDirect:
-						remove_from_bucket(m_diff_index_del.direct, entry.key, false, false);
-						break;
-					case ObserverIndexKind::DiffDelSourceTerm:
-						remove_from_bucket(m_diff_index_del.sourceTerm, entry.key, false, false);
-						break;
-					case ObserverIndexKind::DiffDelTraversalRelation:
-						remove_from_bucket(m_diff_index_del.traversalRelation, entry.key, false, false);
-						break;
-					case ObserverIndexKind::DiffDelPairRelation:
-						remove_from_bucket(m_diff_index_del.pairRelation, entry.key, false, false);
-						break;
-					case ObserverIndexKind::DiffDelPairTarget:
-						remove_from_bucket(m_diff_index_del.pairTarget, entry.key, false, false);
-						break;
-				}
+				const bool isDirect = entry.kind == ObserverIndexKind::Add || entry.kind == ObserverIndexKind::Del ||
+															entry.kind == ObserverIndexKind::Set;
+				const bool isSet = entry.kind == ObserverIndexKind::Set;
+				remove_from_bucket(index_map(entry.kind), entry.key, isDirect, isSet);
 			}
 
 			if (touchedSetMap)
-				m_hasOnSetObservers = !m_observer_map_set.empty();
+				m_hasOnSetObservers = !index_map(ObserverIndexKind::Set).empty();
 
 			if ((obsData.diffListMask & ObserverRuntimeData::DiffListAddAll) != 0)
-				remove_observer_from_list(m_diff_index_add.all, observer);
+				remove_observer_from_list(m_diff_lists_add.all, observer);
 			if ((obsData.diffListMask & ObserverRuntimeData::DiffListAddGlobal) != 0)
-				remove_observer_from_list(m_diff_index_add.global, observer);
+				remove_observer_from_list(m_diff_lists_add.global, observer);
 			if ((obsData.diffListMask & ObserverRuntimeData::DiffListDelAll) != 0)
-				remove_observer_from_list(m_diff_index_del.all, observer);
+				remove_observer_from_list(m_diff_lists_del.all, observer);
 			if ((obsData.diffListMask & ObserverRuntimeData::DiffListDelGlobal) != 0)
-				remove_observer_from_list(m_diff_index_del.global, observer);
+				remove_observer_from_list(m_diff_lists_del.global, observer);
 
 			obsData.indexEntries.clear();
 			obsData.diffListMask = 0;
@@ -94298,20 +94290,18 @@ namespace gaia {
 			if (pObsData == nullptr)
 				return;
 
-			const auto register_index = [&](DiffObserverIndex& index, bool isAddIndex) {
-				const auto directKind = isAddIndex ? ObserverIndexKind::DiffAddDirect : ObserverIndexKind::DiffDelDirect;
-				const auto sourceTermKind =
-						isAddIndex ? ObserverIndexKind::DiffAddSourceTerm : ObserverIndexKind::DiffDelSourceTerm;
-				const auto travRelKind =
-						isAddIndex ? ObserverIndexKind::DiffAddTraversalRelation : ObserverIndexKind::DiffDelTraversalRelation;
-				const auto pairRelKind =
-						isAddIndex ? ObserverIndexKind::DiffAddPairRelation : ObserverIndexKind::DiffDelPairRelation;
-				const auto pairTgtKind =
-						isAddIndex ? ObserverIndexKind::DiffAddPairTarget : ObserverIndexKind::DiffDelPairTarget;
+			const auto register_index = [&](ObserverEvent ev) {
+				const bool isAddIndex = ev == ObserverEvent::OnAdd;
+				auto& lists = diff_lists(ev);
+				auto register_map = [&](Entity key, DiffMapSlot slot) {
+					const auto kind = diff_map_kind(ev, slot);
+					add_observer_to_map_unique(index_map(kind), key, observer);
+					pObsData->record_index_entry(key, kind);
+				};
 
 				// Every diff observer remains available through the complete list for mutation
 				// paths that cannot provide precise changed terms.
-				add_observer_to_list(index.all, observer);
+				add_observer_to_list(lists.all, observer);
 				pObsData->diffListMask |=
 						isAddIndex ? ObserverRuntimeData::DiffListAddAll : ObserverRuntimeData::DiffListDelAll;
 
@@ -94320,36 +94310,28 @@ namespace gaia {
 				// Add every index key that can identify this dependency. Registration is
 				// unique because one term may describe the same dependency in several ways.
 				if (term != EntityBad && term != All) {
-					add_observer_to_map_unique(index.direct, term, observer);
-					pObsData->record_index_entry(term, directKind);
+					register_map(term, DiffMapSlot::Direct);
 					registered = true;
 				}
 
 				if (term != EntityBad && term != All && options.entSrc != EntityBad) {
-					add_observer_to_map_unique(index.sourceTerm, term, observer);
-					pObsData->record_index_entry(term, sourceTermKind);
+					register_map(term, DiffMapSlot::SourceTerm);
 					registered = true;
 				}
 
 				if (is_semantic_is_term(term, options.matchKind)) {
-					add_observer_to_map_unique(index.traversalRelation, Is, observer);
-					pObsData->record_index_entry(Is, travRelKind);
+					register_map(Is, DiffMapSlot::TraversalRelation);
 					registered = true;
 				} else if (term_may_inherit(world, term, options.matchKind)) {
-					add_observer_to_map_unique(index.sourceTerm, term, observer);
-					pObsData->record_index_entry(term, sourceTermKind);
-					add_observer_to_map_unique(index.traversalRelation, Is, observer);
-					pObsData->record_index_entry(Is, travRelKind);
+					register_map(term, DiffMapSlot::SourceTerm);
+					register_map(Is, DiffMapSlot::TraversalRelation);
 					registered = true;
 				}
 
 				if (options.entTrav != EntityBad) {
-					if (term != EntityBad && term != All) {
-						add_observer_to_map_unique(index.sourceTerm, term, observer);
-						pObsData->record_index_entry(term, sourceTermKind);
-					}
-					add_observer_to_map_unique(index.traversalRelation, options.entTrav, observer);
-					pObsData->record_index_entry(options.entTrav, travRelKind);
+					if (term != EntityBad && term != All)
+						register_map(term, DiffMapSlot::SourceTerm);
+					register_map(options.entTrav, DiffMapSlot::TraversalRelation);
 					registered = true;
 				}
 
@@ -94359,22 +94341,20 @@ namespace gaia {
 
 					if (relDynamic && !tgtDynamic) {
 						const auto pairTgt = world.get(term.gen());
-						add_observer_to_map_unique(index.pairTarget, pairTgt, observer);
-						pObsData->record_index_entry(pairTgt, pairTgtKind);
+						register_map(pairTgt, DiffMapSlot::PairTarget);
 						registered = true;
 					}
 
 					if (tgtDynamic && !relDynamic) {
 						const auto pairRel = entity_from_id(world, term.id());
-						add_observer_to_map_unique(index.pairRelation, pairRel, observer);
-						pObsData->record_index_entry(pairRel, pairRelKind);
+						register_map(pairRel, DiffMapSlot::PairRelation);
 						registered = true;
 					}
 				}
 
 				// Fully dynamic terms cannot be found from a concrete changed term alone.
 				if (!registered || is_observer_term_globally_dynamic(term)) {
-					add_observer_to_list(index.global, observer);
+					add_observer_to_list(lists.global, observer);
 					pObsData->diffListMask |=
 							isAddIndex ? ObserverRuntimeData::DiffListAddGlobal : ObserverRuntimeData::DiffListDelGlobal;
 				}
@@ -94383,11 +94363,10 @@ namespace gaia {
 			if (obs.monitorsQuery) {
 				// Whole-query membership can change in either direction for every term,
 				// including negative terms, so monitors listen to both mutation indexes.
-				register_index(m_diff_index_add, true);
-				register_index(m_diff_index_del, false);
+				register_index(ObserverEvent::OnAdd);
+				register_index(ObserverEvent::OnDel);
 			} else {
-				const auto event = structural_event(obs.event, op);
-				register_index(diff_index(event), event == ObserverEvent::OnAdd);
+				register_index(structural_event(obs.event, op));
 			}
 		}
 
@@ -94455,41 +94434,33 @@ namespace gaia {
 
 			const auto compIdx = pEc->pChunk->comp_idx(Observer);
 			const auto& obs = *reinterpret_cast<const Observer_*>(pEc->pChunk->comp_ptr(compIdx, pEc->row));
+			auto register_direct = [&](ObserverIndexKind kind, Entity key) {
+				add_observer_to_map(index_map(kind), key, observer);
+				pObsData->record_index_entry(key, kind);
+			};
+
 			if (obs.monitorsQuery) {
-				add_observer_to_map(m_observer_map_add, term, observer);
-				pObsData->record_index_entry(term, ObserverIndexKind::Add);
-				add_observer_to_map(m_observer_map_del, term, observer);
-				pObsData->record_index_entry(term, ObserverIndexKind::Del);
+				register_direct(ObserverIndexKind::Add, term);
+				register_direct(ObserverIndexKind::Del, term);
 				if (is_semantic_is_term(term, matchKind)) {
 					const auto target = world.get(term.gen());
-					add_observer_to_map(m_observer_map_add_is, target, observer);
-					pObsData->record_index_entry(target, ObserverIndexKind::AddIs);
-					add_observer_to_map(m_observer_map_del_is, target, observer);
-					pObsData->record_index_entry(target, ObserverIndexKind::DelIs);
+					register_direct(ObserverIndexKind::AddIs, target);
+					register_direct(ObserverIndexKind::DelIs, target);
 				}
 			} else
 				switch (structural_event(obs.event, op)) {
 					case ObserverEvent::OnAdd:
-						add_observer_to_map(m_observer_map_add, term, observer);
-						pObsData->record_index_entry(term, ObserverIndexKind::Add);
-						if (is_semantic_is_term(term, matchKind)) {
-							const auto target = world.get(term.gen());
-							add_observer_to_map(m_observer_map_add_is, target, observer);
-							pObsData->record_index_entry(target, ObserverIndexKind::AddIs);
-						}
+						register_direct(ObserverIndexKind::Add, term);
+						if (is_semantic_is_term(term, matchKind))
+							register_direct(ObserverIndexKind::AddIs, world.get(term.gen()));
 						break;
 					case ObserverEvent::OnDel:
-						add_observer_to_map(m_observer_map_del, term, observer);
-						pObsData->record_index_entry(term, ObserverIndexKind::Del);
-						if (is_semantic_is_term(term, matchKind)) {
-							const auto target = world.get(term.gen());
-							add_observer_to_map(m_observer_map_del_is, target, observer);
-							pObsData->record_index_entry(target, ObserverIndexKind::DelIs);
-						}
+						register_direct(ObserverIndexKind::Del, term);
+						if (is_semantic_is_term(term, matchKind))
+							register_direct(ObserverIndexKind::DelIs, world.get(term.gen()));
 						break;
 					case ObserverEvent::OnSet:
-						add_observer_to_map(m_observer_map_set, term, observer);
-						pObsData->record_index_entry(term, ObserverIndexKind::Set);
+						register_direct(ObserverIndexKind::Set, term);
 						m_hasOnSetObservers = true;
 						break;
 					case ObserverEvent::None:
@@ -94515,27 +94486,18 @@ namespace gaia {
 				if (m_observer_data.empty() && !m_propagated_target_cache.empty())
 					m_propagated_target_cache.clear();
 			}
-			const auto erasedOnAdd = m_observer_map_add.erase(termKey);
-			const auto erasedOnDel = m_observer_map_del.erase(termKey);
-			const auto erasedOnSet = m_observer_map_set.erase(termKey);
+			const auto erasedOnAdd = index_map(ObserverIndexKind::Add).erase(termKey);
+			const auto erasedOnDel = index_map(ObserverIndexKind::Del).erase(termKey);
+			const auto erasedOnSet = index_map(ObserverIndexKind::Set).erase(termKey);
 			if (erasedOnSet != 0)
-				m_hasOnSetObservers = !m_observer_map_set.empty();
-			m_observer_map_add_is.erase(termKey);
-			m_observer_map_del_is.erase(termKey);
+				m_hasOnSetObservers = !index_map(ObserverIndexKind::Set).empty();
+			for (uint32_t kindIdx = (uint32_t)ObserverIndexKind::AddIs; kindIdx < ObserverIndexKindCount; ++kindIdx)
+				m_index_maps[kindIdx].erase(termKey);
 			if (is_semantic_is_term(term)) {
 				const auto isKey = EntityLookupKey(world.get(term.gen()));
-				m_observer_map_add_is.erase(isKey);
-				m_observer_map_del_is.erase(isKey);
+				index_map(ObserverIndexKind::AddIs).erase(isKey);
+				index_map(ObserverIndexKind::DelIs).erase(isKey);
 			}
-			auto erase_term_from_diff_index = [&](DiffObserverIndex& index) {
-				index.direct.erase(termKey);
-				index.sourceTerm.erase(termKey);
-				index.traversalRelation.erase(termKey);
-				index.pairRelation.erase(termKey);
-				index.pairTarget.erase(termKey);
-			};
-			erase_term_from_diff_index(m_diff_index_add);
-			erase_term_from_diff_index(m_diff_index_del);
 			if ((erasedOnAdd != 0 || erasedOnDel != 0 || erasedOnSet != 0) && can_mark_term_observed(world, term))
 				mark_term_observed(world, term, false);
 

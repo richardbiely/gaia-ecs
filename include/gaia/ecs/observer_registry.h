@@ -7,6 +7,7 @@
 #include "gaia/cnt/darray_ext.h"
 #include "gaia/cnt/ilist.h"
 #include "gaia/cnt/map.h"
+#include "gaia/cnt/sarray.h"
 #include "gaia/cnt/set.h"
 
 #include "gaia/ecs/observer.h"
@@ -23,27 +24,38 @@ namespace gaia {
 			friend class ObserverBuilder;
 			friend struct ObserverRuntimeData;
 
-			struct DiffObserverIndex {
-				//! Exact direct term to diff observer mapping.
-				cnt::map<EntityLookupKey, cnt::darray<Entity>> direct;
-				//! Source-evaluated term to diff observer mapping.
-				cnt::map<EntityLookupKey, cnt::darray<Entity>> sourceTerm;
-				//! Traversal relation to diff observer mapping.
-				cnt::map<EntityLookupKey, cnt::darray<Entity>> traversalRelation;
-				//! Pair relation to diff observer mapping for wildcard/variable target terms.
-				cnt::map<EntityLookupKey, cnt::darray<Entity>> pairRelation;
-				//! Pair target to diff observer mapping for wildcard/variable relation terms.
-				cnt::map<EntityLookupKey, cnt::darray<Entity>> pairTarget;
+			using ObserverEntityMap = cnt::map<EntityLookupKey, cnt::darray<Entity>>;
+
+			enum class DiffMapSlot : uint8_t {
+				Direct = 0,
+				SourceTerm = 1,
+				TraversalRelation = 2,
+				PairRelation = 3,
+				PairTarget = 4
+			};
+
+			static_assert((uint8_t)ObserverIndexKind::DiffAddSourceTerm == (uint8_t)ObserverIndexKind::DiffAddDirect + 1U);
+			static_assert(
+					(uint8_t)ObserverIndexKind::DiffAddTraversalRelation == (uint8_t)ObserverIndexKind::DiffAddDirect + 2U);
+			static_assert((uint8_t)ObserverIndexKind::DiffAddPairRelation == (uint8_t)ObserverIndexKind::DiffAddDirect + 3U);
+			static_assert((uint8_t)ObserverIndexKind::DiffAddPairTarget == (uint8_t)ObserverIndexKind::DiffAddDirect + 4U);
+			static_assert((uint8_t)ObserverIndexKind::DiffDelSourceTerm == (uint8_t)ObserverIndexKind::DiffDelDirect + 1U);
+			static_assert(
+					(uint8_t)ObserverIndexKind::DiffDelTraversalRelation == (uint8_t)ObserverIndexKind::DiffDelDirect + 2U);
+			static_assert((uint8_t)ObserverIndexKind::DiffDelPairRelation == (uint8_t)ObserverIndexKind::DiffDelDirect + 3U);
+			static_assert((uint8_t)ObserverIndexKind::DiffDelPairTarget == (uint8_t)ObserverIndexKind::DiffDelDirect + 4U);
+
+			struct DiffObserverLists {
 				//! Full diff observer set for call sites without precise changed-term spans.
 				cnt::darray<Entity> all;
 				//! Broad fallback list for diff observers that cannot be narrowed by changed terms.
 				cnt::darray<Entity> global;
 
-				//! Returns true when no observer can be matched for this event.
-				//! \return True when every dependency index and fallback list is empty.
+				//! Returns true when no diff observer is registered for this event.
+				//! Every diff observer is registered in \a all, so emptiness matches all.empty().
+				//! \return True when no observer can be matched for this event.
 				GAIA_NODISCARD bool empty() const {
-					return direct.empty() && sourceTerm.empty() && traversalRelation.empty() && pairRelation.empty() &&
-								 pairTarget.empty() && all.empty() && global.empty();
+					return all.empty();
 				}
 			};
 
@@ -511,22 +523,14 @@ namespace gaia {
 			cnt::darray<Entity> m_retired_observer_data;
 			//! Number of active, possibly nested observer dispatches.
 			uint32_t m_dispatch_depth = 0;
-			//! Component to OnAdd observer mapping.
-			cnt::map<EntityLookupKey, cnt::darray<Entity>> m_observer_map_add;
-			//! Component to OnDel observer mapping.
-			cnt::map<EntityLookupKey, cnt::darray<Entity>> m_observer_map_del;
-			//! Component to OnSet observer mapping.
-			cnt::map<EntityLookupKey, cnt::darray<Entity>> m_observer_map_set;
+			//! Enum-indexed dispatch maps covering direct, semantic-Is, and diff observer buckets.
+			cnt::sarray<ObserverEntityMap, ObserverIndexKindCount> m_index_maps;
 			//! True when any OnSet observer is registered. Avoids a map probe on the common no-observer write path.
 			bool m_hasOnSetObservers = false;
-			//! Semantic `Is` target to OnAdd observer mapping.
-			cnt::map<EntityLookupKey, cnt::darray<Entity>> m_observer_map_add_is;
-			//! Semantic `Is` target to OnDel observer mapping.
-			cnt::map<EntityLookupKey, cnt::darray<Entity>> m_observer_map_del_is;
-			//! OnAdd diff observer dependency index.
-			DiffObserverIndex m_diff_index_add;
-			//! OnDel diff observer dependency index.
-			DiffObserverIndex m_diff_index_del;
+			//! OnAdd diff observer global and full fallback lists.
+			DiffObserverLists m_diff_lists_add;
+			//! OnDel diff observer global and full fallback lists.
+			DiffObserverLists m_diff_lists_del;
 			//! Cached propagated observer targets keyed by changed source root entity for O(1) eviction.
 			cnt::map<EntityLookupKey, cnt::darray_ext<PropagatedTargetCacheRecord, 2>> m_propagated_target_cache;
 			//! Monotonically increasing stamp used for O(1) deduplication.
@@ -613,20 +617,49 @@ namespace gaia {
 					m_retired_observer_data.push_back(handle);
 			}
 
-			//! Returns the mutable diff index for an add or delete event.
-			//! \param event Observer event whose index is requested.
-			//! \return Mutable event index.
-			GAIA_NODISCARD DiffObserverIndex& diff_index(ObserverEvent event) {
-				GAIA_ASSERT(event == ObserverEvent::OnAdd || event == ObserverEvent::OnDel);
-				return event == ObserverEvent::OnAdd ? m_diff_index_add : m_diff_index_del;
+			//! Returns the mutable dispatch index map for \a kind.
+			GAIA_NODISCARD ObserverEntityMap& index_map(ObserverIndexKind kind) {
+				return m_index_maps[(uint8_t)kind];
 			}
 
-			//! Returns the read-only diff index for an add or delete event.
-			//! \param event Observer event whose index is requested.
-			//! \return Read-only event index.
-			GAIA_NODISCARD const DiffObserverIndex& diff_index(ObserverEvent event) const {
+			//! Returns the read-only dispatch index map for \a kind.
+			GAIA_NODISCARD const ObserverEntityMap& index_map(ObserverIndexKind kind) const {
+				return m_index_maps[(uint8_t)kind];
+			}
+
+			//! Resolves the diff index map kind for an event and slot.
+			GAIA_NODISCARD static constexpr ObserverIndexKind diff_map_kind(ObserverEvent event, DiffMapSlot slot) {
+				const uint8_t base = (uint8_t)(event == ObserverEvent::OnAdd ? ObserverIndexKind::DiffAddDirect
+																																		 : ObserverIndexKind::DiffDelDirect);
+				return (ObserverIndexKind)(base + (uint8_t)slot);
+			}
+
+			//! Returns the mutable diff map for \a event and \a slot.
+			GAIA_NODISCARD ObserverEntityMap& diff_map(ObserverEvent event, DiffMapSlot slot) {
 				GAIA_ASSERT(event == ObserverEvent::OnAdd || event == ObserverEvent::OnDel);
-				return event == ObserverEvent::OnAdd ? m_diff_index_add : m_diff_index_del;
+				return index_map(diff_map_kind(event, slot));
+			}
+
+			//! Returns the read-only diff map for \a event and \a slot.
+			GAIA_NODISCARD const ObserverEntityMap& diff_map(ObserverEvent event, DiffMapSlot slot) const {
+				GAIA_ASSERT(event == ObserverEvent::OnAdd || event == ObserverEvent::OnDel);
+				return index_map(diff_map_kind(event, slot));
+			}
+
+			//! Returns the mutable diff fallback lists for an add or delete event.
+			//! \param event Observer event whose lists are requested.
+			//! \return Mutable diff lists.
+			GAIA_NODISCARD DiffObserverLists& diff_lists(ObserverEvent event) {
+				GAIA_ASSERT(event == ObserverEvent::OnAdd || event == ObserverEvent::OnDel);
+				return event == ObserverEvent::OnAdd ? m_diff_lists_add : m_diff_lists_del;
+			}
+
+			//! Returns the read-only diff fallback lists for an add or delete event.
+			//! \param event Observer event whose lists are requested.
+			//! \return Read-only diff lists.
+			GAIA_NODISCARD const DiffObserverLists& diff_lists(ObserverEvent event) const {
+				GAIA_ASSERT(event == ObserverEvent::OnAdd || event == ObserverEvent::OnDel);
+				return event == ObserverEvent::OnAdd ? m_diff_lists_add : m_diff_lists_del;
 			}
 
 			//! Maps a logical observer event and query operation to the structural mutation that can trigger it.
@@ -644,9 +677,9 @@ namespace gaia {
 			//! \return True when at least one live observer is registered for the term.
 			GAIA_NODISCARD bool has_observers_for_term(Entity term) const {
 				const auto termKey = EntityLookupKey(term);
-				return observer_map_has_observers(m_observer_map_add, termKey) ||
-							 observer_map_has_observers(m_observer_map_del, termKey) ||
-							 observer_map_has_observers(m_observer_map_set, termKey);
+				return observer_map_has_observers(index_map(ObserverIndexKind::Add), termKey) ||
+							 observer_map_has_observers(index_map(ObserverIndexKind::Del), termKey) ||
+							 observer_map_has_observers(index_map(ObserverIndexKind::Set), termKey);
 			}
 
 			//! Checks whether a term has storage that can carry the observed flag.
@@ -860,25 +893,27 @@ namespace gaia {
 			//! Returns whether any direct OnAdd observer can be dispatched.
 			//! \return True if at least one direct OnAdd observer is registered.
 			GAIA_NODISCARD bool has_direct_on_add_observers() const {
-				return !m_observer_map_add.empty() || !m_observer_map_add_is.empty();
+				return !index_map(ObserverIndexKind::Add).empty() || !index_map(ObserverIndexKind::AddIs).empty();
 			}
 
 			//! Returns whether any diff-dispatched OnAdd observer is registered.
 			//! \return True if at least one diff OnAdd observer is registered.
 			GAIA_NODISCARD bool has_diff_on_add_observers() const {
-				return !m_diff_index_add.all.empty();
+				return !m_diff_lists_add.all.empty();
 			}
 
 			//! Returns whether any OnAdd observer can be dispatched.
 			//! \return True if at least one OnAdd observer is registered.
 			GAIA_NODISCARD bool has_on_add_observers() const {
-				return !m_observer_map_add.empty() || !m_observer_map_add_is.empty() || !m_diff_index_add.empty();
+				return !index_map(ObserverIndexKind::Add).empty() || !index_map(ObserverIndexKind::AddIs).empty() ||
+							 !m_diff_lists_add.empty();
 			}
 
 			//! Returns whether any OnDel observer can be dispatched.
 			//! \return True if at least one OnDel observer is registered.
 			GAIA_NODISCARD bool has_on_del_observers() const {
-				return !m_observer_map_del.empty() || !m_observer_map_del_is.empty() || !m_diff_index_del.empty();
+				return !index_map(ObserverIndexKind::Del).empty() || !index_map(ObserverIndexKind::DelIs).empty() ||
+							 !m_diff_lists_del.empty();
 			}
 
 			//! Returns whether any OnSet observer is registered.
@@ -894,16 +929,17 @@ namespace gaia {
 				if (!m_hasOnSetObservers)
 					return false;
 
-				if (observer_map_has_observers(m_observer_map_set, EntityLookupKey(term)))
+				const auto& setMap = index_map(ObserverIndexKind::Set);
+				if (observer_map_has_observers(setMap, EntityLookupKey(term)))
 					return true;
 				if (!term.pair())
 					return false;
 
 				Entity rel, tgt;
 				pair_endpoint_entities(term, rel, tgt);
-				return observer_map_has_observers(m_observer_map_set, EntityLookupKey(Pair(rel, All))) ||
-							 observer_map_has_observers(m_observer_map_set, EntityLookupKey(Pair(All, tgt))) ||
-							 observer_map_has_observers(m_observer_map_set, EntityLookupKey(Pair(All, All)));
+				return observer_map_has_observers(setMap, EntityLookupKey(Pair(rel, All))) ||
+							 observer_map_has_observers(setMap, EntityLookupKey(Pair(All, tgt))) ||
+							 observer_map_has_observers(setMap, EntityLookupKey(Pair(All, All)));
 			}
 
 			//! Adds one observer query term to the indexes used by before-and-after dispatch.
@@ -960,14 +996,11 @@ namespace gaia {
 					delete pCandidates;
 				m_nested_candidate_observers = {};
 				m_candidate_depth = 0;
-				m_observer_map_add = {};
-				m_observer_map_del = {};
-				m_observer_map_set = {};
+				for (auto& map: m_index_maps)
+					map = {};
 				m_hasOnSetObservers = false;
-				m_observer_map_add_is = {};
-				m_observer_map_del_is = {};
-				m_diff_index_add = {};
-				m_diff_index_del = {};
+				m_diff_lists_add = {};
+				m_diff_lists_del = {};
 				m_propagated_target_cache = {};
 			}
 
