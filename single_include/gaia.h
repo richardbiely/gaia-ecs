@@ -77508,29 +77508,36 @@ namespace gaia {
 				EntityBuilder eb(*this, entity);
 #if GAIA_OBSERVERS_ENABLED
 				if GAIA_UNLIKELY (m_observers.has_diff_on_add_observers()) {
-					add_init_with_diff_observers(eb, entity, object, [&]() {
+					if (!add_init_with_diff_observers(eb, entity, object, [&]() {
+								const auto& ec = fetch(entity);
+								const auto idx = ec.row;
+								ComponentSetter{*this, ec.pChunk, entity, idx}.sset(object, GAIA_FWD(value));
+							})) {
 						const auto& ec = fetch(entity);
-						const auto idx = ec.row;
-						ComponentSetter{*this, ec.pChunk, entity, idx}.sset(object, GAIA_FWD(value));
-					});
+						if (ec.pChunk->find_comp_idx(object) != BadIndex)
+							ComponentSetter{*this, ec.pChunk, entity, ec.row}.sset(object, GAIA_FWD(value));
+					}
 					return;
 				}
 #endif
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 				const auto* pSrcArchetype = eb.m_pArchetypeSrc;
 #endif
-				eb.add_inter_init(object);
+				const bool added = eb.add_inter_init(object);
 				eb.commit();
 
 				const auto& ec = fetch(entity);
-				const auto idx = ec.row;
-				ComponentSetter{*this, ec.pChunk, entity, idx}.sset(object, GAIA_FWD(value));
+				if GAIA_LIKELY (added || ec.pChunk->find_comp_idx(object) != BadIndex) {
+					ComponentSetter{*this, ec.pChunk, entity, ec.row}.sset(object, GAIA_FWD(value));
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
-				if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && ec.pArchetype->base_index() == nullptr)
-					notify_add_single(entity, object);
-				else
-					notify_add_single_with_bases(*pSrcArchetype, entity, object);
+					if GAIA_LIKELY (added) {
+						if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && ec.pArchetype->base_index() == nullptr)
+							notify_add_single(entity, object);
+						else
+							notify_add_single_with_bases(*pSrcArchetype, entity, object);
+					}
 #endif
+				}
 			}
 
 			//! Attaches a relationship pair to \a entity and initializes its payload.
@@ -77567,11 +77574,15 @@ namespace gaia {
 					auto object = builder.register_component<T>();
 #if GAIA_OBSERVERS_ENABLED
 					if GAIA_UNLIKELY (m_observers.has_diff_on_add_observers()) {
-						add_init_with_diff_observers(builder, entity, object, [&]() {
+						if (!add_init_with_diff_observers(builder, entity, object, [&]() {
+									const auto& ec = cont(entity);
+									const auto idx = ec.row;
+									ComponentSetter{*this, ec.pChunk, entity, idx}.sset<T>(GAIA_FWD(value));
+								})) {
 							const auto& ec = cont(entity);
-							const auto idx = ec.row;
-							ComponentSetter{*this, ec.pChunk, entity, idx}.sset<T>(GAIA_FWD(value));
-						});
+							if (ec.pChunk->find_comp_idx(object) != BadIndex)
+								ComponentSetter{*this, ec.pChunk, entity, ec.row}.sset<T>(GAIA_FWD(value));
+						}
 						return;
 					}
 #endif
@@ -77580,18 +77591,21 @@ namespace gaia {
 #endif
 					// Materialize the component first, write the initial value, and only then dispatch OnAdd.
 					// This keeps observer-visible state aligned with the final stored payload.
-					builder.add_inter_init(object);
+					const bool added = builder.add_inter_init(object);
 					builder.commit();
 
 					const auto& ec = cont(entity);
-					const auto idx = ec.row;
-					ComponentSetter{*this, ec.pChunk, entity, idx}.sset<T>(GAIA_FWD(value));
+					if GAIA_LIKELY (added || ec.pChunk->find_comp_idx(object) != BadIndex) {
+						ComponentSetter{*this, ec.pChunk, entity, ec.row}.sset<T>(GAIA_FWD(value));
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
-					if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && ec.pArchetype->base_index() == nullptr)
-						notify_add_single(entity, object);
-					else
-						notify_add_single_with_bases(*pSrcArchetype, entity, object);
+						if GAIA_LIKELY (added) {
+							if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && ec.pArchetype->base_index() == nullptr)
+								notify_add_single(entity, object);
+							else
+								notify_add_single_with_bases(*pSrcArchetype, entity, object);
+						}
 #endif
+					}
 				}
 			}
 
@@ -78305,8 +78319,9 @@ namespace gaia {
 			//! \param entity Entity receiving \a object.
 			//! \param object Component or pair id being added.
 			//! \param writePayload Writes the initial payload after storage is materialized.
+			//! \return True when \a object was newly attached and notifications ran. False otherwise.
 			template <typename Func>
-			GAIA_NOINLINE void
+			GAIA_NOINLINE bool
 			add_init_with_diff_observers(EntityBuilder& builder, Entity entity, Entity object, Func&& writePayload) {
 				const auto* pSrcArchetype = builder.m_pArchetypeSrc;
 				const bool alreadyPresent = pSrcArchetype->has(object);
@@ -78317,15 +78332,17 @@ namespace gaia {
 					addDiffCtx =
 							m_observers.prepare_diff(*this, ObserverEvent::OnAdd, EntitySpan{observedIds}, EntitySpan{&entity, 1});
 				}
-				builder.add_inter_init(object);
+				const bool added = builder.add_inter_init(object);
 				builder.commit();
+				if (!added)
+					return false;
 
+				GAIA_ASSERT(!alreadyPresent);
 				writePayload();
 
-				if (!alreadyPresent) {
-					notify_add_single_inter(entity, object, EntitySpan{observedIds});
-					m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
-				}
+				notify_add_single_inter(entity, object, EntitySpan{observedIds});
+				m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
+				return true;
 			}
 #endif
 
@@ -79540,17 +79557,18 @@ namespace gaia {
 					EntityBuilder eb(*this, entity);
 #if GAIA_OBSERVERS_ENABLED
 					if GAIA_UNLIKELY (m_observers.has_diff_on_add_observers()) {
-						add_init_with_diff_observers(eb, entity, object, [&]() {
+						return add_init_with_diff_observers(eb, entity, object, [&]() {
 							copy_direct_component_data_inter(inheritedOwner, entity, object, *pItem);
 						});
-						return true;
 					}
 #endif
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 					const auto* pSrcArchetype = eb.m_pArchetypeSrc;
 #endif
-					eb.add_inter_init(object);
+					const bool added = eb.add_inter_init(object);
 					eb.commit();
+					if GAIA_UNLIKELY (!added)
+						return false;
 					copy_direct_component_data_inter(inheritedOwner, entity, object, *pItem);
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 					if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && eb.m_pArchetypeSrc->base_index() == nullptr)
@@ -79562,7 +79580,7 @@ namespace gaia {
 				}
 
 				add(entity, object);
-				return true;
+				return has_direct(entity, object);
 			}
 
 			//! Copies one directly owned id and payload.
@@ -79586,17 +79604,18 @@ namespace gaia {
 					EntityBuilder eb(*this, dstEntity);
 #if GAIA_OBSERVERS_ENABLED
 					if GAIA_UNLIKELY (m_observers.has_diff_on_add_observers()) {
-						add_init_with_diff_observers(eb, dstEntity, object, [&]() {
+						return add_init_with_diff_observers(eb, dstEntity, object, [&]() {
 							copy_direct_component_data_inter(srcEntity, dstEntity, object, *pItem);
 						});
-						return true;
 					}
 #endif
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 					const auto* pSrcArchetype = eb.m_pArchetypeSrc;
 #endif
-					eb.add_inter_init(object);
+					const bool added = eb.add_inter_init(object);
 					eb.commit();
+					if GAIA_UNLIKELY (!added)
+						return false;
 					copy_direct_component_data_inter(srcEntity, dstEntity, object, *pItem);
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 					if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && eb.m_pArchetypeSrc->base_index() == nullptr)
@@ -79608,7 +79627,7 @@ namespace gaia {
 				}
 
 				add(dstEntity, object);
-				return true;
+				return has_direct(dstEntity, object);
 			}
 
 			//! Builds the destination archetype for a prefab instance.
@@ -81106,21 +81125,24 @@ namespace gaia {
 #if GAIA_OBSERVERS_ENABLED
 				if GAIA_UNLIKELY (m_observers.has_diff_on_add_observers()) {
 					bool validPayload = false;
-					add_init_with_diff_observers(eb, entity, component, [&]() {
-						const auto payload = mut_raw(entity, component);
-						GAIA_ASSERT(payload.valid());
-						validPayload = payload.valid();
-						if (validPayload && size != 0)
-							memcpy(payload.data, data, size);
-					});
+					if (!add_init_with_diff_observers(eb, entity, component, [&]() {
+								const auto payload = mut_raw(entity, component);
+								GAIA_ASSERT(payload.valid());
+								validPayload = payload.valid();
+								if (validPayload && size != 0)
+									memcpy(payload.data, data, size);
+							}))
+						return false;
 					return validPayload;
 				}
 #endif
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 				const auto* pSrcArchetype = eb.m_pArchetypeSrc;
 #endif
-				eb.add_inter_init(component);
+				const bool added = eb.add_inter_init(component);
 				eb.commit();
+				if GAIA_UNLIKELY (!added)
+					return false;
 
 				const auto payload = mut_raw(entity, component);
 				GAIA_ASSERT(payload.valid());
@@ -105281,10 +105303,14 @@ namespace gaia {
 				//! \param object Base component id being loaded.
 				//! \param item Component cache item describing the base payload.
 				//! \param serializer Serializer positioned at the payload bytes.
+				//! \return True when the derived column existed and received the payload. False otherwise.
 				template <bool Reset, typename TSerializer>
-				GAIA_NOINLINE static void replay_data_base(
+				GAIA_NOINLINE static bool replay_data_base(
 						Chunk* pChunk, uint16_t row, Entity object, const ComponentCacheItem& item, TSerializer& serializer) {
 					const auto compIdx = pChunk->base_comp_idx(object);
+					GAIA_ASSERT(compIdx != BadIndex);
+					if (compIdx == BadIndex)
+						return false;
 					if constexpr (Reset)
 						pChunk->call_ctor(row, compIdx, item);
 					if (item.comp.soa() != 0) {
@@ -105295,6 +105321,7 @@ namespace gaia {
 						auto* pComponentData = (void*)pChunk->comp_ptr_mut(compIdx, row);
 						item.load(serializer, pComponentData, 0, 1, 1);
 					}
+					return true;
 				}
 
 				//! Replays serialized component data into table or sparse storage.
@@ -105317,13 +105344,13 @@ namespace gaia {
 					if (m_world.component_uses_sparse_storage(object)) {
 						const auto payload = m_world.mut_raw(target, object);
 						GAIA_ASSERT(payload.valid());
-						if (payload.valid()) {
-							if constexpr (Reset) {
-								if (item.func_ctor != nullptr)
-									item.func_ctor(payload.data, 1);
-							}
-							item.load(serializer, payload.data, 0, 1, 1);
+						if (!payload.valid())
+							return;
+						if constexpr (Reset) {
+							if (item.func_ctor != nullptr)
+								item.func_ctor(payload.data, 1);
 						}
+						item.load(serializer, payload.data, 0, 1, 1);
 						if (finishWrite)
 							m_world.finish_write(target, object);
 						return;
@@ -105337,8 +105364,8 @@ namespace gaia {
 							ec.pChunk->call_ctor(row, compIdx, item);
 						auto* pComponentData = (void*)ec.pChunk->comp_ptr_mut(compIdx);
 						item.load(serializer, pComponentData, row, row + 1, ec.pChunk->capacity());
-					} else {
-						replay_data_base<Reset>(ec.pChunk, row, object, item, serializer);
+					} else if (!replay_data_base<Reset>(ec.pChunk, row, object, item, serializer)) {
+						return;
 					}
 					if (finishWrite)
 						m_world.finish_write(target, object);
@@ -105348,17 +105375,18 @@ namespace gaia {
 				//! \param target Entity receiving the component.
 				//! \param object Component id being added.
 				//! \param dataPos Serialized payload offset in the command-buffer data stream.
-				void replay_add_data(Entity target, Entity object, uint32_t dataPos) {
+				//! \return True when \a object was newly attached and initialized. False otherwise.
+				bool replay_add_data(Entity target, Entity object, uint32_t dataPos) {
 					const auto* pItem =
 							object.pair() ? m_world.comp_cache().find_pair_payload(object) : m_world.comp_cache().find(object);
 					GAIA_ASSERT(pItem != nullptr);
 					if (pItem == nullptr)
-						return;
+						return false;
 					const auto& item = *pItem;
 					if (gaia::ecs::component_uses_sparse_storage(item.comp)) {
 						const auto mode = m_world.sparse_storage_mode(object);
 						GAIA_ASSERT(mode != World::SparseStorageMode::None);
-						(void)m_world.add_sparse_component_inter(target, object, mode, [&]() {
+						return m_world.add_sparse_component_inter(target, object, mode, [&]() {
 							auto& store = m_world.sparse_component_store_erased_mut(object, item);
 							auto* pPayload = store.func_add(store.pStore, target);
 
@@ -105366,16 +105394,19 @@ namespace gaia {
 							serializer.seek(dataPos);
 							item.load(serializer, pPayload, 0, 1, 1);
 						});
-						return;
 					}
 
 					World::EntityBuilder builder(m_world, target);
 #if GAIA_OBSERVERS_ENABLED
 					if GAIA_UNLIKELY (m_world.m_observers.has_diff_on_add_observers()) {
-						m_world.add_init_with_diff_observers(builder, target, object, [&]() {
+						if (m_world.add_init_with_diff_observers(builder, target, object, [&]() {
+									replay_data(target, object, dataPos, false);
+								}))
+							return true;
+						const auto& ec = m_world.fetch(target);
+						if (ec.pChunk->find_comp_idx(object) != BadIndex)
 							replay_data(target, object, dataPos, false);
-						});
-						return;
+						return false;
 					}
 #endif
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
@@ -105387,7 +105418,7 @@ namespace gaia {
 						const auto& ec = m_world.fetch(target);
 						if (ec.pChunk->find_comp_idx(object) != BadIndex)
 							replay_data(target, object, dataPos, true);
-						return;
+						return false;
 					}
 					replay_data(target, object, dataPos, false);
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
@@ -105396,6 +105427,7 @@ namespace gaia {
 					else
 						m_world.notify_add_single_with_bases(*pSrcArchetype, target, object);
 #endif
+					return true;
 				}
 
 				//! Replays one component operation through the normal World mutation paths.
@@ -105487,11 +105519,29 @@ namespace gaia {
 						return;
 					}
 
+					bool addRejected = false;
 					for (uint32_t k = i; k < j; ++k) {
 						const Op& op = m_ops[k];
-						// Merged groups may contain redundant deletes of an absent component.
-						if (op.type != OpType::DEL_COMPONENT || m_world.has_direct(target, object))
-							replay_op(op, target, object);
+						// Merged groups may contain redundant deletes of an absent component,
+						// or a set following a policy-rejected add.
+						if (op.type == OpType::DEL_COMPONENT) {
+							addRejected = false;
+							if (m_world.has_direct(target, object))
+								replay_op(op, target, object);
+							continue;
+						}
+						if (op.type == OpType::ADD_COMPONENT) {
+							replay_add(target, object);
+							addRejected = !m_world.has_direct(target, object);
+							continue;
+						}
+						if (op.type == OpType::ADD_COMPONENT_DATA) {
+							addRejected = !replay_add_data(target, object, op.off) && !m_world.has_direct(target, object);
+							continue;
+						}
+						if (op.type == OpType::SET_COMPONENT && addRejected)
+							continue;
+						replay_op(op, target, object);
 					}
 				}
 
@@ -106042,14 +106092,13 @@ namespace gaia {
 										else if ((hasAdd || hasAddData) && hasSet) {
 											if (m_world.has_direct(tgtReal, othReal)) {
 												replay_data(tgtReal, othReal, dataPos);
-											} else {
-												replay_add_data(tgtReal, othReal, dataPos);
+											} else if (replay_add_data(tgtReal, othReal, dataPos)) {
 												m_world.finish_write(tgtReal, othReal);
 											}
 										}
 										// 3) ADD_WITH_DATA only
 										else if (hasAddData) {
-											replay_add_data(tgtReal, othReal, dataPos);
+											(void)replay_add_data(tgtReal, othReal, dataPos);
 										}
 										// 3) ADD only
 										else if (hasAdd) {

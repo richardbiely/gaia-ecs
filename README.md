@@ -3174,7 +3174,7 @@ bool changed = w.override<Position>(instance);
 bool changedById = w.override(instance, positionEntity);
 ```
 
-`override` returns `true` only when it actually creates a new local copy. If the instance already owns the id, or there is no inherited source to copy from, it returns `false`.
+`override` returns `true` only when it actually creates a new local copy. If the instance already owns the id, there is no inherited source to copy from, or an attachment policy rejects the addition, it returns `false`.
 
 The typed and id-based forms also work for sparse prefab data. That includes runtime-registered sparse ids when the store already has typed data attached to the prefab source.
 

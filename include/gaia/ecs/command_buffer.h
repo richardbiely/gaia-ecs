@@ -657,10 +657,14 @@ namespace gaia {
 				//! \param object Base component id being loaded.
 				//! \param item Component cache item describing the base payload.
 				//! \param serializer Serializer positioned at the payload bytes.
+				//! \return True when the derived column existed and received the payload. False otherwise.
 				template <bool Reset, typename TSerializer>
-				GAIA_NOINLINE static void replay_data_base(
+				GAIA_NOINLINE static bool replay_data_base(
 						Chunk* pChunk, uint16_t row, Entity object, const ComponentCacheItem& item, TSerializer& serializer) {
 					const auto compIdx = pChunk->base_comp_idx(object);
+					GAIA_ASSERT(compIdx != BadIndex);
+					if (compIdx == BadIndex)
+						return false;
 					if constexpr (Reset)
 						pChunk->call_ctor(row, compIdx, item);
 					if (item.comp.soa() != 0) {
@@ -671,6 +675,7 @@ namespace gaia {
 						auto* pComponentData = (void*)pChunk->comp_ptr_mut(compIdx, row);
 						item.load(serializer, pComponentData, 0, 1, 1);
 					}
+					return true;
 				}
 
 				//! Replays serialized component data into table or sparse storage.
@@ -693,13 +698,13 @@ namespace gaia {
 					if (m_world.component_uses_sparse_storage(object)) {
 						const auto payload = m_world.mut_raw(target, object);
 						GAIA_ASSERT(payload.valid());
-						if (payload.valid()) {
-							if constexpr (Reset) {
-								if (item.func_ctor != nullptr)
-									item.func_ctor(payload.data, 1);
-							}
-							item.load(serializer, payload.data, 0, 1, 1);
+						if (!payload.valid())
+							return;
+						if constexpr (Reset) {
+							if (item.func_ctor != nullptr)
+								item.func_ctor(payload.data, 1);
 						}
+						item.load(serializer, payload.data, 0, 1, 1);
 						if (finishWrite)
 							m_world.finish_write(target, object);
 						return;
@@ -713,8 +718,8 @@ namespace gaia {
 							ec.pChunk->call_ctor(row, compIdx, item);
 						auto* pComponentData = (void*)ec.pChunk->comp_ptr_mut(compIdx);
 						item.load(serializer, pComponentData, row, row + 1, ec.pChunk->capacity());
-					} else {
-						replay_data_base<Reset>(ec.pChunk, row, object, item, serializer);
+					} else if (!replay_data_base<Reset>(ec.pChunk, row, object, item, serializer)) {
+						return;
 					}
 					if (finishWrite)
 						m_world.finish_write(target, object);
@@ -724,17 +729,18 @@ namespace gaia {
 				//! \param target Entity receiving the component.
 				//! \param object Component id being added.
 				//! \param dataPos Serialized payload offset in the command-buffer data stream.
-				void replay_add_data(Entity target, Entity object, uint32_t dataPos) {
+				//! \return True when \a object was newly attached and initialized. False otherwise.
+				bool replay_add_data(Entity target, Entity object, uint32_t dataPos) {
 					const auto* pItem =
 							object.pair() ? m_world.comp_cache().find_pair_payload(object) : m_world.comp_cache().find(object);
 					GAIA_ASSERT(pItem != nullptr);
 					if (pItem == nullptr)
-						return;
+						return false;
 					const auto& item = *pItem;
 					if (gaia::ecs::component_uses_sparse_storage(item.comp)) {
 						const auto mode = m_world.sparse_storage_mode(object);
 						GAIA_ASSERT(mode != World::SparseStorageMode::None);
-						(void)m_world.add_sparse_component_inter(target, object, mode, [&]() {
+						return m_world.add_sparse_component_inter(target, object, mode, [&]() {
 							auto& store = m_world.sparse_component_store_erased_mut(object, item);
 							auto* pPayload = store.func_add(store.pStore, target);
 
@@ -742,16 +748,19 @@ namespace gaia {
 							serializer.seek(dataPos);
 							item.load(serializer, pPayload, 0, 1, 1);
 						});
-						return;
 					}
 
 					World::EntityBuilder builder(m_world, target);
 #if GAIA_OBSERVERS_ENABLED
 					if GAIA_UNLIKELY (m_world.m_observers.has_diff_on_add_observers()) {
-						m_world.add_init_with_diff_observers(builder, target, object, [&]() {
+						if (m_world.add_init_with_diff_observers(builder, target, object, [&]() {
+									replay_data(target, object, dataPos, false);
+								}))
+							return true;
+						const auto& ec = m_world.fetch(target);
+						if (ec.pChunk->find_comp_idx(object) != BadIndex)
 							replay_data(target, object, dataPos, false);
-						});
-						return;
+						return false;
 					}
 #endif
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
@@ -763,7 +772,7 @@ namespace gaia {
 						const auto& ec = m_world.fetch(target);
 						if (ec.pChunk->find_comp_idx(object) != BadIndex)
 							replay_data(target, object, dataPos, true);
-						return;
+						return false;
 					}
 					replay_data(target, object, dataPos, false);
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
@@ -772,6 +781,7 @@ namespace gaia {
 					else
 						m_world.notify_add_single_with_bases(*pSrcArchetype, target, object);
 #endif
+					return true;
 				}
 
 				//! Replays one component operation through the normal World mutation paths.
@@ -863,11 +873,29 @@ namespace gaia {
 						return;
 					}
 
+					bool addRejected = false;
 					for (uint32_t k = i; k < j; ++k) {
 						const Op& op = m_ops[k];
-						// Merged groups may contain redundant deletes of an absent component.
-						if (op.type != OpType::DEL_COMPONENT || m_world.has_direct(target, object))
-							replay_op(op, target, object);
+						// Merged groups may contain redundant deletes of an absent component,
+						// or a set following a policy-rejected add.
+						if (op.type == OpType::DEL_COMPONENT) {
+							addRejected = false;
+							if (m_world.has_direct(target, object))
+								replay_op(op, target, object);
+							continue;
+						}
+						if (op.type == OpType::ADD_COMPONENT) {
+							replay_add(target, object);
+							addRejected = !m_world.has_direct(target, object);
+							continue;
+						}
+						if (op.type == OpType::ADD_COMPONENT_DATA) {
+							addRejected = !replay_add_data(target, object, op.off) && !m_world.has_direct(target, object);
+							continue;
+						}
+						if (op.type == OpType::SET_COMPONENT && addRejected)
+							continue;
+						replay_op(op, target, object);
 					}
 				}
 
@@ -1417,14 +1445,13 @@ namespace gaia {
 										else if ((hasAdd || hasAddData) && hasSet) {
 											if (m_world.has_direct(tgtReal, othReal)) {
 												replay_data(tgtReal, othReal, dataPos);
-											} else {
-												replay_add_data(tgtReal, othReal, dataPos);
+											} else if (replay_add_data(tgtReal, othReal, dataPos)) {
 												m_world.finish_write(tgtReal, othReal);
 											}
 										}
 										// 3) ADD_WITH_DATA only
 										else if (hasAddData) {
-											replay_add_data(tgtReal, othReal, dataPos);
+											(void)replay_add_data(tgtReal, othReal, dataPos);
 										}
 										// 3) ADD only
 										else if (hasAdd) {

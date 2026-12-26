@@ -5486,3 +5486,174 @@ TEST_CASE("CommandBuffer - rejected CantCombine add skips payload write") {
 	CHECK(addHits == 0);
 	CHECK(wld.get<Position>(e).x == 4.0f);
 }
+
+TEST_CASE("World - rejected value adds skip payload writes and notifications") {
+	struct ExclusiveRelVal {
+		int value = 0;
+	};
+
+	const auto runExclusiveStaleTarget = [](bool withDiffObserver) {
+		TestWorld twld;
+		const auto rel = wld.add<ExclusiveRelVal>().entity;
+		wld.add(rel, ecs::Exclusive);
+
+		uint32_t directAddHits = 0;
+		uint32_t diffAddHits = 0;
+		wld.observer().event(ecs::ObserverEvent::OnAdd).all(ecs::Pair(rel, ecs::All)).on_each([&](ecs::Iter&) {
+			++directAddHits;
+		});
+		if (withDiffObserver) {
+			wld.observer()
+					.event(ecs::ObserverEvent::OnAdd)
+					.all(ecs::Pair(rel, ecs::All))
+					.no<Rotation>()
+					.on_each([&](ecs::Iter&) {
+						++diffAddHits;
+					});
+		}
+
+		const auto tgt1 = wld.add();
+		const auto tgt2 = wld.add();
+		const auto e = wld.add();
+		wld.add(e, ecs::Pair(rel, tgt1), ExclusiveRelVal{11});
+		CHECK(directAddHits == 1);
+		CHECK(diffAddHits == (withDiffObserver ? 1u : 0u));
+
+		wld.del(tgt2);
+		directAddHits = 0;
+		diffAddHits = 0;
+
+		wld.add(e, ecs::Pair(rel, tgt2), ExclusiveRelVal{99});
+		CHECK(wld.has(e, ecs::Pair(rel, tgt1)));
+		CHECK_FALSE(wld.has(e, ecs::Pair(rel, tgt2)));
+		CHECK(wld.get<ExclusiveRelVal>(e, ecs::Pair(rel, tgt1)).value == 11);
+		CHECK(directAddHits == 0);
+		CHECK(diffAddHits == 0);
+	};
+	runExclusiveStaleTarget(false);
+	runExclusiveStaleTarget(true);
+
+#if !GAIA_ASSERT_ENABLED
+	const auto runCantCombine = [](bool withDiffObserver) {
+		TestWorld twld;
+		const auto compPos = wld.add<Position>().entity;
+		const auto compAcc = wld.add<Acceleration>().entity;
+		const auto compSparse = wld.add<PositionSparse>().entity;
+		wld.add(compAcc, ecs::Pair(ecs::CantCombine, compPos));
+		wld.add(compSparse, ecs::Pair(ecs::CantCombine, compPos));
+
+		uint32_t accAddHits = 0;
+		uint32_t accSetHits = 0;
+		uint32_t sparseAddHits = 0;
+		uint32_t sparseSetHits = 0;
+		uint32_t diffAddHits = 0;
+
+		wld.observer().event(ecs::ObserverEvent::OnAdd).all<Acceleration>().on_each([&](ecs::Iter&) {
+			++accAddHits;
+		});
+		wld.observer().event(ecs::ObserverEvent::OnSet).all<Acceleration>().on_each([&](ecs::Iter&) {
+			++accSetHits;
+		});
+		wld.observer().event(ecs::ObserverEvent::OnAdd).all<PositionSparse>().on_each([&](ecs::Iter&) {
+			++sparseAddHits;
+		});
+		wld.observer().event(ecs::ObserverEvent::OnSet).all<PositionSparse>().on_each([&](ecs::Iter&) {
+			++sparseSetHits;
+		});
+		if (withDiffObserver) {
+			wld.observer().event(ecs::ObserverEvent::OnAdd).all<Acceleration>().no<Rotation>().on_each([&](ecs::Iter&) {
+				++diffAddHits;
+			});
+		}
+
+		const auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+
+		// World::add<T>(e, value)
+		wld.add<Acceleration>(e, {9.0f, 8.0f, 7.0f});
+		CHECK_FALSE(wld.has<Acceleration>(e));
+		CHECK(wld.get<Position>(e).x == 1.0f);
+		CHECK(accAddHits == 0);
+		CHECK(diffAddHits == 0);
+
+		// World::add(e, object, value)
+		wld.add(e, compAcc, Acceleration{6.0f, 5.0f, 4.0f});
+		CHECK_FALSE(wld.has<Acceleration>(e));
+		CHECK(accAddHits == 0);
+		CHECK(diffAddHits == 0);
+
+		// World::add_raw
+		const Acceleration rawAcc{3.0f, 2.0f, 1.0f};
+		CHECK_FALSE(wld.add_raw(e, compAcc, &rawAcc, sizeof(rawAcc)));
+		CHECK_FALSE(wld.has<Acceleration>(e));
+		CHECK(accAddHits == 0);
+		CHECK(diffAddHits == 0);
+
+		// CommandBuffer ADD+SET on rejected dense and sparse components must not emit OnAdd or OnSet
+		{
+			ecs::CommandBufferST cmd(wld);
+			cmd.add<Acceleration>(e, {4.0f, 5.0f, 6.0f});
+			cmd.set<Acceleration>(e, {7.0f, 8.0f, 9.0f});
+			cmd.add<PositionSparse>(e, {10.0f, 11.0f, 12.0f});
+			cmd.set<PositionSparse>(e, {13.0f, 14.0f, 15.0f});
+			cmd.commit();
+		}
+		CHECK_FALSE(wld.has<Acceleration>(e));
+		CHECK_FALSE(wld.has<PositionSparse>(e));
+		CHECK(accAddHits == 0);
+		CHECK(accSetHits == 0);
+		CHECK(sparseAddHits == 0);
+		CHECK(sparseSetHits == 0);
+		CHECK(diffAddHits == 0);
+
+		// CommandBuffer DEL+ADD+SET on rejected dense and sparse components exercises replay_merged's ordered loop
+		{
+			ecs::CommandBufferST cmd(wld);
+			cmd.del<Acceleration>(e);
+			cmd.add<Acceleration>(e);
+			cmd.set<Acceleration>(e, {16.0f, 17.0f, 18.0f});
+			cmd.del<PositionSparse>(e);
+			cmd.add<PositionSparse>(e, {19.0f, 20.0f, 21.0f});
+			cmd.set<PositionSparse>(e, {22.0f, 23.0f, 24.0f});
+			cmd.commit();
+		}
+		CHECK_FALSE(wld.has<Acceleration>(e));
+		CHECK_FALSE(wld.has<PositionSparse>(e));
+		CHECK(wld.get<Position>(e).x == 1.0f);
+		CHECK(accAddHits == 0);
+		CHECK(accSetHits == 0);
+		CHECK(sparseAddHits == 0);
+		CHECK(sparseSetHits == 0);
+		CHECK(diffAddHits == 0);
+
+		// World::override and World::sync(prefab) on a conflicting dense component
+		wld.add(compAcc, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+		const auto prefabInherit = wld.add();
+		wld.add(prefabInherit, ecs::Prefab);
+		wld.add<Acceleration>(prefabInherit, {2.0f, 3.0f, 4.0f});
+		const auto instInherit = wld.instantiate(prefabInherit);
+		wld.add<Position>(instInherit, {5.0f, 6.0f, 7.0f});
+		accAddHits = 0;
+		diffAddHits = 0;
+		CHECK_FALSE(wld.override<Acceleration>(instInherit));
+		CHECK_FALSE(wld.has_direct(instInherit, compAcc));
+		CHECK(accAddHits == 0);
+		CHECK(diffAddHits == 0);
+
+		wld.add(compAcc, ecs::Pair(ecs::OnInstantiate, ecs::Override));
+		const auto prefabSync = wld.add();
+		wld.add(prefabSync, ecs::Prefab);
+		const auto instSync = wld.instantiate(prefabSync);
+		wld.add<Position>(instSync, {8.0f, 9.0f, 10.0f});
+		wld.add<Acceleration>(prefabSync, {11.0f, 12.0f, 13.0f});
+		accAddHits = 0;
+		diffAddHits = 0;
+		CHECK(wld.sync(prefabSync) == 0);
+		CHECK_FALSE(wld.has_direct(instSync, compAcc));
+		CHECK(accAddHits == 0);
+		CHECK(diffAddHits == 0);
+	};
+	runCantCombine(false);
+	runCantCombine(true);
+#endif
+}

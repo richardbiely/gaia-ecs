@@ -5485,29 +5485,36 @@ namespace gaia {
 				EntityBuilder eb(*this, entity);
 #if GAIA_OBSERVERS_ENABLED
 				if GAIA_UNLIKELY (m_observers.has_diff_on_add_observers()) {
-					add_init_with_diff_observers(eb, entity, object, [&]() {
+					if (!add_init_with_diff_observers(eb, entity, object, [&]() {
+								const auto& ec = fetch(entity);
+								const auto idx = ec.row;
+								ComponentSetter{*this, ec.pChunk, entity, idx}.sset(object, GAIA_FWD(value));
+							})) {
 						const auto& ec = fetch(entity);
-						const auto idx = ec.row;
-						ComponentSetter{*this, ec.pChunk, entity, idx}.sset(object, GAIA_FWD(value));
-					});
+						if (ec.pChunk->find_comp_idx(object) != BadIndex)
+							ComponentSetter{*this, ec.pChunk, entity, ec.row}.sset(object, GAIA_FWD(value));
+					}
 					return;
 				}
 #endif
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 				const auto* pSrcArchetype = eb.m_pArchetypeSrc;
 #endif
-				eb.add_inter_init(object);
+				const bool added = eb.add_inter_init(object);
 				eb.commit();
 
 				const auto& ec = fetch(entity);
-				const auto idx = ec.row;
-				ComponentSetter{*this, ec.pChunk, entity, idx}.sset(object, GAIA_FWD(value));
+				if GAIA_LIKELY (added || ec.pChunk->find_comp_idx(object) != BadIndex) {
+					ComponentSetter{*this, ec.pChunk, entity, ec.row}.sset(object, GAIA_FWD(value));
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
-				if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && ec.pArchetype->base_index() == nullptr)
-					notify_add_single(entity, object);
-				else
-					notify_add_single_with_bases(*pSrcArchetype, entity, object);
+					if GAIA_LIKELY (added) {
+						if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && ec.pArchetype->base_index() == nullptr)
+							notify_add_single(entity, object);
+						else
+							notify_add_single_with_bases(*pSrcArchetype, entity, object);
+					}
 #endif
+				}
 			}
 
 			//! Attaches a relationship pair to \a entity and initializes its payload.
@@ -5544,11 +5551,15 @@ namespace gaia {
 					auto object = builder.register_component<T>();
 #if GAIA_OBSERVERS_ENABLED
 					if GAIA_UNLIKELY (m_observers.has_diff_on_add_observers()) {
-						add_init_with_diff_observers(builder, entity, object, [&]() {
+						if (!add_init_with_diff_observers(builder, entity, object, [&]() {
+									const auto& ec = cont(entity);
+									const auto idx = ec.row;
+									ComponentSetter{*this, ec.pChunk, entity, idx}.sset<T>(GAIA_FWD(value));
+								})) {
 							const auto& ec = cont(entity);
-							const auto idx = ec.row;
-							ComponentSetter{*this, ec.pChunk, entity, idx}.sset<T>(GAIA_FWD(value));
-						});
+							if (ec.pChunk->find_comp_idx(object) != BadIndex)
+								ComponentSetter{*this, ec.pChunk, entity, ec.row}.sset<T>(GAIA_FWD(value));
+						}
 						return;
 					}
 #endif
@@ -5557,18 +5568,21 @@ namespace gaia {
 #endif
 					// Materialize the component first, write the initial value, and only then dispatch OnAdd.
 					// This keeps observer-visible state aligned with the final stored payload.
-					builder.add_inter_init(object);
+					const bool added = builder.add_inter_init(object);
 					builder.commit();
 
 					const auto& ec = cont(entity);
-					const auto idx = ec.row;
-					ComponentSetter{*this, ec.pChunk, entity, idx}.sset<T>(GAIA_FWD(value));
+					if GAIA_LIKELY (added || ec.pChunk->find_comp_idx(object) != BadIndex) {
+						ComponentSetter{*this, ec.pChunk, entity, ec.row}.sset<T>(GAIA_FWD(value));
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
-					if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && ec.pArchetype->base_index() == nullptr)
-						notify_add_single(entity, object);
-					else
-						notify_add_single_with_bases(*pSrcArchetype, entity, object);
+						if GAIA_LIKELY (added) {
+							if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && ec.pArchetype->base_index() == nullptr)
+								notify_add_single(entity, object);
+							else
+								notify_add_single_with_bases(*pSrcArchetype, entity, object);
+						}
 #endif
+					}
 				}
 			}
 
@@ -6282,8 +6296,9 @@ namespace gaia {
 			//! \param entity Entity receiving \a object.
 			//! \param object Component or pair id being added.
 			//! \param writePayload Writes the initial payload after storage is materialized.
+			//! \return True when \a object was newly attached and notifications ran. False otherwise.
 			template <typename Func>
-			GAIA_NOINLINE void
+			GAIA_NOINLINE bool
 			add_init_with_diff_observers(EntityBuilder& builder, Entity entity, Entity object, Func&& writePayload) {
 				const auto* pSrcArchetype = builder.m_pArchetypeSrc;
 				const bool alreadyPresent = pSrcArchetype->has(object);
@@ -6294,15 +6309,17 @@ namespace gaia {
 					addDiffCtx =
 							m_observers.prepare_diff(*this, ObserverEvent::OnAdd, EntitySpan{observedIds}, EntitySpan{&entity, 1});
 				}
-				builder.add_inter_init(object);
+				const bool added = builder.add_inter_init(object);
 				builder.commit();
+				if (!added)
+					return false;
 
+				GAIA_ASSERT(!alreadyPresent);
 				writePayload();
 
-				if (!alreadyPresent) {
-					notify_add_single_inter(entity, object, EntitySpan{observedIds});
-					m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
-				}
+				notify_add_single_inter(entity, object, EntitySpan{observedIds});
+				m_observers.finish_diff(*this, GAIA_MOV(addDiffCtx));
+				return true;
 			}
 #endif
 
@@ -7517,17 +7534,18 @@ namespace gaia {
 					EntityBuilder eb(*this, entity);
 #if GAIA_OBSERVERS_ENABLED
 					if GAIA_UNLIKELY (m_observers.has_diff_on_add_observers()) {
-						add_init_with_diff_observers(eb, entity, object, [&]() {
+						return add_init_with_diff_observers(eb, entity, object, [&]() {
 							copy_direct_component_data_inter(inheritedOwner, entity, object, *pItem);
 						});
-						return true;
 					}
 #endif
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 					const auto* pSrcArchetype = eb.m_pArchetypeSrc;
 #endif
-					eb.add_inter_init(object);
+					const bool added = eb.add_inter_init(object);
 					eb.commit();
+					if GAIA_UNLIKELY (!added)
+						return false;
 					copy_direct_component_data_inter(inheritedOwner, entity, object, *pItem);
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 					if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && eb.m_pArchetypeSrc->base_index() == nullptr)
@@ -7539,7 +7557,7 @@ namespace gaia {
 				}
 
 				add(entity, object);
-				return true;
+				return has_direct(entity, object);
 			}
 
 			//! Copies one directly owned id and payload.
@@ -7563,17 +7581,18 @@ namespace gaia {
 					EntityBuilder eb(*this, dstEntity);
 #if GAIA_OBSERVERS_ENABLED
 					if GAIA_UNLIKELY (m_observers.has_diff_on_add_observers()) {
-						add_init_with_diff_observers(eb, dstEntity, object, [&]() {
+						return add_init_with_diff_observers(eb, dstEntity, object, [&]() {
 							copy_direct_component_data_inter(srcEntity, dstEntity, object, *pItem);
 						});
-						return true;
 					}
 #endif
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 					const auto* pSrcArchetype = eb.m_pArchetypeSrc;
 #endif
-					eb.add_inter_init(object);
+					const bool added = eb.add_inter_init(object);
 					eb.commit();
+					if GAIA_UNLIKELY (!added)
+						return false;
 					copy_direct_component_data_inter(srcEntity, dstEntity, object, *pItem);
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 					if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && eb.m_pArchetypeSrc->base_index() == nullptr)
@@ -7585,7 +7604,7 @@ namespace gaia {
 				}
 
 				add(dstEntity, object);
-				return true;
+				return has_direct(dstEntity, object);
 			}
 
 			//! Builds the destination archetype for a prefab instance.
@@ -9083,21 +9102,24 @@ namespace gaia {
 #if GAIA_OBSERVERS_ENABLED
 				if GAIA_UNLIKELY (m_observers.has_diff_on_add_observers()) {
 					bool validPayload = false;
-					add_init_with_diff_observers(eb, entity, component, [&]() {
-						const auto payload = mut_raw(entity, component);
-						GAIA_ASSERT(payload.valid());
-						validPayload = payload.valid();
-						if (validPayload && size != 0)
-							memcpy(payload.data, data, size);
-					});
+					if (!add_init_with_diff_observers(eb, entity, component, [&]() {
+								const auto payload = mut_raw(entity, component);
+								GAIA_ASSERT(payload.valid());
+								validPayload = payload.valid();
+								if (validPayload && size != 0)
+									memcpy(payload.data, data, size);
+							}))
+						return false;
 					return validPayload;
 				}
 #endif
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 				const auto* pSrcArchetype = eb.m_pArchetypeSrc;
 #endif
-				eb.add_inter_init(component);
+				const bool added = eb.add_inter_init(component);
 				eb.commit();
+				if GAIA_UNLIKELY (!added)
+					return false;
 
 				const auto payload = mut_raw(entity, component);
 				GAIA_ASSERT(payload.valid());
