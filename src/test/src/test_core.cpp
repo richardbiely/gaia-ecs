@@ -1498,6 +1498,45 @@ TEST_CASE("Containers - darr_ext") {
 	SUBCASE("retain") {
 		retainable_arr_test<TrivialT1>();
 	}
+	SUBCASE("compact layout and inline-to-heap growth transitions") {
+#if UINTPTR_MAX == UINT64_MAX
+		static_assert(sizeof(cnt::darr_ext<uint32_t, 4>) == 32);
+		static_assert(sizeof(cnt::darr_ext_soa<PositionSoA, 4>) == 64);
+#endif
+		// Exercise first-growth-past-inline via push_back, insert, shrink_to_fit, and regrow on SoA.
+		cnt::darr_ext_soa<PositionSoA, 4> soa;
+		GAIA_FOR(4) soa.push_back(PositionSoA{(float)i, (float)(i * 2), (float)(i * 3)});
+		CHECK(soa.capacity() == 4);
+
+		// First transition from inline storage to heap via try_grow() in push_back().
+		soa.push_back(PositionSoA{4.0f, 8.0f, 12.0f});
+		CHECK(soa.size() == 5);
+		CHECK(soa.capacity() > 4);
+		GAIA_FOR(5) CHECK(soa[i] == PositionSoA{(float)i, (float)(i * 2), (float)(i * 3)});
+
+		// Heap-to-heap growth via try_grow() and insert().
+		const auto capBefore = soa.capacity();
+		while (soa.size() < capBefore)
+			soa.emplace_back((float)soa.size(), (float)(soa.size() * 2), (float)(soa.size() * 3));
+		soa.insert(soa.begin() + 2, PositionSoA{99.0f, 198.0f, 297.0f});
+		CHECK(soa.capacity() > capBefore);
+		CHECK(soa[2] == PositionSoA{99.0f, 198.0f, 297.0f});
+		CHECK(soa[3] == PositionSoA{2.0f, 4.0f, 6.0f});
+
+		// Shrink back to inline storage, then regrow via push_back() again.
+		soa.resize(3);
+		soa.shrink_to_fit();
+		CHECK(soa.capacity() == 4);
+		CHECK(soa[0] == PositionSoA{0.0f, 0.0f, 0.0f});
+		CHECK(soa[1] == PositionSoA{1.0f, 2.0f, 3.0f});
+		CHECK(soa[2] == PositionSoA{99.0f, 198.0f, 297.0f});
+
+		soa.push_back(PositionSoA{10.0f, 20.0f, 30.0f});
+		soa.push_back(PositionSoA{11.0f, 22.0f, 33.0f});
+		CHECK(soa.size() == 5);
+		CHECK(soa.capacity() > 4);
+		CHECK(soa[4] == PositionSoA{11.0f, 22.0f, 33.0f});
+	}
 }
 
 TEST_CASE("Containers - SoA resize fill") {

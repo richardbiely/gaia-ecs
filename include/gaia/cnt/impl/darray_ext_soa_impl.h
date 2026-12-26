@@ -80,14 +80,16 @@ namespace gaia {
 		private:
 			//! Data allocated on the stack
 			mem::raw_data_holder<T, allocated_bytes> m_data;
-			//! Data allocated on the heap
-			uint8_t* m_pDataHeap = nullptr;
 			//! Pointer to the currently used data
 			uint8_t* m_pData = m_data;
-			//! Number of currently used items ín this container
+			//! Number of currently used items in this container
 			size_type m_cnt = size_type(0);
-			//! Allocated capacity of m_dataDyn or the extend
+			//! Allocated capacity of heap storage or inline extent
 			size_type m_cap = extent;
+
+			GAIA_NODISCARD bool is_heap() const noexcept {
+				return m_pData != (const uint8_t*)m_data;
+			}
 
 			void try_grow() {
 				const auto cnt = size();
@@ -99,24 +101,23 @@ namespace gaia {
 
 				// We increase the capacity in multiples of 1.5 which is about the golden ratio (1.618).
 				// This means we prefer more frequent allocations over memory fragmentation.
-				m_cap = detail::append_capacity(cap, max_size());
+				const auto newCap = detail::append_capacity(cap, max_size());
+				const bool wasHeap = is_heap();
+				auto* pDataNew = view_policy::template alloc<Allocator>(newCap);
+				view_policy::mem_add_block(pDataNew, newCap, cnt);
 
-				if GAIA_UNLIKELY (m_pDataHeap == nullptr) {
+				if GAIA_UNLIKELY (!wasHeap) {
 					// If no heap memory is allocated yet we need to allocate it and move the old stack elements to it
-					m_pDataHeap = view_policy::template alloc<Allocator>(m_cap);
-					view_policy::mem_add_block(m_pDataHeap, m_cap, cnt);
-					mem::move_elements<T, true>(m_pDataHeap, m_data, cnt, 0, m_cap, cap);
+					mem::move_elements<T, true>(pDataNew, m_data, cnt, 0, newCap, cap);
 					view_policy::mem_del_block(m_data, cap, cnt);
 				} else {
 					// Move items from the old heap array to the new one. Delete the old
-					auto* pDataOld = m_pDataHeap;
-					m_pDataHeap = view_policy::template alloc<Allocator>(m_cap);
-					view_policy::mem_add_block(m_pDataHeap, m_cap, cnt);
-					mem::move_elements<T, true>(m_pDataHeap, pDataOld, cnt, 0, m_cap, cap);
-					view_policy::template free<Allocator>(pDataOld, cap, cnt);
+					mem::move_elements<T, true>(pDataNew, m_pData, cnt, 0, newCap, cap);
+					view_policy::template free<Allocator>(m_pData, cap, cnt);
 				}
 
-				m_pData = m_pDataHeap;
+				m_cap = newCap;
+				m_pData = pDataNew;
 			}
 
 		public:
@@ -166,21 +167,18 @@ namespace gaia {
 				GAIA_ASSERT(core::addressof(other) != this);
 
 				// Moving from stack-allocated source
-				if (other.m_pDataHeap == nullptr) {
+				if (!other.is_heap()) {
 					view_policy::mem_add_block(m_data, extent, other.size());
 					mem::move_elements<T, true>(m_data, other.m_data, other.size(), 0, extent, other.extent);
 					view_policy::mem_del_block(other.m_data, extent, other.size());
-					m_pDataHeap = nullptr;
 					m_pData = m_data;
 				} else {
-					m_pDataHeap = other.m_pDataHeap;
-					m_pData = m_pDataHeap;
+					m_pData = other.m_pData;
 				}
 
 				m_cnt = other.m_cnt;
 				m_cap = other.m_cap;
 
-				other.m_pDataHeap = nullptr;
 				other.m_pData = other.m_data;
 				view_policy::mem_add_block(other.m_data, extent, 0);
 				other.m_cnt = size_type(0);
@@ -215,21 +213,19 @@ namespace gaia {
 				GAIA_ASSERT(core::addressof(other) != this);
 
 				// Release previously allocated memory or its stack-container annotation.
-				if (m_pDataHeap != nullptr)
-					view_policy::template free<Allocator>(m_pDataHeap, m_cap, m_cnt);
+				if (is_heap())
+					view_policy::template free<Allocator>(m_pData, m_cap, m_cnt);
 				else
 					view_policy::mem_del_block(m_data, extent, m_cnt);
 
 				// Moving from stack-allocated source
-				if (other.m_pDataHeap == nullptr) {
+				if (!other.is_heap()) {
 					view_policy::mem_add_block(m_data, extent, other.size());
 					mem::move_elements<T, true>(m_data, other.m_data, other.size(), 0, extent, other.extent);
 					view_policy::mem_del_block(other.m_data, extent, other.size());
-					m_pDataHeap = nullptr;
 					m_pData = m_data;
 				} else {
-					m_pDataHeap = other.m_pDataHeap;
-					m_pData = m_pDataHeap;
+					m_pData = other.m_pData;
 				}
 
 				m_cnt = other.m_cnt;
@@ -237,7 +233,6 @@ namespace gaia {
 
 				other.m_cnt = size_type(0);
 				other.m_cap = extent;
-				other.m_pDataHeap = nullptr;
 				other.m_pData = other.m_data;
 				view_policy::mem_add_block(other.m_data, extent, 0);
 
@@ -245,8 +240,8 @@ namespace gaia {
 			}
 
 			~darr_ext_soa() {
-				if (m_pDataHeap != nullptr) {
-					view_policy::template free<Allocator>(m_pDataHeap, m_cap, m_cnt);
+				if (is_heap()) {
+					view_policy::template free<Allocator>(m_pData, m_cap, m_cnt);
 				} else {
 					view_policy::mem_del_block(m_data, extent, m_cnt);
 				}
@@ -293,19 +288,18 @@ namespace gaia {
 					return;
 				detail::check_capacity(cap, max_size());
 
-				auto* pDataOld = m_pDataHeap;
-				m_pDataHeap = view_policy::template alloc<Allocator>(cap);
-				view_policy::mem_add_block(m_pDataHeap, cap, m_cnt);
-				if (pDataOld != nullptr) {
-					mem::move_elements<T, true>(m_pDataHeap, pDataOld, m_cnt, 0, cap, m_cap);
-					view_policy::template free<Allocator>(pDataOld, m_cap, m_cnt);
+				auto* pDataNew = view_policy::template alloc<Allocator>(cap);
+				view_policy::mem_add_block(pDataNew, cap, m_cnt);
+				if (is_heap()) {
+					mem::move_elements<T, true>(pDataNew, m_pData, m_cnt, 0, cap, m_cap);
+					view_policy::template free<Allocator>(m_pData, m_cap, m_cnt);
 				} else {
-					mem::move_elements<T, true>(m_pDataHeap, m_data, m_cnt, 0, cap, m_cap);
+					mem::move_elements<T, true>(pDataNew, m_data, m_cnt, 0, cap, m_cap);
 					view_policy::mem_del_block(m_data, extent, m_cnt);
 				}
 
 				m_cap = cap;
-				m_pData = m_pDataHeap;
+				m_pData = pDataNew;
 			}
 
 			//! Changes the number of elements.
@@ -332,20 +326,19 @@ namespace gaia {
 				}
 
 				const auto cap = detail::resize_capacity(policy, m_cap, count, max_size());
-				auto* pDataOld = m_pDataHeap;
-				m_pDataHeap = view_policy::template alloc<Allocator>(cap);
-				view_policy::mem_add_block(m_pDataHeap, cap, count);
-				if (pDataOld != nullptr) {
-					mem::move_elements<T, true>(m_pDataHeap, pDataOld, m_cnt, 0, cap, m_cap);
-					view_policy::template free<Allocator>(pDataOld, m_cap, m_cnt);
+				auto* pDataNew = view_policy::template alloc<Allocator>(cap);
+				view_policy::mem_add_block(pDataNew, cap, count);
+				if (is_heap()) {
+					mem::move_elements<T, true>(pDataNew, m_pData, m_cnt, 0, cap, m_cap);
+					view_policy::template free<Allocator>(m_pData, m_cap, m_cnt);
 				} else {
-					mem::move_elements<T, true>(m_pDataHeap, m_data, m_cnt, 0, cap, m_cap);
+					mem::move_elements<T, true>(pDataNew, m_data, m_cnt, 0, cap, m_cap);
 					view_policy::mem_del_block(m_data, m_cap, m_cnt);
 				}
 
 				m_cap = cap;
 				m_cnt = count;
-				m_pData = m_pDataHeap;
+				m_pData = pDataNew;
 			}
 
 			//! Changes the size and initializes new elements from a value.
@@ -503,21 +496,20 @@ namespace gaia {
 			void shrink_to_fit() {
 				const auto cap = capacity();
 				const auto cnt = size();
-				if (m_pDataHeap == nullptr || (cnt > extent && cap == cnt))
+				if (!is_heap() || (cnt > extent && cap == cnt))
 					return;
 
-				auto* pDataOld = m_pDataHeap;
+				auto* pDataOld = m_pData;
 				if (cnt <= extent) {
 					view_policy::mem_add_block(m_data, extent, cnt);
 					mem::move_elements<T, true>(m_data, pDataOld, cnt, 0, extent, cap);
-					m_pDataHeap = nullptr;
 					m_pData = m_data;
 					m_cap = extent;
 				} else {
-					m_pDataHeap = view_policy::template alloc<Allocator>(cnt);
-					view_policy::mem_add_block(m_pDataHeap, cnt, cnt);
-					mem::move_elements<T, true>(m_pDataHeap, pDataOld, cnt, 0, cnt, cap);
-					m_pData = m_pDataHeap;
+					auto* pDataNew = view_policy::template alloc<Allocator>(cnt);
+					view_policy::mem_add_block(pDataNew, cnt, cnt);
+					mem::move_elements<T, true>(pDataNew, pDataOld, cnt, 0, cnt, cap);
+					m_pData = pDataNew;
 					m_cap = cnt;
 				}
 				view_policy::template free<Allocator>(pDataOld, cap, cnt);
