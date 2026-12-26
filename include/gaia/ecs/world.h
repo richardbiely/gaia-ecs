@@ -4315,28 +4315,36 @@ namespace gaia {
 					return true;
 				}
 
-				//! Attaches an id without repeating public API validation.
+				//! Shared attachment pipeline for add_inter() and add_inter_init().
+				//! \tparam IsBootstrap True during initialization without normal add notifications.
 				//! \param entity Id to attach.
-				void add_inter(Entity entity) {
+				//! \param addSparsePayload Whether sparse pair or component payload storage still needs initialization.
+				//! \return True when policy checks passed and the id was queued. False otherwise.
+				template <bool IsBootstrap>
+				bool add_inter_impl(Entity entity, bool addSparsePayload = true) {
 					GAIA_ASSERT(!is_wildcard(entity));
 					const bool isPair = entity.pair();
 					const auto relationPath = isPair ? relation_mutation_path_add(entity) : RelationMutationPath::Fragmenting;
 
 					if (isPair && !prepare_pair_add(entity, relationPath))
-						return;
+						return false;
 
 					if (!handle_add_entity(entity, relationPath))
-						return;
+						return false;
 
 					if (isPair) {
 						if (relationPath == RelationMutationPath::NonFragmentingExclusive)
-							handle_add_nonfragmenting_relation<false>(entity, true, true);
-						else
-							handle_add_archetype_relation<false>(entity);
-						return;
+							return handle_add_nonfragmenting_relation<IsBootstrap>(entity, addSparsePayload, true);
+						return handle_add_archetype_relation<IsBootstrap>(entity, addSparsePayload);
 					}
 
-					handle_add<false>(entity);
+					return handle_add<IsBootstrap>(entity, addSparsePayload);
+				}
+
+				//! Attaches an id without repeating public API validation.
+				//! \param entity Id to attach.
+				void add_inter(Entity entity) {
+					(void)add_inter_impl<false>(entity);
 				}
 
 				//! Rebuilds a single cached archetype-graph edge after a builder commit.
@@ -4370,23 +4378,7 @@ namespace gaia {
 				//! \param addSparsePayload Whether sparse pair payload storage still needs initialization.
 				//! \return True when policy checks passed and the id was queued. False when rejected.
 				bool add_inter_init(Entity entity, bool addSparsePayload = true) {
-					GAIA_ASSERT(!is_wildcard(entity));
-					const bool isPair = entity.pair();
-					const auto relationPath = isPair ? relation_mutation_path_add(entity) : RelationMutationPath::Fragmenting;
-
-					if (isPair && !prepare_pair_add(entity, relationPath))
-						return false;
-
-					if (!handle_add_entity(entity, relationPath))
-						return false;
-
-					if (isPair) {
-						if (relationPath == RelationMutationPath::NonFragmentingExclusive)
-							return handle_add_nonfragmenting_relation<true>(entity, addSparsePayload, true);
-						return handle_add_archetype_relation<true>(entity, addSparsePayload);
-					}
-
-					return handle_add<true>(entity, addSparsePayload);
+					return add_inter_impl<true>(entity, addSparsePayload);
 				}
 
 				//! Returns whether an id configures component storage or archetype fragmentation.
