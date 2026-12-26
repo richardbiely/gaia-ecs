@@ -157,6 +157,8 @@ namespace gaia {
 				cnt::set<EntityLookupKey> inactiveVisited;
 				//! Reusable pending scheduler jobs for run_system_schedule().
 				cnt::darray<PendingSystemJob> pendingJobs;
+				//! Reusable pointer list for batched sched_submit_jobs() / sched_wait_jobs() flushes.
+				cnt::darray<SchedJob*> pendingJobPtrs;
 				//! Reusable dependency indices for prepare_system_entity().
 				cnt::darray<uint32_t> depIndices;
 				//! Monotonic stamp value for \a targetSeenStamp.

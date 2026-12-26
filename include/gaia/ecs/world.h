@@ -19947,28 +19947,24 @@ namespace gaia {
 				return item;
 			}
 
-			//! Submits all pending system jobs.
-			//! \param pending Pending jobs to submit.
-			inline void submit_pending_system_jobs(cnt::darray<PendingSystemJob>& pending) {
+			//! Submits, waits for, deletes, and clears all pending system jobs in a single batch.
+			//! \param sched Active resolved world scheduler.
+			//! \param pending Pending jobs to flush.
+			//! \param jobPtrs Reusable pointer scratch forwarded to sched_submit_jobs() and sched_wait_jobs().
+			inline void flush_pending_system_jobs(
+					const Sched& sched, cnt::darray<PendingSystemJob>& pending, cnt::darray<SchedJob*>& jobPtrs) {
+				if (pending.empty())
+					return;
+				jobPtrs.clear();
+				jobPtrs.reserve(pending.size());
 				for (auto& item: pending)
-					item.job.submit();
-			}
-
-			//! Waits for, deletes, and clears all pending system jobs.
-			//! \param pending Pending jobs to finish.
-			inline void finish_pending_system_jobs(cnt::darray<PendingSystemJob>& pending) {
-				for (auto& item: pending)
-					item.job.wait();
+					jobPtrs.push_back(&item.job);
+				const std::span<SchedJob* const> jobs(jobPtrs.data(), jobPtrs.size());
+				sched_submit_jobs(sched, jobs);
+				sched_wait_jobs(sched, jobs);
 				for (auto& item: pending)
 					item.job.del();
 				pending.clear();
-			}
-
-			//! Submits and finishes all pending system jobs.
-			//! \param pending Pending jobs to flush.
-			inline void flush_pending_system_jobs(cnt::darray<PendingSystemJob>& pending) {
-				submit_pending_system_jobs(pending);
-				finish_pending_system_jobs(pending);
 			}
 
 			//! Returns whether \a sched supports deferred system jobs and dependency edges.
@@ -20764,6 +20760,7 @@ namespace gaia {
 						if (!ctx.canScheduleSystems || !system_exec_uses_scheduler(pRuntime->execType) ||
 								pRuntime->query.main_thread_required()) {
 							ecs::System_::exec_runtime_in_scope(*pRuntime);
+							ctx.canScheduleSystems = sched_supports_deferred_system_jobs(world_sched(world));
 							++next;
 							continue;
 						}
@@ -20834,7 +20831,7 @@ namespace gaia {
 					while (next < items.size() && prepare_system_entity(ctx, items[next], next))
 						++next;
 
-					flush_pending_system_jobs(pending);
+					flush_pending_system_jobs(world_sched(world), pending, scratch.pendingJobPtrs);
 					[[maybe_unused]] const bool finished = batch.finish();
 					GAIA_ASSERT(finished);
 				}

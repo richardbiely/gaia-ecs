@@ -3813,3 +3813,136 @@ TEST_CASE("System - self-delete and relocation during execution") {
 		CHECK(newHits == 1U);
 	}
 }
+
+TEST_CASE("System - systems_run batches parallel jobs via submit_n/wait_n and respects mid-run set_sched") {
+	struct BatchSchedProbe {
+		ecs::Sched base = ecs::sched_def();
+		uint32_t submitCalls = 0;
+		uint32_t waitCalls = 0;
+		uint32_t submitBatchCalls = 0;
+		uint32_t waitBatchCalls = 0;
+		uint32_t submitBatchTokens = 0;
+		uint32_t waitBatchTokens = 0;
+
+		static ecs::SchedToken add_one(void* pCtx, const ecs::SchedTaskDesc* pDesc) {
+			auto& self = *static_cast<BatchSchedProbe*>(pCtx);
+			return self.base.add(self.base.pCtx, pDesc);
+		}
+		static ecs::SchedToken add_par(void* pCtx, const ecs::SchedParDesc* pDesc) {
+			auto& self = *static_cast<BatchSchedProbe*>(pCtx);
+			return self.base.add_par(self.base.pCtx, pDesc);
+		}
+		static void submit(void* pCtx, ecs::SchedToken token) {
+			auto& self = *static_cast<BatchSchedProbe*>(pCtx);
+			++self.submitCalls;
+			self.base.submit(self.base.pCtx, token);
+		}
+		static void dep(void* pCtx, ecs::SchedToken a, ecs::SchedToken b) {
+			auto& self = *static_cast<BatchSchedProbe*>(pCtx);
+			self.base.dep(self.base.pCtx, a, b);
+		}
+		static void wait(void* pCtx, ecs::SchedToken token) {
+			auto& self = *static_cast<BatchSchedProbe*>(pCtx);
+			++self.waitCalls;
+			self.base.wait(self.base.pCtx, token);
+		}
+		static void del(void* pCtx, ecs::SchedToken token) {
+			auto& self = *static_cast<BatchSchedProbe*>(pCtx);
+			self.base.del(self.base.pCtx, token);
+		}
+		static void submit_n(void* pCtx, const ecs::SchedToken* pTokens, uint32_t count) {
+			auto& self = *static_cast<BatchSchedProbe*>(pCtx);
+			++self.submitBatchCalls;
+			self.submitBatchTokens += count;
+			self.base.submit_n(self.base.pCtx, pTokens, count);
+		}
+		static void wait_n(void* pCtx, const ecs::SchedToken* pTokens, uint32_t count) {
+			auto& self = *static_cast<BatchSchedProbe*>(pCtx);
+			++self.waitBatchCalls;
+			self.waitBatchTokens += count;
+			self.base.wait_n(self.base.pCtx, pTokens, count);
+		}
+
+		ecs::Sched make_sched() {
+			ecs::Sched s = base;
+			s.pCtx = this;
+			s.add = &add_one;
+			s.add_par = &add_par;
+			s.submit = &submit;
+			s.dep = &dep;
+			s.wait = &wait;
+			s.del = &del;
+			s.submit_n = &submit_n;
+			s.wait_n = &wait_n;
+			return s;
+		}
+	};
+
+	SUBCASE("Parallel batch submits and waits through submit_n and wait_n") {
+		TestWorld twld;
+		GAIA_FOR(8U) {
+			const auto e = wld.add();
+			wld.add<Position>(e, {(float)i, 0.0f, 0.0f});
+		}
+
+		BatchSchedProbe probe{};
+		wld.set_sched(probe.make_sched());
+
+		std::atomic_uint32_t hits{0};
+		GAIA_FOR(3U) {
+			(void)wld.system().all<Position>().mode(ecs::QueryExecType::Parallel).on_each([&](const Position&) {
+				hits.fetch_add(1U, std::memory_order_relaxed);
+			});
+		}
+
+		wld.systems_run();
+		CHECK(hits.load() == 24U);
+		CHECK(probe.submitBatchCalls == 1U);
+		CHECK(probe.waitBatchCalls == 1U);
+		CHECK(probe.submitBatchTokens == 3U);
+		CHECK(probe.waitBatchTokens == 3U);
+		CHECK(probe.submitCalls == 0U);
+		CHECK(probe.waitCalls == 0U);
+
+		wld.reset_sched();
+	}
+
+	SUBCASE("Serial system calling set_sched mid-run routes later parallel batches through new scheduler") {
+		TestWorld twld;
+		GAIA_FOR(8U) {
+			const auto e = wld.add();
+			wld.add<Position>(e, {(float)i, 0.0f, 0.0f});
+		}
+
+		BatchSchedProbe probe{};
+		const auto customSched = probe.make_sched();
+
+		std::atomic_uint32_t serialHits{0};
+		std::atomic_uint32_t parallelHits{0};
+		const auto sSerial = wld.system().all<Position>().on_each([&](ecs::Iter&) {
+			serialHits.fetch_add(1U, std::memory_order_relaxed);
+			wld.set_sched(customSched);
+		}).entity();
+
+		GAIA_FOR(2U) {
+			const auto sPar = wld.system()
+														.all<Position>()
+														.mode(ecs::QueryExecType::Parallel)
+														.on_each([&](const Position&) {
+															parallelHits.fetch_add(1U, std::memory_order_relaxed);
+														})
+														.entity();
+			wld.add(sSerial, ecs::Pair(ecs::DependsOn, sPar));
+		}
+
+		wld.systems_run();
+		CHECK(serialHits.load() == 1U);
+		CHECK(parallelHits.load() == 16U);
+		CHECK(probe.submitBatchCalls == 1U);
+		CHECK(probe.waitBatchCalls == 1U);
+		CHECK(probe.submitBatchTokens == 2U);
+		CHECK(probe.waitBatchTokens == 2U);
+
+		wld.reset_sched();
+	}
+}
