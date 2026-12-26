@@ -332,6 +332,7 @@ namespace gaia {
 			}
 
 			static void drain_pools_to_world(World& world, std::span<ExecPool* const> pools);
+			static void drain_or_pending(World& world, ExecPool* pPool);
 			static bool replay_or_park_cmd_slices(
 					World& world, cnt::darray<World::PendingCmdSlice>& localCmdSlices,
 					cnt::darray<CommandBufferST*>& localCmdBufs);
@@ -827,6 +828,19 @@ namespace gaia {
 				recycle_or_destroy_cmd_bufs(localCmdBufs, aliveGuard.alive() ? pRecyclePool : nullptr);
 		}
 
+		inline void ExecPool::drain_or_pending(World& world, ExecPool* pPool) {
+			if (!world.m_pendingExecPools.empty() || world.m_pendingExecDrain || !world.m_pendingCmdSlices.empty()) {
+				if (pPool != nullptr) {
+					pPool->stamp_uncommitted(++world.m_execCommitSeq);
+					if (!core::has(world.m_pendingExecPools, pPool))
+						world.m_pendingExecPools.push_back(pPool);
+				}
+				detail::exec_drain_world_pending(world);
+			} else if (pPool != nullptr) {
+				pPool->drain_to_world(world);
+			}
+		}
+
 		//! \cond INTERNAL
 		namespace detail {
 			inline void exec_pool_destroy(ExecPool*& pPool) {
@@ -975,19 +989,7 @@ namespace gaia {
 					return;
 				}
 
-				if (!world.m_pendingExecPools.empty() || world.m_pendingExecDrain || !world.m_pendingCmdSlices.empty()) {
-					if (ticket.pPool != nullptr) {
-						ticket.pPool->stamp_uncommitted(++world.m_execCommitSeq);
-						if (!core::has(world.m_pendingExecPools, ticket.pPool))
-							world.m_pendingExecPools.push_back(ticket.pPool);
-					}
-					exec_drain_world_pending(world);
-				} else if (ticket.pPool != nullptr) {
-					ticket.pPool->drain_to_world(world);
-					if (!world.locked() &&
-							(!world.m_pendingExecPools.empty() || world.m_pendingExecDrain || !world.m_pendingCmdSlices.empty()))
-						exec_drain_world_pending(world);
-				}
+				ExecPool::drain_or_pending(world, ticket.pPool);
 			}
 
 			inline ExecWorkerLease exec_worker_acquire(World& world, ExecPool& pool, uint32_t hintWorkerIdx) {
@@ -1144,21 +1146,7 @@ namespace gaia {
 				return true;
 			}
 
-			if (!world.m_pendingExecPools.empty() || world.m_pendingExecDrain || !world.m_pendingCmdSlices.empty()) {
-				if (m_pPool != nullptr) {
-					m_pPool->stamp_uncommitted(++world.m_execCommitSeq);
-					if (!core::has(world.m_pendingExecPools, m_pPool))
-						world.m_pendingExecPools.push_back(m_pPool);
-				}
-				detail::exec_drain_world_pending(world);
-			} else {
-				world.m_pendingExecDrain = false;
-				if (m_pPool != nullptr)
-					m_pPool->drain_to_world(world);
-				if (!world.locked() &&
-						(!world.m_pendingExecPools.empty() || world.m_pendingExecDrain || !world.m_pendingCmdSlices.empty()))
-					detail::exec_drain_world_pending(world);
-			}
+			ExecPool::drain_or_pending(world, m_pPool);
 			if (!world.locked()) {
 				commit_cmd_buffer_st(world);
 				commit_cmd_buffer_mt(world);
