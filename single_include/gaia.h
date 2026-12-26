@@ -61519,27 +61519,6 @@ namespace gaia {
 
 				//--------------------------------------------------------------------------------
 
-				//! Executes an iterator callback for one prepared chunk batch.
-				//! \tparam Func Callback type invocable with `Iter&`.
-				//! \tparam TMode Iteration-mode tag controlling enabled/disabled row constraints.
-				//! \param pWorld World owning the chunk batch.
-				//! \param func Callback invoked for the initialized iterator.
-				//! \param batch Prepared chunk batch to expose through the iterator.
-				//! \see run_query_func(World*, Func, std::span<ChunkBatch>)
-				template <typename Func, typename TMode>
-				static void run_query_func(World* pWorld, Func func, ChunkBatch& batch) {
-					Iter it;
-					it.init_query_state(pWorld, iter_mode_constraints<TMode>(), false);
-					it.set_archetype(batch.pArchetype);
-					it.set_chunk(batch.pChunk, batch.from, batch.to);
-					it.set_group_id(batch.groupId);
-					it.set_comp_indices(batch.pCompIndices);
-					it.set_inherited_data(batch.inheritedData);
-					func(it);
-					finish_iter_writes(it);
-					it.clear_touched_writes();
-				}
-
 				//! Executes an archetype-level iterator callback for one prepared chunk batch.
 				//! The iterator is initialized with archetype metadata but no chunk rows.
 				//! \tparam Func Callback type invocable with `Iter&`.
@@ -61568,7 +61547,6 @@ namespace gaia {
 				//! \param func Callback invoked once per initialized chunk iterator.
 				//! \param batches Prepared chunk batches to iterate.
 				//! \param pExec Optional parallel batch execution state for deterministic worker batch keys.
-				//! \see run_query_func(World*, Func, ChunkBatch&)
 				template <typename Func, typename TMode>
 				static void run_query_func(
 						World* pWorld, Func func, std::span<ChunkBatch> batches, const ParallelBatchExecState* pExec = nullptr) {
