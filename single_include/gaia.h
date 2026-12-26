@@ -33967,7 +33967,6 @@ namespace gaia {
 		//! \see QueryWork
 		class ExecScope final {
 			friend class World;
-			friend class QueryJobScope;
 			friend detail::ExecJobTicket detail::exec_job_begin(World&);
 			friend void detail::exec_job_end(World&, const detail::ExecJobTicket&);
 
@@ -58949,7 +58948,19 @@ namespace gaia {
 
 namespace gaia {
 	namespace ecs {
-		enum class QueryExecType : uint32_t;
+		//! Query execution type.
+		enum class QueryExecType : uint32_t {
+			//! Main thread
+			Serial,
+			//! Parallel, any core
+			Parallel,
+			//! Parallel, perf cores only
+			ParallelPerf,
+			//! Parallel, efficiency cores only
+			ParallelEff,
+			//! Default execution type
+			Default = Serial,
+		};
 
 		//! Opaque synchronization token returned by a scheduler.
 		//! The scheduler owns the meaning of the payload.
@@ -59192,9 +59203,7 @@ namespace gaia {
 		//! \cond INTERNAL
 		namespace detail {
 			inline mt::JobPriority exec_prio(QueryExecType execType) {
-				// QueryExecType::ParallelEff is encoded as value 3. Keep the scheduler bridge independent
-				// from the enum definition point so this header stays C-like and forward-declarable.
-				return (uint32_t)execType == 3U ? mt::JobPriority::Low : mt::JobPriority::High;
+				return execType == QueryExecType::ParallelEff ? mt::JobPriority::Low : mt::JobPriority::High;
 			}
 
 			inline bool sched_flags_background(SchedFlags flags) {
@@ -59814,20 +59823,6 @@ namespace gaia {
 
 		//! Maximal cap for cached traversed-source closure snapshots.
 		inline static constexpr uint16_t MaxCacheSrcTrav = 32;
-
-		//! Query execution type.
-		enum class QueryExecType : uint32_t {
-			//! Main thread
-			Serial,
-			//! Parallel, any core
-			Parallel,
-			//! Parallel, perf cores only
-			ParallelPerf,
-			//! Parallel, efficiency cores only
-			ParallelEff,
-			//! Default execution type
-			Default = Serial,
-		};
 
 		//! Options for Query::each(func, QueryExecDesc) execution.
 		struct QueryExecDesc {
@@ -73141,7 +73136,6 @@ namespace gaia {
 			friend void unlock(World&);
 			friend class ExecPool;
 			friend class ExecScope;
-			friend class QueryJobScope;
 			friend class QueryWork;
 			friend class QueryJobBatch;
 			friend class ExecGraph;

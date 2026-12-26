@@ -13,7 +13,19 @@
 
 namespace gaia {
 	namespace ecs {
-		enum class QueryExecType : uint32_t;
+		//! Query execution type.
+		enum class QueryExecType : uint32_t {
+			//! Main thread
+			Serial,
+			//! Parallel, any core
+			Parallel,
+			//! Parallel, perf cores only
+			ParallelPerf,
+			//! Parallel, efficiency cores only
+			ParallelEff,
+			//! Default execution type
+			Default = Serial,
+		};
 
 		//! Opaque synchronization token returned by a scheduler.
 		//! The scheduler owns the meaning of the payload.
@@ -256,9 +268,7 @@ namespace gaia {
 		//! \cond INTERNAL
 		namespace detail {
 			inline mt::JobPriority exec_prio(QueryExecType execType) {
-				// QueryExecType::ParallelEff is encoded as value 3. Keep the scheduler bridge independent
-				// from the enum definition point so this header stays C-like and forward-declarable.
-				return (uint32_t)execType == 3U ? mt::JobPriority::Low : mt::JobPriority::High;
+				return execType == QueryExecType::ParallelEff ? mt::JobPriority::Low : mt::JobPriority::High;
 			}
 
 			inline bool sched_flags_background(SchedFlags flags) {

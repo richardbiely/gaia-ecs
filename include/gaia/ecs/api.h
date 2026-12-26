@@ -404,7 +404,6 @@ namespace gaia {
 		//! \see QueryWork
 		class ExecScope final {
 			friend class World;
-			friend class QueryJobScope;
 			friend detail::ExecJobTicket detail::exec_job_begin(World&);
 			friend void detail::exec_job_end(World&, const detail::ExecJobTicket&);
 

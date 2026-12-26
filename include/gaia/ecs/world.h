@@ -106,7 +106,6 @@ namespace gaia {
 			friend void unlock(World&);
 			friend class ExecPool;
 			friend class ExecScope;
-			friend class QueryJobScope;
 			friend class QueryWork;
 			friend class QueryJobBatch;
 			friend class ExecGraph;

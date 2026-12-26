@@ -43,20 +43,6 @@ namespace gaia {
 		//! Maximal cap for cached traversed-source closure snapshots.
 		inline static constexpr uint16_t MaxCacheSrcTrav = 32;
 
-		//! Query execution type.
-		enum class QueryExecType : uint32_t {
-			//! Main thread
-			Serial,
-			//! Parallel, any core
-			Parallel,
-			//! Parallel, perf cores only
-			ParallelPerf,
-			//! Parallel, efficiency cores only
-			ParallelEff,
-			//! Default execution type
-			Default = Serial,
-		};
-
 		//! Options for Query::each(func, QueryExecDesc) execution.
 		struct QueryExecDesc {
 			//! Serial or parallel execution mode.
