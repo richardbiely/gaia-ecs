@@ -25,18 +25,11 @@ namespace gaia {
 					return query.job(func, args.execType, args.pStatus);
 
 				auto& binding = *args.pWorkBinding;
-				const auto status = system_prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
+				const auto status = prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
 				if (args.pStatus != nullptr)
 					*args.pStatus = status;
 				binding.pInvokeCtx = static_cast<void*>(&func);
-				binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
-					if constexpr (std::is_copy_constructible_v<Func>) {
-						auto callback = *static_cast<const Func*>(pCtx);
-						system_run_query_work_range<Func>(work, range, workerCtx, callback);
-					} else {
-						system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
-					}
-				};
+				binding.runRange = &run_query_work_range_erased<Func>;
 				return SchedJob{};
 			}
 		} // namespace detail

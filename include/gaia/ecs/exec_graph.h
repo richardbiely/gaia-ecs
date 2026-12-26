@@ -214,7 +214,7 @@ namespace gaia {
 				Entity systemEntity = EntityBad;
 				QueryWork* pWork = nullptr;
 				void* pCallbackCtx = nullptr;
-				QueryJobStatus (*prepareQuery)(void* pCtx, Query& query, QueryWork& work, QueryPrepareDesc desc) = nullptr;
+				QueryJobStatus (*prepareQuery)(QueryWork& work, Query& query, QueryPrepareDesc desc) = nullptr;
 				void (*runQueryRange)(void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) = nullptr;
 				void (*execMainThread)(void* pCtx, Query& query) = nullptr;
 				void (*destroyCallback)(void* pCtx) = nullptr;
@@ -568,8 +568,7 @@ namespace gaia {
 					if (node.kind == ExecNodeKind::Query) {
 						outNode.execType = node.execType;
 						outNode.pWork = node.pWork;
-						const auto status =
-								node.prepareQuery(node.pCallbackCtx, *node.pQuery, *node.pWork, QueryPrepareDesc{});
+						const auto status = node.prepareQuery(*node.pWork, *node.pQuery, QueryPrepareDesc{});
 						if (status != QueryJobStatus::Ready && status != QueryJobStatus::Empty) {
 							m_failure = {{this, nodeIdx}, status};
 							return status;
@@ -663,20 +662,8 @@ namespace gaia {
 				node.pQuery = &query;
 				node.pWork = pWork;
 				node.pCallbackCtx = pRetained;
-				node.prepareQuery = [](void*, Query& q, QueryWork& w, QueryPrepareDesc desc) -> QueryJobStatus {
-					if constexpr (detail::is_query_iter_callback_v<Func>)
-						return w.prepare(q, desc);
-					else
-						return w.template prepare_typed<Func>(q, desc);
-				};
-				node.runQueryRange = [](void* p, const QueryWork& w, ExecRange range, WorkerExecCtx& workerCtx) {
-					if constexpr (std::is_copy_constructible_v<Func>) {
-						auto callback = *static_cast<const Func*>(p);
-						w.run_range(range, workerCtx, callback);
-					} else {
-						w.run_range(range, workerCtx, *static_cast<Func*>(p));
-					}
-				};
+				node.prepareQuery = &detail::prepare_query_work<Func>;
+				node.runQueryRange = &detail::run_query_work_range_erased<Func>;
 				node.execMainThread = [](void* p, Query& q) {
 					auto callback = *static_cast<Func*>(p);
 					q.each(callback, QueryExecType::Default);

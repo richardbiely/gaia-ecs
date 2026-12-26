@@ -308,24 +308,24 @@ namespace gaia {
 
 			class QueryImpl;
 
-			//! Prepares \a work from \a query for a system callback of type \a Func (defined in exec.h).
-			//! \tparam Func System callback type.
+			//! Prepares \a work from \a query for a callback of type \a Func (defined in exec.h).
+			//! \tparam Func Query callback type (Iter& or typed component signature).
 			//! \param work Target reusable QueryWork snapshot.
 			//! \param query Source query to prepare.
 			//! \param desc Preparation constraints and optional work order.
 			//! \return Preparation outcome.
 			template <typename Func>
-			QueryJobStatus system_prepare_query_work(QueryWork& work, QueryImpl& query, QueryPrepareDesc desc);
+			QueryJobStatus prepare_query_work(QueryWork& work, QueryImpl& query, QueryPrepareDesc desc);
 
-			//! Executes range \a range of \a work for a system callback of type \a Func (defined in exec.h).
-			//! \tparam Func System callback type.
+			//! Executes range \a range of \a work for a type-erased callback of type \a Func (defined in exec.h).
+			//! \tparam Func Query callback type (Iter& or typed component signature).
+			//! \param pCtx Pointer to the retained \a Func instance.
 			//! \param work Prepared QueryWork snapshot.
 			//! \param range Half-open batch range [from, to).
 			//! \param workerCtx Private worker context bound to the calling thread.
-			//! \param func System callback instance.
 			template <typename Func>
-			void system_run_query_work_range(
-					const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx, Func& func);
+			void run_query_work_range_erased(
+					void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx);
 
 			//! Opaque ticket returned when registering a Query::job() or Query::each(..., Parallel) run.
 			struct ExecJobTicket {

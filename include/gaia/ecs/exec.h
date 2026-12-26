@@ -1567,7 +1567,7 @@ namespace gaia {
 		//! \cond INTERNAL
 		namespace detail {
 			template <typename Func>
-			inline QueryJobStatus system_prepare_query_work(QueryWork& work, QueryImpl& query, QueryPrepareDesc desc) {
+			inline QueryJobStatus prepare_query_work(QueryWork& work, QueryImpl& query, QueryPrepareDesc desc) {
 				if constexpr (is_query_iter_callback_v<Func>)
 					return work.prepare(query, desc);
 				else
@@ -1575,9 +1575,14 @@ namespace gaia {
 			}
 
 			template <typename Func>
-			inline void system_run_query_work_range(
-					const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx, Func& func) {
-				work.run_range(range, workerCtx, func);
+			inline void run_query_work_range_erased(
+					void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
+				if constexpr (std::is_copy_constructible_v<Func>) {
+					auto callback = *static_cast<const Func*>(pCtx);
+					work.run_range(range, workerCtx, callback);
+				} else {
+					work.run_range(range, workerCtx, *static_cast<Func*>(pCtx));
+				}
 			}
 		} // namespace detail
 		//! \endcond

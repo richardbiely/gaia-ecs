@@ -33872,23 +33872,23 @@ namespace gaia {
 
 			class QueryImpl;
 
-			//! Prepares \a work from \a query for a system callback of type \a Func (defined in exec.h).
-			//! \tparam Func System callback type.
+			//! Prepares \a work from \a query for a callback of type \a Func (defined in exec.h).
+			//! \tparam Func Query callback type (Iter& or typed component signature).
 			//! \param work Target reusable QueryWork snapshot.
 			//! \param query Source query to prepare.
 			//! \param desc Preparation constraints and optional work order.
 			//! \return Preparation outcome.
 			template <typename Func>
-			QueryJobStatus system_prepare_query_work(QueryWork& work, QueryImpl& query, QueryPrepareDesc desc);
+			QueryJobStatus prepare_query_work(QueryWork& work, QueryImpl& query, QueryPrepareDesc desc);
 
-			//! Executes range \a range of \a work for a system callback of type \a Func (defined in exec.h).
-			//! \tparam Func System callback type.
+			//! Executes range \a range of \a work for a type-erased callback of type \a Func (defined in exec.h).
+			//! \tparam Func Query callback type (Iter& or typed component signature).
+			//! \param pCtx Pointer to the retained \a Func instance.
 			//! \param work Prepared QueryWork snapshot.
 			//! \param range Half-open batch range [from, to).
 			//! \param workerCtx Private worker context bound to the calling thread.
-			//! \param func System callback instance.
 			template <typename Func>
-			void system_run_query_work_range(const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx, Func& func);
+			void run_query_work_range_erased(void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx);
 
 			//! Opaque ticket returned when registering a Query::job() or Query::each(..., Parallel) run.
 			struct ExecJobTicket {
@@ -95478,18 +95478,11 @@ namespace gaia {
 					return query.job(func, args.execType, args.pStatus);
 
 				auto& binding = *args.pWorkBinding;
-				const auto status = system_prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
+				const auto status = prepare_query_work<Func>(*binding.pWork, query, binding.prepareDesc);
 				if (args.pStatus != nullptr)
 					*args.pStatus = status;
 				binding.pInvokeCtx = static_cast<void*>(&func);
-				binding.runRange = [](void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
-					if constexpr (std::is_copy_constructible_v<Func>) {
-						auto callback = *static_cast<const Func*>(pCtx);
-						system_run_query_work_range<Func>(work, range, workerCtx, callback);
-					} else {
-						system_run_query_work_range<Func>(work, range, workerCtx, *static_cast<Func*>(pCtx));
-					}
-				};
+				binding.runRange = &run_query_work_range_erased<Func>;
 				return SchedJob{};
 			}
 		} // namespace detail
@@ -104201,7 +104194,7 @@ namespace gaia {
 		//! \cond INTERNAL
 		namespace detail {
 			template <typename Func>
-			inline QueryJobStatus system_prepare_query_work(QueryWork& work, QueryImpl& query, QueryPrepareDesc desc) {
+			inline QueryJobStatus prepare_query_work(QueryWork& work, QueryImpl& query, QueryPrepareDesc desc) {
 				if constexpr (is_query_iter_callback_v<Func>)
 					return work.prepare(query, desc);
 				else
@@ -104210,8 +104203,13 @@ namespace gaia {
 
 			template <typename Func>
 			inline void
-			system_run_query_work_range(const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx, Func& func) {
-				work.run_range(range, workerCtx, func);
+			run_query_work_range_erased(void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) {
+				if constexpr (std::is_copy_constructible_v<Func>) {
+					auto callback = *static_cast<const Func*>(pCtx);
+					work.run_range(range, workerCtx, callback);
+				} else {
+					work.run_range(range, workerCtx, *static_cast<Func*>(pCtx));
+				}
 			}
 		} // namespace detail
 		//! \endcond
@@ -105070,7 +105068,7 @@ namespace gaia {
 				Entity systemEntity = EntityBad;
 				QueryWork* pWork = nullptr;
 				void* pCallbackCtx = nullptr;
-				QueryJobStatus (*prepareQuery)(void* pCtx, Query& query, QueryWork& work, QueryPrepareDesc desc) = nullptr;
+				QueryJobStatus (*prepareQuery)(QueryWork& work, Query& query, QueryPrepareDesc desc) = nullptr;
 				void (*runQueryRange)(void* pCtx, const QueryWork& work, ExecRange range, WorkerExecCtx& workerCtx) = nullptr;
 				void (*execMainThread)(void* pCtx, Query& query) = nullptr;
 				void (*destroyCallback)(void* pCtx) = nullptr;
@@ -105424,7 +105422,7 @@ namespace gaia {
 					if (node.kind == ExecNodeKind::Query) {
 						outNode.execType = node.execType;
 						outNode.pWork = node.pWork;
-						const auto status = node.prepareQuery(node.pCallbackCtx, *node.pQuery, *node.pWork, QueryPrepareDesc{});
+						const auto status = node.prepareQuery(*node.pWork, *node.pQuery, QueryPrepareDesc{});
 						if (status != QueryJobStatus::Ready && status != QueryJobStatus::Empty) {
 							m_failure = {{this, nodeIdx}, status};
 							return status;
@@ -105518,20 +105516,8 @@ namespace gaia {
 				node.pQuery = &query;
 				node.pWork = pWork;
 				node.pCallbackCtx = pRetained;
-				node.prepareQuery = [](void*, Query& q, QueryWork& w, QueryPrepareDesc desc) -> QueryJobStatus {
-					if constexpr (detail::is_query_iter_callback_v<Func>)
-						return w.prepare(q, desc);
-					else
-						return w.template prepare_typed<Func>(q, desc);
-				};
-				node.runQueryRange = [](void* p, const QueryWork& w, ExecRange range, WorkerExecCtx& workerCtx) {
-					if constexpr (std::is_copy_constructible_v<Func>) {
-						auto callback = *static_cast<const Func*>(p);
-						w.run_range(range, workerCtx, callback);
-					} else {
-						w.run_range(range, workerCtx, *static_cast<Func*>(p));
-					}
-				};
+				node.prepareQuery = &detail::prepare_query_work<Func>;
+				node.runQueryRange = &detail::run_query_work_range_erased<Func>;
 				node.execMainThread = [](void* p, Query& q) {
 					auto callback = *static_cast<Func*>(p);
 					q.each(callback, QueryExecType::Default);
