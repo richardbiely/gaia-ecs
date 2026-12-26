@@ -3005,6 +3005,17 @@ namespace {
 		float b;
 		uint8_t c;
 	};
+	struct MixedWidthSoA {
+		GAIA_LAYOUT(SoA);
+		uint64_t a;
+		float b;
+		uint16_t c;
+		uint8_t d;
+
+		friend bool operator==(const MixedWidthSoA& lhs, const MixedWidthSoA& rhs) {
+			return lhs.a == rhs.a && lhs.b == rhs.b && lhs.c == rhs.c && lhs.d == rhs.d;
+		}
+	};
 } // namespace
 
 TEST_CASE("Data layout - SoA policy works without default-constructing values") {
@@ -3033,6 +3044,56 @@ TEST_CASE("Data layout - SoA policy works without default-constructing values") 
 
 	Policy::mem_pop_block(storage.data, Capacity, 2, 1);
 	Policy::mem_del_block(storage.data, Capacity, 1);
+}
+
+TEST_CASE("Data layout - SoA bulk copy and overlapping shifts preserve mixed-width fields") {
+	const auto makeVal = [](uint32_t k) {
+		return MixedWidthSoA{
+				0x100000000ULL * (uint64_t)(k + 1) + k, (float)k * 1.25f, (uint16_t)(k * 37U + 5U), (uint8_t)(k * 13U + 1U)};
+	};
+
+	// Copy between buffers with different capacities across small (<= 32) and bulk (> 32) ranges.
+	cnt::darr_soa<MixedWidthSoA> src;
+	src.reserve(73);
+	GAIA_FOR(64) src.push_back(makeVal(i));
+
+	cnt::darr_soa<MixedWidthSoA> dst;
+	dst.reserve(101);
+	dst.resize(64);
+	mem::copy_elements<MixedWidthSoA, true>(
+			(uint8_t*)dst.data(), (const uint8_t*)src.data(), 1, 0, dst.capacity(), src.capacity());
+	mem::copy_elements<MixedWidthSoA, true>(
+			(uint8_t*)dst.data(), (const uint8_t*)src.data(), 7, 1, dst.capacity(), src.capacity());
+	mem::copy_elements<MixedWidthSoA, true>(
+			(uint8_t*)dst.data(), (const uint8_t*)src.data(), 64, 7, dst.capacity(), src.capacity());
+	GAIA_FOR(64) CHECK(dst[i] == makeVal(i));
+
+	// Overlapping shift right by 1: small (cnt == 1 near end) and bulk (cnt > 32 near start).
+	dst.insert(dst.end() - 1, makeVal(100));
+	CHECK(dst.size() == 65);
+	CHECK(dst[63] == makeVal(100));
+	CHECK(dst[64] == makeVal(63));
+
+	dst.insert(dst.begin() + 2, makeVal(101));
+	CHECK(dst.size() == 66);
+	CHECK(dst[0] == makeVal(0));
+	CHECK(dst[1] == makeVal(1));
+	CHECK(dst[2] == makeVal(101));
+	CHECK(dst[3] == makeVal(2));
+	CHECK(dst[64] == makeVal(100));
+	CHECK(dst[65] == makeVal(63));
+
+	// Overlapping shift left by 1 (small cnt == 1 near end) and by range (bulk cnt > 32 near start).
+	dst.erase(dst.end() - 2);
+	CHECK(dst.size() == 65);
+	CHECK(dst[64] == makeVal(63));
+
+	dst.erase(dst.begin() + 2, dst.begin() + 5);
+	CHECK(dst.size() == 62);
+	CHECK(dst[0] == makeVal(0));
+	CHECK(dst[1] == makeVal(1));
+	CHECK(dst[2] == makeVal(4));
+	CHECK(dst[61] == makeVal(63));
 }
 
 TEST_CASE("Containers - sringbuffer") {

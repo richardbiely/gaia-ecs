@@ -7007,6 +7007,21 @@ namespace gaia {
 					fields_fit_alignment(std::make_index_sequence<TTupleItems>{}),
 					"SoA field alignment exceeds the selected layout alignment");
 
+			struct check_non_array_fields {
+				template <typename... Members>
+				constexpr auto operator()(const Members&...) const noexcept {
+					return std::bool_constant<(!std::is_array_v<Members> && ...)>{};
+				}
+			};
+
+			static constexpr bool fields_are_non_array() noexcept {
+				if constexpr (TTupleItems == 0)
+					return true;
+				else
+					return decltype(meta::each_member(std::declval<const ValueType&>(), check_non_array_fields{}))::value;
+			}
+			static_assert(fields_are_non_array(), "SoA fields must not be C-style arrays");
+
 			//! Largest count whose separately aligned field arrays fit in one allocation.
 			//! Start at the unpadded upper bound. Each field adds less than Alignment bytes
 			//! of padding, so fewer than Alignment decrements are needed.
@@ -7583,6 +7598,7 @@ namespace gaia {
 } // namespace gaia
 
 #include <cstdint>
+#include <cstring>
 #include <type_traits>
 
 namespace gaia {
@@ -7682,6 +7698,70 @@ namespace gaia {
 				GAIA_MSVC_WARNING_POP()
 			}
 
+			struct SoaCopyRange {
+				uint8_t* dst;
+				const uint8_t* src;
+				uint32_t idxSrc;
+				uint32_t cnt;
+				uint32_t sizeDst;
+				uint32_t sizeSrc;
+			};
+
+			struct SoaShiftRange {
+				uint8_t* dst;
+				uint32_t idxSrc;
+				uint32_t cnt;
+				uint32_t n;
+				uint32_t size;
+			};
+
+			//! Element count above which SoA range copies and shifts dispatch to per-field memcpy/memmove.
+			//! Keeping small ranges (cnt <= 32) on the element-wise inline loop avoids per-field libc call
+			//! overhead that regresses short moves, while outlining the bulk helpers keeps the small-range
+			//! fast path compact.
+			static constexpr uint32_t SoaBulkThreshold = 32;
+
+			template <typename Policy, size_t... Ids>
+			GAIA_NOINLINE void copy_elements_soa_bulk(SoaCopyRange range, std::index_sequence<Ids...> /*no_name*/) {
+				[[maybe_unused]] auto dstAddr = mem::align<Policy::Alignment>((uintptr_t)range.dst);
+				[[maybe_unused]] auto srcAddr = mem::align<Policy::Alignment>((uintptr_t)range.src);
+				((memcpy(
+							(uint8_t*)dstAddr + (sizeof(typename Policy::template value_type<Ids>) * (uintptr_t)range.idxSrc),
+							(const uint8_t*)srcAddr + (sizeof(typename Policy::template value_type<Ids>) * (uintptr_t)range.idxSrc),
+							sizeof(typename Policy::template value_type<Ids>) * (size_t)range.cnt),
+					dstAddr = mem::align<Policy::Alignment>(
+							dstAddr + (sizeof(typename Policy::template value_type<Ids>) * (uintptr_t)range.sizeDst)),
+					srcAddr = mem::align<Policy::Alignment>(
+							srcAddr + (sizeof(typename Policy::template value_type<Ids>) * (uintptr_t)range.sizeSrc))),
+				 ...);
+			}
+
+			template <typename Policy, size_t... Ids>
+			GAIA_NOINLINE void shift_elements_left_soa_bulk(SoaShiftRange range, std::index_sequence<Ids...> /*no_name*/) {
+				[[maybe_unused]] auto addr = mem::align<Policy::Alignment>((uintptr_t)range.dst);
+				((memmove(
+							(uint8_t*)addr + (sizeof(typename Policy::template value_type<Ids>) * (uintptr_t)range.idxSrc),
+							(const uint8_t*)addr +
+									(sizeof(typename Policy::template value_type<Ids>) * (uintptr_t)(range.idxSrc + range.n)),
+							sizeof(typename Policy::template value_type<Ids>) * (size_t)range.cnt),
+					addr = mem::align<Policy::Alignment>(
+							addr + (sizeof(typename Policy::template value_type<Ids>) * (uintptr_t)range.size))),
+				 ...);
+			}
+
+			template <typename Policy, size_t... Ids>
+			GAIA_NOINLINE void shift_elements_right_soa_bulk(SoaShiftRange range, std::index_sequence<Ids...> /*no_name*/) {
+				[[maybe_unused]] auto addr = mem::align<Policy::Alignment>((uintptr_t)range.dst);
+				((memmove(
+							(uint8_t*)addr +
+									(sizeof(typename Policy::template value_type<Ids>) * (uintptr_t)(range.idxSrc + range.n)),
+							(const uint8_t*)addr + (sizeof(typename Policy::template value_type<Ids>) * (uintptr_t)range.idxSrc),
+							sizeof(typename Policy::template value_type<Ids>) * (size_t)range.cnt),
+					addr = mem::align<Policy::Alignment>(
+							addr + (sizeof(typename Policy::template value_type<Ids>) * (uintptr_t)range.size))),
+				 ...);
+			}
+
 			template <typename T>
 			void copy_elements_soa(
 					uint8_t* GAIA_RESTRICT dst, const uint8_t* GAIA_RESTRICT src, uint32_t idxDst, uint32_t idxSrc,
@@ -7693,9 +7773,22 @@ namespace gaia {
 
 				GAIA_ASSERT(idxSrc < idxDst);
 
-				GAIA_FOR2(idxSrc, idxDst) {
-					(data_view_policy_soa_set<T::gaia_Data_Layout, T>({std::span{dst, sizeDst}}))[i] =
-							(data_view_policy_soa_get<T::gaia_Data_Layout, T>({std::span{(const uint8_t*)src, sizeSrc}}))[i];
+				const auto cnt = idxDst - idxSrc;
+				if (cnt > SoaBulkThreshold) {
+					using Policy = data_view_policy_soa<T::gaia_Data_Layout, T>;
+					SoaCopyRange range{};
+					range.dst = dst;
+					range.src = src;
+					range.idxSrc = idxSrc;
+					range.cnt = cnt;
+					range.sizeDst = sizeDst;
+					range.sizeSrc = sizeSrc;
+					copy_elements_soa_bulk<Policy>(range, std::make_index_sequence<Policy::TTupleItems>{});
+				} else {
+					GAIA_FOR2(idxSrc, idxDst) {
+						(data_view_policy_soa_set<T::gaia_Data_Layout, T>({std::span{dst, sizeDst}}))[i] =
+								(data_view_policy_soa_get<T::gaia_Data_Layout, T>({std::span{(const uint8_t*)src, sizeSrc}}))[i];
+					}
 				}
 
 				GAIA_MSVC_WARNING_POP()
@@ -7799,10 +7892,22 @@ namespace gaia {
 
 				GAIA_ASSERT(idxSrc < idxDst);
 
-				GAIA_FOR2(idxSrc, idxDst) {
-					(data_view_policy_soa_set<T::gaia_Data_Layout, T>({std::span<uint8_t>{dst, size}}))[i] =
-							(data_view_policy_soa_get<T::gaia_Data_Layout, T>(
-									{std::span<const uint8_t>{(const uint8_t*)dst, size}}))[i + n];
+				const auto cnt = idxDst - idxSrc;
+				if (cnt > SoaBulkThreshold) {
+					using Policy = data_view_policy_soa<T::gaia_Data_Layout, T>;
+					SoaShiftRange range{};
+					range.dst = dst;
+					range.idxSrc = idxSrc;
+					range.cnt = cnt;
+					range.n = n;
+					range.size = size;
+					shift_elements_left_soa_bulk<Policy>(range, std::make_index_sequence<Policy::TTupleItems>{});
+				} else {
+					GAIA_FOR2(idxSrc, idxDst) {
+						(data_view_policy_soa_set<T::gaia_Data_Layout, T>({std::span<uint8_t>{dst, size}}))[i] =
+								(data_view_policy_soa_get<T::gaia_Data_Layout, T>(
+										{std::span<const uint8_t>{(const uint8_t*)dst, size}}))[i + n];
+					}
 				}
 
 				GAIA_MSVC_WARNING_POP()
@@ -7851,12 +7956,23 @@ namespace gaia {
 
 				GAIA_ASSERT(idxSrc < idxDst);
 
-				const auto count = idxDst - idxSrc;
-				GAIA_FOR(count) {
-					const auto idx = idxDst - i - 1;
-					(data_view_policy_soa_set<T::gaia_Data_Layout, T>({std::span<uint8_t>{dst, size}}))[idx + n] =
-							(data_view_policy_soa_get<T::gaia_Data_Layout, T>(
-									{std::span<const uint8_t>{(const uint8_t*)dst, size}}))[idx];
+				const auto cnt = idxDst - idxSrc;
+				if (cnt > SoaBulkThreshold) {
+					using Policy = data_view_policy_soa<T::gaia_Data_Layout, T>;
+					SoaShiftRange range{};
+					range.dst = dst;
+					range.idxSrc = idxSrc;
+					range.cnt = cnt;
+					range.n = n;
+					range.size = size;
+					shift_elements_right_soa_bulk<Policy>(range, std::make_index_sequence<Policy::TTupleItems>{});
+				} else {
+					GAIA_FOR(cnt) {
+						const auto idx = idxDst - i - 1;
+						(data_view_policy_soa_set<T::gaia_Data_Layout, T>({std::span<uint8_t>{dst, size}}))[idx + n] =
+								(data_view_policy_soa_get<T::gaia_Data_Layout, T>(
+										{std::span<const uint8_t>{(const uint8_t*)dst, size}}))[idx];
+					}
 				}
 
 				GAIA_MSVC_WARNING_POP()

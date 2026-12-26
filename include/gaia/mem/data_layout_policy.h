@@ -575,6 +575,21 @@ namespace gaia {
 					fields_fit_alignment(std::make_index_sequence<TTupleItems>{}),
 					"SoA field alignment exceeds the selected layout alignment");
 
+			struct check_non_array_fields {
+				template <typename... Members>
+				constexpr auto operator()(const Members&...) const noexcept {
+					return std::bool_constant<(!std::is_array_v<Members> && ...)>{};
+				}
+			};
+
+			static constexpr bool fields_are_non_array() noexcept {
+				if constexpr (TTupleItems == 0)
+					return true;
+				else
+					return decltype(meta::each_member(std::declval<const ValueType&>(), check_non_array_fields{}))::value;
+			}
+			static_assert(fields_are_non_array(), "SoA fields must not be C-style arrays");
+
 			//! Largest count whose separately aligned field arrays fit in one allocation.
 			//! Start at the unpadded upper bound. Each field adds less than Alignment bytes
 			//! of padding, so fewer than Alignment decrements are needed.
