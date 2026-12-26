@@ -84,6 +84,47 @@ namespace gaia {
 		template <typename T>
 		decltype(auto) world_query_entity_arg_by_id_raw(World& world, Entity entity, Entity id);
 
+		namespace detail {
+			//! Manages a thread-local scratch instance with a teardown guard for post-TLS fallback.
+			//! \tparam T Scratch payload type.
+			//! \tparam Tag Distinct tag type when multiple scratch slots share payload type \p T.
+			template <typename T, typename Tag = T>
+			struct ThreadLocalScratch {
+				//! Tracks whether the calling thread's scratch instance has been destroyed during teardown.
+				//! \return Reference to the thread-local teardown flag.
+				static bool& destroyed() {
+					static thread_local bool s_destroyed = false;
+					return s_destroyed;
+				}
+
+				//! Holds the scratch payload and flips the teardown flag before payload destruction.
+				struct Holder {
+					//! Thread-local scratch payload instance.
+					T value{};
+
+					~Holder() {
+						destroyed() = true;
+					}
+				};
+
+				//! Returns the calling thread's scratch instance, valid while !destroyed().
+				//! \return Reference to the thread-local scratch payload.
+				static T& get() {
+					static thread_local Holder s_holder;
+					return s_holder.value;
+				}
+
+				//! Returns the calling thread's scratch instance, or \p fallback after TLS teardown.
+				//! \param fallback Fallback instance used during process exit after TLS destruction.
+				//! \return Reference to the active scratch payload.
+				static T& get_or(T& fallback) {
+					if GAIA_UNLIKELY (destroyed())
+						return fallback;
+					return get();
+				}
+			};
+		} // namespace detail
+
 		//! Owns entities, components, archetypes, queries, observers, and systems.
 		class GAIA_API World final {
 		public:
@@ -863,12 +904,53 @@ namespace gaia {
 			struct EntityVisitScratch {
 				cnt::darray<uint64_t> stamps;
 				uint64_t stamp = 0;
+
+				//! Allocates a nonzero stamp for deduplicating one traversal.
+				//! \return Fresh traversal stamp.
+				GAIA_NODISCARD uint64_t next_stamp() {
+					++stamp;
+					if (stamp != 0)
+						return stamp;
+
+					const auto cnt = (uint32_t)stamps.size();
+					GAIA_FOR(cnt) {
+						stamps[i] = 0;
+					}
+
+					stamp = 1;
+					return stamp;
+				}
+
+				//! Marks an ordinary entity for the current traversal unless it was already visited.
+				//! \param entity Ordinary entity to mark.
+				//! \param currentStamp Current traversal stamp.
+				//! \param entityCount Total entity slot count for backing storage growth.
+				//! \return True when this call marked the entity for the first time.
+				GAIA_NODISCARD bool try_mark(Entity entity, uint64_t currentStamp, uint32_t entityCount) {
+					GAIA_ASSERT(!entity.pair());
+					if (entity.id() >= stamps.size())
+						stamps.resize(entityCount, 0, cnt::ResizePolicy::Scale);
+
+					auto& slot = stamps[entity.id()];
+					if (slot == currentStamp)
+						return false;
+
+					slot = currentStamp;
+					return true;
+				}
 			};
 			//! Fallback entity-visit scratch used only during process teardown after TLS destruction.
 			mutable EntityVisitScratch m_entityVisitScratch;
 			//! Separate visit-stamp scratch for Is traversal caches so they never collide with active callers
 			//! (such as delete-cascade collection) that hold a stamp on m_entityVisitScratch.
 			mutable EntityVisitScratch m_isVisitScratch;
+			//! Thread-local scratch ring storage used on frozen relation traversal cache misses.
+			struct FrozenRelScratch {
+				static constexpr uint32_t KindCount = 6;
+				static constexpr uint32_t RingSize = 4;
+				cnt::darray<Entity> bufs[KindCount][RingSize];
+				uint32_t cursor[KindCount]{};
+			};
 			//! Fallback relation-traversal scratch used only during process teardown after TLS destruction.
 			mutable cnt::darray<Entity> m_frozenRelScratchFallback;
 
@@ -10170,8 +10252,7 @@ namespace gaia {
 
 			//! Tracks whether the calling thread's frozen relation scratch has been destroyed during thread/process teardown.
 			static bool& frozen_rel_scratch_destroyed() {
-				static thread_local bool destroyed = false;
-				return destroyed;
+				return detail::ThreadLocalScratch<FrozenRelScratch>::destroyed();
 			}
 
 			//! Thread-local scratch ring used for relation traversal cache misses while the World is frozen.
@@ -10179,22 +10260,13 @@ namespace gaia {
 			//! \param kind Traversal cache bucket index in [0, 6).
 			//! \return Cleared scratch buffer for the caller.
 			cnt::darray<Entity>& frozen_rel_scratch(uint32_t kind) const {
-				constexpr uint32_t KindCount = 6;
-				constexpr uint32_t RingSize = 4;
-				GAIA_ASSERT(kind < KindCount);
+				GAIA_ASSERT(kind < FrozenRelScratch::KindCount);
 				if GAIA_UNLIKELY (frozen_rel_scratch_destroyed()) {
 					m_frozenRelScratchFallback.clear();
 					return m_frozenRelScratchFallback;
 				}
-				struct Scratch {
-					cnt::darray<Entity> bufs[KindCount][RingSize];
-					uint32_t cursor[KindCount]{};
-					~Scratch() {
-						frozen_rel_scratch_destroyed() = true;
-					}
-				};
-				static thread_local Scratch s;
-				auto& out = s.bufs[kind][(s.cursor[kind]++) & (RingSize - 1U)];
+				auto& s = detail::ThreadLocalScratch<FrozenRelScratch>::get();
+				auto& out = s.bufs[kind][(s.cursor[kind]++) & (FrozenRelScratch::RingSize - 1U)];
 				out.clear();
 				return out;
 			}
@@ -10998,43 +11070,19 @@ namespace gaia {
 			}
 
 		private:
-			//! Tracks whether the calling thread's entity-visit scratch has been destroyed during thread/process teardown.
-			static bool& entity_visit_scratch_destroyed() {
-				static thread_local bool destroyed = false;
-				return destroyed;
-			}
-
-			//! Thread-local wrapper that marks TLS destruction on thread exit.
-			struct ThreadEntityVisitScratch: EntityVisitScratch {
-				~ThreadEntityVisitScratch() {
-					entity_visit_scratch_destroyed() = true;
-				}
-			};
+			struct EntityVisitScratchTag {};
+			struct IsVisitScratchTag {};
 
 			//! Returns the calling thread's entity-visit scratch, falling back to World storage after TLS destruction.
 			//! \return Scratch storage reference.
 			EntityVisitScratch& entity_visit_scratch() const {
-				if GAIA_UNLIKELY (entity_visit_scratch_destroyed())
-					return m_entityVisitScratch;
-				static thread_local ThreadEntityVisitScratch s;
-				return s;
+				return detail::ThreadLocalScratch<EntityVisitScratch, EntityVisitScratchTag>::get_or(m_entityVisitScratch);
 			}
 
 			//! Allocates a nonzero stamp for deduplicating one traversal.
 			//! \return Fresh traversal stamp.
 			GAIA_NODISCARD uint64_t next_entity_visit_stamp() const {
-				auto& scratch = entity_visit_scratch();
-				++scratch.stamp;
-				if (scratch.stamp != 0)
-					return scratch.stamp;
-
-				const auto cnt = (uint32_t)scratch.stamps.size();
-				GAIA_FOR(cnt) {
-					scratch.stamps[i] = 0;
-				}
-
-				scratch.stamp = 1;
-				return scratch.stamp;
+				return entity_visit_scratch().next_stamp();
 			}
 
 			//! Marks an entity for the current traversal unless it was already visited.
@@ -11042,58 +11090,20 @@ namespace gaia {
 			//! \param stamp Current traversal stamp.
 			//! \return True when this call marked the entity for the first time.
 			GAIA_NODISCARD bool try_mark_entity_visited(Entity entity, uint64_t stamp) const {
-				GAIA_ASSERT(!entity.pair());
-				auto& scratch = entity_visit_scratch();
-				if (entity.id() >= scratch.stamps.size())
-					scratch.stamps.resize(m_recs.entities.size(), 0, cnt::ResizePolicy::Scale);
-
-				auto& slot = scratch.stamps[entity.id()];
-				if (slot == stamp)
-					return false;
-
-				slot = stamp;
-				return true;
+				return entity_visit_scratch().try_mark(entity, stamp, m_recs.entities.size());
 			}
-
-			//! Tracks whether the calling thread's Is-visit scratch has been destroyed during thread exit.
-			//! \return Reference to the thread-local destruction flag.
-			static bool& is_visit_scratch_destroyed() {
-				static thread_local bool destroyed = false;
-				return destroyed;
-			}
-
-			//! Thread-local wrapper that marks TLS destruction on thread exit.
-			struct ThreadIsVisitScratch: EntityVisitScratch {
-				~ThreadIsVisitScratch() {
-					is_visit_scratch_destroyed() = true;
-				}
-			};
 
 			//! Returns the calling thread's Is-traversal visit scratch, falling back to World storage after TLS exit.
 			//! Kept independent of entity_visit_scratch() so outer entity traversals can query Is caches safely.
 			//! \return Scratch storage reference.
 			EntityVisitScratch& is_visit_scratch() const {
-				if GAIA_UNLIKELY (is_visit_scratch_destroyed())
-					return m_isVisitScratch;
-				static thread_local ThreadIsVisitScratch s;
-				return s;
+				return detail::ThreadLocalScratch<EntityVisitScratch, IsVisitScratchTag>::get_or(m_isVisitScratch);
 			}
 
 			//! Allocates a nonzero stamp for deduplicating one Is traversal cache build.
 			//! \return Fresh traversal stamp.
 			GAIA_NODISCARD uint64_t next_is_visit_stamp() const {
-				auto& scratch = is_visit_scratch();
-				++scratch.stamp;
-				if (scratch.stamp != 0)
-					return scratch.stamp;
-
-				const auto cnt = (uint32_t)scratch.stamps.size();
-				GAIA_FOR(cnt) {
-					scratch.stamps[i] = 0;
-				}
-
-				scratch.stamp = 1;
-				return scratch.stamp;
+				return is_visit_scratch().next_stamp();
 			}
 
 			//! Marks an ordinary entity visited for the current Is traversal cache build.
@@ -11101,17 +11111,7 @@ namespace gaia {
 			//! \param stamp Current traversal stamp.
 			//! \return True when this call marked the entity for the first time.
 			GAIA_NODISCARD bool try_mark_is_visited(Entity entity, uint64_t stamp) const {
-				GAIA_ASSERT(!entity.pair());
-				auto& scratch = is_visit_scratch();
-				if (entity.id() >= scratch.stamps.size())
-					scratch.stamps.resize(m_recs.entities.size(), 0, cnt::ResizePolicy::Scale);
-
-				auto& slot = scratch.stamps[entity.id()];
-				if (slot == stamp)
-					return false;
-
-				slot = stamp;
-				return true;
+				return is_visit_scratch().try_mark(entity, stamp, m_recs.entities.size());
 			}
 
 			//! Validates a non-wildcard direct term for semantic inheritance enumeration.
@@ -18534,23 +18534,19 @@ namespace gaia {
 				QuerySerBuffer buffer;
 			};
 
-			//! Tracks whether the calling thread's frozen query serialization store has been destroyed during teardown.
-			static bool& frozen_query_ser_store_destroyed() {
-				static thread_local bool destroyed = false;
-				return destroyed;
-			}
-
 			struct FrozenQuerySerStore {
 				cnt::darray<FrozenQuerySerEntry> entries;
-
-				~FrozenQuerySerStore() {
-					frozen_query_ser_store_destroyed() = true;
-				}
 			};
 
+			using FrozenQuerySerTls = detail::ThreadLocalScratch<FrozenQuerySerStore>;
+
+			//! Tracks whether the calling thread's frozen query serialization store has been destroyed during teardown.
+			static bool& frozen_query_ser_store_destroyed() {
+				return FrozenQuerySerTls::destroyed();
+			}
+
 			static FrozenQuerySerStore& frozen_query_ser_store() {
-				static thread_local FrozenQuerySerStore s;
-				return s;
+				return FrozenQuerySerTls::get();
 			}
 
 			//! Allocates a process-wide unique frozen query serialization id so a query destroyed on another thread
@@ -20712,21 +20708,12 @@ namespace gaia {
 		}
 
 		namespace detail {
-			//! Tracks whether the calling thread's ThreadQueryMatchScratch has already been destroyed during teardown.
-			//! Static World instances destroyed during exit() run after main-thread thread_local destructors, so
-			//! query_match_scratch_acquire/release fall back to World-owned storage once this flag is set.
-			inline bool& thread_query_match_scratch_destroyed() {
-				static thread_local bool destroyed = false;
-				return destroyed;
-			}
-
 			//! Thread-local reentrant stack of QueryMatchScratch frames.
 			struct ThreadQueryMatchScratch {
 				cnt::darray<QueryMatchScratch*> stack;
 				uint32_t depth = 0;
 
 				~ThreadQueryMatchScratch() {
-					thread_query_match_scratch_destroyed() = true;
 					for (auto* pScratch: stack) {
 						if (pScratch != nullptr) {
 							pScratch->~QueryMatchScratch();
@@ -20736,11 +20723,19 @@ namespace gaia {
 				}
 			};
 
+			using QueryMatchScratchTls = ThreadLocalScratch<ThreadQueryMatchScratch>;
+
+			//! Tracks whether the calling thread's ThreadQueryMatchScratch has already been destroyed during teardown.
+			//! Static World instances destroyed during exit() run after main-thread thread_local destructors, so
+			//! query_match_scratch_acquire/release fall back to World-owned storage once this flag is set.
+			inline bool& thread_query_match_scratch_destroyed() {
+				return QueryMatchScratchTls::destroyed();
+			}
+
 			//! Returns the calling thread's query-match scratch stack (valid while !thread_query_match_scratch_destroyed()).
 			//! \return Thread-local scratch stack reference.
 			inline ThreadQueryMatchScratch& thread_query_match_scratch() {
-				static thread_local ThreadQueryMatchScratch s;
-				return s;
+				return QueryMatchScratchTls::get();
 			}
 		} // namespace detail
 

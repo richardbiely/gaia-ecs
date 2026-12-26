@@ -453,6 +453,48 @@ TEST_CASE("Is traversal deduplicates diamond DAGs") {
 #endif
 }
 
+TEST_CASE("Entity visit scratch stays independent of Is visit scratch during cascade delete") {
+	TestWorld twld;
+
+	const auto relRoot = wld.add();
+	const auto relLeft = wld.add();
+	const auto relRight = wld.add();
+	const auto relInherited = wld.add();
+	const auto relDirect = wld.add();
+	const auto targetRoot = wld.add();
+	const auto nodeA = wld.add();
+	const auto nodeB = wld.add();
+	const auto inheritedNode = wld.add();
+
+	wld.add(relRoot, ecs::Pair(ecs::OnDeleteTarget, ecs::Delete));
+	wld.add(ecs::Pair(ecs::OnDeleteTarget, ecs::Delete), ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+	wld.add(relDirect, ecs::Pair(ecs::OnDeleteTarget, ecs::Delete));
+
+	wld.as(relLeft, relRoot);
+	wld.as(relRight, relRoot);
+	wld.as(relInherited, relLeft);
+	wld.as(relInherited, relRight);
+	// Place targetRoot inside the cold Is target closure of relInherited so building as_targets_trav_cache()
+	// inside collect_delete_cascade_sources() marks targetRoot on is_visit_scratch while
+	// entity_visit_scratch already holds targetRoot's outer cascade stamp.
+	wld.as(relInherited, targetRoot);
+
+	// Form a cycle back to targetRoot through relDirect plus a node referencing targetRoot through relInherited.
+	wld.add(inheritedNode, ecs::Pair(relInherited, targetRoot));
+	wld.add(nodeA, ecs::Pair(relDirect, targetRoot));
+	wld.add(nodeB, ecs::Pair(relDirect, nodeA));
+	wld.add(targetRoot, ecs::Pair(relDirect, nodeB));
+
+	wld.del(targetRoot);
+	CHECK_FALSE(wld.valid(targetRoot));
+	CHECK_FALSE(wld.valid(nodeA));
+	CHECK_FALSE(wld.valid(nodeB));
+	CHECK_FALSE(wld.valid(inheritedNode));
+	CHECK(wld.valid(relRoot));
+	CHECK(wld.valid(relInherited));
+	CHECK(wld.valid(relDirect));
+}
+
 TEST_CASE("EntityBuilder exclusive relation replacement") {
 	SUBCASE("adding multiple targets in one builder commits only the final target") {
 		TestWorld twld;
