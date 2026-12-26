@@ -11970,6 +11970,119 @@ namespace gaia {
 #include <type_traits>
 #include <utility>
 
+#include <cstdint>
+#include <type_traits>
+
+namespace gaia {
+	namespace cnt {
+		//! \cond INTERNAL
+		namespace detail {
+			//! Shared random-access iterator for SoA array containers.
+			//! \tparam T Element type stored by the container.
+			//! \tparam IsConst Whether the iterator views immutable storage.
+			template <typename T, bool IsConst>
+			struct soa_iterator {
+				//! Element type stored by the container.
+				using value_type = T;
+				using pointer = void;
+				using reference = T;
+				//! Type used for iterator differences.
+				using difference_type = int32_t;
+				//! Unsigned type used for sizes and indices.
+				using size_type = uint32_t;
+
+				using iterator = soa_iterator;
+				//! Iterator category exposed by the container.
+				using iterator_category = core::random_access_iterator_tag;
+
+			private:
+				using byte_ptr = std::conditional_t<IsConst, const uint8_t*, uint8_t*>;
+
+				byte_ptr m_ptr;
+				size_type m_cnt;
+				size_type m_idx;
+
+			public:
+				soa_iterator(byte_ptr ptr, size_type cnt, size_type idx): m_ptr(ptr), m_cnt(cnt), m_idx(idx) {}
+
+				T operator*() const {
+					return mem::data_view_policy<T::gaia_Data_Layout, T>::get({m_ptr, m_cnt}, m_idx);
+				}
+				auto operator->() const {
+					return typename mem::data_view_policy<T::gaia_Data_Layout, T>::arrow_proxy{**this};
+				}
+				T operator[](difference_type offset) const {
+					return *(*this + offset);
+				}
+
+				iterator& operator+=(difference_type diff) {
+					m_idx = (size_type)((difference_type)m_idx + diff);
+					return *this;
+				}
+				iterator& operator-=(difference_type diff) {
+					m_idx = (size_type)((difference_type)m_idx - diff);
+					return *this;
+				}
+				iterator& operator++() {
+					++m_idx;
+					return *this;
+				}
+				iterator operator++(int) {
+					iterator temp(*this);
+					++*this;
+					return temp;
+				}
+				iterator& operator--() {
+					--m_idx;
+					return *this;
+				}
+				iterator operator--(int) {
+					iterator temp(*this);
+					--*this;
+					return temp;
+				}
+
+				iterator operator+(difference_type offset) const {
+					return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx + offset));
+				}
+				iterator operator-(difference_type offset) const {
+					return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx - offset));
+				}
+				difference_type operator-(const iterator& other) const {
+					GAIA_ASSERT(m_ptr == other.m_ptr);
+					return (difference_type)(m_idx - other.m_idx);
+				}
+
+				GAIA_NODISCARD bool operator==(const iterator& other) const {
+					GAIA_ASSERT(m_ptr == other.m_ptr);
+					return m_idx == other.m_idx;
+				}
+				GAIA_NODISCARD bool operator!=(const iterator& other) const {
+					GAIA_ASSERT(m_ptr == other.m_ptr);
+					return m_idx != other.m_idx;
+				}
+				GAIA_NODISCARD bool operator>(const iterator& other) const {
+					GAIA_ASSERT(m_ptr == other.m_ptr);
+					return m_idx > other.m_idx;
+				}
+				GAIA_NODISCARD bool operator>=(const iterator& other) const {
+					GAIA_ASSERT(m_ptr == other.m_ptr);
+					return m_idx >= other.m_idx;
+				}
+				GAIA_NODISCARD bool operator<(const iterator& other) const {
+					GAIA_ASSERT(m_ptr == other.m_ptr);
+					return m_idx < other.m_idx;
+				}
+				GAIA_NODISCARD bool operator<=(const iterator& other) const {
+					GAIA_ASSERT(m_ptr == other.m_ptr);
+					return m_idx <= other.m_idx;
+				}
+			};
+		} // namespace detail
+		//! \endcond
+	} // namespace cnt
+} // namespace gaia
+
 namespace gaia {
 	namespace cnt {
 		//! \cond INTERNAL
@@ -11981,195 +12094,10 @@ namespace gaia {
 
 		//! \cond INTERNAL
 		template <typename T>
-		struct darr_ext_soa_iterator {
-			//! Element type stored by the container.
-			using value_type = T;
-			using pointer = void;
-			using reference = T;
-			//! Type used for iterator differences.
-			using difference_type = darr_ext_soa_detail::difference_type;
-			//! Unsigned type used for sizes and indices.
-			using size_type = darr_ext_soa_detail::size_type;
-
-			using iterator = darr_ext_soa_iterator;
-			//! Iterator category exposed by the container.
-			using iterator_category = core::random_access_iterator_tag;
-
-		private:
-			uint8_t* m_ptr;
-			size_type m_cnt;
-			size_type m_idx;
-
-		public:
-			darr_ext_soa_iterator(uint8_t* ptr, size_type cnt, size_type idx): m_ptr(ptr), m_cnt(cnt), m_idx(idx) {}
-
-			T operator*() const {
-				return mem::data_view_policy<T::gaia_Data_Layout, T>::get({m_ptr, m_cnt}, m_idx);
-			}
-			auto operator->() const {
-				return typename mem::data_view_policy<T::gaia_Data_Layout, T>::arrow_proxy{**this};
-			}
-			T operator[](difference_type offset) const {
-				return *(*this + offset);
-			}
-
-			iterator& operator+=(difference_type diff) {
-				m_idx = (size_type)((difference_type)m_idx + diff);
-				return *this;
-			}
-			iterator& operator-=(difference_type diff) {
-				m_idx = (size_type)((difference_type)m_idx - diff);
-				return *this;
-			}
-			iterator& operator++() {
-				++m_idx;
-				return *this;
-			}
-			iterator operator++(int) {
-				iterator temp(*this);
-				++*this;
-				return temp;
-			}
-			iterator& operator--() {
-				--m_idx;
-				return *this;
-			}
-			iterator operator--(int) {
-				iterator temp(*this);
-				--*this;
-				return temp;
-			}
-
-			iterator operator+(difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx + offset));
-			}
-			iterator operator-(difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx - offset));
-			}
-			difference_type operator-(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return (difference_type)(m_idx - other.m_idx);
-			}
-
-			GAIA_NODISCARD bool operator==(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx == other.m_idx;
-			}
-			GAIA_NODISCARD bool operator!=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx != other.m_idx;
-			}
-			GAIA_NODISCARD bool operator>(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx > other.m_idx;
-			}
-			GAIA_NODISCARD bool operator>=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx >= other.m_idx;
-			}
-			GAIA_NODISCARD bool operator<(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx < other.m_idx;
-			}
-			GAIA_NODISCARD bool operator<=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx <= other.m_idx;
-			}
-		};
+		using darr_ext_soa_iterator = detail::soa_iterator<T, false>;
 
 		template <typename T>
-		struct const_darr_ext_soa_iterator {
-			using value_type = T;
-			using pointer = void;
-			using reference = T;
-			using difference_type = darr_ext_soa_detail::difference_type;
-			using size_type = darr_ext_soa_detail::size_type;
-
-			using iterator = const_darr_ext_soa_iterator;
-			using iterator_category = core::random_access_iterator_tag;
-
-		private:
-			const uint8_t* m_ptr;
-			size_type m_cnt;
-			size_type m_idx;
-
-		public:
-			const_darr_ext_soa_iterator(const uint8_t* ptr, size_type cnt, size_type idx):
-					m_ptr(ptr), m_cnt(cnt), m_idx(idx) {}
-
-			T operator*() const {
-				return mem::data_view_policy<T::gaia_Data_Layout, T>::get({m_ptr, m_cnt}, m_idx);
-			}
-			auto operator->() const {
-				return typename mem::data_view_policy<T::gaia_Data_Layout, T>::arrow_proxy{**this};
-			}
-			T operator[](difference_type offset) const {
-				return *(*this + offset);
-			}
-
-			iterator& operator+=(difference_type diff) {
-				m_idx = (size_type)((difference_type)m_idx + diff);
-				return *this;
-			}
-			iterator& operator-=(difference_type diff) {
-				m_idx = (size_type)((difference_type)m_idx - diff);
-				return *this;
-			}
-			iterator& operator++() {
-				++m_idx;
-				return *this;
-			}
-			iterator operator++(int) {
-				iterator temp(*this);
-				++*this;
-				return temp;
-			}
-			iterator& operator--() {
-				--m_idx;
-				return *this;
-			}
-			iterator operator--(int) {
-				iterator temp(*this);
-				--*this;
-				return temp;
-			}
-
-			iterator operator+(difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx + offset));
-			}
-			iterator operator-(difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx - offset));
-			}
-			difference_type operator-(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return (difference_type)(m_idx - other.m_idx);
-			}
-
-			GAIA_NODISCARD bool operator==(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx == other.m_idx;
-			}
-			GAIA_NODISCARD bool operator!=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx != other.m_idx;
-			}
-			GAIA_NODISCARD bool operator>(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx > other.m_idx;
-			}
-			GAIA_NODISCARD bool operator>=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx >= other.m_idx;
-			}
-			GAIA_NODISCARD bool operator<(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx < other.m_idx;
-			}
-			GAIA_NODISCARD bool operator<=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx <= other.m_idx;
-			}
-		};
+		using const_darr_ext_soa_iterator = detail::soa_iterator<T, true>;
 		//! \endcond
 
 		//! Array of elements of type \tparam T allocated on heap or stack. Stack capacity is \tparam N elements.
@@ -12882,194 +12810,10 @@ namespace gaia {
 
 		//! \cond INTERNAL
 		template <typename T>
-		struct darr_soa_iterator {
-			//! Element type stored by the container.
-			using value_type = T;
-			using pointer = void;
-			using reference = T;
-			//! Type used for iterator differences.
-			using difference_type = darr_soa_detail::difference_type;
-			//! Unsigned type used for sizes and indices.
-			using size_type = darr_soa_detail::size_type;
-
-			using iterator = darr_soa_iterator;
-			//! Iterator category exposed by the container.
-			using iterator_category = core::random_access_iterator_tag;
-
-		private:
-			uint8_t* m_ptr;
-			size_type m_cnt;
-			size_type m_idx;
-
-		public:
-			darr_soa_iterator(uint8_t* ptr, size_type cnt, size_type idx): m_ptr(ptr), m_cnt(cnt), m_idx(idx) {}
-
-			T operator*() const {
-				return mem::data_view_policy<T::gaia_Data_Layout, T>::get({m_ptr, m_cnt}, m_idx);
-			}
-			auto operator->() const {
-				return typename mem::data_view_policy<T::gaia_Data_Layout, T>::arrow_proxy{**this};
-			}
-			T operator[](difference_type offset) const {
-				return *(*this + offset);
-			}
-
-			iterator& operator+=(difference_type diff) {
-				m_idx = (size_type)((difference_type)m_idx + diff);
-				return *this;
-			}
-			iterator& operator-=(difference_type diff) {
-				m_idx = (size_type)((difference_type)m_idx - diff);
-				return *this;
-			}
-			iterator& operator++() {
-				++m_idx;
-				return *this;
-			}
-			iterator operator++(int) {
-				iterator temp(*this);
-				++*this;
-				return temp;
-			}
-			iterator& operator--() {
-				--m_idx;
-				return *this;
-			}
-			iterator operator--(int) {
-				iterator temp(*this);
-				--*this;
-				return temp;
-			}
-
-			iterator operator+(difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx + offset));
-			}
-			iterator operator-(difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx - offset));
-			}
-			difference_type operator-(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return (difference_type)(m_idx - other.m_idx);
-			}
-
-			GAIA_NODISCARD bool operator==(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx == other.m_idx;
-			}
-			GAIA_NODISCARD bool operator!=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx != other.m_idx;
-			}
-			GAIA_NODISCARD bool operator>(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx > other.m_idx;
-			}
-			GAIA_NODISCARD bool operator>=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx >= other.m_idx;
-			}
-			GAIA_NODISCARD bool operator<(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx < other.m_idx;
-			}
-			GAIA_NODISCARD bool operator<=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx <= other.m_idx;
-			}
-		};
+		using darr_soa_iterator = detail::soa_iterator<T, false>;
 
 		template <typename T>
-		struct const_darr_soa_iterator {
-			using value_type = T;
-			using pointer = void;
-			using reference = T;
-			using difference_type = darr_soa_detail::difference_type;
-			using size_type = darr_soa_detail::size_type;
-
-			using iterator = const_darr_soa_iterator;
-			using iterator_category = core::random_access_iterator_tag;
-
-		private:
-			const uint8_t* m_ptr;
-			size_type m_cnt;
-			size_type m_idx;
-
-		public:
-			const_darr_soa_iterator(const uint8_t* ptr, size_type cnt, size_type idx): m_ptr(ptr), m_cnt(cnt), m_idx(idx) {}
-
-			T operator*() const {
-				return mem::data_view_policy<T::gaia_Data_Layout, T>::get({m_ptr, m_cnt}, m_idx);
-			}
-			auto operator->() const {
-				return typename mem::data_view_policy<T::gaia_Data_Layout, T>::arrow_proxy{**this};
-			}
-			T operator[](difference_type offset) const {
-				return *(*this + offset);
-			}
-
-			iterator& operator+=(difference_type diff) {
-				m_idx = (size_type)((difference_type)m_idx + diff);
-				return *this;
-			}
-			iterator& operator-=(difference_type diff) {
-				m_idx = (size_type)((difference_type)m_idx - diff);
-				return *this;
-			}
-			iterator& operator++() {
-				++m_idx;
-				return *this;
-			}
-			iterator operator++(int) {
-				iterator temp(*this);
-				++*this;
-				return temp;
-			}
-			iterator& operator--() {
-				--m_idx;
-				return *this;
-			}
-			iterator operator--(int) {
-				iterator temp(*this);
-				--*this;
-				return temp;
-			}
-
-			iterator operator+(difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx + offset));
-			}
-			iterator operator-(difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx - offset));
-			}
-			difference_type operator-(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return (difference_type)(m_idx - other.m_idx);
-			}
-
-			GAIA_NODISCARD bool operator==(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx == other.m_idx;
-			}
-			GAIA_NODISCARD bool operator!=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx != other.m_idx;
-			}
-			GAIA_NODISCARD bool operator>(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx > other.m_idx;
-			}
-			GAIA_NODISCARD bool operator>=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx >= other.m_idx;
-			}
-			GAIA_NODISCARD bool operator<(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx < other.m_idx;
-			}
-			GAIA_NODISCARD bool operator<=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx <= other.m_idx;
-			}
-		};
+		using const_darr_soa_iterator = detail::soa_iterator<T, true>;
 		//! \endcond
 
 		//! Array with variable size of elements of type \tparam T allocated on heap.
@@ -22059,194 +21803,10 @@ namespace gaia {
 
 		//! \cond INTERNAL
 		template <typename T>
-		struct sarr_ext_soa_iterator {
-			//! Element type stored by the container.
-			using value_type = T;
-			using pointer = void;
-			using reference = T;
-			using difference_type = sarr_ext_soa_detail::difference_type;
-			//! Unsigned type used for sizes and indices.
-			using size_type = sarr_ext_soa_detail::size_type;
-
-			using iterator = sarr_ext_soa_iterator;
-			//! Iterator category exposed by the container.
-			using iterator_category = core::random_access_iterator_tag;
-
-		private:
-			uint8_t* m_ptr;
-			size_type m_cnt;
-			size_type m_idx;
-
-		public:
-			sarr_ext_soa_iterator(uint8_t* ptr, size_type cnt, size_type idx): m_ptr(ptr), m_cnt(cnt), m_idx(idx) {}
-
-			T operator*() const {
-				return mem::data_view_policy<T::gaia_Data_Layout, T>::get({m_ptr, m_cnt}, m_idx);
-			}
-			auto operator->() const {
-				return typename mem::data_view_policy<T::gaia_Data_Layout, T>::arrow_proxy{**this};
-			}
-			T operator[](difference_type offset) const {
-				return *(*this + offset);
-			}
-
-			iterator& operator+=(difference_type diff) {
-				m_idx = (size_type)((difference_type)m_idx + diff);
-				return *this;
-			}
-			iterator& operator-=(difference_type diff) {
-				m_idx = (size_type)((difference_type)m_idx - diff);
-				return *this;
-			}
-			iterator& operator++() {
-				++m_idx;
-				return *this;
-			}
-			iterator operator++(int) {
-				iterator temp(*this);
-				++*this;
-				return temp;
-			}
-			iterator& operator--() {
-				--m_idx;
-				return *this;
-			}
-			iterator operator--(int) {
-				iterator temp(*this);
-				--*this;
-				return temp;
-			}
-
-			iterator operator+(difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx + offset));
-			}
-			iterator operator-(difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx - offset));
-			}
-			difference_type operator-(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return (difference_type)(m_idx - other.m_idx);
-			}
-
-			GAIA_NODISCARD bool operator==(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx == other.m_idx;
-			}
-			GAIA_NODISCARD bool operator!=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx != other.m_idx;
-			}
-			GAIA_NODISCARD bool operator>(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx > other.m_idx;
-			}
-			GAIA_NODISCARD bool operator>=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx >= other.m_idx;
-			}
-			GAIA_NODISCARD bool operator<(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx < other.m_idx;
-			}
-			GAIA_NODISCARD bool operator<=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx <= other.m_idx;
-			}
-		};
+		using sarr_ext_soa_iterator = detail::soa_iterator<T, false>;
 
 		template <typename T>
-		struct const_sarr_ext_soa_iterator {
-			using value_type = T;
-			using pointer = void;
-			using reference = T;
-			using difference_type = sarr_ext_soa_detail::difference_type;
-			using size_type = sarr_ext_soa_detail::size_type;
-
-			using iterator = const_sarr_ext_soa_iterator;
-			using iterator_category = core::random_access_iterator_tag;
-
-		private:
-			const uint8_t* m_ptr;
-			size_type m_cnt;
-			size_type m_idx;
-
-		public:
-			const_sarr_ext_soa_iterator(const uint8_t* ptr, size_type cnt, size_type idx):
-					m_ptr(ptr), m_cnt(cnt), m_idx(idx) {}
-
-			T operator*() const {
-				return mem::data_view_policy<T::gaia_Data_Layout, T>::get({m_ptr, m_cnt}, m_idx);
-			}
-			auto operator->() const {
-				return typename mem::data_view_policy<T::gaia_Data_Layout, T>::arrow_proxy{**this};
-			}
-			T operator[](difference_type offset) const {
-				return *(*this + offset);
-			}
-
-			iterator& operator+=(difference_type diff) {
-				m_idx = (size_type)((difference_type)m_idx + diff);
-				return *this;
-			}
-			iterator& operator-=(difference_type diff) {
-				m_idx = (size_type)((difference_type)m_idx - diff);
-				return *this;
-			}
-			iterator& operator++() {
-				++m_idx;
-				return *this;
-			}
-			iterator operator++(int) {
-				iterator temp(*this);
-				++*this;
-				return temp;
-			}
-			iterator& operator--() {
-				--m_idx;
-				return *this;
-			}
-			iterator operator--(int) {
-				iterator temp(*this);
-				--*this;
-				return temp;
-			}
-
-			iterator operator+(difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx + offset));
-			}
-			iterator operator-(difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx - offset));
-			}
-			difference_type operator-(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return (difference_type)(m_idx - other.m_idx);
-			}
-
-			GAIA_NODISCARD bool operator==(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx == other.m_idx;
-			}
-			GAIA_NODISCARD bool operator!=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx != other.m_idx;
-			}
-			GAIA_NODISCARD bool operator>(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx > other.m_idx;
-			}
-			GAIA_NODISCARD bool operator>=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx >= other.m_idx;
-			}
-			GAIA_NODISCARD bool operator<(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx < other.m_idx;
-			}
-			GAIA_NODISCARD bool operator<=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx <= other.m_idx;
-			}
-		};
+		using const_sarr_ext_soa_iterator = detail::soa_iterator<T, true>;
 		//! \endcond
 
 		//! Array of elements of type \tparam T with fixed capacity \tparam N and variable size allocated on stack.
@@ -22806,194 +22366,10 @@ namespace gaia {
 
 		//! \cond INTERNAL
 		template <typename T>
-		struct sarr_soa_iterator {
-			//! Element type stored by the container.
-			using value_type = T;
-			using pointer = void;
-			using reference = T;
-			//! Type used for iterator differences.
-			using difference_type = sarr_soa_detail::difference_type;
-			//! Unsigned type used for sizes and indices.
-			using size_type = sarr_soa_detail::size_type;
-
-			using iterator = sarr_soa_iterator;
-			//! Iterator category exposed by the container.
-			using iterator_category = core::random_access_iterator_tag;
-
-		private:
-			uint8_t* m_ptr;
-			size_type m_cnt;
-			size_type m_idx;
-
-		public:
-			sarr_soa_iterator(uint8_t* ptr, size_type cnt, size_type idx): m_ptr(ptr), m_cnt(cnt), m_idx(idx) {}
-
-			T operator*() const {
-				return mem::data_view_policy<T::gaia_Data_Layout, T>::get({m_ptr, m_cnt}, m_idx);
-			}
-			auto operator->() const {
-				return typename mem::data_view_policy<T::gaia_Data_Layout, T>::arrow_proxy{**this};
-			}
-			T operator[](difference_type offset) const {
-				return *(*this + offset);
-			}
-
-			iterator& operator+=(difference_type diff) {
-				m_idx = (size_type)((difference_type)m_idx + diff);
-				return *this;
-			}
-			iterator& operator-=(difference_type diff) {
-				m_idx = (size_type)((difference_type)m_idx - diff);
-				return *this;
-			}
-			iterator& operator++() {
-				++m_idx;
-				return *this;
-			}
-			iterator operator++(int) {
-				iterator temp(*this);
-				++*this;
-				return temp;
-			}
-			iterator& operator--() {
-				--m_idx;
-				return *this;
-			}
-			iterator operator--(int) {
-				iterator temp(*this);
-				--*this;
-				return temp;
-			}
-
-			iterator operator+(difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx + offset));
-			}
-			iterator operator-(difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx - offset));
-			}
-			difference_type operator-(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return (difference_type)(m_idx - other.m_idx);
-			}
-
-			GAIA_NODISCARD bool operator==(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx == other.m_idx;
-			}
-			GAIA_NODISCARD bool operator!=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx != other.m_idx;
-			}
-			GAIA_NODISCARD bool operator>(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx > other.m_idx;
-			}
-			GAIA_NODISCARD bool operator>=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx >= other.m_idx;
-			}
-			GAIA_NODISCARD bool operator<(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx < other.m_idx;
-			}
-			GAIA_NODISCARD bool operator<=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx <= other.m_idx;
-			}
-		};
+		using sarr_soa_iterator = detail::soa_iterator<T, false>;
 
 		template <typename T>
-		struct const_sarr_soa_iterator {
-			using value_type = T;
-			using pointer = void;
-			using reference = T;
-			using difference_type = sarr_soa_detail::difference_type;
-			using size_type = sarr_soa_detail::size_type;
-
-			using iterator = const_sarr_soa_iterator;
-			using iterator_category = core::random_access_iterator_tag;
-
-		private:
-			const uint8_t* m_ptr;
-			size_type m_cnt;
-			size_type m_idx;
-
-		public:
-			const_sarr_soa_iterator(const uint8_t* ptr, size_type cnt, size_type idx): m_ptr(ptr), m_cnt(cnt), m_idx(idx) {}
-
-			T operator*() const {
-				return mem::data_view_policy<T::gaia_Data_Layout, T>::get({m_ptr, m_cnt}, m_idx);
-			}
-			auto operator->() const {
-				return typename mem::data_view_policy<T::gaia_Data_Layout, T>::arrow_proxy{**this};
-			}
-			T operator[](difference_type offset) const {
-				return *(*this + offset);
-			}
-
-			iterator& operator+=(difference_type diff) {
-				m_idx = (size_type)((difference_type)m_idx + diff);
-				return *this;
-			}
-			iterator& operator-=(difference_type diff) {
-				m_idx = (size_type)((difference_type)m_idx - diff);
-				return *this;
-			}
-			iterator& operator++() {
-				++m_idx;
-				return *this;
-			}
-			iterator operator++(int) {
-				iterator temp(*this);
-				++*this;
-				return temp;
-			}
-			iterator& operator--() {
-				--m_idx;
-				return *this;
-			}
-			iterator operator--(int) {
-				iterator temp(*this);
-				--*this;
-				return temp;
-			}
-
-			iterator operator+(difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx + offset));
-			}
-			iterator operator-(difference_type offset) const {
-				return iterator(m_ptr, m_cnt, (size_type)((difference_type)m_idx - offset));
-			}
-			difference_type operator-(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return (difference_type)(m_idx - other.m_idx);
-			}
-
-			GAIA_NODISCARD bool operator==(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx == other.m_idx;
-			}
-			GAIA_NODISCARD bool operator!=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx != other.m_idx;
-			}
-			GAIA_NODISCARD bool operator>(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx > other.m_idx;
-			}
-			GAIA_NODISCARD bool operator>=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx >= other.m_idx;
-			}
-			GAIA_NODISCARD bool operator<(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx < other.m_idx;
-			}
-			GAIA_NODISCARD bool operator<=(const iterator& other) const {
-				GAIA_ASSERT(m_ptr == other.m_ptr);
-				return m_idx <= other.m_idx;
-			}
-		};
+		using const_sarr_soa_iterator = detail::soa_iterator<T, true>;
 		//! \endcond
 
 		//! Fixed-size stack array with SoA storage.
