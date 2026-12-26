@@ -90,6 +90,12 @@ This repository is Gaia-ECS. All changes, examples, benchmarks, tests, documenta
 - Building with `GAIA_GENERATE_SINGLE_HEADER` is not necessary for normal work in this repository.
 - Always regenerate `single_include/gaia.h` with `./make_single_header.sh` before commit and include it in the same commit.
 
+## Agent skills
+
+- The public Gaia-ECS usage skill lives in `.agents/skills/gaia-ecs/SKILL.md`. Use it when writing or reviewing Gaia-ECS usage code.
+- Keep `.agents/skills/gaia-ecs/` self-contained and Gaia-ECS-native: never include local machine paths, unrelated projects, or comparisons with other ECS libraries.
+- **Mandatory bookkeeping:** Whenever a change alters public APIs, component storage/layout semantics, query/system/observer behavior, multithreading rules, build options, or pitfalls, update `.agents/skills/gaia-ecs/SKILL.md`, `README.md`, Doxygen comments, and `single_include/gaia.h` in the same change. Leaving stale APIs or retired patterns in the skill is an unfinished task.
+
 ## Commit messages
 
 - One issue per commit. Never bundle unrelated fixes or refactors into a single commit.

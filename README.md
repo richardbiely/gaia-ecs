@@ -145,6 +145,7 @@ NOTE: Due to its extensive use of acceleration structures and caching, this libr
   * [Profiling](#profiling)
   * [Testing](#testing)
   * [Documentation](#documentation)
+    * [Agent skill](#agent-skill)
 * [Future](#future)
 * [Contributions](#contributions)
 * [License](#license)
@@ -5498,6 +5499,10 @@ The documentation build treats missing parameter, return-value, template-paramet
 The API reference is created in HTML format in ```your_build_directory/docs/html``` directory.
 
 The latest version is always available [online](https://richardbiely.github.io/gaia-ecs/).
+
+### Agent skill
+
+Usage guidance for coding agents is provided in [`.agents/skills/gaia-ecs/SKILL.md`](https://github.com/richardbiely/gaia-ecs/blob/main/.agents/skills/gaia-ecs/SKILL.md).
 
 # Future
 To see what the future holds for this project navigate [here](https://github.com/users/richardbiely/projects/1/views/1)
