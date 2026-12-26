@@ -763,9 +763,7 @@ namespace gaia {
 						return false;
 					}
 #endif
-#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 					const auto* pSrcArchetype = builder.m_pArchetypeSrc;
-#endif
 					const bool added = builder.add_inter_init(object);
 					builder.commit();
 					if (!added) {
@@ -775,12 +773,7 @@ namespace gaia {
 						return false;
 					}
 					replay_data(target, object, dataPos, false);
-#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
-					if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && builder.m_pArchetypeSrc->base_index() == nullptr)
-						m_world.notify_add_single(target, object);
-					else
-						m_world.notify_add_single_with_bases(*pSrcArchetype, target, object);
-#endif
+					m_world.notify_add_dense({pSrcArchetype, builder.m_pArchetypeSrc, target, object});
 					return true;
 				}
 

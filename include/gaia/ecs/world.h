@@ -2039,19 +2039,12 @@ namespace gaia {
 								: ObserverRegistry::DiffDispatchCtx{};
 #endif
 				EntityBuilder eb(*this, entity);
-#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 				const auto* pSrcArchetype = eb.m_pArchetypeSrc;
-#endif
 				if (!eb.add_inter_init(object, false))
 					return false;
 				initPayload();
 				eb.commit();
-#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
-				if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && eb.m_pArchetypeSrc->base_index() == nullptr)
-					notify_add_single(entity, object);
-				else
-					notify_add_single_with_bases(*pSrcArchetype, entity, object);
-#endif
+				notify_add_dense({pSrcArchetype, eb.m_pArchetypeSrc, entity, object});
 #if GAIA_OBSERVERS_ENABLED
 				if (hasDiffAdd)
 					m_observers.finish_diff(*this, GAIA_MOV(ctx));
@@ -5386,23 +5379,15 @@ namespace gaia {
 					return;
 				}
 #endif
-#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 				const auto* pSrcArchetype = eb.m_pArchetypeSrc;
-#endif
 				const bool added = eb.add_inter_init(object);
 				eb.commit();
 
 				const auto& ec = fetch(entity);
 				if GAIA_LIKELY (added || ec.pChunk->find_comp_idx(object) != BadIndex) {
 					ComponentSetter{*this, ec.pChunk, entity, ec.row}.sset(object, GAIA_FWD(value));
-#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
-					if GAIA_LIKELY (added) {
-						if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && ec.pArchetype->base_index() == nullptr)
-							notify_add_single(entity, object);
-						else
-							notify_add_single_with_bases(*pSrcArchetype, entity, object);
-					}
-#endif
+					if GAIA_LIKELY (added)
+						notify_add_dense({pSrcArchetype, ec.pArchetype, entity, object});
 				}
 			}
 
@@ -5452,9 +5437,7 @@ namespace gaia {
 						return;
 					}
 #endif
-#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 					const auto* pSrcArchetype = builder.m_pArchetypeSrc;
-#endif
 					// Materialize the component first, write the initial value, and only then dispatch OnAdd.
 					// This keeps observer-visible state aligned with the final stored payload.
 					const bool added = builder.add_inter_init(object);
@@ -5463,14 +5446,8 @@ namespace gaia {
 					const auto& ec = cont(entity);
 					if GAIA_LIKELY (added || ec.pChunk->find_comp_idx(object) != BadIndex) {
 						ComponentSetter{*this, ec.pChunk, entity, ec.row}.sset<T>(GAIA_FWD(value));
-#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
-						if GAIA_LIKELY (added) {
-							if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && ec.pArchetype->base_index() == nullptr)
-								notify_add_single(entity, object);
-							else
-								notify_add_single_with_bases(*pSrcArchetype, entity, object);
-						}
-#endif
+						if GAIA_LIKELY (added)
+							notify_add_dense({pSrcArchetype, ec.pArchetype, entity, object});
 					}
 				}
 			}
@@ -6163,6 +6140,31 @@ namespace gaia {
 	#endif
 			}
 #endif
+
+			//! Inputs for notifying observers and hooks after a single dense or fragmenting add.
+			struct DenseAddNotifyDesc {
+				//! Archetype before the add.
+				const Archetype* pSrcArchetype = nullptr;
+				//! Archetype after the add.
+				const Archetype* pDstArchetype = nullptr;
+				//! Entity receiving \a object.
+				Entity entity = EntityBad;
+				//! Component or pair id that was attached.
+				Entity object = EntityBad;
+			};
+
+			//! Dispatches add hooks and observers after a single add, including derived bases when present.
+			//! \param desc Source/destination archetypes, entity, and attached id.
+			GAIA_FORCEINLINE void notify_add_dense(const DenseAddNotifyDesc& desc) {
+#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
+				if GAIA_LIKELY (desc.pSrcArchetype->base_index() == nullptr && desc.pDstArchetype->base_index() == nullptr)
+					notify_add_single(desc.entity, desc.object);
+				else
+					notify_add_single_with_bases(*desc.pSrcArchetype, desc.entity, desc.object);
+#else
+				(void)desc;
+#endif
+			}
 
 #if GAIA_OBSERVERS_ENABLED
 			//! Value-initializing add path when diff OnAdd observers are registered.
@@ -7382,20 +7384,13 @@ namespace gaia {
 						});
 					}
 #endif
-#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 					const auto* pSrcArchetype = eb.m_pArchetypeSrc;
-#endif
 					const bool added = eb.add_inter_init(object);
 					eb.commit();
 					if GAIA_UNLIKELY (!added)
 						return false;
 					copy_direct_component_data_inter(inheritedOwner, entity, object, *pItem);
-#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
-					if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && eb.m_pArchetypeSrc->base_index() == nullptr)
-						notify_add_single(entity, object);
-					else
-						notify_add_single_with_bases(*pSrcArchetype, entity, object);
-#endif
+					notify_add_dense({pSrcArchetype, eb.m_pArchetypeSrc, entity, object});
 					return true;
 				}
 
@@ -7429,20 +7424,13 @@ namespace gaia {
 						});
 					}
 #endif
-#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 					const auto* pSrcArchetype = eb.m_pArchetypeSrc;
-#endif
 					const bool added = eb.add_inter_init(object);
 					eb.commit();
 					if GAIA_UNLIKELY (!added)
 						return false;
 					copy_direct_component_data_inter(srcEntity, dstEntity, object, *pItem);
-#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
-					if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && eb.m_pArchetypeSrc->base_index() == nullptr)
-						notify_add_single(dstEntity, object);
-					else
-						notify_add_single_with_bases(*pSrcArchetype, dstEntity, object);
-#endif
+					notify_add_dense({pSrcArchetype, eb.m_pArchetypeSrc, dstEntity, object});
 					return true;
 				}
 
@@ -8956,9 +8944,7 @@ namespace gaia {
 					return validPayload;
 				}
 #endif
-#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
 				const auto* pSrcArchetype = eb.m_pArchetypeSrc;
-#endif
 				const bool added = eb.add_inter_init(component);
 				eb.commit();
 				if GAIA_UNLIKELY (!added)
@@ -8969,12 +8955,7 @@ namespace gaia {
 				if (payload.valid() && size != 0)
 					memcpy(payload.data, data, size);
 
-#if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
-				if GAIA_LIKELY (pSrcArchetype->base_index() == nullptr && eb.m_pArchetypeSrc->base_index() == nullptr)
-					notify_add_single(entity, component);
-				else
-					notify_add_single_with_bases(*pSrcArchetype, entity, component);
-#endif
+				notify_add_dense({pSrcArchetype, eb.m_pArchetypeSrc, entity, component});
 				return payload.valid();
 			}
 
