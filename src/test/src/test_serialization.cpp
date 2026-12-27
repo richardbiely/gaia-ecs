@@ -5689,6 +5689,105 @@ TEST_CASE("Serialization - BUG-075 pointers, ComponentCursor adapters, vector an
 			CHECK(nv.order[1] == 20U);
 		}
 		CHECK(nv.grid[1][0] == doctest::Approx(88.0f));
+
+		// Copy a mid-traversal cursor and branch both copies independently
+		auto vRoot = w.cursor_mut(eVec, outerVecType.entity);
+		CHECK(vRoot.elem(0U));
+		auto vBranchA = vRoot;
+		auto vBranchB = vRoot;
+		CHECK(vBranchA.elem(0U));
+		CHECK(vBranchB.elem(1U));
+		CHECK(vBranchA.f32(11.0f).ok());
+		CHECK(vBranchB.f32(22.0f).ok());
+		CHECK(nv.grid[0][0] == doctest::Approx(11.0f));
+		CHECK(nv.grid[0][1] == doctest::Approx(22.0f));
+
+		// Leaving an adapted field via parent() must clear its mask bit so sibling writes do not re-commit it
+		struct SiblingParentPod {
+			InnerStruct opq{};
+			float plain = 0.0f;
+		};
+		const ecs::RuntimeFieldInit sibFields[] = {
+				{util::str_view("opq"), innerOpqType.entity, offsetof(SiblingParentPod, opq), 0},
+				{util::str_view("plain"), ecs::F32, offsetof(SiblingParentPod, plain), 0}};
+		ecs::ComponentDesc sibDesc{};
+		sibDesc.name = util::str_view("Chain_SiblingParentPod");
+		sibDesc.size = (uint32_t)sizeof(SiblingParentPod);
+		sibDesc.alig = (uint32_t)alignof(SiblingParentPod);
+		sibDesc.runtimeType.fields = sibFields;
+		sibDesc.runtimeType.fieldCount = 2;
+		const auto& sibType = w.add(sibDesc);
+
+		const auto eSib = w.add();
+		SiblingParentPod sibInit{{5.0f, 6.0f}, 7.0f};
+		w.add_raw(eSib, sibType.entity, &sibInit, sizeof(sibInit));
+		st.order.clear();
+		auto sibCur = w.cursor_mut(eSib, sibType.entity);
+		CHECK(sibCur.field(util::str_view("opq")));
+		CHECK(sibCur.field(util::str_view("x")));
+		CHECK(sibCur.f32(15.0f).ok());
+		CHECK(st.order.size() == 1U);
+		CHECK(sibCur.parent());
+		CHECK(sibCur.parent());
+		CHECK(sibCur.depth() == 0U);
+		CHECK(sibCur.field(util::str_view("plain")));
+		CHECK(sibCur.f32(25.0f).ok());
+		CHECK(st.order.size() == 1U);
+		const auto sibAfter = w.get_raw(eSib, sibType.entity);
+		CHECK(((const SiblingParentPod*)sibAfter.data)->opq.x == doctest::Approx(15.0f));
+		CHECK(((const SiblingParentPod*)sibAfter.data)->plain == doctest::Approx(25.0f));
+
+		// Recursive sequence descent reaches MaxDepth - 1 (31) and rejects depth 32 cleanly
+		struct DeepState {
+			float leaf = 1.0f;
+			uint32_t commits = 0;
+			ecs::Entity selfType = ecs::EntityBad;
+		} deep{};
+		ecs::RuntimeSequenceAdapter deepAdp{};
+		deepAdp.ctx = &deep;
+		deepAdp.count = [](void*, const ecs::RuntimeSequenceScope&, uint32_t& outCount) {
+			outCount = 1U;
+			return true;
+		};
+		deepAdp.element = [](void* ctx, const ecs::RuntimeSequenceScope&, uint32_t index,
+												 ecs::RuntimeSequenceElement& out) {
+			auto& d = *(DeepState*)ctx;
+			if (index != 0U)
+				return false;
+			out.type = d.selfType;
+			out.data = &d.leaf;
+			out.mutData = &d.leaf;
+			out.size = sizeof(float);
+			return true;
+		};
+		deepAdp.commitElement = [](void* ctx, ecs::RuntimeSequenceScope&, ecs::RuntimeSequenceElement&) {
+			++((DeepState*)ctx)->commits;
+			return true;
+		};
+		ecs::ComponentDesc deepDesc{};
+		deepDesc.name = util::str_view("Chain_DeepRecVec");
+		deepDesc.size = sizeof(float);
+		deepDesc.alig = alignof(float);
+		deepDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Vector;
+		deepDesc.runtimeType.elementType = ecs::F32;
+		deepDesc.runtimeType.sequenceAdapter = &deepAdp;
+		const auto& deepType = w.add(deepDesc);
+		deep.selfType = deepType.entity;
+
+		const auto eDeep = w.add();
+		float deepVal = 3.0f;
+		w.add_raw(eDeep, deepType.entity, &deepVal, sizeof(deepVal));
+		auto deepCur = w.cursor_mut(eDeep, deepType.entity);
+		GAIA_FOR(ecs::ComponentCursor::MaxDepth - 1U) {
+			CHECK(deepCur.elem(0U));
+		}
+		CHECK(deepCur.depth() == ecs::ComponentCursor::MaxDepth - 1U);
+		CHECK_FALSE(deepCur.elem(0U));
+		CHECK(deepCur.depth() == ecs::ComponentCursor::MaxDepth - 1U);
+		float newDeepVal = 9.5f;
+		CHECK(deepCur.set_raw(&newDeepVal, sizeof(newDeepVal)).ok());
+		CHECK(deep.leaf == doctest::Approx(9.5f));
+		CHECK(deep.commits == ecs::ComponentCursor::MaxDepth - 1U);
 	}
 
 	SUBCASE(
