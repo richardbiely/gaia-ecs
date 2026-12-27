@@ -672,16 +672,6 @@ namespace gaia {
 				return event == ObserverEvent::OnAdd ? ObserverEvent::OnDel : ObserverEvent::OnAdd;
 			}
 
-			//! Checks all direct event maps for live observers registered under a term.
-			//! \param term Exact component or pair term.
-			//! \return True when at least one live observer is registered for the term.
-			GAIA_NODISCARD bool has_observers_for_term(Entity term) const {
-				const auto termKey = EntityLookupKey(term);
-				return observer_map_has_observers(index_map(ObserverIndexKind::Add), termKey) ||
-							 observer_map_has_observers(index_map(ObserverIndexKind::Del), termKey) ||
-							 observer_map_has_observers(index_map(ObserverIndexKind::Set), termKey);
-			}
-
 			//! Checks whether a term has storage that can carry the observed flag.
 			//! \param world World that owns the term records.
 			//! \param term Component or pair term to inspect.
@@ -885,9 +875,23 @@ namespace gaia {
 		public:
 			//! Checks whether a term has at least one live direct observer.
 			//! \param term Exact component or pair term.
+			//! \return True when a live direct observer is registered for the term.
+			GAIA_NODISCARD bool has_direct_observers(Entity term) const {
+				const auto termKey = EntityLookupKey(term);
+				return observer_map_has_observers(index_map(ObserverIndexKind::Add), termKey) ||
+							 observer_map_has_observers(index_map(ObserverIndexKind::Del), termKey) ||
+							 observer_map_has_observers(index_map(ObserverIndexKind::Set), termKey);
+			}
+
+			//! Checks whether a term has at least one live direct or diff observer.
+			//! \param term Exact component or pair term.
 			//! \return True when a live observer is registered for the term.
 			GAIA_NODISCARD bool has_observers(Entity term) const {
-				return has_observers_for_term(term);
+				if (has_direct_observers(term))
+					return true;
+				const auto termKey = EntityLookupKey(term);
+				return observer_map_has_observers(index_map(ObserverIndexKind::DiffAddDirect), termKey) ||
+							 observer_map_has_observers(index_map(ObserverIndexKind::DiffDelDirect), termKey);
 			}
 
 			//! Returns whether any direct OnAdd observer can be dispatched.

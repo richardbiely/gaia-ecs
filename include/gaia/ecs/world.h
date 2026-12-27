@@ -15019,7 +15019,7 @@ namespace gaia {
 
 #if GAIA_OBSERVERS_ENABLED
 					auto& ec = fetch(entity);
-					if ((ec.flags & EntityContainerFlags::IsObserved) != 0 || m_observers.has_observers(entity)) {
+					if ((ec.flags & EntityContainerFlags::IsObserved) != 0 || m_observers.has_direct_observers(entity)) {
 						ec.flags |= EntityContainerFlags::IsObserved;
 						pArchetype->observed_terms_inc();
 					}
@@ -16565,7 +16565,7 @@ namespace gaia {
 #if GAIA_OBSERVERS_ENABLED
 					// Observed-term counters cover every id with a lookup record, so mark_term_observed() stays balanced
 					auto& ecBase = fetch(bases[i]);
-					if ((ecBase.flags & EntityContainerFlags::IsObserved) != 0 || m_observers.has_observers(bases[i])) {
+					if ((ecBase.flags & EntityContainerFlags::IsObserved) != 0 || m_observers.has_direct_observers(bases[i])) {
 						ecBase.flags |= EntityContainerFlags::IsObserved;
 						pArchetype->observed_terms_inc();
 					}

@@ -3704,4 +3704,286 @@ TEST_CASE("Observer - World::del survives m_sparseComponentsByComp rehash during
 	CHECK_FALSE(wld.has<RehashVictimDf>(e));
 }
 
+namespace {
+	struct DiffDirectInhBase {
+		GAIA_INHERITABLE();
+		int baseVal = 0;
+	};
+
+	struct DiffDirectInhDerived {
+		int baseVal = 0;
+		int extraVal = 0;
+	};
+} // namespace
+
+TEST_CASE("Observer - diff observers stay out of direct indexes and keep IsObserved balanced") {
+	SUBCASE("Monitor and direct-to-diff flips keep direct maps empty and deliver once") {
+		TestWorld twld;
+
+		const auto posId = wld.add<Position>().entity;
+		const auto rotId = wld.add<Rotation>().entity;
+		const auto accId = wld.add<Acceleration>().entity;
+		const auto rel = wld.add();
+		const auto src = wld.add();
+		wld.add<Scale>(src, {1.0f, 1.0f, 1.0f});
+
+		uint32_t monBeforeAdds = 0;
+		uint32_t monAfterAdds = 0;
+		uint32_t noFlipAdds = 0;
+		uint32_t srcFlipAdds = 0;
+		uint32_t travFlipAdds = 0;
+		uint32_t wildFlipAdds = 0;
+
+		const auto obsMonBefore =
+				wld.observer()
+						.monitor()
+						.all<Position>()
+						.all<Rotation>()
+						.on_each([&](ecs::Iter& it) {
+							if (it.event() == ecs::ObserverEvent::OnAdd)
+								monBeforeAdds += it.size();
+						})
+						.entity();
+		const auto obsMonAfter =
+				wld.observer()
+						.all<Position>()
+						.all<Rotation>()
+						.monitor()
+						.on_each([&](ecs::Iter& it) {
+							if (it.event() == ecs::ObserverEvent::OnAdd)
+								monAfterAdds += it.size();
+						})
+						.entity();
+		const auto obsNoFlip =
+				wld.observer()
+						.event(ecs::ObserverEvent::OnAdd)
+						.all<Position>()
+						.no<Acceleration>()
+						.on_each([&](ecs::Iter& it) {
+							noFlipAdds += it.size();
+						})
+						.entity();
+		const auto obsSrcFlip =
+				wld.observer()
+						.event(ecs::ObserverEvent::OnAdd)
+						.all<Position>()
+						.all<Scale>(ecs::QueryTermOptions{}.src(src))
+						.on_each([&](ecs::Iter& it) {
+							srcFlipAdds += it.size();
+						})
+						.entity();
+		const auto obsTravFlip =
+				wld.observer()
+						.event(ecs::ObserverEvent::OnAdd)
+						.all<Position>()
+						.all<Scale>(ecs::QueryTermOptions{}.src(src).trav())
+						.on_each([&](ecs::Iter& it) {
+							travFlipAdds += it.size();
+						})
+						.entity();
+		const auto obsWildFlip =
+				wld.observer()
+						.event(ecs::ObserverEvent::OnAdd)
+						.all<Position>()
+						.all(ecs::Pair(rel, ecs::All))
+						.on_each([&](ecs::Iter& it) {
+							wildFlipAdds += it.size();
+						})
+						.entity();
+		const auto obsNone =
+				wld.observer().event(ecs::ObserverEvent::None).all<Something>().on_each([](ecs::Iter&) {}).entity();
+		const auto someId = wld.add<Something>().entity;
+
+		CHECK_FALSE(wld.observers().has_direct_on_add_observers());
+		CHECK_FALSE(wld.observers().has_direct_observers(posId));
+		CHECK_FALSE(wld.observers().has_direct_observers(rotId));
+		CHECK_FALSE(wld.observers().has_direct_observers(accId));
+		CHECK_FALSE(wld.observers().has_direct_observers(someId));
+		CHECK(wld.observers().has_observers(posId));
+		CHECK(wld.observers().has_observers(rotId));
+		CHECK(wld.observers().has_observers(accId));
+		CHECK_FALSE(wld.observers().has_observers(someId));
+
+		const auto tgt = wld.add();
+		const auto e = wld.add();
+		wld.build(e).add<Position>().add<Rotation>().add(ecs::Pair(rel, tgt)).commit();
+
+		CHECK(monBeforeAdds == 1U);
+		CHECK(monAfterAdds == 1U);
+		CHECK(noFlipAdds == 1U);
+		CHECK(srcFlipAdds == 1U);
+		CHECK(travFlipAdds == 1U);
+		CHECK(wildFlipAdds == 1U);
+
+		wld.del(obsMonBefore);
+		wld.del(obsMonAfter);
+		wld.del(obsNoFlip);
+		wld.del(obsSrcFlip);
+		wld.del(obsTravFlip);
+		wld.del(obsWildFlip);
+		wld.del(obsNone);
+
+		CHECK_FALSE(wld.observers().has_observers(posId));
+		CHECK_FALSE(wld.observers().has_observers(rotId));
+		CHECK_FALSE(wld.observers().has_observers(accId));
+	}
+
+	SUBCASE("OnSet with negative term stays registered in direct Set map regardless of fluent order") {
+		TestWorld twld;
+
+		const auto posId = wld.add<Position>().entity;
+		uint32_t hitsBefore = 0;
+		uint32_t hitsAfter = 0;
+
+		const auto obsBefore =
+				wld.observer()
+						.event(ecs::ObserverEvent::OnSet)
+						.all<Position>()
+						.no<Acceleration>()
+						.on_each([&](ecs::Entity) {
+							++hitsBefore;
+						})
+						.entity();
+		const auto obsAfter =
+				wld.observer()
+						.all<Position>()
+						.no<Acceleration>()
+						.event(ecs::ObserverEvent::OnSet)
+						.on_each([&](ecs::Entity) {
+							++hitsAfter;
+						})
+						.entity();
+
+		CHECK(wld.observers().has_direct_observers(posId));
+		CHECK(wld.observers().has_on_set_observers(posId));
+
+		const auto eMatch = wld.add();
+		wld.add<Position>(eMatch, {1.0f, 0.0f, 0.0f});
+		wld.set<Position>(eMatch) = {2.0f, 0.0f, 0.0f};
+		CHECK(hitsBefore == 1U);
+		CHECK(hitsAfter == 1U);
+
+		const auto eExcluded = wld.add();
+		wld.add<Position>(eExcluded, {1.0f, 0.0f, 0.0f});
+		wld.add<Acceleration>(eExcluded, {1.0f, 0.0f, 0.0f});
+		wld.set<Position>(eExcluded) = {3.0f, 0.0f, 0.0f};
+		CHECK(hitsBefore == 1U);
+		CHECK(hitsAfter == 1U);
+
+		wld.del(obsBefore);
+		wld.del(obsAfter);
+		CHECK_FALSE(wld.observers().has_direct_observers(posId));
+		CHECK_FALSE(wld.observers().has_on_set_observers(posId));
+	}
+
+	SUBCASE("Adding direct OnDel observer after diff-only observer marks both old and new archetypes") {
+		TestWorld twld;
+
+		const auto tagNew = wld.add();
+		const auto eOld = wld.add();
+		wld.add<Position>(eOld, {1.0f, 0.0f, 0.0f});
+
+		const auto monObs =
+				wld.observer().monitor().all<Position>().on_each([](ecs::Iter&) {}).entity();
+		const auto posId = wld.add<Position>().entity;
+		CHECK_FALSE(wld.observers().has_direct_observers(posId));
+		CHECK(wld.observers().has_observers(posId));
+
+		// Create a second archetype while only the diff observer exists.
+		const auto eNew = wld.add();
+		wld.add<Position>(eNew, {2.0f, 0.0f, 0.0f});
+		wld.add(eNew, tagNew);
+
+		// Now attach a direct OnDel observer and verify both old and new archetypes fire OnDel on delete.
+		uint32_t delHits = 0;
+		const auto delObs =
+				wld.observer()
+						.event(ecs::ObserverEvent::OnDel)
+						.all<Position>()
+						.on_each([&](ecs::Entity) {
+							++delHits;
+						})
+						.entity();
+		CHECK(wld.observers().has_direct_observers(posId));
+
+		wld.del(eOld);
+		wld.del(eNew);
+		CHECK(delHits == 2U);
+
+		wld.del(delObs);
+		CHECK_FALSE(wld.observers().has_direct_observers(posId));
+		CHECK(wld.observers().has_observers(posId));
+		wld.del(monObs);
+		CHECK_FALSE(wld.observers().has_observers(posId));
+	}
+
+	SUBCASE("Adding direct OnDel observer on inheritable base after diff-only observer keeps base counts balanced") {
+		TestWorld twld;
+
+		const auto baseId = wld.add<DiffDirectInhBase>().entity;
+		const auto derivedId = wld.add<DiffDirectInhDerived>().entity;
+		wld.as(derivedId, baseId);
+
+		const auto tagNew = wld.add();
+		const auto eOld = wld.add();
+		wld.add<DiffDirectInhDerived>(eOld, {1, 2});
+
+		const auto monObs =
+				wld.observer().monitor().all<DiffDirectInhBase>().on_each([](ecs::Iter&) {}).entity();
+		CHECK_FALSE(wld.observers().has_direct_observers(baseId));
+
+		const auto eNew = wld.add();
+		wld.add<DiffDirectInhDerived>(eNew, {3, 4});
+		wld.add(eNew, tagNew);
+
+		uint32_t delHits = 0;
+		const auto delObs =
+				wld.observer()
+						.event(ecs::ObserverEvent::OnDel)
+						.all<DiffDirectInhBase>()
+						.on_each([&](ecs::Entity) {
+							++delHits;
+						})
+						.entity();
+
+		wld.del(eOld);
+		wld.del(eNew);
+		CHECK(delHits == 2U);
+
+		wld.del(delObs);
+		wld.del(monObs);
+		CHECK_FALSE(wld.observers().has_direct_observers(baseId));
+		CHECK_FALSE(wld.observers().has_observers(baseId));
+	}
+
+	SUBCASE("Direct and diff observers sharing a term remove cleanly in either order") {
+		TestWorld twld;
+
+		const auto posId = wld.add<Position>().entity;
+		const auto direct1 = wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([](ecs::Iter&) {}).entity();
+		const auto diff1 = wld.observer().monitor().all<Position>().on_each([](ecs::Iter&) {}).entity();
+
+		CHECK(wld.observers().has_direct_observers(posId));
+		CHECK(wld.observers().has_observers(posId));
+
+		// Remove direct first, then diff.
+		wld.del(direct1);
+		CHECK_FALSE(wld.observers().has_direct_observers(posId));
+		CHECK(wld.observers().has_observers(posId));
+		wld.del(diff1);
+		CHECK_FALSE(wld.observers().has_observers(posId));
+
+		const auto direct2 = wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([](ecs::Iter&) {}).entity();
+		const auto diff2 = wld.observer().monitor().all<Position>().on_each([](ecs::Iter&) {}).entity();
+
+		// Remove diff first, then direct.
+		wld.del(diff2);
+		CHECK(wld.observers().has_direct_observers(posId));
+		CHECK(wld.observers().has_observers(posId));
+		wld.del(direct2);
+		CHECK_FALSE(wld.observers().has_direct_observers(posId));
+		CHECK_FALSE(wld.observers().has_observers(posId));
+	}
+}
+
 #endif

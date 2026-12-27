@@ -378,6 +378,12 @@ namespace gaia {
 				if (!requires_diff_dispatch(term, options) && !compoundNegative && !negativeIsPair)
 					return;
 
+				// Earlier terms may have been added to direct structural maps before this term switched
+				// the observer to diff dispatch. Strip those direct entries except for OnSet observers,
+				// which still dispatch value writes through DirectDispatcher::on_set.
+				if (data.event != ObserverEvent::OnSet)
+					m_world.observers().remove_observer_indices(m_world, m_entity, data);
+
 				data.plan.diff.enabled = true;
 				data.plan.refresh_exec_kind();
 

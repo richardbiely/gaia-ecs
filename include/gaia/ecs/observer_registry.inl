@@ -1258,7 +1258,7 @@ namespace gaia {
 				map.erase(it);
 				if (isSetMap)
 					touchedSetMap = true;
-				if (isDirectMap && can_mark_term_observed(world, key) && !has_observers_for_term(key))
+				if (isDirectMap && can_mark_term_observed(world, key) && !has_direct_observers(key))
 					mark_term_observed(world, key, false);
 			};
 
@@ -1650,7 +1650,7 @@ namespace gaia {
 				return;
 			if (!can_mark_term_observed(world, term))
 				return;
-			if (!has_observers_for_term(term))
+			if (!has_direct_observers(term))
 				return;
 
 			const auto* pEc = world.try_fetch_record(term);
@@ -1669,11 +1669,6 @@ namespace gaia {
 			// must already be valid here.
 			GAIA_ASSERT(term.pair() || world.valid(term));
 
-			// Mark the term only when the first observer is attached. Archetypes use this
-			// state to skip registry work for terms that nobody observes.
-			const auto wasObserved = has_observers_for_term(term);
-			const auto canMarkObserved = can_mark_term_observed(world, term);
-
 			const auto* pEc = world.try_live_record(observer);
 			if (pEc == nullptr)
 				return;
@@ -1683,38 +1678,42 @@ namespace gaia {
 			if (pObsData == nullptr)
 				return;
 
+			// Diff-dispatched structural observers run exclusively through DiffDispatcher.
+			// Non-monitor OnSet observers still dispatch value writes through DirectDispatcher::on_set.
+			if (pObsData->plan.uses_diff_dispatch() &&
+					(pObsData->plan.monitorsQuery || pObsData->event != ObserverEvent::OnSet))
+				return;
+
+			GAIA_ASSERT(!pObsData->plan.monitorsQuery);
+
+			// Mark the term only when the first direct observer is attached. Archetypes use this
+			// state to skip registry work for terms that nobody observes directly.
+			const auto wasObserved = has_direct_observers(term);
+			const auto canMarkObserved = can_mark_term_observed(world, term);
+
 			auto register_direct = [&](ObserverIndexKind kind, Entity key) {
 				add_observer_to_map(index_map(kind), key, observer);
 				pObsData->record_index_entry(key, kind);
 			};
 
-			if (pObsData->plan.monitorsQuery) {
-				register_direct(ObserverIndexKind::Add, term);
-				register_direct(ObserverIndexKind::Del, term);
-				if (is_semantic_is_term(term, matchKind)) {
-					const auto target = world.get(term.gen());
-					register_direct(ObserverIndexKind::AddIs, target);
-					register_direct(ObserverIndexKind::DelIs, target);
-				}
-			} else
-				switch (structural_event(pObsData->event, op)) {
-					case ObserverEvent::OnAdd:
-						register_direct(ObserverIndexKind::Add, term);
-						if (is_semantic_is_term(term, matchKind))
-							register_direct(ObserverIndexKind::AddIs, world.get(term.gen()));
-						break;
-					case ObserverEvent::OnDel:
-						register_direct(ObserverIndexKind::Del, term);
-						if (is_semantic_is_term(term, matchKind))
-							register_direct(ObserverIndexKind::DelIs, world.get(term.gen()));
-						break;
-					case ObserverEvent::OnSet:
-						register_direct(ObserverIndexKind::Set, term);
-						m_hasOnSetObservers = true;
-						break;
-					case ObserverEvent::None:
-						break;
-				}
+			switch (structural_event(pObsData->event, op)) {
+				case ObserverEvent::OnAdd:
+					register_direct(ObserverIndexKind::Add, term);
+					if (is_semantic_is_term(term, matchKind))
+						register_direct(ObserverIndexKind::AddIs, world.get(term.gen()));
+					break;
+				case ObserverEvent::OnDel:
+					register_direct(ObserverIndexKind::Del, term);
+					if (is_semantic_is_term(term, matchKind))
+						register_direct(ObserverIndexKind::DelIs, world.get(term.gen()));
+					break;
+				case ObserverEvent::OnSet:
+					register_direct(ObserverIndexKind::Set, term);
+					m_hasOnSetObservers = true;
+					break;
+				case ObserverEvent::None:
+					return;
+			}
 			if (!wasObserved && canMarkObserved)
 				mark_term_observed(world, term, true);
 		}

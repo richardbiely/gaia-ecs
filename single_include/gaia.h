@@ -38109,7 +38109,7 @@ namespace gaia {
 			DeleteRequested = 1 << 11,
 			RefDecreased = 1 << 12, // GAIA_USE_SAFE_ENTITY
 			Load = 1 << 13, // EntityContainer is being loaded from a file
-			IsObserved = 1 << 14, // At least one observer is registered for this term.
+			IsObserved = 1 << 14, // At least one direct observer is registered for this term.
 			IsDontFragment = 1 << 15,
 		};
 
@@ -69159,16 +69159,6 @@ namespace gaia {
 				return event == ObserverEvent::OnAdd ? ObserverEvent::OnDel : ObserverEvent::OnAdd;
 			}
 
-			//! Checks all direct event maps for live observers registered under a term.
-			//! \param term Exact component or pair term.
-			//! \return True when at least one live observer is registered for the term.
-			GAIA_NODISCARD bool has_observers_for_term(Entity term) const {
-				const auto termKey = EntityLookupKey(term);
-				return observer_map_has_observers(index_map(ObserverIndexKind::Add), termKey) ||
-							 observer_map_has_observers(index_map(ObserverIndexKind::Del), termKey) ||
-							 observer_map_has_observers(index_map(ObserverIndexKind::Set), termKey);
-			}
-
 			//! Checks whether a term has storage that can carry the observed flag.
 			//! \param world World that owns the term records.
 			//! \param term Component or pair term to inspect.
@@ -69372,9 +69362,23 @@ namespace gaia {
 		public:
 			//! Checks whether a term has at least one live direct observer.
 			//! \param term Exact component or pair term.
+			//! \return True when a live direct observer is registered for the term.
+			GAIA_NODISCARD bool has_direct_observers(Entity term) const {
+				const auto termKey = EntityLookupKey(term);
+				return observer_map_has_observers(index_map(ObserverIndexKind::Add), termKey) ||
+							 observer_map_has_observers(index_map(ObserverIndexKind::Del), termKey) ||
+							 observer_map_has_observers(index_map(ObserverIndexKind::Set), termKey);
+			}
+
+			//! Checks whether a term has at least one live direct or diff observer.
+			//! \param term Exact component or pair term.
 			//! \return True when a live observer is registered for the term.
 			GAIA_NODISCARD bool has_observers(Entity term) const {
-				return has_observers_for_term(term);
+				if (has_direct_observers(term))
+					return true;
+				const auto termKey = EntityLookupKey(term);
+				return observer_map_has_observers(index_map(ObserverIndexKind::DiffAddDirect), termKey) ||
+							 observer_map_has_observers(index_map(ObserverIndexKind::DiffDelDirect), termKey);
 			}
 
 			//! Returns whether any direct OnAdd observer can be dispatched.
@@ -85928,7 +85932,7 @@ namespace gaia {
 
 #if GAIA_OBSERVERS_ENABLED
 					auto& ec = fetch(entity);
-					if ((ec.flags & EntityContainerFlags::IsObserved) != 0 || m_observers.has_observers(entity)) {
+					if ((ec.flags & EntityContainerFlags::IsObserved) != 0 || m_observers.has_direct_observers(entity)) {
 						ec.flags |= EntityContainerFlags::IsObserved;
 						pArchetype->observed_terms_inc();
 					}
@@ -87474,7 +87478,7 @@ namespace gaia {
 #if GAIA_OBSERVERS_ENABLED
 					// Observed-term counters cover every id with a lookup record, so mark_term_observed() stays balanced
 					auto& ecBase = fetch(bases[i]);
-					if ((ecBase.flags & EntityContainerFlags::IsObserved) != 0 || m_observers.has_observers(bases[i])) {
+					if ((ecBase.flags & EntityContainerFlags::IsObserved) != 0 || m_observers.has_direct_observers(bases[i])) {
 						ecBase.flags |= EntityContainerFlags::IsObserved;
 						pArchetype->observed_terms_inc();
 					}
@@ -91534,7 +91538,7 @@ namespace gaia {
 				map.erase(it);
 				if (isSetMap)
 					touchedSetMap = true;
-				if (isDirectMap && can_mark_term_observed(world, key) && !has_observers_for_term(key))
+				if (isDirectMap && can_mark_term_observed(world, key) && !has_direct_observers(key))
 					mark_term_observed(world, key, false);
 			};
 
@@ -91926,7 +91930,7 @@ namespace gaia {
 				return;
 			if (!can_mark_term_observed(world, term))
 				return;
-			if (!has_observers_for_term(term))
+			if (!has_direct_observers(term))
 				return;
 
 			const auto* pEc = world.try_fetch_record(term);
@@ -91945,11 +91949,6 @@ namespace gaia {
 			// must already be valid here.
 			GAIA_ASSERT(term.pair() || world.valid(term));
 
-			// Mark the term only when the first observer is attached. Archetypes use this
-			// state to skip registry work for terms that nobody observes.
-			const auto wasObserved = has_observers_for_term(term);
-			const auto canMarkObserved = can_mark_term_observed(world, term);
-
 			const auto* pEc = world.try_live_record(observer);
 			if (pEc == nullptr)
 				return;
@@ -91959,38 +91958,42 @@ namespace gaia {
 			if (pObsData == nullptr)
 				return;
 
+			// Diff-dispatched structural observers run exclusively through DiffDispatcher.
+			// Non-monitor OnSet observers still dispatch value writes through DirectDispatcher::on_set.
+			if (pObsData->plan.uses_diff_dispatch() &&
+					(pObsData->plan.monitorsQuery || pObsData->event != ObserverEvent::OnSet))
+				return;
+
+			GAIA_ASSERT(!pObsData->plan.monitorsQuery);
+
+			// Mark the term only when the first direct observer is attached. Archetypes use this
+			// state to skip registry work for terms that nobody observes directly.
+			const auto wasObserved = has_direct_observers(term);
+			const auto canMarkObserved = can_mark_term_observed(world, term);
+
 			auto register_direct = [&](ObserverIndexKind kind, Entity key) {
 				add_observer_to_map(index_map(kind), key, observer);
 				pObsData->record_index_entry(key, kind);
 			};
 
-			if (pObsData->plan.monitorsQuery) {
-				register_direct(ObserverIndexKind::Add, term);
-				register_direct(ObserverIndexKind::Del, term);
-				if (is_semantic_is_term(term, matchKind)) {
-					const auto target = world.get(term.gen());
-					register_direct(ObserverIndexKind::AddIs, target);
-					register_direct(ObserverIndexKind::DelIs, target);
-				}
-			} else
-				switch (structural_event(pObsData->event, op)) {
-					case ObserverEvent::OnAdd:
-						register_direct(ObserverIndexKind::Add, term);
-						if (is_semantic_is_term(term, matchKind))
-							register_direct(ObserverIndexKind::AddIs, world.get(term.gen()));
-						break;
-					case ObserverEvent::OnDel:
-						register_direct(ObserverIndexKind::Del, term);
-						if (is_semantic_is_term(term, matchKind))
-							register_direct(ObserverIndexKind::DelIs, world.get(term.gen()));
-						break;
-					case ObserverEvent::OnSet:
-						register_direct(ObserverIndexKind::Set, term);
-						m_hasOnSetObservers = true;
-						break;
-					case ObserverEvent::None:
-						break;
-				}
+			switch (structural_event(pObsData->event, op)) {
+				case ObserverEvent::OnAdd:
+					register_direct(ObserverIndexKind::Add, term);
+					if (is_semantic_is_term(term, matchKind))
+						register_direct(ObserverIndexKind::AddIs, world.get(term.gen()));
+					break;
+				case ObserverEvent::OnDel:
+					register_direct(ObserverIndexKind::Del, term);
+					if (is_semantic_is_term(term, matchKind))
+						register_direct(ObserverIndexKind::DelIs, world.get(term.gen()));
+					break;
+				case ObserverEvent::OnSet:
+					register_direct(ObserverIndexKind::Set, term);
+					m_hasOnSetObservers = true;
+					break;
+				case ObserverEvent::None:
+					return;
+			}
 			if (!wasObserved && canMarkObserved)
 				mark_term_observed(world, term, true);
 		}
@@ -92441,6 +92444,12 @@ namespace gaia {
 
 				if (!requires_diff_dispatch(term, options) && !compoundNegative && !negativeIsPair)
 					return;
+
+				// Earlier terms may have been added to direct structural maps before this term switched
+				// the observer to diff dispatch. Strip those direct entries except for OnSet observers,
+				// which still dispatch value writes through DirectDispatcher::on_set.
+				if (data.event != ObserverEvent::OnSet)
+					m_world.observers().remove_observer_indices(m_world, m_entity, data);
 
 				data.plan.diff.enabled = true;
 				data.plan.refresh_exec_kind();
