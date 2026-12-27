@@ -63303,10 +63303,6 @@ namespace gaia {
 						GAIA_PROF_SCOPE(query::empty);
 
 						const auto& chunks = pArchetype->chunks();
-						Iter it;
-						it.init_query_state(queryInfo.world(), constraints, false);
-						it.set_query_access(&queryInfo.ctx().data);
-						it.set_archetype(pArchetype);
 						const auto indicesView = UseFilters ? queryInfo.indices_mapping_view(qi) : std::span<const uint8_t>{};
 
 						if (!hasEntityFilters) {
@@ -63316,7 +63312,6 @@ namespace gaia {
 								chunk_effective_range(pChunk, constraints, needsBarrierCache, barrierPasses, from, to);
 								if (from == to)
 									continue;
-								it.set_chunk(pChunk, from, to);
 								if constexpr (UseFilters) {
 									if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 										continue;
@@ -63330,18 +63325,16 @@ namespace gaia {
 							uint16_t from = 0;
 							uint16_t to = 0;
 							chunk_effective_range(pChunk, constraints, needsBarrierCache, barrierPasses, from, to);
-							if (from == to)
+							const auto entityCnt = (uint32_t)(to - from);
+							if (entityCnt == 0)
 								return false;
-							it.set_chunk(pChunk, from, to);
-							if constexpr (UseFilters)
-								if (it.size() == 0 || !match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
+							if constexpr (UseFilters) {
+								if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 									return false;
-							if (!hasEntityFilters)
-								return it.size() > 0;
+							}
 
-							const auto entities = it.template view<Entity>();
-							const auto cnt = it.size();
-							GAIA_FOR(cnt) {
+							const auto entities = pChunk->entity_view().subspan(from, entityCnt);
+							GAIA_FOR(entityCnt) {
 								if (match_entity_filters(*queryInfo.world(), entities[i], queryInfo))
 									return true;
 							}
@@ -63630,10 +63623,6 @@ namespace gaia {
 						GAIA_PROF_SCOPE(query::count);
 
 						const auto& chunks = pArchetype->chunks();
-						Iter it;
-						it.init_query_state(queryInfo.world(), constraints, false);
-						it.set_query_access(&queryInfo.ctx().data);
-						it.set_archetype(pArchetype);
 						const auto indicesView = UseFilters ? queryInfo.indices_mapping_view(qi) : std::span<const uint8_t>{};
 
 						if (!hasEntityFilters) {
@@ -63644,7 +63633,6 @@ namespace gaia {
 								const uint16_t entityCnt = to - from;
 								if (entityCnt == 0)
 									continue;
-								it.set_chunk(pChunk, from, to);
 
 								if constexpr (UseFilters) {
 									if (!match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
@@ -63659,10 +63647,9 @@ namespace gaia {
 							uint16_t from = 0;
 							uint16_t to = 0;
 							chunk_effective_range(pChunk, constraints, needsBarrierCache, barrierPasses, from, to);
-							const uint16_t entityCnt = to - from;
+							const auto entityCnt = (uint32_t)(to - from);
 							if (entityCnt == 0)
 								continue;
-							it.set_chunk(pChunk, from, to);
 
 							// Filters
 							if constexpr (UseFilters) {
@@ -63670,17 +63657,11 @@ namespace gaia {
 									continue;
 							}
 
-							if (hasEntityFilters) {
-								const auto entities = it.template view<Entity>();
-								GAIA_FOR(entityCnt) {
-									if (match_entity_filters(*queryInfo.world(), entities[i], queryInfo))
-										++cnt;
-								}
-								continue;
+							const auto entities = pChunk->entity_view().subspan(from, entityCnt);
+							GAIA_FOR(entityCnt) {
+								if (match_entity_filters(*queryInfo.world(), entities[i], queryInfo))
+									++cnt;
 							}
-
-							// Entity count
-							cnt += entityCnt;
 						}
 					}
 
@@ -63871,13 +63852,14 @@ namespace gaia {
 
 					auto& world = *queryInfo.world();
 					auto& walkData = ensure_each_walk_data();
-					Iter it;
-					it.init_query_state(&world, constraints, false);
-					it.set_query_access(&queryInfo.ctx().data);
 					if (!walkData.cachedRuns.empty()) {
 						each_chunk_runs_iter(queryInfo, walkData.cachedRuns, constraints, func);
 						return;
 					}
+
+					Iter it;
+					it.init_query_state(&world, constraints, false);
+					it.set_query_access(&queryInfo.ctx().data);
 
 					const Archetype* pLastArchetype = nullptr;
 					uint8_t indices[ChunkHeader::MAX_COMPONENTS];
@@ -65235,8 +65217,6 @@ namespace gaia {
 					const auto idxFrom = cacheRange.idxFrom;
 					const auto idxTo = cacheRange.idxTo;
 
-					Iter it;
-					it.init_query_state(queryInfo.world(), Constraints::EnabledOnly, false);
 					for (uint32_t qi = idxFrom; qi < idxTo; ++qi) {
 						const auto* pArchetype = cacheView[qi];
 						const bool barrierPasses = !needsBarrierCache || queryInfo.barrier_passes(qi);
@@ -65266,16 +65246,16 @@ namespace gaia {
 							continue;
 						}
 
-						it.set_archetype(pArchetype);
 						for (auto* pChunk: chunks) {
-							it.set_chunk(pChunk);
-							const auto entityCnt = it.size();
+							const auto from = Iter::start_index(pChunk);
+							const auto to = Iter::end_index(pChunk);
+							const auto entityCnt = (uint32_t)(to - from);
 							if (entityCnt == 0)
 								continue;
 							if (hasFilters && !match_filters(*pChunk, queryInfo, m_changedWorldVersion, indicesView))
 								continue;
 
-							const auto entities = it.view<Entity>();
+							const auto entities = pChunk->entity_view().subspan(from, entityCnt);
 							GAIA_FOR(entityCnt) {
 								if (match_entity_filters(*queryInfo.world(), entities[i], queryInfo))
 									out.push_back(entities[i]);
