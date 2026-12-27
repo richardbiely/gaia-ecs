@@ -4071,6 +4071,95 @@ TEST_CASE("Observer - diff observers stay out of direct indexes and keep IsObser
 		wld.del(firstObs);
 		wld.del(secondBuilder.entity());
 	}
+
+	SUBCASE("DontFragment single-entity add and del respect direct and diff OnDel observer gating") {
+		TestWorld twld;
+		(void)wld.add<Position>();
+		(void)wld.add<RehashVictimDf>();
+
+		uint32_t directDelHits = 0;
+		const auto obsDirectDel =
+				wld.observer()
+						.event(ecs::ObserverEvent::OnDel)
+						.all<RehashVictimDf>()
+						.on_each([&](ecs::Iter& it) {
+							directDelHits += it.size();
+						})
+						.entity();
+
+		CHECK(wld.observers().has_direct_on_del_observers());
+		CHECK_FALSE(wld.observers().has_diff_on_del_observers());
+
+		const auto e0 = wld.add();
+		wld.add<RehashVictimDf>(e0, {1U});
+		wld.del<RehashVictimDf>(e0);
+		CHECK(directDelHits == 1U);
+
+		wld.add<RehashVictimDf>(e0, {2U});
+		wld.build(e0).del<RehashVictimDf>();
+		CHECK(directDelHits == 2U);
+
+		uint32_t monitorAddHits = 0;
+		uint32_t monitorDelHits = 0;
+		const auto obsMonitor =
+				wld.observer()
+						.monitor()
+						.all<RehashVictimDf>()
+						.on_each([&](ecs::Iter& it) {
+							if (it.event() == ecs::ObserverEvent::OnAdd)
+								monitorAddHits += it.size();
+							else if (it.event() == ecs::ObserverEvent::OnDel)
+								monitorDelHits += it.size();
+						})
+						.entity();
+
+		CHECK(wld.observers().has_diff_on_add_observers());
+		CHECK(wld.observers().has_diff_on_del_observers());
+
+		wld.add<RehashVictimDf>(e0, {3U});
+		CHECK(monitorAddHits == 1U);
+		wld.del<RehashVictimDf>(e0);
+		CHECK(directDelHits == 3U);
+		CHECK(monitorDelHits == 1U);
+
+		wld.add<RehashVictimDf>(e0, {4U});
+		CHECK(monitorAddHits == 2U);
+		wld.build(e0).del<RehashVictimDf>();
+		CHECK(directDelHits == 4U);
+		CHECK(monitorDelHits == 2U);
+
+		wld.del(obsDirectDel);
+		wld.del(obsMonitor);
+		CHECK_FALSE(wld.observers().has_diff_on_del_observers());
+
+		// An OnAdd observer with a negated DontFragment term also requires diff dispatch on removals.
+		uint32_t negatedAddHits = 0;
+		const auto obsNegatedAdd =
+				wld.observer()
+						.event(ecs::ObserverEvent::OnAdd)
+						.all<Position>()
+						.no<RehashVictimDf>()
+						.on_each([&](ecs::Iter& it) {
+							negatedAddHits += it.size();
+						})
+						.entity();
+		CHECK(wld.observers().has_diff_on_del_observers());
+
+		const auto e1 = wld.add();
+		wld.add<RehashVictimDf>(e1, {10U});
+		wld.add<Position>(e1, {1.0f, 2.0f, 3.0f});
+		CHECK(negatedAddHits == 0U);
+		wld.del<RehashVictimDf>(e1);
+		CHECK(negatedAddHits == 1U);
+
+		wld.add<RehashVictimDf>(e1, {11U});
+		CHECK(negatedAddHits == 1U);
+		wld.build(e1).del<RehashVictimDf>();
+		CHECK(negatedAddHits == 2U);
+
+		wld.del(obsNegatedAdd);
+		CHECK_FALSE(wld.observers().has_diff_on_del_observers());
+	}
 }
 
 #endif

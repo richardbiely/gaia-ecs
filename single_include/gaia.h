@@ -69643,6 +69643,14 @@ namespace gaia {
 				return !m_diff_lists_add.all.empty();
 			}
 
+			//! Returns whether any diff-dispatched observer reacts to structural removals.
+			//! Includes monitor OnDel observers as well as OnAdd observers whose negated terms can become satisfied on
+			//! removal.
+			//! \return True if at least one diff observer is indexed for structural removals.
+			GAIA_NODISCARD bool has_diff_on_del_observers() const {
+				return !m_diff_lists_del.all.empty();
+			}
+
 			//! Returns whether any OnAdd observer can be dispatched.
 			//! \return True if at least one OnAdd observer is registered.
 			GAIA_NODISCARD bool has_on_add_observers() const {
@@ -73177,6 +73185,64 @@ namespace gaia {
 				return m_sparseComponentsByComp.emplace(key, make_sparse_component_store_erased(pStore)).first->second;
 			}
 
+		private:
+			//! Target entity and non-fragmenting sparse component id for single-entity add and remove helpers.
+			struct NonFragSparseTarget {
+				//! Entity owning or receiving the component.
+				Entity entity;
+				//! Non-fragmenting sparse component id.
+				Entity component;
+			};
+
+			//! Completes a plain non-fragmenting sparse component addition after inserting its payload.
+			//! \param target Target entity and non-fragmenting sparse component id.
+			void finish_add_nonfragmenting_sparse_component(NonFragSparseTarget target) {
+				if GAIA_UNLIKELY (target.component == target.entity)
+					EntityBuilder::set_flag(fetch(target.entity).flags, EntityContainerFlags::IsSingleton, true);
+				mark_non_fragmenting_membership_changed(target.entity, target.component);
+				notify_add_single(target.entity, target.component);
+			}
+
+#if GAIA_OBSERVERS_ENABLED
+			//! Cold-path wrapper running diff OnAdd observers around a plain non-fragmenting sparse addition.
+			//! \tparam InitPayloadFunc Callable inserting and initializing the sparse payload.
+			//! \param target Target entity and non-fragmenting sparse component id.
+			//! \param initPayload Callable inserting and initializing the sparse payload.
+			template <typename InitPayloadFunc>
+			GAIA_NOINLINE void
+			add_nonfragmenting_sparse_with_diff_observers(NonFragSparseTarget target, InitPayloadFunc&& initPayload) {
+				auto ctx = m_observers.prepare_diff(
+						*this, ObserverEvent::OnAdd, EntitySpan{&target.component, 1}, EntitySpan{&target.entity, 1});
+				initPayload();
+				finish_add_nonfragmenting_sparse_component(target);
+				m_observers.finish_diff(*this, GAIA_MOV(ctx));
+			}
+#endif
+
+			//! Completes a non-fragmenting sparse component removal after policy and singleton checks.
+			//! \param target Target entity and non-fragmenting sparse component id.
+			void finish_del_nonfragmenting_sparse_component(NonFragSparseTarget target) {
+				notify_inherited_del_dependents(target.entity, target.component);
+				notify_del_single(target.entity, target.component);
+				// Re-lookup after callbacks because hooks or OnDel observers can rehash or delete the store.
+				const auto itSparseAfter = m_sparseComponentsByComp.find(EntityLookupKey(target.component));
+				if (itSparseAfter != m_sparseComponentsByComp.end())
+					itSparseAfter->second.del(target.entity);
+				mark_non_fragmenting_membership_changed(target.entity, target.component);
+			}
+
+#if GAIA_OBSERVERS_ENABLED
+			//! Cold-path wrapper running diff OnDel observers around a non-fragmenting sparse removal.
+			//! \param target Target entity and non-fragmenting sparse component id.
+			GAIA_NOINLINE void del_nonfragmenting_sparse_with_diff_observers(NonFragSparseTarget target) {
+				auto delDiffCtx = m_observers.prepare_diff(
+						*this, ObserverEvent::OnDel, EntitySpan{&target.component, 1}, EntitySpan{&target.entity, 1});
+				finish_del_nonfragmenting_sparse_component(target);
+				m_observers.finish_diff(*this, GAIA_MOV(delDiffCtx));
+			}
+#endif
+
+		public:
 			//! Validates policy rules, initializes a sparse component payload, and finishes membership and notifications.
 			//! \tparam InitPayloadFunc Callable invoked once validation succeeds to insert and initialize the sparse payload.
 			//! \param entity Entity receiving the component.
@@ -73219,20 +73285,13 @@ namespace gaia {
 					}
 
 #if GAIA_OBSERVERS_ENABLED
-					const bool hasDiffAdd = m_observers.has_diff_on_add_observers();
-					auto ctx = hasDiffAdd ? m_observers.prepare_diff(
-																			*this, ObserverEvent::OnAdd, EntitySpan{&object, 1}, EntitySpan{&entity, 1})
-																: ObserverRegistry::DiffDispatchCtx{};
+					if GAIA_UNLIKELY (m_observers.has_diff_on_add_observers()) {
+						add_nonfragmenting_sparse_with_diff_observers({entity, object}, GAIA_FWD(initPayload));
+						return true;
+					}
 #endif
 					initPayload();
-					if GAIA_UNLIKELY (object == entity)
-						EntityBuilder::set_flag(fetch(entity).flags, EntityContainerFlags::IsSingleton, true);
-					mark_non_fragmenting_membership_changed(entity, object);
-					notify_add_single(entity, object);
-#if GAIA_OBSERVERS_ENABLED
-					if (hasDiffAdd)
-						m_observers.finish_diff(*this, GAIA_MOV(ctx));
-#endif
+					finish_add_nonfragmenting_sparse_component({entity, object});
 					return true;
 				}
 
@@ -75369,11 +75428,11 @@ namespace gaia {
 							try_set_flags(entity, false);
 							handle_DependsOn(entity, false);
 #if GAIA_OBSERVERS_ENABLED
-							const bool hasOnDel = m_world.m_observers.has_on_del_observers();
+							const bool hasDiffDel = m_world.m_observers.has_diff_on_del_observers();
 							auto delDiffCtx =
-									hasOnDel ? m_world.m_observers.prepare_diff(
-																 m_world, ObserverEvent::OnDel, EntitySpan{&entity, 1}, EntitySpan{&m_entity, 1})
-													 : ObserverRegistry::DiffDispatchCtx{};
+									hasDiffDel ? m_world.m_observers.prepare_diff(
+																	 m_world, ObserverEvent::OnDel, EntitySpan{&entity, 1}, EntitySpan{&m_entity, 1})
+														 : ObserverRegistry::DiffDispatchCtx{};
 #endif
 							// Notify hooks and observers before removing the payload so OnDel callbacks can still read it.
 							m_world.notify_inherited_del_dependents(m_entity, entity);
@@ -75381,7 +75440,7 @@ namespace gaia {
 							del_nonfragmenting_component_id(entity);
 							m_world.mark_non_fragmenting_membership_changed(m_entity, entity);
 #if GAIA_OBSERVERS_ENABLED
-							if (hasOnDel)
+							if (hasDiffDel)
 								m_world.m_observers.finish_diff(m_world, GAIA_MOV(delDiffCtx));
 #endif
 						}
@@ -79449,22 +79508,12 @@ namespace gaia {
 					if GAIA_UNLIKELY (object == entity)
 						EntityBuilder::set_flag(fetch(entity).flags, EntityContainerFlags::IsSingleton, false);
 #if GAIA_OBSERVERS_ENABLED
-					const bool hasOnDel = m_observers.has_on_del_observers();
-					auto delDiffCtx = hasOnDel ? m_observers.prepare_diff(
-																					 *this, ObserverEvent::OnDel, EntitySpan{&object, 1}, EntitySpan{&entity, 1})
-																		 : ObserverRegistry::DiffDispatchCtx{};
+					if GAIA_UNLIKELY (m_observers.has_diff_on_del_observers()) {
+						del_nonfragmenting_sparse_with_diff_observers({entity, object});
+						return;
+					}
 #endif
-					notify_inherited_del_dependents(entity, object);
-					notify_del_single(entity, object);
-					// Re-lookup after callbacks because hooks or OnDel observers can rehash or delete the store.
-					const auto itSparseAfter = m_sparseComponentsByComp.find(EntityLookupKey(object));
-					if (itSparseAfter != m_sparseComponentsByComp.end())
-						itSparseAfter->second.del(entity);
-					mark_non_fragmenting_membership_changed(entity, object);
-#if GAIA_OBSERVERS_ENABLED
-					if (hasOnDel)
-						m_observers.finish_diff(*this, GAIA_MOV(delDiffCtx));
-#endif
+					finish_del_nonfragmenting_sparse_component({entity, object});
 					return;
 				}
 				EntityBuilder(*this, entity).del(object);

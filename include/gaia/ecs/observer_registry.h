@@ -943,6 +943,13 @@ namespace gaia {
 				return !m_diff_lists_add.all.empty();
 			}
 
+			//! Returns whether any diff-dispatched observer reacts to structural removals.
+			//! Includes monitor OnDel observers as well as OnAdd observers whose negated terms can become satisfied on removal.
+			//! \return True if at least one diff observer is indexed for structural removals.
+			GAIA_NODISCARD bool has_diff_on_del_observers() const {
+				return !m_diff_lists_del.all.empty();
+			}
+
 			//! Returns whether any OnAdd observer can be dispatched.
 			//! \return True if at least one OnAdd observer is registered.
 			GAIA_NODISCARD bool has_on_add_observers() const {
