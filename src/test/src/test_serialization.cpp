@@ -4469,6 +4469,87 @@ TEST_CASE("Serialization - validated runtime patch storage paths") {
 }
 
 #if GAIA_USE_SAFE_ENTITY
+namespace {
+	struct LoadResetSafeHolderTable {
+		ecs::SafeEntity ref;
+	};
+
+	struct LoadResetSafeHolderDf {
+		GAIA_STORAGE(DontFragment);
+		ecs::SafeEntity ref;
+	};
+
+	struct LoadTempSafeCtx {
+		ecs::World* pWorld = nullptr;
+		ecs::Entity target = ecs::EntityBad;
+		uint32_t loadCalls = 0;
+	};
+	LoadTempSafeCtx g_loadTempSafeCtx{};
+
+	struct LoadTempSafeTable {
+		uint32_t val = 0;
+
+		template <typename Serializer>
+		void save(Serializer& s) const {
+			s.save(val);
+		}
+		template <typename Serializer>
+		void load(Serializer& s) {
+			s.load(val);
+			if (g_loadTempSafeCtx.pWorld != nullptr && g_loadTempSafeCtx.target != ecs::EntityBad) {
+				++g_loadTempSafeCtx.loadCalls;
+				// Storage-dependent lookups must safely reject detached core records during load.
+				(void)g_loadTempSafeCtx.pWorld->has_direct(g_loadTempSafeCtx.target, ecs::Core);
+				ecs::SafeEntity tmp(*g_loadTempSafeCtx.pWorld, g_loadTempSafeCtx.target);
+				CHECK(g_loadTempSafeCtx.pWorld->fetch(g_loadTempSafeCtx.target).refCnt >= 2U);
+			}
+		}
+	};
+
+	struct LoadTempSafeDf {
+		GAIA_STORAGE(DontFragment);
+		uint32_t val = 0;
+
+		template <typename Serializer>
+		void save(Serializer& s) const {
+			s.save(val);
+		}
+		template <typename Serializer>
+		void load(Serializer& s) {
+			s.load(val);
+			if (g_loadTempSafeCtx.pWorld != nullptr && g_loadTempSafeCtx.target != ecs::EntityBad) {
+				++g_loadTempSafeCtx.loadCalls;
+				// Storage-dependent lookups must safely reject detached core records during load.
+				(void)g_loadTempSafeCtx.pWorld->has_direct(g_loadTempSafeCtx.target, ecs::Core);
+				ecs::SafeEntity tmp(*g_loadTempSafeCtx.pWorld, g_loadTempSafeCtx.target);
+				CHECK(g_loadTempSafeCtx.pWorld->fetch(g_loadTempSafeCtx.target).refCnt >= 2U);
+			}
+		}
+	};
+
+	struct LoadPairSafeComp {
+		ecs::Entity savedPair = ecs::EntityBad;
+		ecs::SafeEntity loadedRef;
+
+		template <typename Serializer>
+		void save(Serializer& s) const {
+			s.save(savedPair);
+		}
+		template <typename Serializer>
+		void load(Serializer& s) {
+			if (g_loadTempSafeCtx.pWorld != nullptr) {
+				++g_loadTempSafeCtx.loadCalls;
+				ecs::SafeEntity bound(*g_loadTempSafeCtx.pWorld, ecs::Core);
+				bound.load(s);
+				loadedRef = GAIA_MOV(bound);
+				savedPair = loadedRef.entity();
+			} else {
+				s.load(savedPair);
+			}
+		}
+	};
+} // namespace
+
 TEST_CASE("Serialization - entities referenced by SafeEntity") {
 	auto reuses_id = [](ecs::World& w, ecs::Entity entity) {
 		for (uint32_t i = 0; i < 64; ++i) {
@@ -4550,6 +4631,406 @@ TEST_CASE("Serialization - entities referenced by SafeEntity") {
 		}
 		CHECK(fresh != ecs::EntityBad);
 		CHECK_FALSE(wld.has(src, ecs::Pair(fresh, tgt)));
+	}
+
+	SUBCASE("load defers SafeEntity deletion triggered by component destructors during reset") {
+		ser::bin_stream buffer;
+		ecs::Entity savedEnt;
+		{
+			ecs::World in;
+			(void)in.add<Position>();
+			(void)in.add<LoadResetSafeHolderTable>();
+			(void)in.add<LoadResetSafeHolderDf>();
+			savedEnt = in.add();
+			in.add<Position>(savedEnt, {7.0f, 8.0f, 9.0f});
+			in.set_serializer(buffer);
+			in.save();
+		}
+
+		TestWorld twld;
+		(void)wld.add<Position>();
+		(void)wld.add<LoadResetSafeHolderTable>();
+		(void)wld.add<LoadResetSafeHolderDf>();
+
+		// Put targetTable and holderTable in the same archetype so an immediate del(targetTable) from
+		// holderTable's destructor during strip_non_core_rows_for_load mutates the chunk mid-strip.
+		const auto targetTable = wld.add();
+		wld.add<Position>(targetTable, {1.0f, 0.0f, 0.0f});
+		wld.add<LoadResetSafeHolderTable>(targetTable);
+		const auto holderTable = wld.add();
+		wld.add<Position>(holderTable, {2.0f, 0.0f, 0.0f});
+		wld.add<LoadResetSafeHolderTable>(holderTable, {ecs::SafeEntity(wld, targetTable)});
+
+		// Also hold a deleted entity via a DontFragment sparse component so its destructor runs
+		// while reset_state_for_load clears m_sparseComponentsByComp.
+		const auto targetSparse = wld.add();
+		wld.add<Position>(targetSparse, {3.0f, 0.0f, 0.0f});
+		const auto holderSparse = wld.add();
+		wld.add<LoadResetSafeHolderDf>(holderSparse, {ecs::SafeEntity(wld, targetSparse)});
+
+		wld.del(targetTable);
+		wld.del(targetSparse);
+		CHECK(wld.valid(targetTable));
+		CHECK(wld.valid(targetSparse));
+
+		uint32_t delObserverHits = 0;
+#if GAIA_OBSERVERS_ENABLED
+		wld.observer().event(ecs::ObserverEvent::OnDel).all<Position>().on_each([&](ecs::Entity) {
+			++delObserverHits;
+		});
+#endif
+
+		CHECK(wld.load(buffer));
+		CHECK(delObserverHits == 0U);
+		CHECK(wld.valid(savedEnt));
+		CHECK(wld.get<Position>(savedEnt).x == doctest::Approx(7.0f));
+		// Deferred SafeEntity deletions queued during reset must not delete loaded entities on update.
+		twld.update();
+		CHECK(wld.valid(savedEnt));
+		CHECK(wld.get<Position>(savedEnt).x == doctest::Approx(7.0f));
+	}
+
+	SUBCASE("SafeEntity held by a component on a core entity does not release a newly loaded entity") {
+		ser::bin_stream buffer;
+		ecs::Entity savedEnt;
+		{
+			ecs::World in;
+			(void)in.add<Position>();
+			(void)in.add<LoadResetSafeHolderTable>();
+			savedEnt = in.add();
+			in.add<Position>(savedEnt, {11.0f, 12.0f, 13.0f});
+			in.set_serializer(buffer);
+			in.save();
+		}
+
+		TestWorld twld;
+		(void)wld.add<Position>();
+		(void)wld.add<LoadResetSafeHolderTable>();
+
+		// Attach a SafeEntity holder directly onto a core entity referencing the same handle as savedEnt.
+		const auto oldTarget = wld.add();
+		CHECK(oldTarget == savedEnt);
+		wld.add<Position>(oldTarget, {1.0f, 0.0f, 0.0f});
+		wld.add<LoadResetSafeHolderTable>(ecs::Parent, {ecs::SafeEntity(wld, oldTarget)});
+		// Also hold SafeEntity refs to surviving core entities and preserved core pairs in discarded pre-load rows.
+		const auto coreRefHolder = wld.add();
+		wld.add<LoadResetSafeHolderTable>(coreRefHolder, {ecs::SafeEntity(wld, ecs::Parent)});
+		const auto corePairRefHolder = wld.add();
+		const auto preservedCorePair = ecs::Pair(ecs::OnDelete, ecs::Error);
+		wld.add<LoadResetSafeHolderTable>(corePairRefHolder, {ecs::SafeEntity(wld, preservedCorePair)});
+		CHECK(wld.fetch(ecs::Parent).refCnt > 1U);
+		CHECK(wld.fetch(preservedCorePair).refCnt > 1U);
+
+		CHECK(wld.load(buffer));
+		CHECK(wld.valid(savedEnt));
+		CHECK(wld.get<Position>(savedEnt).x == doctest::Approx(11.0f));
+		CHECK(wld.fetch(ecs::Parent).refCnt == 1U);
+		CHECK(wld.fetch(preservedCorePair).refCnt == 1U);
+		twld.update();
+		CHECK(wld.valid(savedEnt));
+		CHECK(wld.get<Position>(savedEnt).x == doctest::Approx(11.0f));
+
+		wld.del(savedEnt);
+		twld.update();
+		CHECK_FALSE(wld.valid(savedEnt));
+	}
+
+	SUBCASE("SafeEntity held by a component on a preserved core pair is discarded and reconciled on load") {
+		ser::bin_stream buffer;
+		ecs::Entity savedEnt;
+		{
+			ecs::World in;
+			(void)in.add<Position>();
+			(void)in.add<LoadResetSafeHolderTable>();
+			savedEnt = in.add();
+			in.add<Position>(savedEnt, {21.0f, 22.0f, 23.0f});
+			in.set_serializer(buffer);
+			in.save();
+		}
+
+		TestWorld twld;
+		(void)wld.add<Position>();
+		(void)wld.add<LoadResetSafeHolderTable>();
+
+		const auto initCorePair = ecs::Pair(ecs::OnDeleteTarget, ecs::Delete);
+		const auto* pCleanArch = wld.fetch(initCorePair).pArchetype;
+		const auto oldTarget = wld.add();
+		CHECK(oldTarget == savedEnt);
+		wld.add<Position>(oldTarget, {1.0f, 0.0f, 0.0f});
+		wld.add<LoadResetSafeHolderTable>(initCorePair, {ecs::SafeEntity(wld, oldTarget)});
+		CHECK(wld.has<LoadResetSafeHolderTable>(initCorePair));
+		CHECK(wld.fetch(initCorePair).pArchetype != pCleanArch);
+
+		CHECK(wld.load(buffer));
+		CHECK_FALSE(wld.has<LoadResetSafeHolderTable>(initCorePair));
+		CHECK(wld.fetch(initCorePair).pArchetype == pCleanArch);
+		CHECK(wld.valid(savedEnt));
+		CHECK(wld.fetch(savedEnt).refCnt == 1U);
+		CHECK(wld.get<Position>(savedEnt).x == doctest::Approx(21.0f));
+
+		twld.update();
+		CHECK(wld.valid(savedEnt));
+		wld.del(savedEnt);
+		twld.update();
+		CHECK_FALSE(wld.valid(savedEnt));
+	}
+
+	SUBCASE("temporary SafeEntity acquired in custom component loaders releases symmetrically") {
+		ser::bin_stream buffer;
+		ecs::Entity savedEnt;
+		{
+			ecs::World in;
+			(void)in.add<LoadTempSafeTable>();
+			(void)in.add<LoadTempSafeDf>();
+			savedEnt = in.add();
+			in.add<LoadTempSafeTable>(savedEnt, {77U});
+			in.add<LoadTempSafeDf>(savedEnt, {88U});
+			// Also attach the custom table component to ecs::Parent so loading exercises detached core-record fetch.
+			in.add<LoadTempSafeTable>(ecs::Parent, {99U});
+			in.set_serializer(buffer);
+			in.save();
+		}
+
+		TestWorld twld;
+		(void)wld.add<LoadTempSafeTable>();
+		(void)wld.add<LoadTempSafeDf>();
+		// Put ecs::Parent in the same archetype pre-load so non-merge pre-clear detaches its record before load().
+		wld.add<LoadTempSafeTable>(ecs::Parent, {11U});
+
+		g_loadTempSafeCtx = {&wld, ecs::Parent, 0U};
+		const bool loadedCoreRef = wld.load(buffer);
+		const auto coreLoadCalls = g_loadTempSafeCtx.loadCalls;
+		g_loadTempSafeCtx = {};
+
+		CHECK(loadedCoreRef);
+		CHECK(coreLoadCalls == 3U);
+		CHECK(wld.valid(savedEnt));
+		CHECK(wld.get<LoadTempSafeTable>(ecs::Parent).val == 99U);
+		CHECK(wld.fetch(ecs::Parent).refCnt == 1U);
+
+		g_loadTempSafeCtx = {&wld, savedEnt, 0U};
+		const bool loaded = wld.load(buffer);
+		const auto loadCalls = g_loadTempSafeCtx.loadCalls;
+		g_loadTempSafeCtx = {};
+
+		CHECK(loaded);
+		CHECK(loadCalls == 3U);
+		CHECK(wld.valid(savedEnt));
+		CHECK(wld.get<LoadTempSafeTable>(savedEnt).val == 77U);
+		CHECK(wld.get<LoadTempSafeDf>(savedEnt).val == 88U);
+		CHECK(wld.fetch(savedEnt).refCnt == 1U);
+
+		wld.del(savedEnt);
+		twld.update();
+		CHECK_FALSE(wld.valid(savedEnt));
+	}
+
+	SUBCASE("SafeEntity::load retains exact core pair references during component deserialization") {
+		const auto targetPair = ecs::Pair(ecs::OnDeleteTarget, ecs::Delete);
+		ser::bin_stream buffer;
+		{
+			ecs::World in;
+			(void)in.add<LoadPairSafeComp>();
+			in.add<LoadPairSafeComp>(targetPair, {targetPair, {}});
+			in.set_serializer(buffer);
+			in.save();
+		}
+
+		ecs::World dst;
+		(void)dst.add<LoadPairSafeComp>();
+		g_loadTempSafeCtx = {&dst, targetPair, 0U};
+		const bool loaded = dst.load(buffer);
+		const auto loadCalls = g_loadTempSafeCtx.loadCalls;
+		g_loadTempSafeCtx = {};
+
+		CHECK(loaded);
+		CHECK(loadCalls == 1U);
+		CHECK(dst.has<LoadPairSafeComp>(targetPair));
+		const auto& comp = dst.get<LoadPairSafeComp>(targetPair);
+		CHECK(comp.savedPair == targetPair);
+		CHECK(comp.loadedRef.entity() == targetPair);
+		CHECK(dst.fetch(targetPair).refCnt == 2U);
+
+		// A delete-requested exact pair must still be rejected by SafeEntity::load() during load.
+		{
+			ser::bin_stream delPairBuf;
+			ecs::Entity rel = ecs::EntityBad;
+			ecs::Entity tgt = ecs::EntityBad;
+			ecs::Entity holder = ecs::EntityBad;
+			ecs::Entity delPair = ecs::EntityBad;
+			{
+				ecs::World in;
+				(void)in.add<LoadPairSafeComp>();
+				rel = in.add();
+				tgt = in.add();
+				holder = in.add();
+				delPair = ecs::Pair(rel, tgt);
+				in.add(holder, ecs::Pair(rel, tgt));
+				in.add<LoadPairSafeComp>(holder, {delPair, {}});
+				in.del(delPair);
+				in.set_serializer(delPairBuf);
+				in.save();
+			}
+
+			ecs::World delDst;
+			(void)delDst.add<LoadPairSafeComp>();
+			g_loadTempSafeCtx = {&delDst, delPair, 0U};
+			const bool delLoaded = delDst.load(delPairBuf);
+			const auto delLoadCalls = g_loadTempSafeCtx.loadCalls;
+			g_loadTempSafeCtx = {};
+
+			CHECK(delLoaded);
+			CHECK(delLoadCalls == 1U);
+			CHECK_FALSE(delDst.valid(delPair));
+			CHECK(delDst.valid(rel));
+			CHECK(delDst.valid(tgt));
+			const auto& rejectedRef = delDst.get<LoadPairSafeComp>(holder).loadedRef;
+			CHECK(rejectedRef.entity() == ecs::EntityBad);
+			// Copying or copy-assigning a rejected world-bound SafeEntity must remain safe.
+			const ecs::SafeEntity copiedRef(rejectedRef);
+			CHECK(copiedRef.entity() == ecs::EntityBad);
+			ecs::SafeEntity assignedRef(delDst, rel);
+			assignedRef = rejectedRef;
+			CHECK(assignedRef.entity() == ecs::EntityBad);
+			CHECK(delDst.fetch(rel).refCnt == 1U);
+			CHECK(delDst.fetch(tgt).refCnt == 1U);
+		}
+	}
+
+	SUBCASE("older snapshot load strips user SafeEntity holders attached to newer built-ins") {
+		const uint32_t currLastCoreId = ecs::GAIA_ID(LastCoreComponent).id();
+		CHECK(currLastCoreId >= 2U);
+		if (currLastCoreId < 2U)
+			return;
+		const uint32_t savedLastCoreId = currLastCoreId - 2U;
+
+		TestWorld twld;
+		const auto& compItem = wld.add<LoadResetSafeHolderTable>();
+		const auto compSymbol = compItem.symbol_name();
+
+		const ecs::Entity oldCompEntity(savedLastCoreId + 1U, 0, false, false);
+		ecs::Component oldComp = compItem.comp;
+		oldComp.data.id = oldCompEntity.id();
+		const ecs::Entity oldUserEntity(savedLastCoreId + 2U, 0, true, false);
+		const ecs::Entity expectedUserEntity(currLastCoreId + 2U, 0, true, false);
+
+		ser::bin_stream fwdBuf;
+		auto s = ser::make_serializer(fwdBuf);
+		s.save((uint32_t)7U);
+		s.save(savedLastCoreId);
+
+		s.save((uint32_t)1U);
+		s.save(oldCompEntity.val);
+		s.save(oldComp.val);
+		s.save(compSymbol.size());
+		s.save_raw(compSymbol.data(), compSymbol.size(), ser::serialization_type_id::c8);
+
+		s.save((uint32_t)2U);
+		{
+			ecs::EntityContainer ec{};
+			ec.idx = oldCompEntity.id();
+			ec.data.gen = oldCompEntity.gen();
+			ec.data.ent = 0;
+			ec.data.pair = 0;
+			ec.row = 0;
+			s.save(true);
+			s.save(ec.idx);
+			s.save(ec.dataRaw);
+			s.save(ec.row);
+			s.save(ec.flags);
+			s.save((uint32_t)1U);
+			s.save((uint32_t)0U);
+			s.save((uint32_t)0U);
+		}
+		{
+			ecs::EntityContainer ec{};
+			ec.idx = oldUserEntity.id();
+			ec.data.gen = oldUserEntity.gen();
+			ec.data.ent = 1;
+			ec.data.pair = 0;
+			ec.row = 0;
+			s.save(true);
+			s.save(ec.idx);
+			s.save(ec.dataRaw);
+			s.save(ec.row);
+			s.save(ec.flags);
+			s.save((uint32_t)1U);
+			s.save((uint32_t)1U);
+			s.save((uint32_t)0U);
+		}
+
+		s.save((uint32_t)0U);
+		s.save(ecs::Entity::IdMask);
+		s.save((uint32_t)0U);
+
+		s.save((uint32_t)2U);
+		{
+			const auto* pCompArch = wld.fetch(ecs::GAIA_ID(Component)).pArchetype;
+			CHECK(pCompArch != nullptr);
+			if (pCompArch == nullptr)
+				return;
+			const auto compArchIds = pCompArch->ids_view();
+			s.save((uint32_t)compArchIds.size());
+			for (auto id: compArchIds)
+				s.save(id);
+			s.save((uint32_t)0U);
+			s.save((uint32_t)0U);
+			s.save((uint32_t)1U);
+			s.save((uint32_t)0U);
+			s.save((uint16_t)1U);
+			s.save((uint16_t)1U);
+			s.save((uint16_t)0U);
+			s.save((uint16_t)0U);
+			s.save(oldCompEntity);
+			ecs::EntityDesc savedDesc{};
+			savedDesc.name = compSymbol.data();
+			savedDesc.name_len = compSymbol.size();
+			wld.comp_cache().get(ecs::GAIA_ID(EntityDesc)).save(s, &savedDesc, 0, 1, 1);
+			wld.comp_cache().get(ecs::GAIA_ID(Component)).save(s, &oldComp, 0, 1, 1);
+			s.save(false);
+		}
+		{
+			s.save((uint32_t)1U);
+			s.save(oldCompEntity);
+			s.save((uint32_t)0U);
+			s.save((uint32_t)1U);
+			s.save((uint32_t)1U);
+			s.save((uint32_t)0U);
+			s.save((uint16_t)1U);
+			s.save((uint16_t)1U);
+			s.save((uint16_t)0U);
+			s.save((uint16_t)0U);
+			s.save(oldUserEntity);
+			LoadResetSafeHolderTable emptyHolder{};
+			compItem.save(s, &emptyHolder, 0, 1, 1);
+			s.save(false);
+		}
+
+		s.save((uint32_t)1U);
+		s.save((uint32_t)0U);
+		s.save((uint32_t)0U);
+		s.save((uint32_t)1U);
+		s.save(oldCompEntity);
+		s.save((uint8_t)2U);
+		s.save((uint32_t)0U);
+
+		// Attach a SafeEntity holder referencing expectedUserEntity onto ecs::Inheritable (absent from the older snapshot).
+		const auto preLoadTarget = wld.add();
+		CHECK(preLoadTarget == expectedUserEntity);
+		wld.add<LoadResetSafeHolderTable>(ecs::Inheritable, {ecs::SafeEntity(wld, preLoadTarget)});
+		CHECK(wld.has<LoadResetSafeHolderTable>(ecs::Inheritable));
+
+		CHECK(wld.load(fwdBuf));
+		CHECK_FALSE(wld.has<LoadResetSafeHolderTable>(ecs::Inheritable));
+		CHECK(wld.valid(ecs::Inheritable));
+		CHECK(wld.valid(expectedUserEntity));
+		CHECK(wld.fetch(expectedUserEntity).refCnt == 1U);
+
+		twld.update();
+		CHECK(wld.valid(expectedUserEntity));
+		wld.del(expectedUserEntity);
+		twld.update();
+		CHECK_FALSE(wld.valid(expectedUserEntity));
 	}
 }
 #endif
@@ -4689,6 +5170,81 @@ TEST_CASE("Serialization - BUG-070 unchecked binary bounds and ser_dispatch") {
 		auto s2 = ser::make_serializer(badChunk);
 		CHECK_FALSE(dst2.load(s2));
 		CHECK(s2.failed());
+
+		// Also reject duplicate chunkIdx = 0 when chunkCnt = 2 immediately upon reading the duplicate index.
+		ser::ser_buffer_binary dupChunk;
+		dupChunk.save(versionHdr);
+		dupChunk.save(lastCoreId);
+		dupChunk.save((uint32_t)0); // savedComponentCnt
+		dupChunk.save((uint32_t)0); // newEntities
+		dupChunk.save((uint32_t)0); // pairsCnt
+		dupChunk.save((uint32_t)0); // m_nextFreeIdx
+		ser::save(dupChunk, freeItems);
+		dupChunk.save((uint32_t)1); // archetypesSize
+		dupChunk.save((uint32_t)0); // idsSize = 0
+		dupChunk.save((uint32_t)0); // firstFreeChunkIdx
+		dupChunk.save((uint32_t)0); // listIdx
+		dupChunk.save((uint32_t)2); // chunkCnt = 2
+		dupChunk.save((uint32_t)0); // first chunk claims chunkIdx = 0
+		dupChunk.save((uint16_t)0); // chunk count = 0
+		dupChunk.save((uint32_t)0); // duplicate chunkIdx = 0!
+		const auto dupIdxEndPos = dupChunk.tell();
+		// Supply a complete trailing payload so rejection cannot be masked by EOF.
+		dupChunk.save((uint16_t)0);
+		dupChunk.save(false); // reqDel
+		dupChunk.save((uint32_t)1); // m_worldVersion
+		dupChunk.save((uint32_t)0); // non-fragmenting relation edges
+		dupChunk.save((uint32_t)0); // sparse store count
+		dupChunk.save((uint32_t)0); // named entities
+		dupChunk.save((uint32_t)0); // aliased entities
+
+		ecs::World dst3;
+		auto s3 = ser::make_serializer(dupChunk);
+		CHECK_FALSE(dst3.load(s3));
+		CHECK(s3.failed());
+		CHECK(s3.tell() == dupIdxEndPos);
+
+		// Also reject duplicate chunkIdx = 0 in the preserveMerge older-snapshot path immediately.
+		if (lastCoreId >= 2U) {
+			const uint32_t savedLastCoreId = lastCoreId - 2U;
+			ecs::World dst4;
+			const auto* pCompArch = dst4.fetch(ecs::GAIA_ID(Component)).pArchetype;
+			CHECK(pCompArch != nullptr);
+			if (pCompArch != nullptr) {
+				ser::ser_buffer_binary dupMergeChunk;
+				dupMergeChunk.save((uint32_t)7U);
+				dupMergeChunk.save(savedLastCoreId);
+				dupMergeChunk.save((uint32_t)0U); // savedComponentCnt
+				dupMergeChunk.save((uint32_t)0U); // newEntities
+				dupMergeChunk.save((uint32_t)0U); // pairsCnt
+				dupMergeChunk.save((uint32_t)0U); // m_nextFreeIdx
+				ser::save(dupMergeChunk, freeItems);
+				dupMergeChunk.save((uint32_t)1U); // archetypesSize
+				const auto compArchIds = pCompArch->ids_view();
+				dupMergeChunk.save((uint32_t)compArchIds.size());
+				for (auto id: compArchIds)
+					dupMergeChunk.save(id);
+				dupMergeChunk.save((uint32_t)0U); // firstFreeChunkIdx
+				dupMergeChunk.save((uint32_t)0U); // listIdx
+				dupMergeChunk.save((uint32_t)2U); // chunkCnt = 2
+				dupMergeChunk.save((uint32_t)0U); // first chunk claims chunkIdx = 0
+				dupMergeChunk.save((uint16_t)0U); // chunk count = 0
+				dupMergeChunk.save((uint32_t)0U); // duplicate chunkIdx = 0!
+				const auto dupMergeIdxEndPos = dupMergeChunk.tell();
+				dupMergeChunk.save((uint16_t)0U);
+				dupMergeChunk.save(false);
+				dupMergeChunk.save((uint32_t)1U);
+				dupMergeChunk.save((uint32_t)0U);
+				dupMergeChunk.save((uint32_t)0U);
+				dupMergeChunk.save((uint32_t)0U);
+				dupMergeChunk.save((uint32_t)0U);
+
+				auto s4 = ser::make_serializer(dupMergeChunk);
+				CHECK_FALSE(dst4.load(s4));
+				CHECK(s4.failed());
+				CHECK(s4.tell() == dupMergeIdxEndPos);
+			}
+		}
 	}
 
 	SUBCASE("ser_dispatch enforces bounds for fixed-capacity sarray, sarray_ext, and darray") {
@@ -6827,11 +7383,26 @@ TEST_CASE("Serialization - World::load state restoration, custom component names
 
 		s.save((uint32_t)0);
 
+		// Attach a user component and built-in tags (including behavioral Exclusive) to ecs::Inheritable
+		// (absent from the older snapshot) and ensure load restores its exact init archetype and flags.
+		wld.add<LoadForwardCompatComp>(ecs::Inheritable, {999});
+		wld.add(ecs::Inheritable, ecs::Prefab);
+		wld.add(ecs::Inheritable, ecs::Exclusive);
+		CHECK(wld.has<LoadForwardCompatComp>(ecs::Inheritable));
+		CHECK(wld.has(ecs::Inheritable, ecs::Prefab));
+		CHECK(wld.has(ecs::Inheritable, ecs::Exclusive));
+		CHECK((wld.fetch(ecs::Inheritable).flags & ecs::EntityContainerFlags::IsExclusive) != 0);
+
 		CHECK(wld.load(fwdBuf));
 
 		const ecs::Entity expectedUserEntity(currLastCoreId + 2, 0, true, false);
 		CHECK(wld.valid(ecs::F64));
 		CHECK(wld.valid(ecs::Inheritable));
+		CHECK_FALSE(wld.has<LoadForwardCompatComp>(ecs::Inheritable));
+		CHECK_FALSE(wld.has(ecs::Inheritable, ecs::Prefab));
+		CHECK_FALSE(wld.has(ecs::Inheritable, ecs::Exclusive));
+		CHECK((wld.fetch(ecs::Inheritable).flags & ecs::EntityContainerFlags::IsExclusive) == 0);
+		CHECK(wld.has(ecs::Inheritable, ecs::Requires));
 		CHECK(wld.get("gaia::ecs::F64") == ecs::F64);
 		CHECK(wld.get("gaia::ecs::S8") == ecs::S8);
 		CHECK(wld.valid(expectedUserEntity));
@@ -6839,6 +7410,140 @@ TEST_CASE("Serialization - World::load state restoration, custom component names
 		CHECK(wld.get<LoadForwardCompatComp>(expectedUserEntity).payload == 777);
 		CHECK(wld.get(compSymbol.data()) == compItem.entity);
 		twld.update();
+	}
+
+	SUBCASE("reloading a snapshot preserves modified behavioral flags on core entities") {
+		ecs::World src;
+		src.add(ecs::Inheritable, ecs::Exclusive);
+		const auto child = src.add();
+		src.child(child, ecs::Inheritable);
+		const auto parentChild = src.add();
+		src.parent(parentChild, ecs::Prefab);
+		const auto base = src.add();
+		src.as(ecs::Inheritable, base);
+
+		const auto expectedInheritableFlags = src.fetch(ecs::Inheritable).flags;
+		const auto expectedPrefabFlags = src.fetch(ecs::Prefab).flags;
+		CHECK(src.has(ecs::Inheritable, ecs::Exclusive));
+		CHECK((expectedInheritableFlags & ecs::EntityContainerFlags::IsExclusive) != 0);
+		CHECK((expectedInheritableFlags & ecs::EntityContainerFlags::OnDeleteTarget_Delete) != 0);
+		CHECK((expectedInheritableFlags & ecs::EntityContainerFlags::HasAliasOf) == 0);
+		CHECK((expectedPrefabFlags & ecs::EntityContainerFlags::OnDeleteTarget_Delete) != 0);
+
+		ser::bin_stream snap;
+		src.set_serializer(snap);
+		src.save();
+
+		auto verifyLoadedFlags = [&](ecs::World& target) {
+			snap.seek(0);
+			CHECK(target.load(snap));
+			CHECK(target.has(ecs::Inheritable, ecs::Exclusive));
+			CHECK(target.fetch(ecs::Inheritable).flags == expectedInheritableFlags);
+			CHECK(target.fetch(ecs::Prefab).flags == expectedPrefabFlags);
+
+			const auto holder = target.add();
+			const auto tgt1 = target.add();
+			const auto tgt2 = target.add();
+			target.add(holder, ecs::Pair(ecs::Inheritable, tgt1));
+			target.add(holder, ecs::Pair(ecs::Inheritable, tgt2));
+			CHECK_FALSE(target.has(holder, ecs::Pair(ecs::Inheritable, tgt1)));
+			CHECK(target.has(holder, ecs::Pair(ecs::Inheritable, tgt2)));
+		};
+
+		// Reload into the same world and into a fresh world.
+		verifyLoadedFlags(src);
+		ecs::World fresh;
+		verifyLoadedFlags(fresh);
+
+		// A self-attached init core pair must not acquire IsSingleton during reload.
+		{
+			ecs::World pairSrc;
+			const auto p = ecs::Pair(ecs::OnDeleteTarget, ecs::Delete);
+			pairSrc.add(p, p);
+			const auto expectedPairFlags = pairSrc.fetch(p).flags;
+			CHECK((expectedPairFlags & ecs::EntityContainerFlags::IsSingleton) == 0);
+
+			ser::bin_stream pairSnap;
+			pairSrc.set_serializer(pairSnap);
+			pairSrc.save();
+
+			ecs::World pairDst;
+			CHECK(pairDst.load(pairSnap));
+			CHECK(pairDst.fetch(p).flags == expectedPairFlags);
+			CHECK((pairDst.fetch(p).flags & ecs::EntityContainerFlags::IsSingleton) == 0);
+		}
+
+		// Non-fragmenting Is edges must restore semantic inheritance after reload.
+		{
+			ecs::World isSrc;
+			isSrc.add(ecs::Is, ecs::Exclusive);
+			isSrc.add(ecs::Is, ecs::DontFragment);
+			const auto baseEnt = isSrc.add();
+			const auto derivedEnt = isSrc.add();
+			isSrc.as(derivedEnt, baseEnt);
+			CHECK(isSrc.is(derivedEnt, baseEnt));
+			CHECK(isSrc.is_base(baseEnt));
+
+			ser::bin_stream isSnap;
+			isSrc.set_serializer(isSnap);
+			isSrc.save();
+
+			ecs::World isDst;
+			CHECK(isDst.load(isSnap));
+			CHECK(isDst.target(derivedEnt, ecs::Is) == baseEnt);
+			CHECK(isDst.is(derivedEnt, baseEnt));
+			CHECK(isDst.is_base(baseEnt));
+		}
+	}
+
+	SUBCASE("reloading a snapshot restores CantCombine policy from core pairs and non-fragmenting edges") {
+		{
+			ecs::World src;
+			const auto x = src.add();
+			const auto corePair = ecs::Pair(ecs::OnDeleteTarget, ecs::Delete);
+			src.add(corePair, ecs::Pair(ecs::CantCombine, x));
+			CHECK((src.fetch(corePair).flags & ecs::EntityContainerFlags::HasCantCombine) != 0);
+
+			ser::bin_stream snap;
+			src.set_serializer(snap);
+			src.save();
+
+			ecs::World dst;
+			CHECK(dst.load(snap));
+			CHECK((dst.fetch(corePair).flags & ecs::EntityContainerFlags::HasCantCombine) != 0);
+	#if !GAIA_ASSERT_ENABLED
+			const auto holder = dst.add();
+			dst.add(holder, x);
+			dst.add(holder, corePair);
+			CHECK_FALSE(dst.has(holder, corePair));
+	#endif
+		}
+
+		{
+			ecs::World src;
+			src.add(ecs::CantCombine, ecs::Exclusive);
+			src.add(ecs::CantCombine, ecs::DontFragment);
+			const auto x = src.add();
+			src.add(ecs::Prefab, ecs::Pair(ecs::CantCombine, x));
+			CHECK((src.fetch(ecs::Prefab).flags & ecs::EntityContainerFlags::HasCantCombine) != 0);
+
+			ser::bin_stream snap;
+			src.set_serializer(snap);
+			src.save();
+
+			ecs::World dst;
+			CHECK(dst.load(snap));
+			CHECK((dst.fetch(ecs::CantCombine).flags & ecs::EntityContainerFlags::IsExclusive) != 0);
+			CHECK((dst.fetch(ecs::CantCombine).flags & ecs::EntityContainerFlags::IsDontFragment) != 0);
+			CHECK((dst.fetch(ecs::Prefab).flags & ecs::EntityContainerFlags::HasCantCombine) != 0);
+			CHECK(dst.has(ecs::Prefab, ecs::Pair(ecs::CantCombine, x)));
+	#if !GAIA_ASSERT_ENABLED
+			const auto holder = dst.add();
+			dst.add(holder, x);
+			dst.add(holder, ecs::Prefab);
+			CHECK_FALSE(dst.has(holder, ecs::Prefab));
+	#endif
+		}
 	}
 
 	SUBCASE("sparse store load failure leaves no integer-cast pointers or Load flags in records") {

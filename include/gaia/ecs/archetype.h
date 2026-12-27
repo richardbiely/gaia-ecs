@@ -679,6 +679,13 @@ namespace gaia {
 				if (s.failed())
 					return false;
 
+				// Reject impossible chunk counts independently of serializer bytes() support.
+				constexpr uint32_t MaxLoadChunks = 1U << 24;
+				if (chunkCnt > MaxLoadChunks) {
+					s.fail();
+					return false;
+				}
+
 				if (s.has_bytes()) {
 					const auto totalBytes = (uint64_t)s.bytes();
 					const auto pos = (uint64_t)s.tell();
@@ -696,13 +703,40 @@ namespace gaia {
 				}
 				m_storage.chunks.resize(chunkCnt, nullptr);
 
+				auto compactNullChunks = [&]() {
+					uint32_t writeIdx = 0;
+					for (auto* pChunk: m_storage.chunks) {
+						if (pChunk == nullptr)
+							continue;
+						pChunk->set_idx(writeIdx);
+						m_storage.chunks[writeIdx++] = pChunk;
+					}
+					m_storage.chunks.resize(writeIdx);
+					if (m_storage.firstFreeChunkIdx > writeIdx)
+						m_storage.firstFreeChunkIdx = writeIdx;
+				};
+
+				const uint32_t seenWords = (uint32_t)(((uint64_t)chunkCnt + 63ULL) >> 6ULL);
+				cnt::darray_ext<uint64_t, 4> seenChunks;
+				seenChunks.resize(seenWords);
+				for (auto& word: seenChunks)
+					word = 0ULL;
+
 				GAIA_FOR(chunkCnt) {
 					uint32_t chunkIdx = 0;
 					s.load(chunkIdx);
 					if (s.failed() || chunkIdx >= chunkCnt || chunkIdx >= (uint32_t)m_storage.chunks.size()) {
+						compactNullChunks();
 						s.fail();
 						return false;
 					}
+					const uint64_t bit = 1ULL << (chunkIdx & 63U);
+					if ((seenChunks[chunkIdx >> 6U] & bit) != 0ULL) {
+						compactNullChunks();
+						s.fail();
+						return false;
+					}
+					seenChunks[chunkIdx >> 6U] |= bit;
 
 					auto* pChunk = m_storage.chunks[chunkIdx];
 					// If the chunk doesn't exist it means it's not a part of the initial setup.
@@ -712,8 +746,17 @@ namespace gaia {
 					}
 
 					pChunk->set_idx(chunkIdx);
-					if (!pChunk->load(s))
+					if (!pChunk->load(s)) {
+						compactNullChunks();
 						return false;
+					}
+				}
+				for (const auto* pChunk: m_storage.chunks) {
+					if (pChunk == nullptr) {
+						compactNullChunks();
+						s.fail();
+						return false;
+					}
 				}
 				if (m_storage.firstFreeChunkIdx > m_storage.chunks.size())
 					m_storage.firstFreeChunkIdx = (uint32_t)m_storage.chunks.size();

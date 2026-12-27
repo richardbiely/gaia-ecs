@@ -424,7 +424,7 @@ namespace gaia {
 		private:
 			//! Adds this handle's reference. Empty and moved-from handles hold none.
 			void acquire() {
-				if GAIA_UNLIKELY (m_w == nullptr)
+				if GAIA_UNLIKELY (m_w == nullptr || m_entity == EntityBad)
 					return;
 
 				safe_entity_acquire(*m_w, m_entity);
@@ -433,7 +433,7 @@ namespace gaia {
 			//! Drops this handle's reference and deletes the entity when it was the last one.
 			//! Empty and moved-from handles hold none.
 			void release() {
-				if GAIA_UNLIKELY (m_w == nullptr)
+				if GAIA_UNLIKELY (m_w == nullptr || m_entity == EntityBad)
 					return;
 
 				// World cleanup and destruction clear every record before they destroy components,
