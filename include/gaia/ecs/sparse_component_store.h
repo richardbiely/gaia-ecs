@@ -83,18 +83,80 @@ namespace gaia {
 				void (*func_del_store)(void*) = nullptr;
 			};
 
+			//! Shared ordinary and exact-pair entity indexing for sparse component stores.
+			template <typename Record>
+			struct SparseStoreIndex {
+				//! Entity-to-payload sparse index.
+				cnt::sparse_storage<Record> data;
+				//! Full-identity payload index for exact pair records.
+				cnt::map<EntityLookupKey, Record> pairData;
+
+				static cnt::sparse_id sid(Entity entity) {
+					GAIA_ASSERT(!entity.pair());
+					return (cnt::sparse_id)entity.id();
+				}
+
+				GAIA_NODISCARD bool has(Entity entity) const {
+					if GAIA_UNLIKELY (entity.pair())
+						return pairData.contains(EntityLookupKey(entity));
+
+					return data.has(sid(entity));
+				}
+
+				GAIA_NODISCARD uint32_t count() const {
+					return (uint32_t)(data.size() + pairData.size());
+				}
+
+				void collect_entities(cnt::darray<Entity>& out) const {
+					out.reserve(out.size() + count());
+					for (const auto& item: data)
+						out.push_back(item.entity);
+
+					const auto firstPair = out.size();
+					for (const auto& item: pairData)
+						out.push_back(item.first.entity());
+					core::sort(out.begin() + firstPair, out.end(), core::is_smaller<Entity>{});
+				}
+
+				//! Visits every sparse payload owner in deterministic order.
+				//! \param ctx Opaque callback context.
+				//! \param func Callback returning false to stop iteration.
+				//! \return False when iteration was stopped by the callback, true otherwise.
+				GAIA_NODISCARD bool each_entity(void* ctx, bool (*func)(void*, Entity)) const {
+					for (const auto& item: data) {
+						if (!func(ctx, item.entity))
+							return false;
+					}
+
+					if (pairData.empty())
+						return true;
+
+					cnt::darray<Entity> pairEntities;
+					pairEntities.reserve((uint32_t)pairData.size());
+					for (const auto& item: pairData)
+						pairEntities.push_back(item.first.entity());
+					core::sort(pairEntities.begin(), pairEntities.end(), core::is_smaller<Entity>{});
+					for (auto entity: pairEntities) {
+						if (!func(ctx, entity))
+							return false;
+					}
+					return true;
+				}
+
+				void clear_index() {
+					data.clear();
+					pairData.clear();
+				}
+			};
+
 			//! Runtime-sized sparse component values stored outside archetype rows.
-			struct RuntimeSparseComponentStore final {
+			struct RuntimeSparseComponentStore final: SparseStoreIndex<RuntimeSparseComponentRecord> {
 				GAIA_USE_SMALLBLOCK(RuntimeSparseComponentStore)
 				//! Target upper bound for one payload page.
 				static constexpr uint32_t PayloadPageBytes = 16U * 1024U;
 				//! Maximum number of payload slots reserved by one page.
 				static constexpr uint32_t MaxPayloadsPerPage = 256U;
 
-				//! Entity-to-payload sparse index.
-				cnt::sparse_storage<RuntimeSparseComponentRecord> data;
-				//! Full-identity payload index for exact pair records.
-				cnt::map<EntityLookupKey, RuntimeSparseComponentRecord> pairData;
 				//! Aligned pages owning runtime payload slots.
 				cnt::darray<void*> payloadPages;
 				//! Registered runtime component metadata.
@@ -125,11 +187,6 @@ namespace gaia {
 					else if (payloadsPerPage > MaxPayloadsPerPage)
 						payloadsPerPage = MaxPayloadsPerPage;
 					nextPayload = payloadsPerPage;
-				}
-
-				static cnt::sparse_id sid(Entity entity) {
-					GAIA_ASSERT(!entity.pair());
-					return (cnt::sparse_id)entity.id();
 				}
 
 				//! Allocates and constructs one runtime payload.
@@ -268,13 +325,6 @@ namespace gaia {
 					data.del(sparseId);
 				}
 
-				bool has(Entity entity) const {
-					if GAIA_UNLIKELY (entity.pair())
-						return pairData.contains(EntityLookupKey(entity));
-
-					return data.has(sid(entity));
-				}
-
 				bool copy_entity(Entity dstEntity, Entity srcEntity) {
 					if (!has(srcEntity))
 						return false;
@@ -283,46 +333,6 @@ namespace gaia {
 					const auto* pSrc = get(srcEntity);
 					if (pDst != nullptr)
 						pItem->copy(pDst, pSrc, 0, 0, pItem->comp.size(), pItem->comp.size());
-					return true;
-				}
-
-				uint32_t count() const {
-					return (uint32_t)(data.size() + pairData.size());
-				}
-
-				void collect_entities(cnt::darray<Entity>& out) const {
-					out.reserve(out.size() + count());
-					for (const auto& item: data)
-						out.push_back(item.entity);
-
-					const auto firstPair = out.size();
-					for (const auto& item: pairData)
-						out.push_back(item.first.entity());
-					core::sort(out.begin() + firstPair, out.end(), core::is_smaller<Entity>{});
-				}
-
-				//! Visits every sparse payload owner in deterministic order.
-				//! \param ctx Opaque callback context.
-				//! \param func Callback returning false to stop iteration.
-				//! \return False when iteration was stopped by the callback, true otherwise.
-				GAIA_NODISCARD bool each_entity(void* ctx, bool (*func)(void*, Entity)) const {
-					for (const auto& item: data) {
-						if (!func(ctx, item.entity))
-							return false;
-					}
-
-					if (pairData.empty())
-						return true;
-
-					cnt::darray<Entity> pairEntities;
-					pairEntities.reserve((uint32_t)pairData.size());
-					for (const auto& item: pairData)
-						pairEntities.push_back(item.first.entity());
-					core::sort(pairEntities.begin(), pairEntities.end(), core::is_smaller<Entity>{});
-					for (auto entity: pairEntities) {
-						if (!func(ctx, entity))
-							return false;
-					}
 					return true;
 				}
 
@@ -342,25 +352,21 @@ namespace gaia {
 								pItem->dtor(rec.pData);
 						}
 					}
-					data.clear();
-					pairData.clear();
+					clear_index();
 					free_payload_pages();
 				}
 			};
 
 			//! Typed sparse component values stored outside archetype rows.
 			template <typename T>
-			struct SparseComponentStore final {
+			struct SparseComponentStore final: SparseStoreIndex<SparseComponentRecord<T>> {
 				GAIA_USE_SMALLBLOCK(SparseComponentStore)
-
-				cnt::sparse_storage<SparseComponentRecord<T>> data;
-				//! Full-identity payload index for exact pair records.
-				cnt::map<EntityLookupKey, SparseComponentRecord<T>> pairData;
-
-				static cnt::sparse_id sid(Entity entity) {
-					GAIA_ASSERT(!entity.pair());
-					return (cnt::sparse_id)entity.id();
-				}
+				using Base = SparseStoreIndex<SparseComponentRecord<T>>;
+				using Base::clear_index;
+				using Base::data;
+				using Base::has;
+				using Base::pairData;
+				using Base::sid;
 
 				T& add(Entity entity) {
 					if GAIA_UNLIKELY (entity.pair()) {
@@ -455,13 +461,6 @@ namespace gaia {
 						data.del(sparseId);
 				}
 
-				bool has(Entity entity) const {
-					if GAIA_UNLIKELY (entity.pair())
-						return pairData.contains(EntityLookupKey(entity));
-
-					return data.has(sid(entity));
-				}
-
 				bool copy_entity(Entity dstEntity, Entity srcEntity) {
 					if (!has(srcEntity))
 						return false;
@@ -469,49 +468,8 @@ namespace gaia {
 					return true;
 				}
 
-				uint32_t count() const {
-					return (uint32_t)(data.size() + pairData.size());
-				}
-
-				void collect_entities(cnt::darray<Entity>& out) const {
-					out.reserve(out.size() + count());
-					for (const auto& item: data)
-						out.push_back(item.entity);
-
-					const auto firstPair = out.size();
-					for (const auto& item: pairData)
-						out.push_back(item.first.entity());
-					core::sort(out.begin() + firstPair, out.end(), core::is_smaller<Entity>{});
-				}
-
-				//! Visits every sparse payload owner in deterministic order.
-				//! \param ctx Opaque callback context.
-				//! \param func Callback returning false to stop iteration.
-				//! \return False when iteration was stopped by the callback, true otherwise.
-				GAIA_NODISCARD bool each_entity(void* ctx, bool (*func)(void*, Entity)) const {
-					for (const auto& item: data) {
-						if (!func(ctx, item.entity))
-							return false;
-					}
-
-					if (pairData.empty())
-						return true;
-
-					cnt::darray<Entity> pairEntities;
-					pairEntities.reserve((uint32_t)pairData.size());
-					for (const auto& item: pairData)
-						pairEntities.push_back(item.first.entity());
-					core::sort(pairEntities.begin(), pairEntities.end(), core::is_smaller<Entity>{});
-					for (auto entity: pairEntities) {
-						if (!func(ctx, entity))
-							return false;
-					}
-					return true;
-				}
-
 				void clear_store() {
-					data.clear();
-					pairData.clear();
+					clear_index();
 				}
 			};
 
