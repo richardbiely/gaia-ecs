@@ -7899,9 +7899,15 @@ namespace gaia {
 				gather_sorted_prefab_children(prefabEntity, prefabChildren);
 
 				uint32_t changes = 0;
-				const auto& descendants = as_relations_trav_cache(prefabEntity);
+				cnt::darray_ext<Entity, 16> descendants;
+				{
+					const auto& cachedDescendants = as_relations_trav_cache(prefabEntity);
+					descendants.reserve((uint32_t)cachedDescendants.size());
+					for (const auto entity: cachedDescendants)
+						descendants.push_back(entity);
+				}
 				for (const auto entity: descendants) {
-					if (has_direct(entity, Prefab))
+					if (!valid(entity) || has_direct(entity, Prefab))
 						continue;
 					changes += sync_prefab_instance(prefabEntity, entity, node, prefabChildren);
 				}

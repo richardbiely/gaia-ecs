@@ -1719,6 +1719,40 @@ TEST_CASE("Prefab - sync spawns missing ChildOf prefab children on existing inst
 	CHECK(changesAgain == 0);
 }
 
+TEST_CASE("Prefab - sync spawns missing prefab children across multiple existing root instances") {
+	TestWorld twld;
+
+	const auto rootPrefab = wld.prefab();
+	const auto rootInst0 = wld.instantiate(rootPrefab);
+	const auto rootInst1 = wld.instantiate(rootPrefab);
+
+	const auto childPrefab = wld.prefab();
+	wld.parent(childPrefab, rootPrefab);
+	wld.add<Position>(childPrefab, {5.0f, 0.0f, 0.0f});
+
+	CHECK(wld.find_prefab_instance(rootInst0, childPrefab) == ecs::EntityBad);
+	CHECK(wld.find_prefab_instance(rootInst1, childPrefab) == ecs::EntityBad);
+
+	const auto changes = wld.sync(rootPrefab);
+	CHECK(changes == 2U);
+
+	const auto childInst0 = wld.find_prefab_instance(rootInst0, childPrefab);
+	const auto childInst1 = wld.find_prefab_instance(rootInst1, childPrefab);
+	CHECK(childInst0 != ecs::EntityBad);
+	CHECK(childInst1 != ecs::EntityBad);
+	CHECK(childInst0 != childInst1);
+	if (childInst0 != ecs::EntityBad) {
+		CHECK(wld.has(childInst0, ecs::Pair(ecs::Parent, rootInst0)));
+		CHECK(wld.get<Position>(childInst0).x == doctest::Approx(5.0f));
+	}
+	if (childInst1 != ecs::EntityBad) {
+		CHECK(wld.has(childInst1, ecs::Pair(ecs::Parent, rootInst1)));
+		CHECK(wld.get<Position>(childInst1).x == doctest::Approx(5.0f));
+	}
+
+	CHECK(wld.sync(rootPrefab) == 0U);
+}
+
 TEST_CASE("Prefab - sync recurses into existing child instances") {
 	TestWorld twld;
 
