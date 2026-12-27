@@ -1211,6 +1211,21 @@ namespace {
 	struct DelOrderDfSparse {
 		int value = 0;
 	};
+
+	struct DelOrderCtSparse {
+		GAIA_STORAGE(Sparse);
+		int value = 0;
+	};
+
+	struct DelOrderCtSparseRead {
+		GAIA_STORAGE(Sparse);
+		int value = 0;
+	};
+
+	struct DelOrderRealDf {
+		GAIA_STORAGE(DontFragment);
+		int value = 0;
+	};
 } // namespace
 
 TEST_CASE("Observer - deleting entity fires monitor and filtered OnDel for Is, inherited, and DontFragment sparse") {
@@ -1304,6 +1319,135 @@ TEST_CASE("Observer - deleting entity fires monitor and filtered OnDel for Is, i
 		wld.del(e1);
 		CHECK(leftDf == 2);
 		CHECK(leftDfEnt == e1);
+	}
+
+	SUBCASE("Read-only entity-backed views honor single-entity override and active snapshots") {
+		TestWorld twld;
+
+		const auto dfId = wld.add<DelOrderDfSparse>().entity;
+		wld.add(dfId, ecs::DontFragment);
+		const auto armorId = wld.add<DelOrderInheritArmor>().entity;
+		wld.add(armorId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+		const auto base0 = wld.prefab();
+		wld.add<DelOrderInheritArmor>(base0, {100});
+		const auto base1 = wld.prefab();
+		wld.add<DelOrderInheritArmor>(base1, {200});
+
+		const auto e0 = wld.add();
+		wld.add<Position>(e0, {1.0f, 0.0f, 0.0f});
+		wld.add<DelOrderDfSparse>(e0, {11});
+		wld.add<DelOrderCtSparse>(e0, {101});
+		wld.add<DelOrderCtSparseRead>(e0, {111});
+		wld.as(e0, base0);
+
+		const auto e1 = wld.add();
+		wld.add<Position>(e1, {2.0f, 0.0f, 0.0f});
+		wld.add<DelOrderDfSparse>(e1, {22});
+		wld.add<DelOrderCtSparse>(e1, {202});
+		wld.add<DelOrderCtSparseRead>(e1, {222});
+		wld.as(e1, base0);
+
+		// First check unlocked each_walk iteration after an active entity snapshot and row relocation
+		uint32_t queryHits = 0;
+		auto q = wld.query().all<Position>().all<DelOrderCtSparseRead>();
+		q.each_walk(
+				[&](ecs::Iter& it) {
+					++queryHits;
+					auto mutSparse = it.view_any_mut<DelOrderCtSparse>();
+					CHECK(it.size() == 2U);
+					const auto firstEnt = it.view<ecs::Entity>()[0];
+					const auto secondEnt = it.view<ecs::Entity>()[1];
+					CHECK(firstEnt == e0);
+					CHECK(secondEnt == e1);
+					// Relocate e0 out of this chunk while e1 swaps into row 0
+					wld.add<Acceleration>(e0, {9.0f, 9.0f, 9.0f});
+					wld.del(e0, ecs::Pair(ecs::Is, base0));
+					wld.as(e0, base1);
+					mutSparse[0].value += 1;
+
+					const auto sparseByType = it.view_any<DelOrderCtSparseRead>();
+					const auto sparseByIdx = it.view_any<DelOrderCtSparseRead>(1U);
+					const auto rawDf = it.view_raw_any(dfId);
+					const auto armorView = it.view_any<DelOrderInheritArmor>();
+
+					CHECK(sparseByType[0].value == 111);
+					CHECK(sparseByType[1].value == 222);
+					CHECK(sparseByIdx[0].value == 111);
+					CHECK(sparseByIdx[1].value == 222);
+					CHECK(rawDf[0].valid());
+					CHECK(((const DelOrderDfSparse*)rawDf[0].data)->value == 11);
+					CHECK(((const DelOrderDfSparse*)rawDf[1].data)->value == 22);
+					CHECK(armorView[0].value == 200);
+					CHECK(armorView[1].value == 100);
+				},
+				ecs::ChildOf);
+		CHECK(queryHits == 1U);
+
+		// Also verify mapped inherited query term skips stale m_inheritedData after unlocked snapshot + re-base
+		wld.del(e0, ecs::Pair(ecs::Is, base1));
+		wld.as(e0, base0);
+		wld.del<Acceleration>(e0);
+		uint32_t mappedArmorHits = 0;
+		auto qMapped =
+				wld.query().all<Position>().all<DelOrderCtSparseRead>().all<DelOrderInheritArmor>().changed<Position>();
+		qMapped.each_walk(
+				[&](ecs::Iter& it) {
+					CHECK_FALSE(it.inherited_data().empty());
+					auto mutSparse = it.view_any_mut<DelOrderCtSparse>();
+					const auto ent = it.view<ecs::Entity>()[0];
+					if (ent == e0) {
+						++mappedArmorHits;
+						wld.del(e0, ecs::Pair(ecs::Is, base0));
+						wld.as(e0, base1);
+						mutSparse[0].value += 1;
+						const auto armorView = it.view_any<DelOrderInheritArmor>();
+						const auto armorByIdx = it.view_any<DelOrderInheritArmor>(2U);
+						CHECK(armorView[0].value == 200);
+						CHECK(armorByIdx[0].value == 200);
+
+						// Even if a nested locked query runs after the unlocked snapshot diverged,
+						// the outer iterator must still bypass stale archetype-wide inherited caches.
+						auto qNested = wld.query().all<Position>();
+						bool checkedNested = false;
+						qNested.each([&](ecs::Entity) {
+							if (checkedNested)
+								return;
+							checkedNested = true;
+							CHECK(wld.locked());
+							CHECK(it.view_any<DelOrderInheritArmor>()[0].value == 200);
+							CHECK(it.view_any<DelOrderInheritArmor>(2U)[0].value == 200);
+						});
+						CHECK(checkedNested);
+					}
+				},
+				ecs::ChildOf);
+		CHECK(mappedArmorHits == 1U);
+
+		// Now check monitor OnDel single-entity override after d0 is swapped out of its chunk by d1
+		const auto realDfId = wld.add<DelOrderRealDf>().entity;
+		const auto d0 = wld.add();
+		wld.add<Position>(d0, {1.0f, 0.0f, 0.0f});
+		wld.add<DelOrderDfSparse>(d0, {31});
+		wld.add<DelOrderRealDf>(d0, {310});
+		const auto d1 = wld.add();
+		wld.add<Position>(d1, {2.0f, 0.0f, 0.0f});
+		wld.add<DelOrderDfSparse>(d1, {42});
+		wld.add<DelOrderRealDf>(d1, {420});
+
+		uint32_t delHits = 0;
+		wld.observer().monitor().all<DelOrderRealDf>().on_each([&](ecs::Iter& it) {
+			if (it.event() != ecs::ObserverEvent::OnDel)
+				return;
+			++delHits;
+			CHECK(it.view<ecs::Entity>()[0] == d0);
+			const auto rawDf = it.view_raw_any(realDfId);
+			CHECK(rawDf.size() == 1U);
+			CHECK_FALSE(rawDf[0].valid());
+		});
+
+		wld.del(d0);
+		CHECK(delHits == 1U);
 	}
 }
 

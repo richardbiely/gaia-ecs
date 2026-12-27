@@ -1735,9 +1735,9 @@ namespace gaia {
 
 				//! Returns a read-only raw byte view resolved separately for each iterated entity.
 				//! Use this for sparse or inherited AoS runtime payloads that are not contiguous in the current chunk.
-				//! \warning \a component must be present on every iterated entity.
+				//! \warning \a component must be present on every iterated entity when dereferencing payload data.
 				//! \param component Runtime component entity or exact relationship pair.
-				//! \return Entity-resolved raw view. Rows return invalid payloads when unsupported.
+				//! \return Entity-resolved raw view. Rows return invalid payloads when unsupported or absent.
 				GAIA_NODISCARD RawTermViewGetEntity view_raw_any(Entity component) const {
 #if GAIA_ASSERT_ENABLED
 					assert_term_access(component);
@@ -1745,7 +1745,7 @@ namespace gaia {
 					if (component == EntityBad || m_pChunk == nullptr || size() == 0)
 						return {};
 
-					const auto* pEntities = m_pChunk->entity_view().data() + from();
+					const auto* pEntities = entity_rows().data();
 					RawSparseStoreOps sparse{};
 					if (!world_bind_raw_sparse_store(*world(), component, sparse) &&
 							!world_get_raw(*world(), pEntities[0], component).valid())

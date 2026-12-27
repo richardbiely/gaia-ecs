@@ -47326,9 +47326,9 @@ namespace gaia {
 
 				//! Returns a read-only raw byte view resolved separately for each iterated entity.
 				//! Use this for sparse or inherited AoS runtime payloads that are not contiguous in the current chunk.
-				//! \warning \a component must be present on every iterated entity.
+				//! \warning \a component must be present on every iterated entity when dereferencing payload data.
 				//! \param component Runtime component entity or exact relationship pair.
-				//! \return Entity-resolved raw view. Rows return invalid payloads when unsupported.
+				//! \return Entity-resolved raw view. Rows return invalid payloads when unsupported or absent.
 				GAIA_NODISCARD RawTermViewGetEntity view_raw_any(Entity component) const {
 #if GAIA_ASSERT_ENABLED
 					assert_term_access(component);
@@ -47336,7 +47336,7 @@ namespace gaia {
 					if (component == EntityBad || m_pChunk == nullptr || size() == 0)
 						return {};
 
-					const auto* pEntities = m_pChunk->entity_view().data() + from();
+					const auto* pEntities = entity_rows().data();
 					RawSparseStoreOps sparse{};
 					if (!world_bind_raw_sparse_store(*world(), component, sparse) &&
 							!world_get_raw(*world(), pEntities[0], component).valid())
@@ -48016,7 +48016,7 @@ namespace gaia {
 				if constexpr (mem::is_soa_layout_v<U>) {
 					const auto compIdx = self.m_pCompIndices[termIdx];
 					if (compIdx == 0xFF) {
-						const auto* pEntities = self.m_pChunk->entity_view().data() + self.from();
+						const auto* pEntities = self.entity_rows().data();
 						GAIA_ASSERT(desc.termId != EntityBad);
 						return SoATermViewGet<U>{nullptr,			0, pEntities,	 const_cast<World*>(self.world()),
 																		 desc.termId, 0, self.size()};
@@ -48035,24 +48035,23 @@ namespace gaia {
 					const auto compIdx = self.m_pCompIndices[termIdx];
 					if (desc.usesSparseStorage)
 						return EntityTermViewGet<U>::entity(
-								self.m_pChunk->entity_view().data() + self.from(), const_cast<World*>(self.world()), desc.termId,
-								self.size());
+								self.entity_rows().data(), const_cast<World*>(self.world()), desc.termId, self.size());
 
 					if (compIdx == 0xFF) {
 						GAIA_ASSERT(desc.termId != EntityBad);
-						if (!self.m_inheritedData.empty()) {
+						const bool chunkOrderStable = !self.has_entity_snapshot();
+						if (chunkOrderStable && !self.m_inheritedData.empty()) {
 							const auto* pInheritedValue = reinterpret_cast<const U*>(self.m_inheritedData[termIdx]);
 							if (pInheritedValue != nullptr)
 								return EntityTermViewGet<U>::inherited(pInheritedValue, self.size());
 						}
-						if (world_term_uses_inherit_policy(*self.world(), desc.termId)) {
+						if (chunkOrderStable && world_term_uses_inherit_policy(*self.world(), desc.termId)) {
 							return EntityTermViewGet<U>::entity_chunk_stable(
 									self.m_pChunk->entity_view().data() + self.from(), self.m_pChunk, const_cast<World*>(self.world()),
 									desc.termId, self.from(), self.size());
 						}
 						return EntityTermViewGet<U>::entity(
-								self.m_pChunk->entity_view().data() + self.from(), const_cast<World*>(self.world()), desc.termId,
-								self.size());
+								self.entity_rows().data(), const_cast<World*>(self.world()), desc.termId, self.size());
 					}
 					GAIA_ASSERT(compIdx < self.m_pChunk->ids_view().size());
 
@@ -48079,7 +48078,7 @@ namespace gaia {
 					const auto srcEntity = self.resolve_fixed_term_src(desc.termId);
 					auto* pWorld = const_cast<World*>(self.world());
 					return EntityTermViewGetSparse<U>{
-							self.m_pChunk->entity_view().data() + self.from(),
+							self.entity_rows().data(),
 							pWorld,
 							world_typed_sparse_store_ptr<U>(*pWorld, desc.termId),
 							desc.termId,
@@ -48106,8 +48105,7 @@ namespace gaia {
 																		 self.from(),
 																		 self.size()};
 
-					return SoATermViewGet<U>{
-							nullptr, 0, self.m_pChunk->entity_view().data() + self.from(), pWorld, desc.termId, 0, self.size()};
+					return SoATermViewGet<U>{nullptr, 0, self.entity_rows().data(), pWorld, desc.termId, 0, self.size()};
 				} else {
 					const auto desc = self.resolved_term_desc(ChunkIterTypedOps::template term_desc<T>(self));
 					auto* pWorld = const_cast<World*>(self.world());
@@ -48121,8 +48119,7 @@ namespace gaia {
 						return view_any_mapped_impl<T>(self, termIdx, desc);
 
 					if (desc.usesSparseStorage)
-						return EntityTermViewGet<U>::entity(
-								self.m_pChunk->entity_view().data() + self.from(), pWorld, desc.termId, self.size());
+						return EntityTermViewGet<U>::entity(self.entity_rows().data(), pWorld, desc.termId, self.size());
 
 					const auto compIdx = self.m_pChunk->find_comp_idx(desc.termId);
 					if (compIdx != BadIndex) {
@@ -48133,13 +48130,12 @@ namespace gaia {
 						return view;
 					}
 
-					if (world_term_uses_inherit_policy(*pWorld, desc.termId)) {
+					if (!self.has_entity_snapshot() && world_term_uses_inherit_policy(*pWorld, desc.termId)) {
 						return EntityTermViewGet<U>::entity_chunk_stable(
 								self.m_pChunk->entity_view().data() + self.from(), self.m_pChunk, pWorld, desc.termId, self.from(),
 								self.size());
 					}
-					return EntityTermViewGet<U>::entity(
-							self.m_pChunk->entity_view().data() + self.from(), pWorld, desc.termId, self.size());
+					return EntityTermViewGet<U>::entity(self.entity_rows().data(), pWorld, desc.termId, self.size());
 				}
 			}
 
@@ -48156,13 +48152,12 @@ namespace gaia {
 					const auto termId =
 							fixedSrc.src != EntityBad ? ChunkIterImpl::resolve_fixed_term_id(fixedSrc, desc.termId) : desc.termId;
 					auto* pWorld = const_cast<World*>(self.world());
-					return EntityTermViewGetSparse<U>{
-							self.m_pChunk->entity_view().data() + self.from(),
-							pWorld,
-							world_typed_sparse_store_ptr<U>(*pWorld, termId),
-							termId,
-							self.size(),
-							fixedSrc.src};
+					return EntityTermViewGetSparse<U>{self.entity_rows().data(),
+																						pWorld,
+																						world_typed_sparse_store_ptr<U>(*pWorld, termId),
+																						termId,
+																						self.size(),
+																						fixedSrc.src};
 				} else {
 					const auto desc = self.resolved_term_desc(termIdx, ChunkIterTypedOps::template term_desc<T>(self));
 					const auto fixedSrc = self.resolve_fixed_term_src_at(termIdx);

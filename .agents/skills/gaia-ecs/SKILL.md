@@ -88,6 +88,7 @@ If unsure, start with **`ecs::Parent`**.
   - Run everything with `w.update()`, or drive specific phases in a custom loop with `w.systems_run(phase)` followed once per frame by `w.frame_cleanup()` and `w.frame_end()`.
 - **Observers** (`w.observer().event(ecs::ObserverEvent::OnAdd | OnDel | OnSet)...on_each(...)`) are for immediate event reactions.
   - Use `.monitor()` only when you need exact unmatched-to-matched (`OnAdd`) and matched-to-unmatched (`OnDel`) transitions across a multi-term query (it evaluates before and after structural changes, so it costs more than plain event observers).
+  - Monitor `OnDel` runs after the change, so when an entity was deleted its component payloads are gone (read the id via `it.view<ecs::Entity>()`). To inspect an owned component before removal, use a direct `OnDel` observer or `ComponentCache::hooks(item).func_del`.
   - `OnSet` fires from `set`, `acc_mut().set`, `modify<T, true>`, and mutable query/observer views (after the callback returns) — not from `sset`, `modify<T, false>`, or initial `add<T>(e, value)`.
 
 ## Runtime Components and Schemas

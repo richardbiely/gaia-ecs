@@ -720,7 +720,11 @@ Use `.monitor()` when the callback must run only when the complete query changes
 unmatched to matched or from matched to unmatched. The callback reads the actual
 transition from `it.event()`: `OnAdd` means the entity entered the result and `OnDel`
 means it left. Monitoring observers evaluate membership before and after a relevant
-structural change, so they cost more than ordinary event observers.
+structural change, so they cost more than ordinary event observers. Monitor `OnDel`
+reports that an entity stopped matching after a change. When the entity itself was
+deleted, read its id through `it.view<ecs::Entity>()` because its component payloads
+are no longer available. To inspect an owned component before removal, use a direct
+`OnDel` observer or the component's `ComponentCache::hooks(item).func_del` hook.
 
 ```cpp
 w.observer()
