@@ -382,12 +382,7 @@ namespace gaia {
 			// A changed traversal relation can invalidate query paths even when no local
 			// component changed on the entities returned by the query.
 			if (ctx.resetTraversalCaches) {
-				world.m_relationCachesPopulated = false;
-				world.m_targetsTravCache = {};
-				world.m_srcBfsTravCache = {};
-				world.m_depthOrderCache = {};
-				world.m_sourcesAllCache = {};
-				world.m_targetsAllCache = {};
+				world.clear_relation_caches();
 				world.m_entityToAsTargetsTravCache = {};
 				world.m_entityToAsRelationsTravCache = {};
 			}

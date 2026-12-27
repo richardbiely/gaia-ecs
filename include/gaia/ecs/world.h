@@ -12662,6 +12662,61 @@ namespace gaia {
 				}
 			}
 
+			//! Clears pending entity, chunk, and archetype deletion queues.
+			//! \param releaseMemory When true, releases dynamic array queue buffers instead of keeping capacity.
+			void clear_delete_queues(bool releaseMemory) {
+				m_reqArchetypesToDel.clear();
+				m_reqEntitiesToDel.clear();
+				m_entitiesDeletingSet.clear();
+				if (releaseMemory) {
+					m_archetypeRowsToDel = {};
+					m_entitiesDeleting = {};
+					m_chunksToDel = {};
+					m_archetypesToDel = {};
+				} else {
+					m_archetypeRowsToDel.clear();
+					m_entitiesDeleting.clear();
+					m_chunksToDel.clear();
+					m_archetypesToDel.clear();
+				}
+			}
+
+			//! Destroys all sparse component stores and clears their lookup map.
+			void destroy_sparse_stores() {
+				for (auto& [compKey, store]: m_sparseComponentsByComp) {
+					(void)compKey;
+					store.clear_store();
+					store.del_store();
+				}
+				m_sparseComponentsByComp.clear();
+			}
+
+			//! Resets relation graphs, traversal caches, relation versions, and global relation policy flags.
+			void reset_relation_state() {
+				m_entityToAsRelations.clear();
+				m_entityToAsRelationsTravCache.clear();
+				m_entityToAsTargets.clear();
+				m_entityToAsTargetsTravCache.clear();
+				m_componentBases.clear();
+				m_inheritable.clear();
+				m_targetsTravCache.clear();
+				m_srcBfsTravCache.clear();
+				m_depthOrderCache.clear();
+				m_sourcesAllCache.clear();
+				m_targetsAllCache.clear();
+				m_relationVersions.clear();
+				m_srcEntityVersions.clear();
+
+				++m_componentBaseVersion;
+				m_relationCachesPopulated = false;
+				m_allRelationVersion = 1;
+				m_lastRelationVersionRelation = EntityBad;
+				m_pLastRelationVersion = nullptr;
+				m_hasOnDeleteTargetPolicy = false;
+				m_hasCantCombinePolicy = false;
+				m_hasRequiresPolicy = false;
+			}
+
 			//! Clears the world so that all its entities and components are released.
 			//! \param wasTearingDown True when teardown() already cleared the system schedule query.
 			void cleanup_inter(bool wasTearingDown) {
@@ -12680,16 +12735,10 @@ namespace gaia {
 				// but after this point they must not touch stale archetype/chunk reverse indices.
 				{
 					m_queryCache.clear_archetype_tracking();
-					m_reqArchetypesToDel = {};
-					m_reqEntitiesToDel = {};
-					m_archetypeRowsToDel = {};
-					m_entitiesDeleting = {};
-					m_entitiesDeletingSet = {};
+					clear_delete_queues(true);
 #if GAIA_USE_SAFE_ENTITY
 					m_safeEntityDels = {};
 #endif
-					m_chunksToDel = {};
-					m_archetypesToDel = {};
 				}
 
 				// Reset every WeakEntity before its record goes. Cleanup restarts ids, so a surviving one
@@ -12712,36 +12761,11 @@ namespace gaia {
 					for (auto* pArchetype: m_archetypes)
 						Archetype::destroy(pArchetype);
 
-					m_entityToAsRelations = {};
-					m_entityToAsRelationsTravCache = {};
-					m_entityToAsTargets = {};
-					m_entityToAsTargetsTravCache = {};
-					m_componentBases = {};
-					++m_componentBaseVersion;
-					m_inheritable = {};
+					reset_relation_state();
 					m_inheritableMarkerComp = EntityBad;
-					m_targetsTravCache = {};
-					m_srcBfsTravCache = {};
-					m_depthOrderCache = {};
-					m_sourcesAllCache = {};
-					m_targetsAllCache = {};
-					m_relationCachesPopulated = false;
-					m_hasOnDeleteTargetPolicy = false;
-					m_hasCantCombinePolicy = false;
-					m_hasRequiresPolicy = false;
 					m_pairLookup.clear();
 					m_nonFragmentingRelationsByRel = {};
-					for (auto& [compKey, store]: m_sparseComponentsByComp) {
-						(void)compKey;
-						store.clear_store();
-						store.del_store();
-					}
-					m_sparseComponentsByComp = {};
-					m_relationVersions = {};
-					m_allRelationVersion = 1;
-					m_lastRelationVersionRelation = EntityBad;
-					m_pLastRelationVersion = nullptr;
-					m_srcEntityVersions = {};
+					destroy_sparse_stores();
 
 					m_archetypes = {};
 					m_archetypesById = {};
