@@ -7218,14 +7218,7 @@ namespace gaia {
 				if (inheritedOwner == EntityBad)
 					return false;
 
-				const auto mode = sparse_storage_mode(object);
-				const auto itSparseStore = m_sparseComponentsByComp.find(EntityLookupKey(object));
-				if (itSparseStore == m_sparseComponentsByComp.end() || !itSparseStore->second.has(inheritedOwner))
-					return false;
-
-				return add_sparse_component_inter(entity, object, mode, [&]() {
-					(void)copy_sparse_payload_inter(entity, inheritedOwner, object);
-				});
+				return copy_owned_sparse_component_inter(inheritedOwner, entity, object);
 			}
 
 			//! Copies an owned sparse payload from \a srcEntity to \a dstEntity and reports the add.
@@ -7328,31 +7321,7 @@ namespace gaia {
 				if (inheritedOwner == EntityBad)
 					return false;
 
-				const auto* pItem = component_item(inheritedOwner, object);
-				if (pItem != nullptr && sparse_storage_mode(object) != SparseStorageMode::None)
-					return override_sparse_component_inter(entity, object);
-
-				if (pItem != nullptr && pItem->comp.size() != 0U) {
-					EntityBuilder eb(*this, entity);
-#if GAIA_OBSERVERS_ENABLED
-					if GAIA_UNLIKELY (m_observers.has_diff_on_add_observers()) {
-						return add_init_with_diff_observers(eb, entity, object, [&]() {
-							copy_direct_component_data_inter(inheritedOwner, entity, object, *pItem);
-						});
-					}
-#endif
-					const auto* pSrcArchetype = eb.m_pArchetypeSrc;
-					const bool added = eb.add_inter_init(object);
-					eb.commit();
-					if GAIA_UNLIKELY (!added)
-						return false;
-					copy_direct_component_data_inter(inheritedOwner, entity, object, *pItem);
-					notify_add_dense({pSrcArchetype, eb.m_pArchetypeSrc, entity, object});
-					return true;
-				}
-
-				add(entity, object);
-				return has_direct(entity, object);
+				return copy_owned_id_from_entity(inheritedOwner, entity, object);
 			}
 
 			//! Copies one directly owned id and payload.
