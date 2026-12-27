@@ -61,27 +61,112 @@ namespace gaia {
 
 	namespace ecs {
 		namespace detail {
-			//! Type-erased sparse component store callbacks.
+			//! Source and destination pair for copying one sparse component payload.
+			struct SparseCopyDesc {
+				//! Destination entity receiving the copied payload.
+				Entity dst = EntityBad;
+				//! Source entity providing the payload.
+				Entity src = EntityBad;
+			};
+
+			//! Shared immutable callback table for one concrete sparse component store type.
+			struct SparseComponentStoreOps {
+				//! Returns one read-only entity payload.
+				const void* (*get)(const void*, Entity) = nullptr;
+				//! Returns one mutable entity payload.
+				void* (*mut)(void*, Entity) = nullptr;
+				//! Tests whether an entity has a stored value.
+				bool (*has)(const void*, Entity) = nullptr;
+				//! Adds or returns one entity payload.
+				void* (*add)(void*, Entity) = nullptr;
+				//! Returns one read-only ordinary entity payload without pair dispatch.
+				const void* (*get_entity)(const void*, Entity) = nullptr;
+				//! Removes one entity payload when present.
+				void (*del)(void*, Entity) = nullptr;
+				//! Copies one entity payload to another entity.
+				bool (*copy_entity)(void*, SparseCopyDesc) = nullptr;
+				//! Returns the number of stored payloads.
+				uint32_t (*count)(const void*) = nullptr;
+				//! Appends all payload owner entities.
+				void (*collect_entities)(const void*, cnt::darray<Entity>&) = nullptr;
+				//! Visits all payload owner entities in deterministic order.
+				bool (*each_entity)(const void*, void*, bool (*)(void*, Entity)) = nullptr;
+				//! Destroys all stored payloads.
+				void (*clear_store)(void*) = nullptr;
+				//! Deletes the concrete store instance.
+				void (*del_store)(void*) = nullptr;
+			};
+
+			//! Type-erased handle to a concrete sparse component store.
 			struct SparseComponentStoreErased {
 				//! Concrete sparse store instance.
 				void* pStore = nullptr;
-				//! Adds or returns one entity payload.
-				void* (*func_add)(void*, Entity) = nullptr;
-				//! Returns one mutable entity payload.
-				void* (*func_mut)(void*, Entity) = nullptr;
-				//! Returns one read-only entity payload.
-				const void* (*func_get)(const void*, Entity) = nullptr;
-				//! Returns one read-only ordinary entity payload without pair dispatch.
-				const void* (*func_get_entity)(const void*, Entity) = nullptr;
-				void (*func_del)(void*, Entity) = nullptr;
-				bool (*func_has)(const void*, Entity) = nullptr;
-				bool (*func_copy_entity)(void*, Entity, Entity) = nullptr;
-				uint32_t (*func_count)(const void*) = nullptr;
-				void (*func_collect_entities)(const void*, cnt::darray<Entity>&) = nullptr;
-				bool (*func_each_entity)(const void*, void*, bool (*)(void*, Entity)) = nullptr;
-				void (*func_clear_store)(void*) = nullptr;
-				void (*func_del_store)(void*) = nullptr;
+				//! Immutable callback table for \a pStore.
+				const SparseComponentStoreOps* pOps = nullptr;
+
+				GAIA_NODISCARD void* add(Entity entity) const {
+					GAIA_ASSERT(pOps != nullptr && pOps->add != nullptr);
+					return pOps->add(pStore, entity);
+				}
+
+				GAIA_NODISCARD void* mut(Entity entity) const {
+					GAIA_ASSERT(pOps != nullptr && pOps->mut != nullptr);
+					return pOps->mut(pStore, entity);
+				}
+
+				GAIA_NODISCARD const void* get(Entity entity) const {
+					GAIA_ASSERT(pOps != nullptr && pOps->get != nullptr);
+					return pOps->get(pStore, entity);
+				}
+
+				GAIA_NODISCARD const void* get_entity(Entity entity) const {
+					GAIA_ASSERT(pOps != nullptr && pOps->get_entity != nullptr);
+					return pOps->get_entity(pStore, entity);
+				}
+
+				void del(Entity entity) const {
+					GAIA_ASSERT(pOps != nullptr && pOps->del != nullptr);
+					pOps->del(pStore, entity);
+				}
+
+				GAIA_NODISCARD bool has(Entity entity) const {
+					GAIA_ASSERT(pOps != nullptr && pOps->has != nullptr);
+					return pOps->has(pStore, entity);
+				}
+
+				GAIA_NODISCARD bool copy_entity(SparseCopyDesc desc) const {
+					GAIA_ASSERT(pOps != nullptr && pOps->copy_entity != nullptr);
+					return pOps->copy_entity(pStore, desc);
+				}
+
+				GAIA_NODISCARD uint32_t count() const {
+					GAIA_ASSERT(pOps != nullptr && pOps->count != nullptr);
+					return pOps->count(pStore);
+				}
+
+				void collect_entities(cnt::darray<Entity>& out) const {
+					GAIA_ASSERT(pOps != nullptr && pOps->collect_entities != nullptr);
+					pOps->collect_entities(pStore, out);
+				}
+
+				GAIA_NODISCARD bool each_entity(void* pCtx, bool (*func)(void*, Entity)) const {
+					GAIA_ASSERT(pOps != nullptr && pOps->each_entity != nullptr);
+					return pOps->each_entity(pStore, pCtx, func);
+				}
+
+				void clear_store() const {
+					GAIA_ASSERT(pOps != nullptr && pOps->clear_store != nullptr);
+					pOps->clear_store(pStore);
+				}
+
+				void del_store() const {
+					GAIA_ASSERT(pOps != nullptr && pOps->del_store != nullptr);
+					pOps->del_store(pStore);
+				}
 			};
+			static_assert(
+					sizeof(SparseComponentStoreErased) == sizeof(void*) * 2,
+					"SparseComponentStoreErased must stay a compact two-pointer handle");
 
 			//! Shared ordinary and exact-pair entity indexing for sparse component stores.
 			template <typename Record>
@@ -474,58 +559,91 @@ namespace gaia {
 			};
 
 			template <typename Store>
-			static SparseComponentStoreErased make_sparse_component_store_erased(Store* pStore) {
-				SparseComponentStoreErased store{};
-				store.pStore = pStore;
-				store.func_add = [](void* pStoreRaw, Entity entity) {
-					if constexpr (std::is_pointer_v<decltype(static_cast<Store*>(pStoreRaw)->add(entity))>)
-						return static_cast<Store*>(pStoreRaw)->add(entity);
-					else
-						return (void*)&static_cast<Store*>(pStoreRaw)->add(entity);
-				};
-				store.func_mut = [](void* pStoreRaw, Entity entity) {
-					if constexpr (std::is_pointer_v<decltype(static_cast<Store*>(pStoreRaw)->mut(entity))>)
-						return static_cast<Store*>(pStoreRaw)->mut(entity);
-					else
-						return (void*)&static_cast<Store*>(pStoreRaw)->mut(entity);
-				};
-				store.func_get = [](const void* pStoreRaw, Entity entity) {
+			struct SparseComponentStoreOpsImpl {
+				static const void* get(const void* pStoreRaw, Entity entity) {
 					if constexpr (std::is_pointer_v<decltype(static_cast<const Store*>(pStoreRaw)->get(entity))>)
 						return static_cast<const Store*>(pStoreRaw)->get(entity);
 					else
 						return (const void*)&static_cast<const Store*>(pStoreRaw)->get(entity);
-				};
-				store.func_get_entity = [](const void* pStoreRaw, Entity entity) {
+				}
+
+				static void* mut(void* pStoreRaw, Entity entity) {
+					if constexpr (std::is_pointer_v<decltype(static_cast<Store*>(pStoreRaw)->mut(entity))>)
+						return static_cast<Store*>(pStoreRaw)->mut(entity);
+					else
+						return (void*)&static_cast<Store*>(pStoreRaw)->mut(entity);
+				}
+
+				static bool has(const void* pStoreRaw, Entity entity) {
+					return static_cast<const Store*>(pStoreRaw)->has(entity);
+				}
+
+				static void* add(void* pStoreRaw, Entity entity) {
+					if constexpr (std::is_pointer_v<decltype(static_cast<Store*>(pStoreRaw)->add(entity))>)
+						return static_cast<Store*>(pStoreRaw)->add(entity);
+					else
+						return (void*)&static_cast<Store*>(pStoreRaw)->add(entity);
+				}
+
+				static const void* get_entity(const void* pStoreRaw, Entity entity) {
 					if constexpr (std::is_pointer_v<decltype(static_cast<const Store*>(pStoreRaw)->get_entity(entity))>)
 						return static_cast<const Store*>(pStoreRaw)->get_entity(entity);
 					else
 						return (const void*)&static_cast<const Store*>(pStoreRaw)->get_entity(entity);
-				};
-				store.func_del = [](void* pStoreRaw, Entity entity) {
+				}
+
+				static void del(void* pStoreRaw, Entity entity) {
 					static_cast<Store*>(pStoreRaw)->del_entity(entity);
-				};
-				store.func_has = [](const void* pStoreRaw, Entity entity) {
-					return static_cast<const Store*>(pStoreRaw)->has(entity);
-				};
-				store.func_copy_entity = [](void* pStoreRaw, Entity dstEntity, Entity srcEntity) {
-					return static_cast<Store*>(pStoreRaw)->copy_entity(dstEntity, srcEntity);
-				};
-				store.func_count = [](const void* pStoreRaw) {
+				}
+
+				static bool copy_entity(void* pStoreRaw, SparseCopyDesc desc) {
+					return static_cast<Store*>(pStoreRaw)->copy_entity(desc.dst, desc.src);
+				}
+
+				static uint32_t count(const void* pStoreRaw) {
 					return static_cast<const Store*>(pStoreRaw)->count();
-				};
-				store.func_collect_entities = [](const void* pStoreRaw, cnt::darray<Entity>& out) {
+				}
+
+				static void collect_entities(const void* pStoreRaw, cnt::darray<Entity>& out) {
 					static_cast<const Store*>(pStoreRaw)->collect_entities(out);
-				};
-				store.func_each_entity = [](const void* pStoreRaw, void* pCtx, bool (*func)(void*, Entity)) {
+				}
+
+				static bool each_entity(const void* pStoreRaw, void* pCtx, bool (*func)(void*, Entity)) {
 					return static_cast<const Store*>(pStoreRaw)->each_entity(pCtx, func);
-				};
-				store.func_clear_store = [](void* pStoreRaw) {
+				}
+
+				static void clear_store(void* pStoreRaw) {
 					static_cast<Store*>(pStoreRaw)->clear_store();
-				};
-				store.func_del_store = [](void* pStoreRaw) {
+				}
+
+				static void del_store(void* pStoreRaw) {
 					delete static_cast<Store*>(pStoreRaw);
-				};
-				return store;
+				}
+
+				static constexpr SparseComponentStoreOps make() noexcept {
+					SparseComponentStoreOps ops{};
+					ops.get = &get;
+					ops.mut = &mut;
+					ops.has = &has;
+					ops.add = &add;
+					ops.get_entity = &get_entity;
+					ops.del = &del;
+					ops.copy_entity = &copy_entity;
+					ops.count = &count;
+					ops.collect_entities = &collect_entities;
+					ops.each_entity = &each_entity;
+					ops.clear_store = &clear_store;
+					ops.del_store = &del_store;
+					return ops;
+				}
+			};
+
+			template <typename Store>
+			inline constexpr SparseComponentStoreOps SparseComponentStoreOpsFor = SparseComponentStoreOpsImpl<Store>::make();
+
+			template <typename Store>
+			static SparseComponentStoreErased make_sparse_component_store_erased(Store* pStore) noexcept {
+				return {pStore, &SparseComponentStoreOpsFor<Store>};
 			}
 		} // namespace detail
 	} // namespace ecs

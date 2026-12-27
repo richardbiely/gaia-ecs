@@ -629,7 +629,7 @@ namespace gaia {
 						if (mode != World::SparseStorageMode::None) {
 							(void)m_world.add_sparse_component_inter(target, object, mode, [&]() {
 								auto& store = m_world.sparse_component_store_erased_mut(object, *pItem);
-								(void)store.func_add(store.pStore, target);
+								(void)store.add(target);
 							});
 							return;
 						}
@@ -742,7 +742,7 @@ namespace gaia {
 						GAIA_ASSERT(mode != World::SparseStorageMode::None);
 						return m_world.add_sparse_component_inter(target, object, mode, [&]() {
 							auto& store = m_world.sparse_component_store_erased_mut(object, item);
-							auto* pPayload = store.func_add(store.pStore, target);
+							auto* pPayload = store.add(target);
 
 							auto serializer = ser::make_serializer(m_data);
 							serializer.seek(dataPos);

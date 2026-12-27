@@ -970,7 +970,7 @@ namespace gaia {
 						const auto comp = compKey.entity();
 						if (!world.component_is_non_fragmenting(comp) || !world.id_uses_inherit_policy(comp))
 							continue;
-						if (store.func_has(store.pStore, entity))
+						if (store.has(entity))
 							func(comp);
 					}
 				}

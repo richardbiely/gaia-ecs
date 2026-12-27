@@ -1640,7 +1640,7 @@ namespace gaia {
 					return;
 				}
 
-				const auto* pData = pStore != nullptr ? (const uint8_t*)pStore->func_get(pStore->pStore, owner) : nullptr;
+				const auto* pData = pStore != nullptr ? (const uint8_t*)pStore->get(owner) : nullptr;
 				GAIA_ASSERT(pData != nullptr);
 				if (pData == nullptr) {
 					writer.value_null();
@@ -1675,11 +1675,11 @@ namespace gaia {
 			EntityArrayMap nonFragmentingSparseByOwner;
 			for (const auto& [compKey, store]: m_sparseComponentsByComp) {
 				const auto component = compKey.entity();
-				if (!component_is_non_fragmenting(component) || store.func_count(store.pStore) == 0)
+				if (!component_is_non_fragmenting(component) || store.count() == 0)
 					continue;
 
 				cnt::darray<Entity> owners;
-				store.func_collect_entities(store.pStore, owners);
+				store.collect_entities(owners);
 				for (auto owner: owners) {
 					if (valid(owner))
 						nonFragmentingSparseByOwner[EntityLookupKey(owner)].push_back(component);
@@ -2078,12 +2078,12 @@ namespace gaia {
 					if (!has_direct(in.entity, in.component)) {
 						(void)add_sparse_component_inter(in.entity, in.component, sparse_storage_mode(in.component), [&]() {
 							auto& store = sparse_component_store_erased_mut(in.component, in.item);
-							pRowData = (uint8_t*)store.func_add(store.pStore, in.entity);
+							pRowData = (uint8_t*)store.add(in.entity);
 						});
 					}
 					if (pRowData == nullptr) {
 						auto& store = sparse_component_store_erased_mut(in.component, in.item);
-						pRowData = (uint8_t*)store.func_mut(store.pStore, in.entity);
+						pRowData = (uint8_t*)store.mut(in.entity);
 					}
 				} else {
 					if (!has_direct(in.entity, in.component)) {

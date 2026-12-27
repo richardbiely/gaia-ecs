@@ -1552,7 +1552,7 @@ namespace gaia {
 			//! \return True when \p srcEntity owns the sparse payload and \p comp uses sparse storage.
 			GAIA_NODISCARD bool
 			copies_sparse_payload_inter(Entity comp, Entity srcEntity, const SparseComponentStoreErased& store) const {
-				return store.func_has(store.pStore, srcEntity) &&
+				return store.has(srcEntity) &&
 							 (component_is_non_fragmenting(comp) || sparse_storage_mode(comp) != SparseStorageMode::None);
 			}
 
@@ -1563,7 +1563,7 @@ namespace gaia {
 			//! \return True when the copied sparse payload does not participate in archetype identity.
 			GAIA_NODISCARD bool copies_non_frag_sparse_payload_inter(
 					Entity comp, Entity srcEntity, const SparseComponentStoreErased& store) const {
-				return store.func_has(store.pStore, srcEntity) && component_is_non_fragmenting(comp);
+				return store.has(srcEntity) && component_is_non_fragmenting(comp);
 			}
 
 			//! Checks whether copying a sparse payload must also add its id to the destination entity.
@@ -1838,9 +1838,9 @@ namespace gaia {
 							component.pair() ? comp_cache().find_pair_payload(component) : comp_cache().find(component);
 					GAIA_ASSERT(pItem != nullptr);
 					auto& store = sparse_component_store_erased_mut(component, *pItem);
-					return *(U*)store.func_add(store.pStore, entity);
+					return *(U*)store.add(entity);
 				}
-				return *(U*)it->second.func_add(it->second.pStore, entity);
+				return *(U*)it->second.add(entity);
 			}
 
 			//! Returns a mutable sparse value through the store's erased payload interface.
@@ -1853,7 +1853,7 @@ namespace gaia {
 				using U = typename actual_type_t<T>::Type;
 				const auto it = m_sparseComponentsByComp.find(EntityLookupKey(component));
 				GAIA_ASSERT(it != m_sparseComponentsByComp.end());
-				return *(U*)it->second.func_mut(it->second.pStore, entity);
+				return *(U*)it->second.mut(entity);
 			}
 
 			//! Returns a read-only sparse value through the store's erased payload interface.
@@ -1866,7 +1866,7 @@ namespace gaia {
 				using U = typename actual_type_t<T>::Type;
 				const auto it = m_sparseComponentsByComp.find(EntityLookupKey(component));
 				GAIA_ASSERT(it != m_sparseComponentsByComp.end());
-				return *(const U*)it->second.func_get(it->second.pStore, entity);
+				return *(const U*)it->second.get(entity);
 			}
 
 			//! Returns a read-only sparse value for an ordinary entity without pair dispatch.
@@ -1879,7 +1879,7 @@ namespace gaia {
 				using U = typename actual_type_t<T>::Type;
 				const auto it = m_sparseComponentsByComp.find(EntityLookupKey(component));
 				GAIA_ASSERT(it != m_sparseComponentsByComp.end());
-				return *(const U*)it->second.func_get_entity(it->second.pStore, entity);
+				return *(const U*)it->second.get_entity(entity);
 			}
 
 			//! Returns the erased sparse store for \a component, or nullptr when absent.
@@ -1995,7 +1995,7 @@ namespace gaia {
 			void del_sparse_components(Entity entity) {
 				for (auto& [compKey, store]: m_sparseComponentsByComp) {
 					(void)compKey;
-					store.func_del(store.pStore, entity);
+					store.del(entity);
 				}
 			}
 
@@ -2006,8 +2006,8 @@ namespace gaia {
 				if (it == m_sparseComponentsByComp.end())
 					return;
 
-				it->second.func_clear_store(it->second.pStore);
-				it->second.func_del_store(it->second.pStore);
+				it->second.clear_store();
+				it->second.del_store();
 				m_sparseComponentsByComp.erase(it);
 			}
 
@@ -2990,7 +2990,7 @@ namespace gaia {
 
 						const auto it = m_world.m_sparseComponentsByComp.find(EntityLookupKey(entity));
 						if (it != m_world.m_sparseComponentsByComp.end())
-							it->second.func_del(it->second.pStore, m_entity);
+							it->second.del(m_entity);
 					}
 
 					tl_del_comps.clear();
@@ -3791,7 +3791,7 @@ namespace gaia {
 						if (!entity.pair() && m_world.sparse_storage_mode(entity) == SparseStorageMode::Fragmenting) {
 							const auto it = m_world.m_sparseComponentsByComp.find(EntityLookupKey(entity));
 							if (it != m_world.m_sparseComponentsByComp.end())
-								it->second.func_del(it->second.pStore, m_entity);
+								it->second.del(m_entity);
 						}
 						return;
 					}
@@ -3808,7 +3808,7 @@ namespace gaia {
 					const auto* pItem = m_world.comp_cache().find_pair_payload(pair);
 					GAIA_ASSERT(pItem != nullptr);
 					auto& store = m_world.sparse_component_store_erased_mut(pair, *pItem);
-					(void)store.func_add(store.pStore, m_entity);
+					(void)store.add(m_entity);
 				}
 
 				//! Attaches a non-fragmenting component through membership storage rather than archetype identity.
@@ -3820,7 +3820,7 @@ namespace gaia {
 						return;
 
 					auto& store = m_world.sparse_component_store_erased_mut(component, *pItem);
-					(void)store.func_add(store.pStore, m_entity);
+					(void)store.add(m_entity);
 				}
 
 				//! Removes a non-fragmenting component from membership storage.
@@ -3828,7 +3828,7 @@ namespace gaia {
 				void del_nonfragmenting_component_id(Entity component) {
 					const auto it = m_world.m_sparseComponentsByComp.find(EntityLookupKey(component));
 					if (it != m_world.m_sparseComponentsByComp.end())
-						it->second.func_del(it->second.pStore, m_entity);
+						it->second.del(m_entity);
 				}
 
 				//! Removes the sparse payload instance associated with a detached relationship pair.
@@ -3836,7 +3836,7 @@ namespace gaia {
 				void del_sparse_pair_payload(Entity pair) {
 					const auto it = m_world.m_sparseComponentsByComp.find(EntityLookupKey(pair));
 					if (it != m_world.m_sparseComponentsByComp.end())
-						it->second.func_del(it->second.pStore, m_entity);
+						it->second.del(m_entity);
 				}
 
 				//! Attaches an id through its selected storage path.
@@ -3902,7 +3902,7 @@ namespace gaia {
 					if (addSparsePayload && m_world.component_uses_sparse_storage(entity)) {
 						if (const auto* pItem = m_world.comp_cache().find(entity); pItem != nullptr) {
 							auto& store = m_world.sparse_component_store_erased_mut(entity, *pItem);
-							(void)store.func_add(store.pStore, m_entity);
+							(void)store.add(m_entity);
 						}
 					}
 
@@ -5486,7 +5486,7 @@ namespace gaia {
 				cnt::darray_ext<Entity, 16> sparseIds;
 				for (const auto& [compKey, store]: m_sparseComponentsByComp) {
 					const auto component = compKey.entity();
-					if (component_is_non_fragmenting(component) && store.func_has(store.pStore, entity))
+					if (component_is_non_fragmenting(component) && store.has(entity))
 						sparseIds.push_back(component);
 				}
 				for (const auto component: sparseIds)
@@ -6241,7 +6241,7 @@ namespace gaia {
 
 				for (const auto& [componentKey, store]: m_sparseComponentsByComp) {
 					const auto component = componentKey.entity();
-					if (!component_is_non_fragmenting(component) || !store.func_has(store.pStore, entity))
+					if (!component_is_non_fragmenting(component) || !store.has(entity))
 						continue;
 
 	#if GAIA_OBSERVERS_ENABLED
@@ -6443,10 +6443,8 @@ namespace gaia {
 							Chunk::copy_foreign_entity_data(pSrcChunk, srcRow, pDstChunk, ecNew.row);
 						}
 
-						for (const auto* pStore: srcSparseStores) {
-							GAIA_ASSERT(pStore->func_copy_entity != nullptr);
-							(void)pStore->func_copy_entity(pStore->pStore, entityNew, entity);
-						}
+						for (const auto* pStore: srcSparseStores)
+							(void)pStore->copy_entity(detail::SparseCopyDesc{entityNew, entity});
 						copy_nonfragmenting_relation_pairs(entityNew, nonfragmentingPairs);
 					}
 
@@ -6703,8 +6701,7 @@ namespace gaia {
 			//! \return True when the sparse store contains a direct payload for the entity.
 			GAIA_NODISCARD bool has_direct_sparse_component_inter(Entity entity, Entity object) const {
 				const auto itSparseStore = m_sparseComponentsByComp.find(EntityLookupKey(object));
-				return itSparseStore != m_sparseComponentsByComp.end() &&
-							 itSparseStore->second.func_has(itSparseStore->second.pStore, entity);
+				return itSparseStore != m_sparseComponentsByComp.end() && itSparseStore->second.has(entity);
 			}
 
 			//! Resolves which entity currently owns \a object for \a entity.
@@ -6937,7 +6934,7 @@ namespace gaia {
 				fragOut.clear();
 				for (const auto& [compKey, store]: m_sparseComponentsByComp) {
 					const auto comp = compKey.entity();
-					if (!store.func_has(store.pStore, srcEntity))
+					if (!store.has(srcEntity))
 						continue;
 
 					if (component_is_non_fragmenting(comp)) {
@@ -6957,8 +6954,7 @@ namespace gaia {
 				for (const auto comp: sparseIds) {
 					auto it = m_sparseComponentsByComp.find(EntityLookupKey(comp));
 					GAIA_ASSERT(it != m_sparseComponentsByComp.end());
-					GAIA_ASSERT(it->second.func_add != nullptr);
-					(void)it->second.func_add(it->second.pStore, dstEntity);
+					(void)it->second.add(dstEntity);
 				}
 			}
 
@@ -6987,8 +6983,7 @@ namespace gaia {
 				if (!copies_sparse_payload_inter(comp, srcEntity, store))
 					return false;
 
-				GAIA_ASSERT(store.func_copy_entity != nullptr);
-				return store.func_copy_entity(store.pStore, dstEntity, srcEntity);
+				return store.copy_entity(detail::SparseCopyDesc{dstEntity, srcEntity});
 			}
 
 			//! Copies every eligible sparse payload between entities.
@@ -7209,8 +7204,7 @@ namespace gaia {
 
 				const auto mode = sparse_storage_mode(object);
 				const auto itSparseStore = m_sparseComponentsByComp.find(EntityLookupKey(object));
-				if (itSparseStore == m_sparseComponentsByComp.end() ||
-						!itSparseStore->second.func_has(itSparseStore->second.pStore, inheritedOwner))
+				if (itSparseStore == m_sparseComponentsByComp.end() || !itSparseStore->second.has(inheritedOwner))
 					return false;
 
 				return add_sparse_component_inter(entity, object, mode, [&]() {
@@ -7235,8 +7229,7 @@ namespace gaia {
 
 				const auto mode = sparse_storage_mode(object);
 				const auto itSparseStore = m_sparseComponentsByComp.find(EntityLookupKey(object));
-				if (itSparseStore == m_sparseComponentsByComp.end() ||
-						!itSparseStore->second.func_has(itSparseStore->second.pStore, srcEntity))
+				if (itSparseStore == m_sparseComponentsByComp.end() || !itSparseStore->second.has(srcEntity))
 					return false;
 
 				return add_sparse_component_inter(dstEntity, object, mode, [&]() {
@@ -8192,8 +8185,7 @@ namespace gaia {
 					}
 
 					const auto itSparseStore = m_sparseComponentsByComp.find(EntityLookupKey(object));
-					if (itSparseStore == m_sparseComponentsByComp.end() ||
-							!itSparseStore->second.func_has(itSparseStore->second.pStore, entity)) {
+					if (itSparseStore == m_sparseComponentsByComp.end() || !itSparseStore->second.has(entity)) {
 #if GAIA_ASSERT_ENABLED
 						World::verify_del(*this, *fetch(entity).pArchetype, entity, object);
 #endif
@@ -8213,7 +8205,7 @@ namespace gaia {
 #endif
 					notify_inherited_del_dependents(entity, object);
 					notify_del_single(entity, object);
-					itSparseStore->second.func_del(itSparseStore->second.pStore, entity);
+					itSparseStore->second.del(entity);
 					mark_non_fragmenting_membership_changed(entity, object);
 #if GAIA_OBSERVERS_ENABLED
 					if (hasOnDel)
@@ -8707,9 +8699,9 @@ namespace gaia {
 					return {};
 				if (component_uses_sparse_storage(component, *pItem)) {
 					const auto* pStore = sparse_component_store_erased(component);
-					if (pStore == nullptr || !pStore->func_has(pStore->pStore, owner))
+					if (pStore == nullptr || !pStore->has(owner))
 						return {};
-					return {pStore->func_get(pStore->pStore, owner), pItem->comp.size(), ComponentRawViewFlag_Valid};
+					return {pStore->get(owner), pItem->comp.size(), ComponentRawViewFlag_Valid};
 				}
 
 				const auto size = pItem->comp.size();
@@ -8748,9 +8740,9 @@ namespace gaia {
 					return {};
 				if (component_uses_sparse_storage(component, *pItem)) {
 					const auto* pStore = sparse_component_store_erased(component);
-					if (pStore == nullptr || !pStore->func_has(pStore->pStore, entity))
+					if (pStore == nullptr || !pStore->has(entity))
 						return {};
-					return {pStore->func_mut(pStore->pStore, entity), pItem->comp.size(), ComponentRawViewFlag_Valid};
+					return {pStore->mut(entity), pItem->comp.size(), ComponentRawViewFlag_Valid};
 				}
 
 				const auto compIdx = ec.pChunk->find_comp_idx(component);
@@ -8873,7 +8865,7 @@ namespace gaia {
 
 					return add_sparse_component_inter(entity, component, mode, [&]() {
 						auto& store = sparse_component_store_erased_mut(component, *pItem);
-						auto* pPayload = store.func_add(store.pStore, entity);
+						auto* pPayload = store.add(entity);
 						if (size != 0)
 							memcpy(pPayload, data, size);
 					});
@@ -9563,7 +9555,7 @@ namespace gaia {
 				if (!object.pair()) {
 					const auto itSparseStore = m_sparseComponentsByComp.find(EntityLookupKey(object));
 					if (itSparseStore != m_sparseComponentsByComp.end())
-						return itSparseStore->second.func_has(itSparseStore->second.pStore, entity) ||
+						return itSparseStore->second.has(entity) ||
 									 (allowSemanticIs && inherited_id_owner(entity, object) != EntityBad);
 				}
 
@@ -9663,7 +9655,7 @@ namespace gaia {
 							const auto component = compKey.entity();
 							if (component.pair() || !component_is_non_fragmenting(component))
 								continue;
-							if (store.func_has(store.pStore, source))
+							if (store.has(source))
 								extra.push_back(component);
 						}
 					}
@@ -11321,7 +11313,7 @@ namespace gaia {
 
 				if (!term.pair() && component_is_non_fragmenting(term)) {
 					const auto it = m_sparseComponentsByComp.find(EntityLookupKey(term));
-					return it != m_sparseComponentsByComp.end() ? it->second.func_count(it->second.pStore) : 0;
+					return it != m_sparseComponentsByComp.end() ? it->second.count() : 0;
 				}
 
 				if (term.pair() && term.id() == All.id()) {
@@ -11422,7 +11414,7 @@ namespace gaia {
 				if (!term.pair() && component_is_non_fragmenting(term)) {
 					const auto it = m_sparseComponentsByComp.find(EntityLookupKey(term));
 					if (it != m_sparseComponentsByComp.end())
-						it->second.func_collect_entities(it->second.pStore, out);
+						it->second.collect_entities(out);
 					return;
 				}
 
@@ -11532,7 +11524,7 @@ namespace gaia {
 					const auto it = m_sparseComponentsByComp.find(EntityLookupKey(term));
 					if (it == m_sparseComponentsByComp.end())
 						return true;
-					return it->second.func_each_entity(it->second.pStore, ctx, func);
+					return it->second.each_entity(ctx, func);
 				}
 
 				if (term.pair() && term.id() == All.id()) {
@@ -12541,8 +12533,8 @@ namespace gaia {
 					m_nonFragmentingRelationsByRel = {};
 					for (auto& [compKey, store]: m_sparseComponentsByComp) {
 						(void)compKey;
-						store.func_clear_store(store.pStore);
-						store.func_del_store(store.pStore);
+						store.clear_store();
+						store.del_store();
 					}
 					m_sparseComponentsByComp = {};
 					m_relationVersions = {};
@@ -12956,8 +12948,8 @@ namespace gaia {
 				m_nonFragmentingRelationsByRel.clear();
 				for (auto& [compKey, store]: m_sparseComponentsByComp) {
 					(void)compKey;
-					store.func_clear_store(store.pStore);
-					store.func_del_store(store.pStore);
+					store.clear_store();
+					store.del_store();
 				}
 				m_sparseComponentsByComp.clear();
 
@@ -13278,7 +13270,7 @@ namespace gaia {
 				cnt::darray<Entity> components;
 				components.reserve((uint32_t)m_sparseComponentsByComp.size());
 				for (const auto& [compKey, store]: m_sparseComponentsByComp) {
-					if (store.func_count(store.pStore) != 0)
+					if (store.count() != 0)
 						components.push_back(compKey.entity());
 				}
 				core::sort(components, core::is_smaller<Entity>{});
@@ -13293,7 +13285,7 @@ namespace gaia {
 					GAIA_ASSERT(pItem != nullptr);
 
 					cnt::darray<Entity> owners;
-					store.func_collect_entities(store.pStore, owners);
+					store.collect_entities(owners);
 					core::sort(owners, core::is_smaller<Entity>{});
 
 					s.save(component);
@@ -13304,7 +13296,7 @@ namespace gaia {
 						if (pItem->comp.size() == 0)
 							continue;
 
-						const auto* pData = store.func_get(store.pStore, owner);
+						const auto* pData = store.get(owner);
 						GAIA_ASSERT(pData != nullptr);
 						pItem->save(s, pData, 0, 1, 1);
 					}
@@ -13352,7 +13344,7 @@ namespace gaia {
 								(owner.pair() ? !m_recs.pair_record_contains(owner) : owner.id() >= m_recs.entities.size()))
 							return false;
 
-						auto* pData = store.func_add(store.pStore, owner);
+						auto* pData = store.add(owner);
 						if (pItem->comp.size() == 0)
 							continue;
 
@@ -17038,7 +17030,7 @@ namespace gaia {
 						const auto itStore = m_sparseComponentsByComp.find(EntityLookupKey(entity));
 						if (itStore != m_sparseComponentsByComp.end()) {
 							cnt::darray<Entity> ownersToDel;
-							itStore->second.func_collect_entities(itStore->second.pStore, ownersToDel);
+							itStore->second.collect_entities(ownersToDel);
 							for (auto owner: ownersToDel)
 								del_cascade_entity(owner);
 						}
@@ -17171,7 +17163,7 @@ namespace gaia {
 					for (const auto* pChunk: archetype.chunks()) {
 						const auto entities = pChunk->entity_view();
 						GAIA_EACH(entities)
-						it->second.func_del(it->second.pStore, entities[i]);
+						it->second.del(entities[i]);
 					}
 				}
 			}
@@ -17287,7 +17279,7 @@ namespace gaia {
 						const auto itStore = m_sparseComponentsByComp.find(EntityLookupKey(entity));
 						if (itStore != m_sparseComponentsByComp.end()) {
 							cnt::darray<Entity> ownersToClean;
-							itStore->second.func_collect_entities(itStore->second.pStore, ownersToClean);
+							itStore->second.collect_entities(ownersToClean);
 							for (auto owner: ownersToClean) {
 								if (valid(owner))
 									del(owner, entity);
@@ -18963,8 +18955,10 @@ namespace gaia {
 			if (pItem == nullptr || (!component.pair() && pItem->entity != component) || pItem->comp.soa() != 0)
 				return false;
 
-			if (const auto* pStore = world.sparse_component_store_erased(component); pStore != nullptr)
-				ops = {pStore->pStore, pStore->func_get, pStore->func_mut, pStore->func_has, pItem->comp.size()};
+			if (const auto* pStore = world.sparse_component_store_erased(component); pStore != nullptr) {
+				GAIA_ASSERT(pStore->pOps != nullptr);
+				ops = {pStore->pStore, pStore->pOps->get, pStore->pOps->mut, pStore->pOps->has, pItem->comp.size()};
+			}
 
 			return true;
 		}
@@ -18982,7 +18976,8 @@ namespace gaia {
 			const auto* pItem =
 					component.pair() ? world.comp_cache().find_pair_payload(component) : world.comp_cache().find(component);
 			GAIA_ASSERT(pItem != nullptr);
-			ops = {pStore->pStore, pStore->func_get, pStore->func_mut, pStore->func_has, pItem->comp.size()};
+			GAIA_ASSERT(pStore->pOps != nullptr);
+			ops = {pStore->pStore, pStore->pOps->get, pStore->pOps->mut, pStore->pOps->has, pItem->comp.size()};
 			return true;
 		}
 
