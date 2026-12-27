@@ -53520,9 +53520,11 @@ namespace gaia {
 		public:
 			//! Cache layer invalidated after query inputs or world state change.
 			enum class InvalidationKind : uint8_t {
-				//! Only the final result cache is stale. Structural seed matches remain valid and can be reused.
+				//! Derived result payloads are stale.
+				//! Queries without dynamic terms keep their archetype membership, while queries with dynamic terms are
+				//! rematched.
 				Result,
-				//! Structural seed matches are stale. This also implies the final result cache must be rebuilt.
+				//! Structural archetype membership is stale and must be rematched from the world.
 				Seed,
 				//! Full invalidation of all query cache state.
 				All
@@ -53536,10 +53538,6 @@ namespace gaia {
 
 			struct QueryState {
 				enum DirtyFlags : uint8_t { Clean = 0x00, Seed = 0x01, Result = 0x02, AllDirty = Seed | Result };
-
-				//! Structural seed cache built without source/variable refinement.
-				cnt::set<const Archetype*> seedArchetypeSet;
-				CArchetypeDArray seedArchetypeCache;
 
 				//! Used to make sure only unique archetypes are inserted into the cache.
 				//! TODO: Get rid of the set by changing the way the caching works.
@@ -53914,13 +53912,7 @@ namespace gaia {
 				//! Dirty flags
 				uint8_t dirtyFlags = DirtyFlags::AllDirty;
 
-				//! Clears structural seed matches without touching dynamic input snapshots.
-				void clear_seed_cache() {
-					seedArchetypeSet = {};
-					seedArchetypeCache = {};
-				}
-
-				//! Clears final result matches and all payloads derived from result-cache order.
+				//! Clears cached matches and all payloads derived from result-cache order.
 				void clear_result_cache() {
 					archetypeSet = {};
 					archetypeCache = {};
@@ -53939,15 +53931,9 @@ namespace gaia {
 					nonTrivial.clear_transient();
 				}
 
-				//! Clears both structural seed matches and final result matches.
-				void clear_cache() {
-					clear_seed_cache();
-					clear_result_cache();
-				}
-
 				//! Resets all query cache state, dynamic snapshots, cursors, and dirty flags.
 				void reset() {
-					clear_cache();
+					clear_result_cache();
 					dynamic.clear_input_snapshots();
 					lastMatchedArchetypeIdx_All = {};
 					lastMatchedArchetypeIdx_Or = {};
@@ -53956,12 +53942,13 @@ namespace gaia {
 					dirtyFlags = DirtyFlags::AllDirty;
 				}
 
-				//! Marks structural seed matches stale, which also invalidates final results.
+				//! Marks structural archetype membership stale, which also invalidates derived result payloads.
 				void invalidate_seed() {
 					dirtyFlags = (uint8_t)(dirtyFlags | DirtyFlags::Seed | DirtyFlags::Result);
 				}
 
-				//! Marks final result matches stale while keeping structural seed matches reusable.
+				//! Marks derived result payloads stale.
+				//! Queries without dynamic terms reuse cached archetype membership, while dynamic queries are rematched.
 				void invalidate_result() {
 					dirtyFlags = (uint8_t)(dirtyFlags | DirtyFlags::Result);
 				}
@@ -53971,12 +53958,12 @@ namespace gaia {
 					dirtyFlags = DirtyFlags::AllDirty;
 				}
 
-				//! Returns true when structural seed matches must be rebuilt.
+				//! Returns true when structural archetype membership must be rematched.
 				GAIA_NODISCARD bool seed_dirty() const {
 					return (dirtyFlags & DirtyFlags::Seed) != 0;
 				}
 
-				//! Returns true when final result matches must be rebuilt from the seed cache or VM.
+				//! Returns true when derived result payloads must be refreshed in place or rematched.
 				GAIA_NODISCARD bool result_dirty() const {
 					return (dirtyFlags & DirtyFlags::Result) != 0;
 				}
@@ -54008,11 +53995,6 @@ namespace gaia {
 					mark_result_cache_membership_changed();
 
 				m_state.reset();
-			}
-
-			//! Clears only the final result cache while keeping structural seed matches intact.
-			void clear_result_cache() {
-				m_state.clear_result_cache();
 			}
 
 			//! Invalidates hierarchy barrier payloads derived from the current result cache.
@@ -54359,12 +54341,13 @@ namespace gaia {
 				}
 			}
 
-			//! Marks structural seed matches stale.
+			//! Marks structural archetype membership stale.
 			void invalidate_seed() {
 				invalidate(InvalidationKind::Seed);
 			}
 
-			//! Marks final result matches stale while preserving structural seed matches.
+			//! Marks derived result payloads stale.
+			//! Queries without dynamic terms reuse cached archetype membership, while dynamic queries are rematched.
 			void invalidate_result() {
 				invalidate(InvalidationKind::Result);
 			}
@@ -54620,7 +54603,7 @@ namespace gaia {
 				} else if (m_state.seed_dirty()) {
 					reset_matching_cache(true);
 				} else if (m_state.result_dirty()) {
-					sync_result_cache_from_seed_cache();
+					refresh_result_cache();
 					if (m_state.lastArchetypeId == archetypeLastId) {
 						sort_cache_groups();
 						sort_entities();
@@ -54681,14 +54664,8 @@ namespace gaia {
 
 				// Write found matches to cache
 				const bool trackMembershipChangeOnAdd = !compareDynamicMembership;
-				for (const auto* pArchetype: *ctx.pMatchesArr) {
-					if (hasDynamicTerms) {
-						add_archetype_to_cache(pArchetype, trackMembershipChangeOnAdd, false);
-					} else {
-						add_archetype_to_seed_cache(pArchetype);
-						add_archetype_to_cache(pArchetype, true, false);
-					}
-				}
+				for (const auto* pArchetype: *ctx.pMatchesArr)
+					add_archetype_to_cache(pArchetype, trackMembershipChangeOnAdd, false);
 
 				if (compareDynamicMembership) {
 					if (!has_same_result_membership_as(matchScratch.matchesArrDynPrev))
@@ -54747,7 +54724,7 @@ namespace gaia {
 					// Dynamic queries keep their cached result as long as tracked runtime inputs stay stable.
 					reset_matching_cache(true);
 				} else if (m_state.result_dirty()) {
-					sync_result_cache_from_seed_cache();
+					refresh_result_cache();
 				}
 
 				GAIA_PROF_SCOPE(queryinfo::match1);
@@ -54787,14 +54764,8 @@ namespace gaia {
 				const bool matched = !ctx.pMatchesArr->empty();
 
 				// Write found matches to cache
-				for (const auto* pArch: *ctx.pMatchesArr) {
-					if (hasDynamicTerms) {
-						add_archetype_to_cache(pArch, true, false);
-					} else {
-						add_archetype_to_seed_cache(pArch);
-						add_archetype_to_cache(pArch, true, false);
-					}
-				}
+				for (const auto* pArch: *ctx.pMatchesArr)
+					add_archetype_to_cache(pArch, true, false);
 				snapshot_dyn_inputs(runtimeVarBindings, runtimeVarBindingMask);
 				m_state.clear_dirty();
 				return matched;
@@ -54837,7 +54808,7 @@ namespace gaia {
 						runtimeVarBindingMask);
 			}
 
-			//! Rebuilds transient result membership without retaining persistent seed-cache state.
+			//! Rebuilds transient result membership without retaining persistent cache state.
 			//! \param entityToArchetypeMap World reverse index used to seed matching.
 			//! \param allArchetypes Current world archetypes.
 			//! \param entityToArchetypeMapVersions Revisions for reverse-index buckets.
@@ -55045,12 +55016,7 @@ namespace gaia {
 					return false;
 				}
 
-				if (assumeNew)
-					add_new_archetype_to_immediate_caches(&archetype, true);
-				else {
-					add_archetype_to_seed_cache(&archetype, false);
-					add_archetype_to_cache(&archetype, true, false);
-				}
+				add_archetype_to_cache(&archetype, true, assumeNew);
 				advanceLastArchetypeId();
 				return true;
 			}
@@ -55661,7 +55627,7 @@ namespace gaia {
 
 				if (!assumeAbsent && m_state.archetypeSet.contains(pArchetype))
 					return;
-				GAIA_ASSERT(assumeAbsent || !m_state.archetypeSet.contains(pArchetype));
+				GAIA_ASSERT(!m_state.archetypeSet.contains(pArchetype));
 
 				m_state.archetypeSet.emplace(pArchetype);
 				m_state.archetypeCache.push_back(pArchetype);
@@ -55670,39 +55636,6 @@ namespace gaia {
 				m_state.exec.inheritedDataPending = true;
 				m_state.nonTrivial.barrierRelVersion = UINT32_MAX;
 				m_state.nonTrivial.barrierEnabledVersion = UINT32_MAX;
-				if (trackMembershipChange)
-					mark_result_cache_membership_changed();
-			}
-
-			//! Adds an archetype to the structural seed cache.
-			//! \param pArchetype Structurally matched archetype to cache.
-			//! \param assumeAbsent True when the caller already proved the archetype is not cached.
-			void add_archetype_to_seed_cache(const Archetype* pArchetype, bool assumeAbsent = false) {
-				if (!assumeAbsent && m_state.seedArchetypeSet.contains(pArchetype))
-					return;
-				GAIA_ASSERT(assumeAbsent || !m_state.seedArchetypeSet.contains(pArchetype));
-
-				m_state.seedArchetypeSet.emplace(pArchetype);
-				m_state.seedArchetypeCache.push_back(pArchetype);
-			}
-
-			//! Adds a newly matched archetype to both immediate caches while reusing one computed index mapping.
-			//! \param pArchetype Newly matched archetype to cache.
-			//! \param trackMembershipChange True to bump result membership revision after insertion.
-			void add_new_archetype_to_immediate_caches(const Archetype* pArchetype, bool trackMembershipChange) {
-				GAIA_ASSERT(m_plan.ctx.data.groupBy == EntityBad);
-				GAIA_ASSERT(m_plan.ctx.data.sortByFunc == nullptr);
-				GAIA_ASSERT(!m_state.seedArchetypeSet.contains(pArchetype));
-				GAIA_ASSERT(!m_state.archetypeSet.contains(pArchetype));
-
-				m_state.seedArchetypeSet.emplace(pArchetype);
-				m_state.seedArchetypeCache.push_back(pArchetype);
-
-				m_state.archetypeSet.emplace(pArchetype);
-				m_state.archetypeCache.push_back(pArchetype);
-				update_result_cache_prefab_filter_state(pArchetype);
-				m_state.exec.compIndicesPending = true;
-				m_state.exec.inheritedDataPending = true;
 				if (trackMembershipChange)
 					mark_result_cache_membership_changed();
 			}
@@ -55717,7 +55650,7 @@ namespace gaia {
 
 				if (!assumeAbsent && m_state.archetypeSet.contains(pArchetype))
 					return;
-				GAIA_ASSERT(assumeAbsent || !m_state.archetypeSet.contains(pArchetype));
+				GAIA_ASSERT(!m_state.archetypeSet.contains(pArchetype));
 
 				m_state.grouped.selectedGroupDataValid = false;
 
@@ -55823,20 +55756,6 @@ namespace gaia {
 				return &m_state.grouped.selectedGroupData;
 			}
 
-			//! Compares final result-cache membership with the structural seed cache.
-			//! \return True when both caches contain the same archetypes.
-			GAIA_NODISCARD bool has_same_result_membership_as_seed_cache() const {
-				if (m_state.archetypeSet.size() != m_state.seedArchetypeSet.size())
-					return false;
-
-				for (const auto* pArchetype: m_state.seedArchetypeCache) {
-					if (!m_state.archetypeSet.contains(pArchetype))
-						return false;
-				}
-
-				return true;
-			}
-
 			//! Compares final result-cache membership with another archetype array.
 			//! \param archetypeCache Archetype membership to compare against the final result cache.
 			//! \return True when both collections contain the same archetypes.
@@ -55852,17 +55771,39 @@ namespace gaia {
 				return true;
 			}
 
-			//! Rebuilds the final result cache from structural seed matches.
-			//! Bumps result membership revision only when the final membership actually changes.
-			void sync_result_cache_from_seed_cache() {
-				const bool membershipChanged = !has_same_result_membership_as_seed_cache();
-				clear_result_cache();
-				const auto cnt = (uint32_t)m_state.seedArchetypeCache.size();
-				GAIA_FOR(cnt) {
-					add_archetype_to_cache(m_state.seedArchetypeCache[i], false, false);
+			//! Refreshes derived result payloads in place without rebuilding matched archetype membership.
+			void refresh_result_cache() {
+				// Clear inherited-data payloads before any group reorder so stale entries are not swapped.
+				m_state.exec.archetypeInheritedData.clear();
+				m_state.exec.inheritedDataStructuralVersion = UINT32_MAX;
+				m_state.exec.inheritedDataPending = true;
+
+				m_state.nonTrivial.clear_transient();
+
+				if (m_plan.ctx.data.sortByFunc != nullptr)
+					m_plan.ctx.data.flags |= QueryCtx::QueryFlags::SortEntities;
+
+				if (m_plan.ctx.data.groupBy != EntityBad) {
+					const auto cnt = (uint32_t)m_state.archetypeCache.size();
+					GAIA_ASSERT(m_state.grouped.archetypeGroupIds.size() == cnt);
+					bool groupIdsChanged = false;
+
+					GAIA_FOR(cnt) {
+						const GroupId groupId =
+								m_plan.ctx.data.groupByFunc(*m_plan.ctx.w, *m_state.archetypeCache[i], m_plan.ctx.data.groupBy);
+						if (m_state.grouped.archetypeGroupIds[i] != groupId) {
+							m_state.grouped.archetypeGroupIds[i] = groupId;
+							groupIdsChanged = true;
+						}
+					}
+
+					if (groupIdsChanged) {
+						m_state.grouped.archetypeGroupData.clear();
+						m_state.grouped.selectedGroupDataValid = false;
+						m_state.grouped.dataPending = true;
+						m_plan.ctx.data.flags |= QueryCtx::QueryFlags::SortGroups;
+					}
 				}
-				if (membershipChanged)
-					mark_result_cache_membership_changed();
 			}
 
 			//! Removes an archetype from the final result cache and mirrored payload arrays.
@@ -55903,25 +55844,6 @@ namespace gaia {
 				m_state.nonTrivial.barrierEnabledVersion = UINT32_MAX;
 
 				mark_result_cache_membership_changed();
-				return true;
-			}
-
-			//! Removes an archetype from the structural seed cache.
-			//! \param pArchetype Archetype to remove.
-			//! \return True if the archetype was present or its set entry was removed.
-			bool del_archetype_from_seed_cache(const Archetype* pArchetype) {
-				const auto it = m_state.seedArchetypeSet.find(pArchetype);
-				if (it == m_state.seedArchetypeSet.end())
-					return false;
-
-				m_state.seedArchetypeSet.erase(it);
-
-				const auto archetypeIdx = core::get_index(m_state.seedArchetypeCache, pArchetype);
-				GAIA_ASSERT(archetypeIdx != BadIndex);
-				if (archetypeIdx == BadIndex)
-					return true;
-
-				core::swap_erase(m_state.seedArchetypeCache, archetypeIdx);
 				return true;
 			}
 
@@ -56073,7 +55995,6 @@ namespace gaia {
 			void remove(Archetype* pArchetype) {
 				GAIA_PROF_SCOPE(queryinfo::remove);
 
-				(void)del_archetype_from_seed_cache(pArchetype);
 				(void)del_archetype_from_cache(pArchetype);
 			}
 
@@ -57098,9 +57019,8 @@ namespace gaia {
 					case ChangeKind::All:
 						return QueryInfo::InvalidationKind::All;
 					case ChangeKind::Structural:
-						// Structural changes invalidate seed caches for structural queries.
-						// Dynamic queries reuse structural compilation state and only need their
-						// final result refreshed on the next read.
+						// Structural changes force full rematching for structural queries.
+						// Dynamic queries reuse compilation state and refresh their result on the next read.
 						return (info.ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasSourceTerms) ||
 										info.ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasVariableTerms))
 											 ? QueryInfo::InvalidationKind::Result

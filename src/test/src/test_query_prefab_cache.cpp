@@ -4013,3 +4013,305 @@ TEST_CASE("Query - shared cache deduplicates reordered group_dep and terms") {
 	CHECK(info0.ctx().data.group_deps_lookup_view()[0] == info1.ctx().data.group_deps_lookup_view()[0]);
 	CHECK(info0.ctx().data.group_deps_lookup_view()[1] == info1.ctx().data.group_deps_lookup_view()[1]);
 }
+
+TEST_CASE("QueryInfo - in-place result refresh preserves membership and derived payloads") {
+	SUBCASE("Grouped directChunks refreshes when 1024+ archetype groups swap ids via Parent") {
+		TestWorld twld;
+
+		const auto groupRel = wld.add();
+		const auto bucket1 = wld.add();
+		const auto bucket2 = wld.add();
+		CHECK(bucket1.id() < bucket2.id());
+		const auto grpA = wld.add();
+		const auto grpB = wld.add();
+		wld.parent(grpA, bucket1);
+		wld.parent(grpB, bucket2);
+
+		cnt::sarr<ecs::Entity, 10> tags{};
+		GAIA_FOR(10U) tags[i] = wld.add();
+
+		constexpr uint32_t GroupArchCnt = 1024U;
+		GAIA_FOR(GroupArchCnt) {
+			const auto eA = wld.add();
+			auto bA = wld.build(eA);
+			bA.add<Position>().add(ecs::Pair(groupRel, grpA));
+			GAIA_FOR_(10U, bit) {
+				if ((i & (1U << bit)) != 0U)
+					bA.add(tags[bit]);
+			}
+			bA.commit();
+			wld.set<Position>(eA) = {1.0f, 0.0f, 0.0f};
+
+			const auto eB = wld.add();
+			auto bB = wld.build(eB);
+			bB.add<Position>().add(ecs::Pair(groupRel, grpB));
+			GAIA_FOR_(10U, bit) {
+				if ((i & (1U << bit)) != 0U)
+					bB.add(tags[bit]);
+			}
+			bB.commit();
+			wld.set<Position>(eB) = {2.0f, 0.0f, 0.0f};
+		}
+
+		auto groupFn = [](const ecs::World& w, const ecs::Archetype& arch, ecs::Entity rel) -> ecs::GroupId {
+			for (const auto id: arch.ids_view()) {
+				if (id.pair() && id.id() == rel.id()) {
+					const auto tgt = w.get(id.gen());
+					const auto p = w.target(tgt, ecs::Parent);
+					return p != ecs::EntityBad ? p.id() : 0U;
+				}
+			}
+			return 0U;
+		};
+
+		auto q = wld.query().all<Position>().group_by(groupRel, groupFn).group_dep(ecs::Parent);
+		uint32_t cnt = 0;
+		float sum = 0.0f;
+		q.group_id(bucket1.id()).each([&](const Position& p) {
+			++cnt;
+			sum += p.x;
+		});
+		CHECK(cnt == GroupArchCnt);
+		CHECK(sum == doctest::Approx(1024.0f));
+
+		const auto revBefore = q.fetch().result_cache_rev();
+		const auto worldVerBefore = wld.world_version();
+
+		// Swap group ids using non-fragmenting Parent so world_version and [idxFrom, idxTo) remain identical.
+		wld.parent(grpA, bucket2);
+		wld.parent(grpB, bucket1);
+		CHECK(wld.world_version() == worldVerBefore);
+
+		cnt = 0;
+		sum = 0.0f;
+		q.group_id(bucket1.id()).each([&](const Position& p) {
+			++cnt;
+			sum += p.x;
+		});
+		CHECK(cnt == GroupArchCnt);
+		CHECK(sum == doctest::Approx(2048.0f));
+		CHECK(q.fetch().result_cache_rev() == revBefore);
+
+		cnt = 0;
+		sum = 0.0f;
+		q.group_id(bucket2.id()).each([&](const Position& p) {
+			++cnt;
+			sum += p.x;
+		});
+		CHECK(cnt == GroupArchCnt);
+		CHECK(sum == doctest::Approx(1024.0f));
+	}
+
+	SUBCASE("Result invalidation combines cleanly with new archetypes, removals, and match_one") {
+		TestWorld twld;
+
+		const auto tagA = wld.add();
+		const auto root = wld.add();
+		const auto nodeA = wld.add();
+		const auto nodeB = wld.add();
+		wld.add(nodeA, ecs::Pair(ecs::DependsOn, root));
+		wld.add(nodeB, ecs::Pair(ecs::DependsOn, nodeA));
+		// Pre-create the archetype Pair(DependsOn, nodeB) so rewiring nodeA later allocates no new archetype.
+		const auto preArch = wld.add();
+		wld.add(preArch, ecs::Pair(ecs::DependsOn, nodeB));
+
+		const auto eRoot = wld.add();
+		wld.add<Position>(eRoot, {1.0f, 0.0f, 0.0f});
+		const auto eChild = wld.add();
+		wld.build(eChild).add<Position>().add(ecs::Pair(ecs::DependsOn, nodeA)).commit();
+		wld.set<Position>(eChild) = {2.0f, 0.0f, 0.0f};
+		const auto eRem = wld.add();
+		wld.build(eRem).add<Position>().add(tagA).commit();
+		wld.set<Position>(eRem) = {3.0f, 0.0f, 0.0f};
+
+		auto q = wld.query().all<Position>().depth_order(ecs::DependsOn);
+		CHECK(q.count() == 3U);
+		auto& info = q.fetch();
+		const auto revInitial = info.result_cache_rev();
+
+		// Pure result invalidation preserves resultCacheRevision when membership does not change.
+		info.invalidate_result();
+		CHECK(q.count() == 3U);
+		CHECK(info.result_cache_rev() == revInitial);
+
+		// Result invalidation combined with a new archetype created before refresh.
+		info.invalidate_result();
+		const auto eNew = wld.add();
+		wld.build(eNew).add<Position>().add(ecs::Pair(ecs::DependsOn, nodeB)).commit();
+		wld.set<Position>(eNew) = {4.0f, 0.0f, 0.0f};
+		cnt::darr<ecs::Entity> order;
+		q.each([&](ecs::Entity e) {
+			order.push_back(e);
+		});
+		CHECK(order.size() == 4U);
+		CHECK(order[2] == eChild);
+		CHECK(order[3] == eNew);
+		CHECK(info.result_cache_rev() != revInitial);
+
+		// Result invalidation after a DependsOn rewire combined with match_one() running before the next match().
+		// Rewiring nodeA -> nodeB flips eChild (depth 2) and eNew (depth 1) without creating any new archetype,
+		// so match_one() calls refresh_result_cache() and the next match() early-out must sort groups.
+		wld.del(nodeB, ecs::Pair(ecs::DependsOn, nodeA));
+		wld.del(nodeA, ecs::Pair(ecs::DependsOn, root));
+		wld.add(nodeA, ecs::Pair(ecs::DependsOn, nodeB));
+		CHECK(q.match_one(info, *wld.fetch(eNew).pArchetype, ecs::EntitySpan{&eNew, 1}));
+		order.clear();
+		q.each([&](ecs::Entity e) {
+			order.push_back(e);
+		});
+		CHECK(order.size() == 4U);
+		CHECK(order[2] == eNew);
+		CHECK(order[3] == eChild);
+
+		// Result invalidation active before an expired archetype is removed.
+		const auto revBeforeDel = info.result_cache_rev();
+		CHECK(info.cache_archetype_view().size() == 4U);
+		info.invalidate_result();
+		wld.set_max_lifespan(eRem, 1);
+		wld.del(eRem);
+		twld.update();
+		CHECK(info.cache_archetype_view().size() == 3U);
+		order.clear();
+		q.each([&](ecs::Entity e) {
+			order.push_back(e);
+		});
+		CHECK(order.size() == 3U);
+		CHECK(order[0] == eRoot);
+		CHECK(order[1] == eNew);
+		CHECK(order[2] == eChild);
+		CHECK(info.result_cache_rev() != revBeforeDel);
+	}
+
+	SUBCASE("Regrouped Iter access keeps archetypeCompIndices aligned across different column layouts") {
+		TestWorld twld;
+
+		const auto groupRel = wld.add();
+		const auto bucket1 = wld.add();
+		const auto bucket2 = wld.add();
+		const auto grpA = wld.add();
+		const auto grpB = wld.add();
+		wld.parent(grpA, bucket1);
+		wld.parent(grpB, bucket2);
+
+		// Place Position at different column indices in each archetype.
+		const auto e0 = wld.add();
+		wld.add<Position>(e0, {10.0f, 0.0f, 0.0f});
+		wld.add(e0, ecs::Pair(groupRel, grpA));
+
+		const auto e1 = wld.add();
+		wld.add<Acceleration>(e1, {1.0f, 1.0f, 1.0f});
+		wld.add<Position>(e1, {20.0f, 0.0f, 0.0f});
+		wld.add(e1, ecs::Pair(groupRel, grpB));
+
+		const auto e2 = wld.add();
+		wld.add<Rotation>(e2, {0.0f, 0.0f, 0.0f, 1.0f});
+		wld.add<Scale>(e2, {1.0f, 1.0f, 1.0f});
+		wld.add<Position>(e2, {30.0f, 0.0f, 0.0f});
+		wld.add(e2, ecs::Pair(groupRel, grpB));
+
+		auto groupFn = [](const ecs::World& w, const ecs::Archetype& arch, ecs::Entity rel) -> ecs::GroupId {
+			for (const auto id: arch.ids_view()) {
+				if (id.pair() && id.id() == rel.id()) {
+					const auto p = w.target(w.get(id.gen()), ecs::Parent);
+					return p != ecs::EntityBad ? p.id() : 0U;
+				}
+			}
+			return 0U;
+		};
+
+		auto q = wld.query().all<Position>().group_by(groupRel, groupFn).group_dep(ecs::Parent);
+		// Warm compIndices before swapping groups.
+		q.group_id(bucket1.id()).each([&](ecs::Iter& it) {
+			const auto pos = it.view<Position>();
+			CHECK(pos.size() == 1U);
+			CHECK(pos[0].x == doctest::Approx(10.0f));
+		});
+
+		wld.parent(grpA, bucket2);
+		wld.parent(grpB, bucket1);
+
+		float sumB1 = 0.0f;
+		q.group_id(bucket1.id()).each([&](ecs::Iter& it) {
+			const auto pos = it.view<Position>();
+			GAIA_EACH(it) sumB1 += pos[i].x;
+		});
+		CHECK(sumB1 == doctest::Approx(50.0f));
+
+		float sumB2 = 0.0f;
+		q.group_id(bucket2.id()).each([&](ecs::Iter& it) {
+			const auto pos = it.view<Position>();
+			GAIA_EACH(it) sumB2 += pos[i].x;
+		});
+		CHECK(sumB2 == doctest::Approx(10.0f));
+	}
+
+	SUBCASE("group_by combined with sort_by stays ordered across result invalidation") {
+		TestWorld twld;
+
+		const auto groupRel = wld.add();
+		const auto bucket1 = wld.add();
+		const auto bucket2 = wld.add();
+		const auto grpA = wld.add();
+		const auto grpB = wld.add();
+		wld.parent(grpA, bucket1);
+		wld.parent(grpB, bucket2);
+
+		const auto e0 = wld.add();
+		wld.add<Position>(e0, {30.0f, 0.0f, 0.0f});
+		wld.add(e0, ecs::Pair(groupRel, grpA));
+
+		const auto e1 = wld.add();
+		wld.add<Acceleration>(e1, {0.0f, 0.0f, 0.0f});
+		wld.add<Position>(e1, {10.0f, 0.0f, 0.0f});
+		wld.add(e1, ecs::Pair(groupRel, grpB));
+
+		const auto e2 = wld.add();
+		wld.add<Position>(e2, {20.0f, 0.0f, 0.0f});
+		wld.add(e2, ecs::Pair(groupRel, grpB));
+
+		auto groupFn = [](const ecs::World& w, const ecs::Archetype& arch, ecs::Entity rel) -> ecs::GroupId {
+			for (const auto id: arch.ids_view()) {
+				if (id.pair() && id.id() == rel.id()) {
+					const auto p = w.target(w.get(id.gen()), ecs::Parent);
+					return p != ecs::EntityBad ? p.id() : 0U;
+				}
+			}
+			return 0U;
+		};
+		auto sortFn = [](const ecs::World&, const void* a, const void* b) -> int {
+			const auto& pa = *static_cast<const Position*>(a);
+			const auto& pb = *static_cast<const Position*>(b);
+			if (pa.x < pb.x)
+				return -1;
+			if (pa.x > pb.x)
+				return 1;
+			return 0;
+		};
+
+		auto q = wld.query().all<Position>().group_by(groupRel, groupFn).group_dep(ecs::Parent).sort_by<Position>(sortFn);
+		cnt::darr<float> xs;
+		q.group_id(bucket1.id()).each([&](const Position& p) {
+			xs.push_back(p.x);
+		});
+		CHECK(xs.size() == 1U);
+		CHECK(xs[0] == doctest::Approx(30.0f));
+
+		// Swap groups so ensure_group_data() reorders archetypes and must rebuild sort_by slices.
+		wld.parent(grpA, bucket2);
+		wld.parent(grpB, bucket1);
+		xs.clear();
+		q.group_id(bucket1.id()).each([&](const Position& p) {
+			xs.push_back(p.x);
+		});
+		CHECK(xs.size() == 2U);
+		CHECK(xs[0] == doctest::Approx(10.0f));
+		CHECK(xs[1] == doctest::Approx(20.0f));
+
+		xs.clear();
+		q.group_id(bucket2.id()).each([&](const Position& p) {
+			xs.push_back(p.x);
+		});
+		CHECK(xs.size() == 1U);
+		CHECK(xs[0] == doctest::Approx(30.0f));
+	}
+}

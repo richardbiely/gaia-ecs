@@ -821,9 +821,8 @@ namespace gaia {
 					case ChangeKind::All:
 						return QueryInfo::InvalidationKind::All;
 					case ChangeKind::Structural:
-						// Structural changes invalidate seed caches for structural queries.
-						// Dynamic queries reuse structural compilation state and only need their
-						// final result refreshed on the next read.
+						// Structural changes force full rematching for structural queries.
+						// Dynamic queries reuse compilation state and refresh their result on the next read.
 						return (info.ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasSourceTerms) ||
 										info.ctx().data.deps.has_dep_flag(QueryCtx::DependencyHasVariableTerms))
 											 ? QueryInfo::InvalidationKind::Result
