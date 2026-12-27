@@ -71796,7 +71796,8 @@ namespace gaia {
 			cnt::darray<PendingCmdSlice> m_pendingCmdSlices;
 			cnt::darray<CommandBufferST*> m_pendingCmdBufs;
 #if GAIA_ASSERT_ENABLED
-			//! Monotonic structural epoch incremented on cleanup and structural mutations to catch stale QueryWork.
+			//! Monotonic epoch incremented on cleanup, structural mutations, and relation query invalidation to catch stale
+			//! QueryWork.
 			uint64_t m_structuralEpoch = 1;
 #endif
 
@@ -89601,6 +89602,11 @@ namespace gaia {
 
 				m_queryCache.invalidate_queries_for_rel(relation, QueryCache::ChangeKind::DynamicResult);
 				m_queryCache.mark_sync_dirty();
+#if GAIA_ASSERT_ENABLED
+				// In-place grouped result refreshes reorder archetypeCompIndices in place, so prepared QueryWork
+				// snapshots holding pCompIndices must treat relation invalidations as a structural epoch change.
+				++m_structuralEpoch;
+#endif
 			}
 
 			//! Checks whether any cached sorted query is registered in this world.
@@ -101258,7 +101264,8 @@ namespace gaia {
 			//! \param query Query to snapshot.
 			//! \param desc Optional row-enablement constraints and explicit work order.
 			//! \return QueryJobStatus::Ready when batches matched, or QueryJobStatus::Empty when none matched.
-			//! \warning Coordinator-only. Keep \a query and its World structurally unchanged until workers finish.
+			//! \warning Coordinator-only. Keep \a query and its World structurally and relationally unchanged until workers
+			//! finish.
 			QueryJobStatus prepare(Query& query, QueryPrepareDesc desc = {}) {
 				return prepare_inter(query, desc, nullptr, 0, nullptr);
 			}
@@ -101269,7 +101276,8 @@ namespace gaia {
 			//! \param query Query to snapshot.
 			//! \param desc Optional row-enablement constraints and explicit work order.
 			//! \return QueryJobStatus::Ready, QueryJobStatus::Empty, or QueryJobStatus::MissingOverride.
-			//! \warning Coordinator-only. Keep \a query and its World structurally unchanged until workers finish.
+			//! \warning Coordinator-only. Keep \a query and its World structurally and relationally unchanged until workers
+			//! finish.
 			template <typename Func>
 			QueryJobStatus prepare_typed(Query& query, QueryPrepareDesc desc = {}) {
 				using Fn = std::decay_t<Func>;
@@ -101375,7 +101383,7 @@ namespace gaia {
 				GAIA_ASSERT(workerCtx.world() == m_pWorld);
 				GAIA_ASSERT(
 						m_structuralEpoch == m_pWorld->structural_epoch() &&
-						"QueryWork snapshot is stale after structural world mutation or cleanup");
+						"QueryWork snapshot is stale after structural, relation, or cleanup mutation");
 
 				using Fn = std::decay_t<Func>;
 				WorkerBind bind(workerCtx, (uint64_t(m_workOrder) << 32) | uint64_t(range.idxStart));

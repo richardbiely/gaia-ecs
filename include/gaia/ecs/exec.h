@@ -1290,7 +1290,7 @@ namespace gaia {
 			//! \param query Query to snapshot.
 			//! \param desc Optional row-enablement constraints and explicit work order.
 			//! \return QueryJobStatus::Ready when batches matched, or QueryJobStatus::Empty when none matched.
-			//! \warning Coordinator-only. Keep \a query and its World structurally unchanged until workers finish.
+			//! \warning Coordinator-only. Keep \a query and its World structurally and relationally unchanged until workers finish.
 			QueryJobStatus prepare(Query& query, QueryPrepareDesc desc = {}) {
 				return prepare_inter(query, desc, nullptr, 0, nullptr);
 			}
@@ -1301,7 +1301,7 @@ namespace gaia {
 			//! \param query Query to snapshot.
 			//! \param desc Optional row-enablement constraints and explicit work order.
 			//! \return QueryJobStatus::Ready, QueryJobStatus::Empty, or QueryJobStatus::MissingOverride.
-			//! \warning Coordinator-only. Keep \a query and its World structurally unchanged until workers finish.
+			//! \warning Coordinator-only. Keep \a query and its World structurally and relationally unchanged until workers finish.
 			template <typename Func>
 			QueryJobStatus prepare_typed(Query& query, QueryPrepareDesc desc = {}) {
 				using Fn = std::decay_t<Func>;
@@ -1406,7 +1406,7 @@ namespace gaia {
 				GAIA_ASSERT(m_pWorld->m_deferredExecActive && "QueryWork::run_range must be called inside an active ExecScope");
 				GAIA_ASSERT(workerCtx.world() == m_pWorld);
 				GAIA_ASSERT(m_structuralEpoch == m_pWorld->structural_epoch() &&
-										"QueryWork snapshot is stale after structural world mutation or cleanup");
+										"QueryWork snapshot is stale after structural, relation, or cleanup mutation");
 
 				using Fn = std::decay_t<Func>;
 				WorkerBind bind(workerCtx, (uint64_t(m_workOrder) << 32) | uint64_t(range.idxStart));

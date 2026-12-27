@@ -879,7 +879,7 @@ namespace gaia {
 			cnt::darray<PendingCmdSlice> m_pendingCmdSlices;
 			cnt::darray<CommandBufferST*> m_pendingCmdBufs;
 #if GAIA_ASSERT_ENABLED
-			//! Monotonic structural epoch incremented on cleanup and structural mutations to catch stale QueryWork.
+			//! Monotonic epoch incremented on cleanup, structural mutations, and relation query invalidation to catch stale QueryWork.
 			uint64_t m_structuralEpoch = 1;
 #endif
 
@@ -18680,6 +18680,11 @@ namespace gaia {
 
 				m_queryCache.invalidate_queries_for_rel(relation, QueryCache::ChangeKind::DynamicResult);
 				m_queryCache.mark_sync_dirty();
+#if GAIA_ASSERT_ENABLED
+				// In-place grouped result refreshes reorder archetypeCompIndices in place, so prepared QueryWork
+				// snapshots holding pCompIndices must treat relation invalidations as a structural epoch change.
+				++m_structuralEpoch;
+#endif
 			}
 
 			//! Checks whether any cached sorted query is registered in this world.

@@ -7677,3 +7677,35 @@ TEST_CASE("Multithreading - ExecGraph::run snapshots World scheduler across main
 
 	wld.reset_sched();
 }
+
+#if GAIA_ASSERT_ENABLED
+TEST_CASE("Exec - relation query invalidation advances structural epoch for QueryWork checks") {
+	TestWorld twld;
+
+	const auto groupRel = wld.add();
+	const auto b1 = wld.add();
+	const auto b2 = wld.add();
+	const auto grp = wld.add();
+	wld.parent(grp, b1);
+
+	const auto e = wld.add();
+	wld.build(e).add<Position>().add(ecs::Pair(groupRel, grp)).commit();
+
+	auto groupFn = [](const ecs::World& w, const ecs::Archetype& arch, ecs::Entity rel) -> ecs::GroupId {
+		for (const auto id: arch.ids_view()) {
+			if (id.pair() && id.id() == rel.id()) {
+				const auto p = w.target(w.get(id.gen()), ecs::Parent);
+				return p != ecs::EntityBad ? p.id() : 0U;
+			}
+		}
+		return 0U;
+	};
+
+	auto q = wld.query().all<Position>().group_by(groupRel, groupFn).group_dep(ecs::Parent);
+	CHECK(q.count() == 1U);
+
+	const auto epochBefore = wld.structural_epoch();
+	wld.parent(grp, b2);
+	CHECK(wld.structural_epoch() != epochBefore);
+}
+#endif
