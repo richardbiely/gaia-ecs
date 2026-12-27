@@ -8205,7 +8205,10 @@ namespace gaia {
 #endif
 					notify_inherited_del_dependents(entity, object);
 					notify_del_single(entity, object);
-					itSparseStore->second.del(entity);
+					// Re-lookup after callbacks because hooks or OnDel observers can rehash or delete the store.
+					const auto itSparseAfter = m_sparseComponentsByComp.find(EntityLookupKey(object));
+					if (itSparseAfter != m_sparseComponentsByComp.end())
+						itSparseAfter->second.del(entity);
 					mark_non_fragmenting_membership_changed(entity, object);
 #if GAIA_OBSERVERS_ENABLED
 					if (hasOnDel)

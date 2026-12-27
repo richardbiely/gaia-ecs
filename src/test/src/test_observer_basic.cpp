@@ -3661,4 +3661,47 @@ TEST_CASE("Observer - DiffDispatcher::same_query_ctx matches equivalent queries 
 }
 #endif
 
+namespace {
+	struct RehashVictimDf {
+		GAIA_STORAGE(DontFragment);
+		uint32_t value = 0;
+	};
+} // namespace
+
+TEST_CASE("Observer - World::del survives m_sparseComponentsByComp rehash during DontFragment OnDel") {
+	TestWorld twld;
+
+	const auto victimComp = wld.add<RehashVictimDf>().entity;
+	cnt::darray<ecs::Entity> extraComps;
+	extraComps.reserve(48U);
+	GAIA_FOR(48U) {
+		char nameBuf[32];
+		std::snprintf(nameBuf, sizeof(nameBuf), "RehashDfComp_%u", i);
+		ecs::ComponentDesc desc{};
+		desc.name = util::str_view(nameBuf);
+		desc.size = sizeof(uint32_t);
+		desc.alig = alignof(uint32_t);
+		desc.storageType = ecs::DataStorageType::DontFragment;
+		extraComps.push_back(wld.add(desc).entity);
+	}
+	const auto e = wld.add();
+	const auto other = wld.add();
+	wld.add<RehashVictimDf>(e, {42U});
+
+	uint32_t hits = 0;
+	wld.observer().event(ecs::ObserverEvent::OnDel).all<RehashVictimDf>().on_each([&](ecs::Entity ent) {
+		++hits;
+		CHECK(ent == e);
+		// Populate enough DontFragment stores to force m_sparseComponentsByComp to rehash
+		GAIA_EACH(extraComps) {
+			const uint32_t v = i + 1U;
+			wld.add_raw(other, extraComps[i], &v, sizeof(v));
+		}
+	});
+
+	wld.del(e, victimComp);
+	CHECK(hits == 1U);
+	CHECK_FALSE(wld.has<RehashVictimDf>(e));
+}
+
 #endif
