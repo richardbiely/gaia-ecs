@@ -6096,6 +6096,70 @@ TEST_CASE("Query depth_order DependsOn keeps depth order after middle archetype 
 	CHECK(ents[3] == leaf);
 }
 
+TEST_CASE("Query depth_order breaks intra-group ties deterministically by archetype id") {
+	TestWorld twld;
+
+	const auto tag0 = wld.add();
+	const auto tag1 = wld.add();
+	const auto tag2 = wld.add();
+	const auto tagTemp = wld.add();
+	const auto rootA = wld.add();
+	const auto rootB = wld.add();
+	const auto child = wld.add();
+	const auto e0 = wld.add();
+	const auto e1 = wld.add();
+	const auto e2 = wld.add();
+	const auto eTemp = wld.add();
+
+	wld.add<Position>(rootA, {0, 0, 0});
+	wld.add<Position>(rootB, {0, 0, 0});
+	wld.child(child, rootA);
+
+	wld.add<Position>(eTemp, {0, 0, 0});
+	wld.add(eTemp, tagTemp);
+
+	wld.add<Position>(e0, {0, 0, 0});
+	wld.add(e0, tag0);
+	wld.child(e0, child);
+
+	wld.add<Position>(e1, {0, 0, 0});
+	wld.add(e1, tag1);
+	wld.child(e1, child);
+
+	wld.add<Position>(e2, {0, 0, 0});
+	wld.add(e2, tag2);
+	wld.child(e2, child);
+
+	auto qCached = wld.query().all<Position>().depth_order(ecs::ChildOf);
+	cnt::darr<ecs::Entity> cachedOrder;
+	qCached.each([&](ecs::Entity e) {
+		cachedOrder.push_back(e);
+	});
+
+	// Expire an earlier archetype so swap_erase scrambles cache positions, then reparent child away and back.
+	const auto archCntBefore = qCached.fetch().cache_archetype_view().size();
+	wld.set_max_lifespan(eTemp, 1);
+	wld.del(eTemp);
+	twld.update();
+	CHECK(qCached.fetch().cache_archetype_view().size() == archCntBefore - 1U);
+	wld.child(child, rootB);
+	qCached.each([&](ecs::Entity) {});
+	wld.child(child, rootA);
+
+	cachedOrder.clear();
+	qCached.each([&](ecs::Entity e) {
+		cachedOrder.push_back(e);
+	});
+
+	cnt::darr<ecs::Entity> freshOrder;
+	wld.uquery().all<Position>().depth_order(ecs::ChildOf).each([&](ecs::Entity e) {
+		freshOrder.push_back(e);
+	});
+
+	CHECK(cachedOrder.size() == freshOrder.size());
+	GAIA_EACH(cachedOrder) CHECK(cachedOrder[i] == freshOrder[i]);
+}
+
 TEST_CASE("Query depth_order handles non-adjacent relation pairs") {
 	TestWorld twld;
 

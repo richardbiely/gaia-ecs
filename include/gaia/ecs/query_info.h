@@ -257,7 +257,7 @@ namespace gaia {
 					uint32_t directChunksEnabledVersion = UINT32_MAX;
 					//! Archetype deletion-request version captured when directChunks was built.
 					uint32_t directChunksDeleteVersion = UINT32_MAX;
-					//! Result membership revision captured when directChunks was built.
+					//! Result membership revision captured when directChunks was built, or 0 when invalidated by a reorder.
 					uint32_t directChunksResultRevision = 0;
 					//! First result-cache archetype index captured when directChunks was built.
 					uint32_t directChunksIdxFrom = UINT32_MAX;
@@ -2098,10 +2098,16 @@ namespace gaia {
 				m_state.exec.inheritedDataPending = false;
 			}
 
-			//! Reorders the archetype cache so position i holds the entry whose initial cache index is stored in the low
-			//! 32 bits of \a sortedKeys[i]. Moves every entry at most once, with one swap_archetype_cache_entry() each.
-			//! \param sortedKeys Sorted keys. Their low 32 bits are distinct initial cache indices.
-			void apply_archetype_cache_order(std::span<const uint64_t> sortedKeys) {
+			//! Sort key ordering grouped archetypes by (groupId, archetypeId) while preserving initial cache index.
+			struct GroupSortKey {
+				uint64_t order;
+				uint32_t cacheIdx;
+			};
+
+			//! Reorders the archetype cache so position i holds the entry whose initial cache index is
+			//! \a sortedKeys[i].cacheIdx. Moves every entry at most once, with one swap_archetype_cache_entry() each.
+			//! \param sortedKeys Sorted keys with distinct initial cache indices.
+			void apply_archetype_cache_order(std::span<const GroupSortKey> sortedKeys) {
 				const auto cnt = (uint32_t)sortedKeys.size();
 				// pos[e] is where the entry with initial index e is now. at[p] is the initial index of the entry at p.
 				cnt::darray_ext<uint32_t, 32> pos;
@@ -2114,7 +2120,7 @@ namespace gaia {
 				}
 
 				GAIA_FOR(cnt) {
-					const auto want = (uint32_t)sortedKeys[i];
+					const auto want = sortedKeys[i].cacheIdx;
 					const auto cur = pos[want];
 					if (cur == i)
 						continue;
@@ -2139,19 +2145,31 @@ namespace gaia {
 					return;
 
 				const auto groupCnt = (uint32_t)m_state.grouped.archetypeGroupIds.size();
-				// Include the initial cache index so equal groups keep deterministic order under a strict comparator.
-				cnt::darray_ext<uint64_t, 32> sortKeys;
+				// Break intra-group ties by unique archetype id so cache order depends only on current world state.
+				cnt::darray_ext<GroupSortKey, 32> sortKeys;
 				sortKeys.resize(groupCnt);
+				bool needsReorder = false;
+				uint64_t prevOrder = 0;
 				GAIA_FOR(groupCnt) {
-					sortKeys[i] = ((uint64_t)m_state.grouped.archetypeGroupIds[i] << 32U) | i;
+					const uint64_t order =
+							((uint64_t)m_state.grouped.archetypeGroupIds[i] << 32U) | (uint64_t)m_state.archetypeCache[i]->id();
+					if (order < prevOrder)
+						needsReorder = true;
+					prevOrder = order;
+					sortKeys[i] = {order, i};
 				}
 
-				// The keys are unique, so sort them alone and then move each cache entry once. Dragging the cache entries
-				// through every swap of the sort would cost more swaps and inline the heavy swap into the sorting networks.
-				core::sort(sortKeys, core::is_smaller<uint64_t>{});
-				apply_archetype_cache_order(sortKeys);
-				if (m_plan.ctx.data.sortByFunc != nullptr && !m_state.nonTrivial.archetypeSortData.empty())
-					calculate_sort_data();
+				if (needsReorder) {
+					// The keys are unique, so sort them alone and then move each cache entry once. Dragging the cache entries
+					// through every swap of the sort would cost more swaps and inline the heavy swap into the sort loops.
+					core::sort(sortKeys, [](const GroupSortKey& a, const GroupSortKey& b) {
+						return a.order < b.order;
+					});
+					apply_archetype_cache_order(sortKeys);
+					m_state.exec.directChunksResultRevision = 0;
+					if (m_plan.ctx.data.sortByFunc != nullptr && !m_state.nonTrivial.archetypeSortData.empty())
+						calculate_sort_data();
+				}
 
 				m_state.grouped.archetypeGroupData.clear();
 				m_state.grouped.selectedGroupDataValid = false;
