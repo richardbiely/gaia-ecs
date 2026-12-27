@@ -77583,9 +77583,17 @@ namespace gaia {
 			//! \param object Id removed from the source.
 			void notify_inherited_del_dependents(Entity source, Entity object) {
 #if GAIA_ENABLE_ADD_DEL_HOOKS || GAIA_OBSERVERS_ENABLED
-				const auto& descendants = as_relations_trav_cache(source);
+				const auto& cachedDescendants = as_relations_trav_cache(source);
+				if (cachedDescendants.empty())
+					return;
+
+				cnt::darray_ext<Entity, 16> descendants;
+				descendants.reserve((uint32_t)cachedDescendants.size());
+				for (const auto descendant: cachedDescendants)
+					descendants.push_back(descendant);
+
 				for (const auto descendant: descendants) {
-					if (descendant == source)
+					if (descendant == source || !valid(descendant))
 						continue;
 					if (has_direct(descendant, object) || !has(descendant, object))
 						continue;

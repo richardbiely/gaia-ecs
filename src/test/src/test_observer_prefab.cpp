@@ -1829,4 +1829,45 @@ TEST_CASE("Observer - instantiate_n with OnAdd observer mutating targets keeps c
 		CHECK(wld.valid(obsSeen[i]));
 }
 
+TEST_CASE("Observer - inherited OnDel survives traversal cache rehash inside callback") {
+	TestWorld twld;
+
+	const auto posId = wld.add<Position>().entity;
+	wld.add(posId, ecs::Pair(ecs::OnInstantiate, ecs::Inherit));
+
+	const auto base = wld.prefab();
+	wld.add<Position>(base, {1.0f, 2.0f, 3.0f});
+
+	const auto d0 = wld.add();
+	const auto d1 = wld.add();
+	wld.as(d0, base);
+	wld.as(d1, base);
+
+	// Prepare unrelated Is hierarchies whose traversal populates and rehashes m_entityToAsRelationsTravCache.
+	constexpr uint32_t OtherBaseCount = 64U;
+	ecs::Entity otherBases[OtherBaseCount]{};
+	GAIA_FOR(OtherBaseCount) {
+		otherBases[i] = wld.prefab();
+		const auto leaf = wld.add();
+		wld.as(leaf, otherBases[i]);
+	}
+
+	cnt::darray<ecs::Entity> seen;
+	bool rehashedCache = false;
+	wld.observer().event(ecs::ObserverEvent::OnDel).all<Position>().on_each([&](ecs::Entity e) {
+		seen.push_back(e);
+		if (!rehashedCache) {
+			rehashedCache = true;
+			GAIA_FOR(OtherBaseCount) {
+				wld.as_relations_trav(otherBases[i], [](ecs::Entity) {});
+			}
+		}
+	});
+
+	wld.del<Position>(base);
+	CHECK(rehashedCache);
+	CHECK(core::has(seen, d0));
+	CHECK(core::has(seen, d1));
+}
+
 #endif
