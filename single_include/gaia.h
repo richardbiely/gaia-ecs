@@ -42278,6 +42278,7 @@ namespace gaia {
 
 #include <cinttypes>
 #include <cstdint>
+#include <cstring>
 #include <type_traits>
 
 #include <cstdint>
@@ -46567,6 +46568,7 @@ namespace gaia {
 
 			protected:
 				using CompIndicesBitView = core::bit_view<ChunkHeader::MAX_COMPONENTS_BITS>;
+				static constexpr uint32_t InlineEntitySnapshotCapacity = 16;
 
 				//! World pointer
 				const World* m_pWorld = nullptr;
@@ -46597,11 +46599,8 @@ namespace gaia {
 				Entity m_touchedTerms[ChunkHeader::MAX_COMPONENTS];
 				uint8_t m_touchedTermCnt = 0;
 				//! Stable copy of the currently iterated entity rows for mutable world-resolved views.
-				//! The union keeps the array uninitialized. Clearing it would dominate the cost of small queries.
-				union {
-					Entity m_entitySnapshot[ChunkHeader::MAX_CHUNK_ENTITIES];
-				};
-				bool m_entitySnapshotValid = false;
+				//! Keeps single-entity overrides and small chunks inline, spilling to heap only for larger chunks.
+				cnt::darray_ext<Entity, InlineEntitySnapshotCapacity> m_entitySnapshot;
 				//! Row of the first entity we iterate from
 				uint16_t m_from;
 				//! Row of the last entity we iterate to
@@ -46611,8 +46610,22 @@ namespace gaia {
 				//! User-owned pointer supplied by the caller driving this iteration.
 				void* m_pCtx = nullptr;
 
+				//! Copies the current chunk's exposed entity rows into m_entitySnapshot on first mutable access.
+				//! \return Pointer to the snapshotted entity array.
+				GAIA_NOINLINE const Entity* populate_entity_snapshot() {
+					const auto cnt = size();
+					GAIA_ASSERT(cnt <= ChunkHeader::MAX_CHUNK_ENTITIES);
+					if (cnt == 0)
+						return m_entitySnapshot.data();
+
+					m_entitySnapshot.resize(cnt, cnt::ResizePolicy::Scale);
+					const auto entities = m_pChunk->entity_view();
+					memcpy(m_entitySnapshot.data(), entities.data() + from(), sizeof(Entity) * cnt);
+					return m_entitySnapshot.data();
+				}
+
 			public:
-				ChunkIterImpl() {}
+				ChunkIterImpl() = default;
 				~ChunkIterImpl() = default;
 				ChunkIterImpl(ChunkIterImpl&&) noexcept = default;
 				ChunkIterImpl& operator=(ChunkIterImpl&&) noexcept = default;
@@ -46652,7 +46665,7 @@ namespace gaia {
 				void set_chunk(Chunk* pChunk) {
 					GAIA_ASSERT(pChunk != nullptr);
 					m_pChunk = pChunk;
-					m_entitySnapshotValid = false;
+					m_entitySnapshot.clear();
 					m_from = start_index(m_pChunk, m_constraints);
 					m_to = end_index(m_pChunk, m_constraints);
 				}
@@ -46665,7 +46678,7 @@ namespace gaia {
 
 					GAIA_ASSERT(pChunk != nullptr);
 					m_pChunk = pChunk;
-					m_entitySnapshotValid = false;
+					m_entitySnapshot.clear();
 					m_from = from;
 					m_to = to;
 				}
@@ -46776,7 +46789,7 @@ namespace gaia {
 					if (m_pChunk != nullptr) {
 						m_from = start_index(m_pChunk, m_constraints);
 						m_to = end_index(m_pChunk, m_constraints);
-						m_entitySnapshotValid = false;
+						m_entitySnapshot.clear();
 					}
 				}
 
@@ -46806,7 +46819,7 @@ namespace gaia {
 					if (m_pCompIndices != pCompIndices)
 						m_pCompIndices = pCompIndices;
 					m_pChunk = pChunk;
-					m_entitySnapshotValid = false;
+					m_entitySnapshot.clear();
 					m_from = from;
 					m_to = to;
 				}
@@ -46825,28 +46838,19 @@ namespace gaia {
 				}
 
 				void set_single_entity_override(Entity entity) {
-					m_entitySnapshot[0] = entity;
-					m_entitySnapshotValid = true;
+					GAIA_ASSERT(size() == 1);
+					m_entitySnapshot.clear();
+					m_entitySnapshot.push_back(entity);
 				}
 
 				GAIA_NODISCARD bool has_entity_snapshot() const {
-					return m_entitySnapshotValid;
+					return !m_entitySnapshot.empty();
 				}
 
 				GAIA_NODISCARD const Entity* entity_snapshot() {
-					if (!m_entitySnapshotValid) {
-						const auto cnt = size();
-						GAIA_ASSERT(cnt <= ChunkHeader::MAX_CHUNK_ENTITIES);
-
-						const auto entities = m_pChunk->entity_view();
-						GAIA_FOR(cnt) {
-							m_entitySnapshot[i] = entities[from() + i];
-						}
-
-						m_entitySnapshotValid = true;
-					}
-
-					return m_entitySnapshot;
+					if GAIA_UNLIKELY (m_entitySnapshot.empty())
+						return populate_entity_snapshot();
+					return m_entitySnapshot.data();
 				}
 
 				GAIA_NODISCARD auto touched_comp_indices() const {
@@ -46858,8 +46862,10 @@ namespace gaia {
 				}
 
 				GAIA_NODISCARD auto entity_rows() const {
-					if (m_entitySnapshotValid)
-						return std::span<const Entity>{m_entitySnapshot, size()};
+					if GAIA_UNLIKELY (!m_entitySnapshot.empty()) {
+						GAIA_ASSERT(m_entitySnapshot.size() == size());
+						return std::span<const Entity>{m_entitySnapshot.data(), size()};
+					}
 
 					return std::span<const Entity>{m_pChunk->entity_view().data() + from(), size()};
 				}
@@ -47792,6 +47798,7 @@ namespace gaia {
 				return m_pChunk->size_disabled();
 			}
 		};
+		static_assert(sizeof(Iter) <= 1024, "Iter must stay compact on the stack");
 
 		//! Iterator used when copying entities.
 		class GAIA_API CopyIter final {

@@ -3232,8 +3232,7 @@ TEST_CASE("ComponentCacheItem transfer methods cover AoS, SoA, empty, and non-tr
 
 	// 3. Size-0 empty runtime tag (no-op fallback)
 	{
-		const auto& emptyItem =
-				add_runtime_component(wld, "Runtime_Transfer_Empty", 0, ecs::DataStorageType::Table, 1);
+		const auto& emptyItem = add_runtime_component(wld, "Runtime_Transfer_Empty", 0, ecs::DataStorageType::Table, 1);
 		uint8_t dummyA[2] = {1, 3};
 		uint8_t dummyB[2] = {2, 4};
 		emptyItem.ctor_copy(dummyA, dummyB, 0, 1, 2, 2);
@@ -3639,5 +3638,132 @@ TEST_CASE("Indexed sview_any_mut and entity-backed SoA fallback views") {
 		CHECK(wld.get<PositionSoA>(prefab) == PositionSoA{1.0f, 10.0f, 100.0f});
 		CHECK(wld.get<PositionSoA>(inst2) == PositionSoA{3.0f, 13.0f, 100.0f});
 		CHECK(wld.get<PositionSoA>(inst3) == PositionSoA{1.0f, 10.0f, 150.0f});
+	}
+}
+
+namespace {
+	struct SnapshotTestSparseA {
+		GAIA_STORAGE(Sparse);
+		uint32_t value = 0;
+	};
+
+	struct SnapshotTestSparseB {
+		GAIA_STORAGE(Sparse);
+		uint32_t value = 0;
+	};
+
+	struct SnapshotTestTagSmall1 {};
+	struct SnapshotTestTagLarge {};
+	struct SnapshotTestTagSmall2 {};
+} // namespace
+
+TEST_CASE("Iter entity snapshot spills to heap cleanly across chunk sizes, nesting, and parallel runs") {
+	static_assert(sizeof(ecs::Iter) <= 1024, "Iter should stay well below one stack page");
+
+	SUBCASE("Small, large, and small chunks share one Iter snapshot buffer") {
+		TestWorld twld;
+
+		cnt::darray<ecs::Entity> allEnts;
+		auto makeEnt = [&](uint32_t val, uint32_t bucket) {
+			const auto e = wld.add();
+			wld.add<Position>(e, {(float)val, 0.0f, 0.0f});
+			wld.add<SnapshotTestSparseA>(e, {val});
+			if (bucket == 0)
+				wld.add<SnapshotTestTagSmall1>(e);
+			else if (bucket == 1)
+				wld.add<SnapshotTestTagLarge>(e);
+			else
+				wld.add<SnapshotTestTagSmall2>(e);
+			allEnts.push_back(e);
+		};
+
+		// Small chunk (<= 16), large chunk (> 16, spills to heap), then small chunk (<= 16)
+		GAIA_FOR(6U) makeEnt(100U + i, 0U);
+		GAIA_FOR(120U) makeEnt(1000U + i, 1U);
+		GAIA_FOR(5U) makeEnt(2000U + i, 2U);
+
+		uint32_t chunksSeen = 0;
+		uint32_t rowsSeen = 0;
+		wld.query().all<Position>().all<SnapshotTestSparseA&>().each([&](ecs::Iter& it) {
+			++chunksSeen;
+			auto sparse = it.view_any_mut<SnapshotTestSparseA>();
+			GAIA_FOR(it.size()) {
+				sparse[i].value += 7U;
+				++rowsSeen;
+			}
+		});
+
+		CHECK(chunksSeen >= 3U);
+		CHECK(rowsSeen == allEnts.size());
+		for (auto e: allEnts) {
+			const auto expected = (uint32_t)wld.get<Position>(e).x + 7U;
+			CHECK(wld.get<SnapshotTestSparseA>(e).value == expected);
+		}
+	}
+
+	SUBCASE("Nested mutable sparse queries keep independent heap snapshots") {
+		TestWorld twld;
+
+		cnt::darray<ecs::Entity> outerEnts;
+		cnt::darray<ecs::Entity> innerEnts;
+		GAIA_FOR(40U) {
+			const auto e = wld.add();
+			wld.add<Position>(e, {(float)i, 0.0f, 0.0f});
+			wld.add<SnapshotTestSparseA>(e, {i + 1U});
+			outerEnts.push_back(e);
+		}
+		GAIA_FOR(50U) {
+			const auto e = wld.add();
+			wld.add<Acceleration>(e, {(float)i, 0.0f, 0.0f});
+			wld.add<SnapshotTestSparseB>(e, {i + 10U});
+			innerEnts.push_back(e);
+		}
+
+		auto innerQ = wld.query().all<Acceleration>().all<SnapshotTestSparseB&>();
+		uint32_t outerChunks = 0;
+		wld.query().all<Position>().all<SnapshotTestSparseA&>().each([&](ecs::Iter& outerIt) {
+			++outerChunks;
+			auto outerView = outerIt.view_any_mut<SnapshotTestSparseA>();
+			const auto outerSize = outerIt.size();
+			CHECK(outerSize > 16U);
+
+			innerQ.each([&](ecs::Iter& innerIt) {
+				auto innerView = innerIt.view_any_mut<SnapshotTestSparseB>();
+				CHECK(innerIt.size() > 16U);
+				GAIA_FOR(innerIt.size()) innerView[i].value += 1U;
+			});
+
+			// Outer view must still read and mutate its own intact snapshot after inner Iter destroyed
+			GAIA_FOR(outerSize) {
+				outerView[i].value += 100U;
+			}
+		});
+
+		CHECK(outerChunks >= 1U);
+		GAIA_EACH(outerEnts) CHECK(wld.get<SnapshotTestSparseA>(outerEnts[i]).value == i + 101U);
+		GAIA_EACH(innerEnts) CHECK(wld.get<SnapshotTestSparseB>(innerEnts[i]).value == i + 10U + outerChunks);
+	}
+
+	SUBCASE("Parallel mutable sparse iteration allocates per-worker snapshots safely") {
+		TestWorld twld;
+
+		constexpr uint32_t N = 600U;
+		cnt::darray<ecs::Entity> ents;
+		ents.reserve(N);
+		GAIA_FOR(N) {
+			const auto e = wld.add();
+			wld.add<Position>(e, {(float)i, 0.0f, 0.0f});
+			wld.add<SnapshotTestSparseA>(e, {i});
+			ents.push_back(e);
+		}
+
+		wld.query().all<Position>().all<SnapshotTestSparseA&>().each(
+				[](ecs::Iter& it) {
+					auto sparse = it.view_any_mut<SnapshotTestSparseA>();
+					GAIA_FOR(it.size()) sparse[i].value += 3U;
+				},
+				ecs::QueryExecType::Parallel);
+
+		GAIA_FOR(N) CHECK(wld.get<SnapshotTestSparseA>(ents[i]).value == i + 3U);
 	}
 }
