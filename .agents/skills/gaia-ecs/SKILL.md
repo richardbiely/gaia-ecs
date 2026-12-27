@@ -72,6 +72,7 @@ Gaia-ECS separates **where a payload lives** (`Table` vs `Sparse`) from **whethe
 - Pairs attach as `w.add(entity, ecs::Pair(rel, tgt))` (or typed `ecs::Pair<Rel, Tgt>()`). Data-bearing pairs store payloads following the same table/sparse rules as regular components.
 - Built-in traits: `ecs::Exclusive` (at most one target per relation), `ecs::Requires` (automatic dependency), `ecs::CantCombine` (mutual exclusion), `ecs::Is` (entity inheritance / `w.is(e, base)`), `ecs::OnInstantiate` (prefab inheritance/copy/dont-inherit), and `(ecs::OnDelete / ecs::OnDeleteTarget, ecs::Remove / ecs::Delete / ecs::Error)` cleanup rules.
 - **Shared data:** store shared payloads on a group entity and attach entities to that group via a relation, rather than duplicating data per entity.
+- **Visitor callbacks:** `w.relations`/`relations_if`, wildcard `ecs::All` `targets*`/`sources*`, and `as_*_trav*` snapshot matching entity ids before invoking callbacks (safe for relationship add/del when unlocked and not frozen, and safe for nested read-only traversals including under `ExecScope` freeze, capturing ids rather than lifetime). `sources_bfs*` also snapshots cached closures for safe nested read-only traversals, while specific-relation `sources*`/`targets*` and `sources_bfs*` must not structurally mutate the world, modify relationships, or destroy entities inside callbacks.
 
 ### Choosing between `ChildOf` and `Parent`
 

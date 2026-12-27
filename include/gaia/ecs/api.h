@@ -127,6 +127,11 @@ namespace gaia {
 
 		// Traversal API
 
+		namespace detail {
+			//! Returns a borrowed reference to World's transitive `Is` descendant cache for internal VM matching.
+			//! \warning Invalidated by subsequent cache population, `Is` mutations, or repeated frozen-world calls.
+			GAIA_NODISCARD const cnt::darray<Entity>& as_relations_trav_cache(const World& world, Entity target);
+		} // namespace detail
 		template <typename Func>
 		void as_relations_trav(const World& world, Entity target, Func func);
 		template <typename Func>

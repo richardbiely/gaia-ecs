@@ -804,11 +804,13 @@ namespace gaia {
 							return {true};
 
 						auto archetypeIds = archetype.ids_view();
-						return {as_relations_trav_if(w, eQ, [&](Entity relation) {
-							const auto idx = core::get_index(archetypeIds, relation);
-							// Stop at the first match
-							return idx != BadIndex;
-						})};
+						if (!valid(w, eQ))
+							return {false};
+						for (auto relation: ecs::detail::as_relations_trav_cache(w, eQ)) {
+							if (core::get_index(archetypeIds, relation) != BadIndex)
+								return {true};
+						}
+						return {false};
 					}
 
 					// 1:1 match needed for non-pairs
@@ -847,20 +849,26 @@ namespace gaia {
 								if (eA == eQ)
 									return {true};
 
-								return {as_relations_trav_if(w, eQ, [eA](Entity relation) {
-									return eA == relation;
-								})};
+								if (!valid(w, eQ))
+									return {false};
+								for (auto relation: ecs::detail::as_relations_trav_cache(w, eQ)) {
+									if (eA == relation)
+										return {true};
+								}
+								return {false};
 							}
 
 							// Ordinary archetype entity, try matching it with entities inheriting from e.
 							auto archetypeIds = archetype.ids_view();
-							return {as_relations_trav_if(w, eQ, [&archetypeIds](Entity relation) {
+							if (!valid(w, eQ))
+								return {false};
+							for (auto relation: ecs::detail::as_relations_trav_cache(w, eQ)) {
 								// Relation does not necessary match the sorted order of components in the archetype
 								// so we need to search through all of its ids.
-								const auto idx = core::get_index(archetypeIds, relation);
-								// Stop at the first match
-								return idx != BadIndex;
-							})};
+								if (core::get_index(archetypeIds, relation) != BadIndex)
+									return {true};
+							}
+							return {false};
 						}
 
 						// all(Pair<All, X>):
@@ -880,13 +888,15 @@ namespace gaia {
 								auto archetypeIds = archetype.ids_view();
 
 								const auto e = pair_tgt(w, idInQuery);
-								return {as_relations_trav_if(w, e, [&](Entity relation) {
+								if (!valid(w, e))
+									return {false};
+								for (auto relation: ecs::detail::as_relations_trav_cache(w, e)) {
 									// Relation does not necessary match the sorted order of components in the archetype
 									// so we need to search through all of its ids.
-									const auto idx = core::get_index(archetypeIds, relation);
-									// Stop at the first match
-									return idx != BadIndex;
-								})};
+									if (core::get_index(archetypeIds, relation) != BadIndex)
+										return {true};
+								}
+								return {false};
 							}
 
 							// No match found

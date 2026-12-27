@@ -108,6 +108,12 @@ namespace gaia {
 
 		// Traversal API
 
+		namespace detail {
+			GAIA_NODISCARD inline const cnt::darray<Entity>& as_relations_trav_cache(const World& world, Entity target) {
+				return world.as_relations_trav_cache(target);
+			}
+		} // namespace detail
+
 		template <typename Func>
 		inline void as_relations_trav(const World& world, Entity target, Func func) {
 			world.as_relations_trav(target, func);

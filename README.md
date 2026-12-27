@@ -2836,6 +2836,8 @@ w.relations(rabbit, salad, [&related_to_salad](ecs::Entity entity) {
 });
 ```
 
+> **Visitor mutation rules:** `World::relations` / `relations_if`, wildcard `ecs::All` calls to `World::targets` / `targets_if` and `World::sources` / `sources_if`, and `as_relations_trav*` / `as_targets_trav*` snapshot matching entity ids before invoking the callback (stack-backed up to 16 entries, spilling to heap beyond that), so callbacks may safely add or remove relationships when the world is unlocked and not frozen, and nested read-only traversals (including under `ExecScope` freeze) cannot invalidate iteration. `sources_bfs` / `sources_bfs_if` snapshot cached closures for safe nested read-only traversals as well, while specific-relation `sources*` / `targets*` and `sources_bfs*` still must not structurally mutate the world, modify relationships, or destroy entities inside the callback.
+
 ### Entity dependencies
 `ecs::Requires` can be used on its own or as a relationship.
 

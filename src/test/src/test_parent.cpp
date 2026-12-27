@@ -1838,3 +1838,368 @@ TEST_CASE("Parent - parent_direct survives m_nonFragmentingRelationsByRel rehash
 	CHECK_FALSE(wld.is_parent(child, p0));
 }
 #endif
+
+TEST_CASE("Relations - visitors tolerate relationship mutations inside callbacks") {
+	TestWorld twld;
+
+	// 1) relations() and relations_if() deleting and rehashing m_nonFragmentingRelationsByRel
+	{
+		const auto entity = wld.add();
+		const auto other = wld.add();
+		const auto target = wld.add();
+		const auto fragRel = wld.add();
+
+		cnt::darray<ecs::Entity> nonFragRels;
+		GAIA_FOR(20U) {
+			const auto rel = wld.add();
+			wld.add(rel, ecs::Exclusive);
+			wld.add(rel, ecs::DontFragment);
+			wld.add(entity, ecs::Pair(rel, target));
+			nonFragRels.push_back(rel);
+		}
+		wld.add(entity, ecs::Pair(fragRel, target));
+
+		cnt::darray<ecs::Entity> extraRels;
+		GAIA_FOR(48U) {
+			const auto rel = wld.add();
+			wld.add(rel, ecs::Exclusive);
+			wld.add(rel, ecs::DontFragment);
+			extraRels.push_back(rel);
+		}
+
+		cnt::darray<ecs::Entity> visited;
+		bool rehashed = false;
+		wld.relations(entity, target, [&](ecs::Entity rel) {
+			visited.push_back(rel);
+			wld.del(entity, ecs::Pair(rel, target));
+			if (!rehashed) {
+				rehashed = true;
+				for (const auto extra: extraRels)
+					wld.add(other, ecs::Pair(extra, target));
+			}
+		});
+
+		CHECK(visited.size() == 21U);
+		CHECK(core::has(visited, fragRel));
+		for (const auto rel: nonFragRels)
+			CHECK(core::has(visited, rel));
+		CHECK_FALSE(wld.has(entity, ecs::Pair(fragRel, target)));
+
+		// Re-add and verify relations_if() stops early while mutating safely.
+		for (const auto rel: nonFragRels)
+			wld.add(entity, ecs::Pair(rel, target));
+		uint32_t ifCount = 0;
+		wld.relations_if(entity, target, [&](ecs::Entity rel) {
+			++ifCount;
+			wld.del(entity, ecs::Pair(rel, target));
+			return ifCount < 3U;
+		});
+		CHECK(ifCount == 3U);
+	}
+
+	// 2) targets(entity, All, func) and targets_if(entity, All, func) invalidating m_targetsAllCache
+	{
+		const auto entity = wld.add();
+		const auto rel = wld.add();
+		cnt::darray<ecs::Entity> tgts;
+		GAIA_FOR(20U) {
+			const auto t = wld.add();
+			wld.add(entity, ecs::Pair(rel, t));
+			tgts.push_back(t);
+		}
+
+		cnt::darray<ecs::Entity> visited;
+		wld.targets(entity, ecs::All, [&](ecs::Entity tgt) {
+			visited.push_back(tgt);
+			wld.del(entity, ecs::Pair(rel, tgt));
+		});
+		CHECK(visited.size() == 20U);
+		for (const auto t: tgts) {
+			CHECK(core::has(visited, t));
+			CHECK_FALSE(wld.has(entity, ecs::Pair(rel, t)));
+		}
+
+		for (const auto t: tgts)
+			wld.add(entity, ecs::Pair(rel, t));
+		uint32_t ifCount = 0;
+		wld.targets_if(entity, ecs::All, [&](ecs::Entity tgt) {
+			++ifCount;
+			wld.del(entity, ecs::Pair(rel, tgt));
+			return ifCount < 4U;
+		});
+		CHECK(ifCount == 4U);
+	}
+
+	// 3) sources(All, target, func) and sources_if(All, target, func) invalidating m_sourcesAllCache
+	{
+		const auto target = wld.add();
+		const auto rel = wld.add();
+		cnt::darray<ecs::Entity> srcs;
+		GAIA_FOR(20U) {
+			const auto s = wld.add();
+			wld.add(s, ecs::Pair(rel, target));
+			srcs.push_back(s);
+		}
+
+		cnt::darray<ecs::Entity> visited;
+		wld.sources(ecs::All, target, [&](ecs::Entity src) {
+			visited.push_back(src);
+			wld.del(src, ecs::Pair(rel, target));
+		});
+		CHECK(visited.size() == 20U);
+		for (const auto s: srcs) {
+			CHECK(core::has(visited, s));
+			CHECK_FALSE(wld.has(s, ecs::Pair(rel, target)));
+		}
+
+		for (const auto s: srcs)
+			wld.add(s, ecs::Pair(rel, target));
+		uint32_t ifCount = 0;
+		wld.sources_if(ecs::All, target, [&](ecs::Entity src) {
+			++ifCount;
+			wld.del(src, ecs::Pair(rel, target));
+			return ifCount < 5U;
+		});
+		CHECK(ifCount == 5U);
+	}
+
+	// 4) Snapshot semantics: removing a not-yet-visited match and inserting a new matching edge
+	// visits the original snapshot exactly once and excludes the newly added edge (inline and spilled).
+	for (const uint32_t count: {4U, 20U}) {
+		const auto entityTgts = wld.add();
+		const auto entityRels = wld.add();
+		const auto targetRels = wld.add();
+		const auto targetSrcs = wld.add();
+		const auto rel = wld.add();
+		const auto newTgt = wld.add();
+		const auto newSrc = wld.add();
+		const auto newRel = wld.add();
+
+		cnt::darray<ecs::Entity> tgts;
+		cnt::darray<ecs::Entity> rels;
+		cnt::darray<ecs::Entity> srcs;
+		GAIA_FOR(count) {
+			const auto t = wld.add();
+			wld.add(entityTgts, ecs::Pair(rel, t));
+			tgts.push_back(t);
+
+			const auto r = wld.add();
+			wld.add(entityRels, ecs::Pair(r, targetRels));
+			rels.push_back(r);
+
+			const auto s = wld.add();
+			wld.add(s, ecs::Pair(rel, targetSrcs));
+			srcs.push_back(s);
+		}
+
+		// targets(All): remove a not-yet-visited target and add newTgt on first callback.
+		cnt::darray<ecs::Entity> seenTgts;
+		bool mutatedTgts = false;
+		wld.targets(entityTgts, ecs::All, [&](ecs::Entity tgt) {
+			seenTgts.push_back(tgt);
+			if (!mutatedTgts) {
+				mutatedTgts = true;
+				const auto other = tgt == tgts.back() ? tgts[0] : tgts.back();
+				wld.del(entityTgts, ecs::Pair(rel, other));
+				wld.add(entityTgts, ecs::Pair(rel, newTgt));
+			}
+		});
+		CHECK(seenTgts.size() == count);
+		CHECK_FALSE(core::has(seenTgts, newTgt));
+		for (const auto t: tgts)
+			CHECK(core::has(seenTgts, t));
+
+		// relations(): remove a not-yet-visited relation and add newRel on first callback.
+		cnt::darray<ecs::Entity> seenRels;
+		bool mutatedRels = false;
+		wld.relations(entityRels, targetRels, [&](ecs::Entity r) {
+			seenRels.push_back(r);
+			if (!mutatedRels) {
+				mutatedRels = true;
+				const auto other = r == rels.back() ? rels[0] : rels.back();
+				wld.del(entityRels, ecs::Pair(other, targetRels));
+				wld.add(entityRels, ecs::Pair(newRel, targetRels));
+			}
+		});
+		CHECK(seenRels.size() == count);
+		CHECK_FALSE(core::has(seenRels, newRel));
+		for (const auto r: rels)
+			CHECK(core::has(seenRels, r));
+
+		// sources(All): remove a not-yet-visited source and add newSrc on first callback.
+		cnt::darray<ecs::Entity> seenSrcs;
+		bool mutatedSrcs = false;
+		wld.sources(ecs::All, targetSrcs, [&](ecs::Entity s) {
+			seenSrcs.push_back(s);
+			if (!mutatedSrcs) {
+				mutatedSrcs = true;
+				const auto other = s == srcs.back() ? srcs[0] : srcs.back();
+				wld.del(other, ecs::Pair(rel, targetSrcs));
+				wld.add(newSrc, ecs::Pair(rel, targetSrcs));
+			}
+		});
+		CHECK(seenSrcs.size() == count);
+		CHECK_FALSE(core::has(seenSrcs, newSrc));
+		for (const auto s: srcs)
+			CHECK(core::has(seenSrcs, s));
+	}
+
+	SUBCASE("nested read-only traversals survive both unfrozen cache rehash and frozen scratch wrap") {
+		// Build one outer Is hierarchy (descendants + ancestors) and one outer ChildOf hierarchy.
+		const auto outerBase = wld.add();
+		cnt::darray<ecs::Entity> outerDesc;
+		GAIA_FOR(8U) {
+			const auto d = wld.add();
+			wld.as(d, outerBase);
+			outerDesc.push_back(d);
+		}
+
+		const auto outerLeaf = wld.add();
+		cnt::darray<ecs::Entity> outerAncestors;
+		ecs::Entity curAnc = outerLeaf;
+		GAIA_FOR(8U) {
+			const auto nextBase = wld.add();
+			wld.as(curAnc, nextBase);
+			outerAncestors.push_back(nextBase);
+			curAnc = nextBase;
+		}
+
+		const auto outerRoot = wld.add();
+		cnt::darray<ecs::Entity> outerChildren;
+		GAIA_FOR(8U) {
+			const auto ch = wld.add();
+			wld.child(ch, outerRoot);
+			outerChildren.push_back(ch);
+		}
+
+		// Build two independent batches of 64 unrelated uncached hierarchies of each kind so both the
+		// frozen pass (4-slot FrozenRelScratch ring wrap) and the unfrozen pass (flat-map rehash) start cold.
+		constexpr uint32_t InnerCount = 64U;
+		struct InnerBatch {
+			cnt::darray<ecs::Entity> bases;
+			cnt::darray<ecs::Entity> termBases;
+			cnt::darray<ecs::Entity> leaves;
+			cnt::darray<ecs::Entity> roots;
+		};
+		auto makeInnerBatch = [&]() {
+			InnerBatch batch;
+			batch.bases.reserve(InnerCount);
+			batch.termBases.reserve(InnerCount);
+			batch.leaves.reserve(InnerCount);
+			batch.roots.reserve(InnerCount);
+			GAIA_FOR(InnerCount) {
+				const auto ib = wld.add();
+				GAIA_FOR_(3U, k) {
+					const auto id = wld.add();
+					wld.as(id, ib);
+				}
+				batch.bases.push_back(ib);
+
+				const auto tb = wld.add();
+				GAIA_FOR_(3U, k) {
+					const auto td = wld.add();
+					wld.as(td, tb);
+				}
+				batch.termBases.push_back(tb);
+
+				const auto il = wld.add();
+				const auto ilBase = wld.add();
+				wld.as(il, ilBase);
+				batch.leaves.push_back(il);
+
+				const auto ir = wld.add();
+				GAIA_FOR_(3U, k) {
+					const auto ic = wld.add();
+					wld.child(ic, ir);
+				}
+				batch.roots.push_back(ir);
+			}
+			return batch;
+		};
+		const auto frozenBatch = makeInnerBatch();
+		const auto unfrozenBatch = makeInnerBatch();
+
+		auto verifyNested = [&](const InnerBatch& batch) {
+			cnt::darray<ecs::Entity> seenDesc;
+			bool didInnerDesc = false;
+			wld.as_relations_trav(outerBase, [&](ecs::Entity e) {
+				seenDesc.push_back(e);
+				if (!didInnerDesc) {
+					didInnerDesc = true;
+					for (const auto ib: batch.bases)
+						wld.as_relations_trav(ib, [](ecs::Entity) {});
+				}
+			});
+			CHECK(didInnerDesc);
+			CHECK(seenDesc.size() == outerDesc.size());
+			for (const auto e: outerDesc)
+				CHECK(core::has(seenDesc, e));
+
+			cnt::darray<ecs::Entity> seenAnc;
+			bool didInnerAnc = false;
+			wld.as_targets_trav(outerLeaf, [&](ecs::Entity e) {
+				seenAnc.push_back(e);
+				if (!didInnerAnc) {
+					didInnerAnc = true;
+					for (const auto il: batch.leaves)
+						wld.as_targets_trav(il, [](ecs::Entity) {});
+				}
+			});
+			CHECK(didInnerAnc);
+			CHECK(seenAnc.size() == outerAncestors.size());
+			for (const auto e: outerAncestors)
+				CHECK(core::has(seenAnc, e));
+
+			cnt::darray<ecs::Entity> seenBfs;
+			bool didInnerBfs = false;
+			wld.sources_bfs(ecs::ChildOf, outerRoot, [&](ecs::Entity e) {
+				seenBfs.push_back(e);
+				if (!didInnerBfs) {
+					didInnerBfs = true;
+					for (const auto ir: batch.roots)
+						wld.sources_bfs(ecs::ChildOf, ir, [](ecs::Entity) {});
+				}
+			});
+			CHECK(didInnerBfs);
+			CHECK(seenBfs.size() == outerChildren.size());
+			for (const auto e: outerChildren)
+				CHECK(core::has(seenBfs, e));
+
+			struct TermEnumCtx {
+				ecs::World* pWorld;
+				const cnt::darray<ecs::Entity>* pInnerBases;
+				ecs::Entity skipBase;
+				cnt::darray<ecs::Entity> seen;
+				bool didInner = false;
+			} termCtx{&wld, &batch.termBases, outerBase, {}, false};
+			const bool completed = wld.each_direct_term_entity(
+					ecs::Pair(ecs::Is, outerBase), &termCtx, [](void* rawCtx, ecs::Entity e) {
+						auto& c = *static_cast<TermEnumCtx*>(rawCtx);
+						c.seen.push_back(e);
+						// Trigger nesting on the first descendant while actively iterating the descendant snapshot.
+						if (e != c.skipBase && !c.didInner) {
+							c.didInner = true;
+							for (const auto ib: *c.pInnerBases)
+								c.pWorld->as_relations_trav(ib, [](ecs::Entity) {});
+						}
+						return true;
+					});
+			CHECK(completed);
+			CHECK(termCtx.didInner);
+			CHECK(termCtx.seen.size() == outerDesc.size() + 1U);
+			CHECK(core::has(termCtx.seen, outerBase));
+			for (const auto e: outerDesc)
+				CHECK(core::has(termCtx.seen, e));
+		};
+
+		// 1. Frozen mode (ExecScope): all traversal caches start cold, wrapping the 4-slot frozen scratch ring.
+		{
+			ecs::ExecScope scope(wld);
+			verifyNested(frozenBatch);
+			scope.commit();
+		}
+
+		// 2. Unfrozen mode: populating 64 fresh inner cache entries rehashes the flat traversal maps mid-iteration.
+		verifyNested(unfrozenBatch);
+	}
+}

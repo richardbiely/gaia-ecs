@@ -33290,6 +33290,11 @@ namespace gaia {
 
 		// Traversal API
 
+		namespace detail {
+			//! Returns a borrowed reference to World's transitive `Is` descendant cache for internal VM matching.
+			//! \warning Invalidated by subsequent cache population, `Is` mutations, or repeated frozen-world calls.
+			GAIA_NODISCARD const cnt::darray<Entity>& as_relations_trav_cache(const World& world, Entity target);
+		} // namespace detail
 		template <typename Func>
 		void as_relations_trav(const World& world, Entity target, Func func);
 		template <typename Func>
@@ -50131,11 +50136,13 @@ namespace gaia {
 							return {true};
 
 						auto archetypeIds = archetype.ids_view();
-						return {as_relations_trav_if(w, eQ, [&](Entity relation) {
-							const auto idx = core::get_index(archetypeIds, relation);
-							// Stop at the first match
-							return idx != BadIndex;
-						})};
+						if (!valid(w, eQ))
+							return {false};
+						for (auto relation: ecs::detail::as_relations_trav_cache(w, eQ)) {
+							if (core::get_index(archetypeIds, relation) != BadIndex)
+								return {true};
+						}
+						return {false};
 					}
 
 					// 1:1 match needed for non-pairs
@@ -50174,20 +50181,26 @@ namespace gaia {
 								if (eA == eQ)
 									return {true};
 
-								return {as_relations_trav_if(w, eQ, [eA](Entity relation) {
-									return eA == relation;
-								})};
+								if (!valid(w, eQ))
+									return {false};
+								for (auto relation: ecs::detail::as_relations_trav_cache(w, eQ)) {
+									if (eA == relation)
+										return {true};
+								}
+								return {false};
 							}
 
 							// Ordinary archetype entity, try matching it with entities inheriting from e.
 							auto archetypeIds = archetype.ids_view();
-							return {as_relations_trav_if(w, eQ, [&archetypeIds](Entity relation) {
+							if (!valid(w, eQ))
+								return {false};
+							for (auto relation: ecs::detail::as_relations_trav_cache(w, eQ)) {
 								// Relation does not necessary match the sorted order of components in the archetype
 								// so we need to search through all of its ids.
-								const auto idx = core::get_index(archetypeIds, relation);
-								// Stop at the first match
-								return idx != BadIndex;
-							})};
+								if (core::get_index(archetypeIds, relation) != BadIndex)
+									return {true};
+							}
+							return {false};
 						}
 
 						// all(Pair<All, X>):
@@ -50207,13 +50220,15 @@ namespace gaia {
 								auto archetypeIds = archetype.ids_view();
 
 								const auto e = pair_tgt(w, idInQuery);
-								return {as_relations_trav_if(w, e, [&](Entity relation) {
+								if (!valid(w, e))
+									return {false};
+								for (auto relation: ecs::detail::as_relations_trav_cache(w, e)) {
 									// Relation does not necessary match the sorted order of components in the archetype
 									// so we need to search through all of its ids.
-									const auto idx = core::get_index(archetypeIds, relation);
-									// Stop at the first match
-									return idx != BadIndex;
-								})};
+									if (core::get_index(archetypeIds, relation) != BadIndex)
+										return {true};
+								}
+								return {false};
 							}
 
 							// No match found
@@ -81433,66 +81448,56 @@ namespace gaia {
 			}
 
 			//! Returns the relationship relations for the \a target entity on \a entity.
+			//! Collects matching relation ids before invoking \a func (stack-backed up to 16 entries, may allocate beyond
+			//! inline capacity). The snapshot captures entity ids rather than entity lifetime.
 			//! \param entity Source entity
 			//! \param target Target entity
 			//! \param func void(Entity relation) functor executed for relationship relation found.
 			//! \warning It is expected \a entity is valid. Undefined behavior otherwise.
+			//!          Structural mutations inside \a func remain subject to normal world locking and ExecScope
+			//!          frozen-execution rules.
 			template <typename Func>
 			void relations(Entity entity, Entity target, Func func) const {
-				const auto* pEc = try_live_record(entity);
-				if (pEc == nullptr || try_live_record(target) == nullptr)
-					return;
-
-				for (const auto& it: m_nonFragmentingRelationsByRel) {
-					if (it.second.target(entity) == target)
-						func(it.first.entity());
-				}
-
-				const auto* pArchetype = pEc->pArchetype;
-
-				// Early exit if there are no pairs on the archetype
-				if (pArchetype->pairs() == 0)
-					return;
-
-				const auto ids = pArchetype->ids_view();
-				for (auto idsIdx: pArchetype->pair_tgt_indices(target)) {
-					const auto e = ids[idsIdx];
-
-					const auto& ecRel = m_recs.entities[e.id()];
-					auto relation = *ecRel.pEntity;
+				relations_if(entity, target, [&](Entity relation) {
 					func(relation);
-				}
+					return true;
+				});
 			}
 
 			//! Returns the relationship relations for the \a target entity on \a entity.
+			//! Collects matching relation ids before invoking \a func (stack-backed up to 16 entries, may allocate beyond
+			//! inline capacity). The snapshot captures entity ids rather than entity lifetime, and early stop still pays
+			//! the full collection cost.
 			//! \param entity Source entity
 			//! \param target Target entity
 			//! \param func bool(Entity relation) functor executed for relationship relation found.
 			//!             Stops if false is returned.
 			//! \warning It is expected \a entity is valid. Undefined behavior otherwise.
+			//!          Structural mutations inside \a func remain subject to normal world locking and ExecScope
+			//!          frozen-execution rules.
 			template <typename Func>
 			void relations_if(Entity entity, Entity target, Func func) const {
 				const auto* pEc = try_live_record(entity);
 				if (pEc == nullptr || try_live_record(target) == nullptr)
 					return;
 
+				cnt::darray_ext<Entity, 16> matches;
 				for (const auto& it: m_nonFragmentingRelationsByRel) {
-					if (it.second.target(entity) == target && !func(it.first.entity()))
-						return;
+					if (it.second.target(entity) == target)
+						matches.push_back(it.first.entity());
 				}
 
 				const auto* pArchetype = pEc->pArchetype;
+				if (pArchetype->pairs() != 0) {
+					const auto ids = pArchetype->ids_view();
+					for (auto idsIdx: pArchetype->pair_tgt_indices(target)) {
+						const auto e = ids[idsIdx];
+						const auto& ecRel = m_recs.entities[e.id()];
+						matches.push_back(*ecRel.pEntity);
+					}
+				}
 
-				// Early exit if there are no pairs on the archetype
-				if (pArchetype->pairs() == 0)
-					return;
-
-				const auto ids = pArchetype->ids_view();
-				for (auto idsIdx: pArchetype->pair_tgt_indices(target)) {
-					const auto e = ids[idsIdx];
-
-					const auto& ecRel = m_recs.entities[e.id()];
-					auto relation = *ecRel.pEntity;
+				for (auto relation: matches) {
 					if (!func(relation))
 						return;
 				}
@@ -81612,8 +81617,10 @@ namespace gaia {
 		public:
 			//! Returns the cached transitive `Is` descendants for a target entity.
 			//! The cache is rebuilt lazily and cleared whenever an `Is` edge changes.
+			//! \warning The returned reference is borrowed and invalidated by subsequent cache population,
+			//!          `Is` mutations, or repeated frozen-world calls. Snapshot before invoking user callbacks.
 			//! \param target Base entity whose derived entities are requested.
-			//! \return Cached transitive descendants of \p target.
+			//! \return Borrowed view of cached transitive descendants of \p target.
 			GAIA_NODISCARD const cnt::darray<Entity>& as_relations_trav_cache(Entity target) const {
 				const auto itCache = m_entityToAsRelationsTravCache.find(EntityLookupKey(target));
 				if GAIA_LIKELY (itCache != m_entityToAsRelationsTravCache.end())
@@ -81951,30 +81958,47 @@ namespace gaia {
 			}
 
 			//! Traverses transitive `Is` descendants of \a target.
-			//! The traversal uses the cached closure built by as_relations_trav_cache().
+			//! Snapshots the cached closure built by as_relations_trav_cache() before invoking \a func (stack-backed up
+			//! to 16 entries, may allocate beyond inline capacity), so nested read-only traversals (including under
+			//! ExecScope freeze) cannot invalidate iteration. The snapshot captures entity ids rather than lifetime.
 			//! \param target Target entity
 			//! \param func void(Entity relation) functor executed for each descendant relation.
+			//! \warning Structural mutations inside \a func remain subject to normal world locking and ExecScope
+			//!          frozen-execution rules.
 			template <typename Func>
 			void as_relations_trav(Entity target, Func func) const {
 				if (!valid(target))
 					return;
 
-				const auto& relations = as_relations_trav_cache(target);
+				const auto& cached = as_relations_trav_cache(target);
+				if (cached.empty())
+					return;
+
+				cnt::darray_ext<Entity, 16> relations(cached.begin(), cached.end());
 				for (auto relation: relations)
 					func(relation);
 			}
 
 			//! Traverses transitive `Is` descendants of \a target until \a func returns true.
+			//! Snapshots the cached closure built by as_relations_trav_cache() before invoking \a func (stack-backed up
+			//! to 16 entries, may allocate beyond inline capacity), so nested read-only traversals (including under
+			//! ExecScope freeze) cannot invalidate iteration. Early stop still pays the snapshot copy cost.
 			//! \param target Target entity
 			//! \param func bool(Entity relation) functor executed for each descendant relation.
 			//!             Stops if true is returned.
 			//! \return True when traversal stopped early. False otherwise.
+			//! \warning Structural mutations inside \a func remain subject to normal world locking and ExecScope
+			//!          frozen-execution rules.
 			template <typename Func>
 			GAIA_NODISCARD bool as_relations_trav_if(Entity target, Func func) const {
 				if (!valid(target))
 					return false;
 
-				const auto& relations = as_relations_trav_cache(target);
+				const auto& cached = as_relations_trav_cache(target);
+				if (cached.empty())
+					return false;
+
+				cnt::darray_ext<Entity, 16> relations(cached.begin(), cached.end());
 				for (auto relation: relations) {
 					if (func(relation))
 						return true;
@@ -82039,10 +82063,15 @@ namespace gaia {
 			}
 
 			//! Returns the relationship targets for the \a relation entity on \a entity.
+			//! When \a relation is All, matching target ids are snapshotted before invoking \a func (stack-backed up to
+			//! 16 entries, may allocate beyond inline capacity). The snapshot captures entity ids rather than lifetime.
 			//! \param entity Source entity
 			//! \param relation Relation entity
 			//! \param func void(Entity target) functor executed for relationship target found.
 			//! \warning It is expected \a entity is valid. Undefined behavior otherwise.
+			//!          Structural mutations inside \a func remain subject to normal world locking and ExecScope
+			//!          frozen-execution rules. When \a relation is not All, do not destroy entities or expire archetypes
+			//!          inside \a func.
 			template <typename Func>
 			void targets(Entity entity, Entity relation, Func func) const {
 				const auto* pEc = try_live_record(entity);
@@ -82050,7 +82079,9 @@ namespace gaia {
 					return;
 
 				if (relation == All) {
-					for (auto target: targets_all_cache(entity))
+					const auto& cached = targets_all_cache(entity);
+					cnt::darray_ext<Entity, 16> snapshot(cached.begin(), cached.end());
+					for (auto target: snapshot)
 						func(target);
 					return;
 				}
@@ -82087,11 +82118,17 @@ namespace gaia {
 			}
 
 			//! Returns the relationship targets for the \a relation entity on \a entity.
+			//! When \a relation is All, matching target ids are snapshotted before invoking \a func (stack-backed up to
+			//! 16 entries, may allocate beyond inline capacity). The snapshot captures entity ids rather than lifetime,
+			//! and early stop still pays the full collection cost.
 			//! \param entity Source entity
 			//! \param relation Relation entity
 			//! \param func bool(Entity target) functor executed for relationship target found.
 			//!             Stops if false is returned.
 			//! \warning It is expected \a entity is valid. Undefined behavior otherwise.
+			//!          Structural mutations inside \a func remain subject to normal world locking and ExecScope
+			//!          frozen-execution rules. When \a relation is not All, do not destroy entities or expire archetypes
+			//!          inside \a func.
 			template <typename Func>
 			void targets_if(Entity entity, Entity relation, Func func) const {
 				const auto* pEc = try_live_record(entity);
@@ -82099,7 +82136,9 @@ namespace gaia {
 					return;
 
 				if (relation == All) {
-					for (auto target: targets_all_cache(entity)) {
+					const auto& cached = targets_all_cache(entity);
+					cnt::darray_ext<Entity, 16> snapshot(cached.begin(), cached.end());
+					for (auto target: snapshot) {
 						if (!func(target))
 							return;
 					}
@@ -82155,17 +82194,24 @@ namespace gaia {
 			}
 
 			//! Returns relationship sources for the \a relation and \a target.
+			//! When \a relation is All, matching source ids are snapshotted before invoking \a func (stack-backed up to
+			//! 16 entries, may allocate beyond inline capacity). The snapshot captures entity ids rather than lifetime.
 			//! \param relation Relation entity
 			//! \param target Target entity
 			//! \param func void(Entity source) functor executed for each source entity found.
 			//! \warning It is expected \a relation and \a target are valid. Undefined behavior otherwise.
+			//!          Structural mutations inside \a func remain subject to normal world locking and ExecScope
+			//!          frozen-execution rules. When \a relation is not All, do not structurally mutate the world, modify
+			//!          relationships, or destroy entities inside \a func.
 			template <typename Func>
 			void sources(Entity relation, Entity target, Func func) const {
 				if (try_live_record(target) == nullptr)
 					return;
 
 				if (relation == All) {
-					for (auto source: sources_all_cache(target))
+					const auto& cached = sources_all_cache(target);
+					cnt::darray_ext<Entity, 16> snapshot(cached.begin(), cached.end());
+					for (auto source: snapshot)
 						func(source);
 					return;
 				}
@@ -82215,18 +82261,26 @@ namespace gaia {
 			}
 
 			//! Returns relationship sources for the \a relation and \a target.
+			//! When \a relation is All, matching source ids are snapshotted before invoking \a func (stack-backed up to
+			//! 16 entries, may allocate beyond inline capacity). The snapshot captures entity ids rather than lifetime,
+			//! and early stop still pays the full collection cost.
 			//! \param relation Relation entity
 			//! \param target Target entity
 			//! \param func bool(Entity source) functor executed for each source entity found.
 			//!             Stops if false is returned.
 			//! \warning It is expected \a relation and \a target are valid. Undefined behavior otherwise.
+			//!          Structural mutations inside \a func remain subject to normal world locking and ExecScope
+			//!          frozen-execution rules. When \a relation is not All, do not structurally mutate the world, modify
+			//!          relationships, or destroy entities inside \a func.
 			template <typename Func>
 			void sources_if(Entity relation, Entity target, Func func) const {
 				if (try_live_record(target) == nullptr)
 					return;
 
 				if (relation == All) {
-					for (auto source: sources_all_cache(target)) {
+					const auto& cached = sources_all_cache(target);
+					cnt::darray_ext<Entity, 16> snapshot(cached.begin(), cached.end());
+					for (auto source: snapshot) {
 						if (!func(source))
 							return;
 					}
@@ -82368,7 +82422,10 @@ namespace gaia {
 							return true;
 					}
 
-					const auto& descendants = as_relations_trav_cache(entity);
+					const auto& cachedDescendants = as_relations_trav_cache(entity);
+					if (cachedDescendants.empty())
+						return true;
+					cnt::darray_ext<Entity, 16> descendants(cachedDescendants.begin(), cachedDescendants.end());
 					for (auto descendant: descendants) {
 						GAIA_ASSERT(valid(descendant));
 						const auto descendantKey = EntityLookupKey(descendant);
@@ -82447,7 +82504,11 @@ namespace gaia {
 					return false;
 
 				auto visitDescendants = [&](Entity owner, Entity matchTerm, bool checkHasInter) {
-					for (const auto descendant: as_relations_trav_cache(owner)) {
+					const auto& cachedDescendants = as_relations_trav_cache(owner);
+					if (cachedDescendants.empty())
+						return true;
+					cnt::darray_ext<Entity, 16> descendants(cachedDescendants.begin(), cachedDescendants.end());
+					for (const auto descendant: descendants) {
 						const auto descendantKey = EntityLookupKey(descendant);
 						if (seen.contains(descendantKey))
 							continue;
@@ -82725,7 +82786,10 @@ namespace gaia {
 					if (!func(ctx, target))
 						return false;
 
-					const auto& relations = as_relations_trav_cache(target);
+					const auto& cachedRelations = as_relations_trav_cache(target);
+					if (cachedRelations.empty())
+						return true;
+					cnt::darray_ext<Entity, 16> relations(cachedRelations.begin(), cachedRelations.end());
 					for (auto relation: relations) {
 						if (!func(ctx, relation))
 							return false;
@@ -82927,9 +82991,12 @@ namespace gaia {
 
 			//! Traverses relationship sources in breadth-first order.
 			//! Starting at \a rootTarget, this visits all direct sources first and then deeper levels.
+			//! The cached fast path snapshots the closure before invoking \a func so nested read-only traversals
+			//! (including under ExecScope freeze) cannot invalidate iteration.
 			//! \param relation Relation entity
 			//! \param rootTarget Root target entity
 			//! \param func void(Entity source) functor executed for each traversed source.
+			//! \warning Do not structurally mutate the world, modify relationships, or destroy entities inside \a func.
 			template <typename Func>
 			void sources_bfs(Entity relation, Entity rootTarget, Func func) const {
 				if (!valid(relation) || !valid(rootTarget))
@@ -82937,7 +83004,11 @@ namespace gaia {
 
 				if (m_enabledHierarchyVersion == 0) {
 					const auto& cachedSources = sources_bfs_trav_cache(relation, rootTarget);
-					for (auto source: cachedSources)
+					if (cachedSources.empty())
+						return;
+
+					cnt::darray_ext<Entity, 32> sourcesSnapshot(cachedSources.begin(), cachedSources.end());
+					for (auto source: sourcesSnapshot)
 						func(source);
 					return;
 				}
@@ -82975,11 +83046,14 @@ namespace gaia {
 
 			//! Traverses relationship sources in breadth-first order.
 			//! Starting at \a rootTarget, this visits all direct sources first and then deeper levels.
+			//! The cached fast path snapshots the closure before invoking \a func so nested read-only traversals
+			//! (including under ExecScope freeze) cannot invalidate iteration.
 			//! \param relation Relation entity
 			//! \param rootTarget Root target entity
 			//! \param func bool(Entity source) functor executed for each traversed source.
 			//!             Stops if true is returned.
 			//! \return True if traversal was stopped by \a func, false otherwise.
+			//! \warning Do not structurally mutate the world, modify relationships, or destroy entities inside \a func.
 			template <typename Func>
 			GAIA_NODISCARD bool sources_bfs_if(Entity relation, Entity rootTarget, Func func) const {
 				if (!valid(relation) || !valid(rootTarget))
@@ -82987,7 +83061,11 @@ namespace gaia {
 
 				if (m_enabledHierarchyVersion == 0) {
 					const auto& cachedSources = sources_bfs_trav_cache(relation, rootTarget);
-					for (auto source: cachedSources) {
+					if (cachedSources.empty())
+						return false;
+
+					cnt::darray_ext<Entity, 32> sourcesSnapshot(cachedSources.begin(), cachedSources.end());
+					for (auto source: sourcesSnapshot) {
 						if (func(source))
 							return true;
 					}
@@ -83031,32 +83109,49 @@ namespace gaia {
 			}
 
 			//! Traverses transitive `Is` targets of \a relation.
-			//! The traversal uses the cached closure built by as_targets_trav_cache().
+			//! Snapshots the cached closure built by as_targets_trav_cache() before invoking \a func (stack-backed up
+			//! to 16 entries, may allocate beyond inline capacity), so nested read-only traversals (including under
+			//! ExecScope freeze) cannot invalidate iteration. The snapshot captures entity ids rather than lifetime.
 			//! \param relation Relation entity
 			//! \param func void(Entity target) functor executed for each inherited target.
+			//! \warning Structural mutations inside \a func remain subject to normal world locking and ExecScope
+			//!          frozen-execution rules.
 			template <typename Func>
 			void as_targets_trav(Entity relation, Func func) const {
 				GAIA_ASSERT(valid(relation));
 				if (!valid(relation))
 					return;
 
-				const auto& targets = as_targets_trav_cache(relation);
+				const auto& cached = as_targets_trav_cache(relation);
+				if (cached.empty())
+					return;
+
+				cnt::darray_ext<Entity, 16> targets(cached.begin(), cached.end());
 				for (auto target: targets)
 					func(target);
 			}
 
 			//! Traverses transitive `Is` targets of \a relation until \a func returns true.
+			//! Snapshots the cached closure built by as_targets_trav_cache() before invoking \a func (stack-backed up
+			//! to 16 entries, may allocate beyond inline capacity), so nested read-only traversals (including under
+			//! ExecScope freeze) cannot invalidate iteration. Early stop still pays the snapshot copy cost.
 			//! \param relation Relation entity
 			//! \param func bool(Entity target) functor executed for each inherited target.
 			//!             Stops if true is returned.
 			//! \return True when traversal stopped early. False otherwise.
+			//! \warning Structural mutations inside \a func remain subject to normal world locking and ExecScope
+			//!          frozen-execution rules.
 			template <typename Func>
 			bool as_targets_trav_if(Entity relation, Func func) const {
 				GAIA_ASSERT(valid(relation));
 				if (!valid(relation))
 					return false;
 
-				const auto& targets = as_targets_trav_cache(relation);
+				const auto& cached = as_targets_trav_cache(relation);
+				if (cached.empty())
+					return false;
+
+				cnt::darray_ext<Entity, 16> targets(cached.begin(), cached.end());
 				for (auto target: targets)
 					if (func(target))
 						return true;
@@ -91062,6 +91157,12 @@ namespace gaia {
 		}
 
 		// Traversal API
+
+		namespace detail {
+			GAIA_NODISCARD inline const cnt::darray<Entity>& as_relations_trav_cache(const World& world, Entity target) {
+				return world.as_relations_trav_cache(target);
+			}
+		} // namespace detail
 
 		template <typename Func>
 		inline void as_relations_trav(const World& world, Entity target, Func func) {
@@ -99960,7 +100061,11 @@ namespace gaia {
 			if (!world.valid(target))
 				return true;
 
-			for (auto relation: world.as_relations_trav_cache(target)) {
+			const auto& cachedRelations = world.as_relations_trav_cache(target);
+			if (cachedRelations.empty())
+				return true;
+			cnt::darray_ext<Entity, 16> relations(cachedRelations.begin(), cachedRelations.end());
+			for (auto relation: relations) {
 				if (!func(ctx, relation))
 					return false;
 			}
