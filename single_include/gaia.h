@@ -42644,63 +42644,47 @@ namespace gaia {
 					return result;
 				}
 
-				const auto* pType = current_item();
-				if (pType == nullptr) {
-					result.status = CursorStatus::TypeMismatch;
+				ProjectedOpaque projected{};
+				const auto target = resolve_target(projected);
+				if (target.status != CursorStatus::Ok) {
+					result.status = target.status;
 					return result;
 				}
-				if (pType->typeKind == RuntimeTypeKind::Opaque) {
-					ProjectedOpaque projected{};
-					if (!project_opaque_scope(*pType, projected)) {
-						result.status = CursorStatus::Invalid;
-						return result;
-					}
-					const auto* pSemantic = m_components != nullptr ? m_components->find(projected.scope.type) : nullptr;
-					if (pSemantic == nullptr) {
-						result.status = CursorStatus::TypeMismatch;
-						return result;
-					}
-					return count_for_scope(projected.scope, *pSemantic);
-				}
-				return count_for_scope(current, *pType);
+				return count_for_scope(*target.pScope, *target.pItem);
 			}
 
 			//! Descends into the reflected field at \a index.
 			//! \param index Reflected field index on the current type.
 			//! \return True when the cursor moved to the field.
 			bool field(uint32_t index) {
-				if (!m_valid || m_stack[m_depth].elemCount != 1)
+				if (!m_valid || m_stack[m_depth].elemCount != 1 || m_depth + 1 >= MaxDepth)
 					return false;
-				const auto* pItem = current_item();
-				if (pItem == nullptr)
+				ProjectedOpaque projected{};
+				const auto target = resolve_target(projected);
+				if (target.status != CursorStatus::Ok)
 					return false;
 
-				if (pItem->typeKind == RuntimeTypeKind::Opaque)
-					return field_opaque(index);
-
-				const RuntimeFieldDesc* pField = pItem->field(index);
-				return pField != nullptr ? descend_from(m_stack[m_depth], *pField, index) : false;
+				const RuntimeFieldDesc* pField = target.pItem->field(index);
+				return pField != nullptr && descend_from(*target.pScope, *pField, index, target.pOpaqueFrame);
 			}
 
 			//! Descends into the reflected field named \a name.
 			//! \param name Reflected field name on the current type.
 			//! \return True when the cursor moved to the field.
 			bool field(util::str_view name) {
-				if (!m_valid || m_stack[m_depth].elemCount != 1)
+				if (!m_valid || m_stack[m_depth].elemCount != 1 || m_depth + 1 >= MaxDepth)
 					return false;
-				const auto* pItem = current_item();
-				if (pItem == nullptr)
+				ProjectedOpaque projected{};
+				const auto target = resolve_target(projected);
+				if (target.status != CursorStatus::Ok)
 					return false;
 
-				if (pItem->typeKind == RuntimeTypeKind::Opaque)
-					return field_opaque(name);
-
-				const RuntimeFieldDesc* pField = pItem->field(name);
+				const RuntimeFieldDesc* pField = target.pItem->field(name);
 				if (pField == nullptr)
 					return false;
 
-				const auto index = find_field_index(*pItem, pField);
-				return index < pItem->field_count() && descend_from(m_stack[m_depth], *pField, index);
+				const auto index = find_field_index(*target.pItem, pField);
+				return index < target.pItem->field_count() && descend_from(*target.pScope, *pField, index, target.pOpaqueFrame);
 			}
 
 			//! Descends into element \a index of the current fixed inline or named array scope.
@@ -42713,7 +42697,7 @@ namespace gaia {
 				const auto& current = m_stack[m_depth];
 				ElemStepResult step{};
 				ProjectedOpaque projected{};
-				bool hasOpaque = false;
+				const OpaqueFrame* pOpaqueFrame = nullptr;
 				if (current.elemCount > 1) {
 					if (index >= current.elemCount || current.elemSize == 0)
 						return false;
@@ -42730,22 +42714,10 @@ namespace gaia {
 					if (current.mutData != nullptr)
 						step.next.mutData = (uint8_t*)current.mutData + (uint64_t)current.elemSize * index;
 				} else {
-					const auto* pType = current_item();
-					if (pType == nullptr)
+					const auto target = resolve_target(projected);
+					if (target.status != CursorStatus::Ok || !elem_from_scope(*target.pScope, *target.pItem, index, step))
 						return false;
-
-					if (pType->typeKind == RuntimeTypeKind::Opaque) {
-						if (!project_opaque_scope(*pType, projected))
-							return false;
-						const auto* pSemantic = m_components != nullptr ? m_components->find(projected.scope.type) : nullptr;
-						if (pSemantic == nullptr)
-							return false;
-						if (!elem_from_scope(projected.scope, *pSemantic, index, step))
-							return false;
-						hasOpaque = true;
-					} else if (!elem_from_scope(current, *pType, index, step)) {
-						return false;
-					}
+					pOpaqueFrame = target.pOpaqueFrame;
 				}
 
 				const uint32_t nextDepth = m_depth + 1;
@@ -42756,8 +42728,8 @@ namespace gaia {
 					core::call_ctor(&m_seqFrames[nextDepth], step.seqFrame);
 					m_seqMask |= bit;
 				}
-				if (hasOpaque) {
-					core::call_ctor(&m_opaqueFrames[nextDepth], projected.frame);
+				if (pOpaqueFrame != nullptr) {
+					core::call_ctor(&m_opaqueFrames[nextDepth], *pOpaqueFrame);
 					m_opaqueMask |= bit;
 				}
 				m_depth = nextDepth;
@@ -42767,50 +42739,27 @@ namespace gaia {
 			//! Resizes the current adapted dynamic sequence scope.
 			//! \return Resize status.
 			CursorResult<void> resize(uint32_t count) noexcept {
-				if (!m_valid)
-					return {CursorStatus::Invalid};
-				const auto* pType = current_item();
-				if (pType == nullptr)
+				ProjectedOpaque projected{};
+				const auto target = resolve_target(projected);
+				if (target.status != CursorStatus::Ok)
+					return {target.status};
+				if (target.pItem->typeKind != RuntimeTypeKind::Vector)
 					return {CursorStatus::TypeMismatch};
-
-				if (pType->typeKind == RuntimeTypeKind::Opaque) {
-					ProjectedOpaque projected{};
-					if (!project_opaque_scope(*pType, projected))
-						return {CursorStatus::Invalid};
-					const auto* pSemantic = m_components != nullptr ? m_components->find(projected.scope.type) : nullptr;
-					if (pSemantic == nullptr || pSemantic->typeKind != RuntimeTypeKind::Vector)
-						return {CursorStatus::TypeMismatch};
-					const auto* seqAdapter = pSemantic->sequence_adapter();
-					if (seqAdapter == nullptr || seqAdapter->resize == nullptr)
-						return {CursorStatus::TypeMismatch};
-					if (!projected.scope.writable || m_world == nullptr || m_entity == EntityBad || m_rootType == EntityBad)
-						return {CursorStatus::ReadOnly};
-					RuntimeSequenceScope sequence{
-							projected.scope.type, projected.scope.data, projected.scope.mutData, projected.scope.size};
-					if (!seqAdapter->resize(seqAdapter->ctx, sequence, count))
-						return {CursorStatus::OutOfRange};
-					if (projected.frame.adapter != nullptr && projected.frame.adapter->commit != nullptr) {
-						RuntimeOpaqueScope opaque = make_opaque_scope(m_stack[m_depth]);
-						if (!projected.frame.adapter->commit(projected.frame.adapter->ctx, opaque, projected.frame.value))
-							return {CursorStatus::Invalid};
-					}
-					if (!commit_current_sequence_element())
-						return {CursorStatus::Invalid};
-					world_finish_write(*m_world, m_rootType, m_entity);
-					return {CursorStatus::Ok};
-				}
-
-				if (pType->typeKind != RuntimeTypeKind::Vector)
-					return {CursorStatus::TypeMismatch};
-				const auto* adapter = pType->sequence_adapter();
+				const auto* adapter = target.pItem->sequence_adapter();
 				if (adapter == nullptr || adapter->resize == nullptr)
 					return {CursorStatus::TypeMismatch};
-				if (!m_stack[m_depth].writable || m_world == nullptr || m_entity == EntityBad || m_rootType == EntityBad)
+				if (!target.pScope->writable || m_world == nullptr || m_entity == EntityBad || m_rootType == EntityBad)
 					return {CursorStatus::ReadOnly};
-				RuntimeSequenceScope sequence{
-						m_stack[m_depth].type, m_stack[m_depth].data, m_stack[m_depth].mutData, m_stack[m_depth].size};
+
+				RuntimeSequenceScope sequence = make_sequence_scope(*target.pScope);
 				if (!adapter->resize(adapter->ctx, sequence, count))
 					return {CursorStatus::OutOfRange};
+				if (target.pOpaqueFrame != nullptr && target.pOpaqueFrame->adapter != nullptr &&
+						target.pOpaqueFrame->adapter->commit != nullptr) {
+					RuntimeOpaqueScope opaque = make_opaque_scope(m_stack[m_depth]);
+					if (!target.pOpaqueFrame->adapter->commit(target.pOpaqueFrame->adapter->ctx, opaque, projected.frame.value))
+						return {CursorStatus::Invalid};
+				}
 				if (!commit_current_sequence_element())
 					return {CursorStatus::Invalid};
 				world_finish_write(*m_world, m_rootType, m_entity);
@@ -43158,6 +43107,13 @@ namespace gaia {
 				OpaqueFrame frame{};
 			};
 
+			struct ResolvedTarget {
+				const ComponentCacheItem* pItem = nullptr;
+				const Scope* pScope = nullptr;
+				const OpaqueFrame* pOpaqueFrame = nullptr;
+				CursorStatus status = CursorStatus::Ok;
+			};
+
 			World* m_world = nullptr;
 			//! World used to resolve read-only fields for a non-contiguous SoA root.
 			const World* m_readWorld = nullptr;
@@ -43327,38 +43283,35 @@ namespace gaia {
 				return true;
 			}
 
-			bool field_opaque(uint32_t index) noexcept {
-				if (m_depth + 1 >= MaxDepth)
-					return false;
+			ResolvedTarget resolve_target(ProjectedOpaque& projected) const noexcept {
+				ResolvedTarget out{};
+				if (!m_valid) {
+					out.status = CursorStatus::Invalid;
+					return out;
+				}
 				const auto* pItem = current_item();
-				if (pItem == nullptr)
-					return false;
-				ProjectedOpaque projected{};
-				if (!project_opaque_scope(*pItem, projected))
-					return false;
-				const auto* pSemantic = m_components->find(projected.scope.type);
-				const auto* pField = pSemantic != nullptr ? pSemantic->field(index) : nullptr;
-				if (pField == nullptr)
-					return false;
-				return descend_from(projected.scope, *pField, index, &projected.frame);
-			}
-
-			bool field_opaque(util::str_view name) noexcept {
-				if (m_depth + 1 >= MaxDepth)
-					return false;
-				const auto* pItem = current_item();
-				if (pItem == nullptr)
-					return false;
-				ProjectedOpaque projected{};
-				if (!project_opaque_scope(*pItem, projected))
-					return false;
-				const auto* pSemantic = m_components->find(projected.scope.type);
-				const auto* pField = pSemantic != nullptr ? pSemantic->field(name) : nullptr;
-				if (pField == nullptr)
-					return false;
-				const auto fieldIdx = find_field_index(*pSemantic, pField);
-				return fieldIdx < pSemantic->field_count() &&
-							 descend_from(projected.scope, *pField, fieldIdx, &projected.frame);
+				if (pItem == nullptr) {
+					out.status = CursorStatus::TypeMismatch;
+					return out;
+				}
+				if (pItem->typeKind != RuntimeTypeKind::Opaque) {
+					out.pItem = pItem;
+					out.pScope = &m_stack[m_depth];
+					return out;
+				}
+				if (!project_opaque_scope(*pItem, projected)) {
+					out.status = CursorStatus::Invalid;
+					return out;
+				}
+				const auto* pSemantic = m_components != nullptr ? m_components->find(projected.scope.type) : nullptr;
+				if (pSemantic == nullptr) {
+					out.status = CursorStatus::TypeMismatch;
+					return out;
+				}
+				out.pItem = pSemantic;
+				out.pScope = &projected.scope;
+				out.pOpaqueFrame = &projected.frame;
+				return out;
 			}
 
 			GAIA_NODISCARD static RuntimeSequenceScope make_sequence_scope(const Scope& scope) noexcept {
