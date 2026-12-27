@@ -2725,6 +2725,18 @@ TEST_CASE("Component cache - runtime registration") {
 		CHECK(mutablePayload.data == nullptr);
 		CHECK(mutablePayload.size == 0);
 		CHECK(wld.set_raw(entity, tagComp.entity, nullptr, 0));
+
+		// Non-fragmenting tag pairs resolve without an archetype column
+		const auto parent = wld.add();
+		const auto child = wld.add();
+		const auto unrelated = wld.add();
+		wld.parent(child, parent);
+		const auto parentPair = ecs::Pair(ecs::Parent, parent);
+		const auto nfPayload = wld.get_raw(child, parentPair);
+		CHECK(nfPayload.valid());
+		CHECK(nfPayload.data == nullptr);
+		CHECK(nfPayload.size == 0);
+		CHECK_FALSE(wld.get_raw(unrelated, parentPair).valid());
 	}
 
 	SUBCASE("runtime component cursor walks fields and mutates strict primitives") {

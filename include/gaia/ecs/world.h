@@ -8712,17 +8712,17 @@ namespace gaia {
 					return {pStore->func_get(pStore->pStore, owner), pItem->comp.size(), ComponentRawViewFlag_Valid};
 				}
 
-				const auto& ec = fetch(owner);
-				// Inherited owners keep their own column layout
-				if (compIdx == BadIndex) {
-					compIdx = ec.pChunk->comp_idx(component);
-					if (compIdx == ComponentIndexBad)
-						return {};
-				}
-
 				const auto size = pItem->comp.size();
 				if (size == 0)
 					return {nullptr, 0, ComponentRawViewFlag_Valid};
+
+				const auto& ec = fetch(owner);
+				// Inherited owners keep their own column layout
+				if (compIdx == BadIndex) {
+					compIdx = ec.pChunk->find_comp_idx(component);
+					if (compIdx == BadIndex)
+						return {};
+				}
 
 				const auto row = uint32_t(ec.row);
 				return {ec.pChunk->comp_ptr(compIdx, row), size, ComponentRawViewFlag_Valid};
@@ -8788,8 +8788,8 @@ namespace gaia {
 				const auto& ec = fetch(owner);
 				// Inherited owners keep their own column layout
 				if (compIdx == BadIndex) {
-					compIdx = ec.pChunk->comp_idx(component);
-					if (compIdx == ComponentIndexBad)
+					compIdx = ec.pChunk->find_comp_idx(component);
+					if (compIdx == BadIndex)
 						return {};
 				}
 
@@ -18989,7 +18989,7 @@ namespace gaia {
 					const auto* pItem = component_item(owner, component);
 					if (pItem != nullptr && soa_field_supported(*pItem)) {
 						// Inherited owners keep their own column layout
-						if (compIdx != BadIndex || fetch(owner).pChunk->comp_idx(component) != ComponentIndexBad)
+						if (compIdx != BadIndex || fetch(owner).pChunk->find_comp_idx(component) != BadIndex)
 							return ComponentCursor::from_soa(*this, comp_cache(), owner, component, pItem->comp.size());
 					}
 				}
