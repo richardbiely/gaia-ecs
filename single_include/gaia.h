@@ -43335,41 +43335,28 @@ namespace gaia {
 			}
 
 			bool commit_current_sequence_element() noexcept {
-				const auto& current = m_stack[m_depth];
-				const bool hasSequenceCommit =
-						current.sequenceAdapter != nullptr && current.sequenceAdapter->commitElement != nullptr;
-				const bool hasOpaqueCommit = current.opaqueAdapter != nullptr && current.opaqueAdapter->commit != nullptr;
-				if (hasSequenceCommit && (current.sequenceDepth >= MaxDepth || current.elementDepth >= MaxDepth))
-					return false;
-				if (hasOpaqueCommit && current.opaqueDepth >= MaxDepth)
-					return false;
-
-				auto commitSequence = [&]() -> bool {
-					if (!hasSequenceCommit)
-						return true;
-					// When an opaque adapter directly projects to a sequence at this depth, commit against the projected scope.
-					RuntimeSequenceScope sequence =
-							(current.opaqueAdapter != nullptr && current.sequenceDepth == current.opaqueDepth)
-									? RuntimeSequenceScope{
-												current.opaqueValue.type, current.opaqueValue.data, current.opaqueValue.mutData,
-												current.opaqueValue.size}
-									: make_sequence_scope(m_stack[current.sequenceDepth]);
-					RuntimeSequenceElement element = make_sequence_element(m_stack[current.elementDepth]);
-					return current.sequenceAdapter->commitElement(current.sequenceAdapter->ctx, sequence, element);
-				};
-
-				auto commitOpaque = [&]() -> bool {
-					if (!hasOpaqueCommit)
-						return true;
-					RuntimeOpaqueScope opaque = make_opaque_scope(m_stack[current.opaqueDepth]);
-					RuntimeOpaqueValue value = current.opaqueValue;
-					return current.opaqueAdapter->commit(current.opaqueAdapter->ctx, opaque, value);
-				};
-
-				// Commit inner adapters before outer adapters when both wrap the active cursor scope.
-				if (hasSequenceCommit && hasOpaqueCommit && current.opaqueDepth > current.sequenceDepth)
-					return commitOpaque() && commitSequence();
-				return commitSequence() && commitOpaque();
+				for (uint32_t d = m_depth; d > 0; --d) {
+					const auto& scope = m_stack[d];
+					const bool hasOpaqueAtStep = scope.opaqueAdapter != nullptr && scope.opaqueDepth == d - 1;
+					const bool hasSeqAtStep = scope.sequenceAdapter != nullptr && scope.elementDepth == d;
+					if (hasSeqAtStep && scope.sequenceAdapter->commitElement != nullptr) {
+						RuntimeSequenceScope sequence =
+								hasOpaqueAtStep ? RuntimeSequenceScope{
+																			scope.opaqueValue.type, scope.opaqueValue.data, scope.opaqueValue.mutData,
+																			scope.opaqueValue.size}
+																: make_sequence_scope(m_stack[d - 1]);
+						RuntimeSequenceElement element = make_sequence_element(scope);
+						if (!scope.sequenceAdapter->commitElement(scope.sequenceAdapter->ctx, sequence, element))
+							return false;
+					}
+					if (hasOpaqueAtStep && scope.opaqueAdapter->commit != nullptr) {
+						RuntimeOpaqueScope opaque = make_opaque_scope(m_stack[d - 1]);
+						RuntimeOpaqueValue value = scope.opaqueValue;
+						if (!scope.opaqueAdapter->commit(scope.opaqueAdapter->ctx, opaque, value))
+							return false;
+					}
+				}
+				return true;
 			}
 
 			GAIA_NODISCARD CursorStatus

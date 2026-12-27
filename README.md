@@ -4430,7 +4430,7 @@ if (cursor.field("x")) {
 }
 ```
 
-Mutable cursor writes call `commit` when the adapter provides it, then finish the root component write so `OnSet` observers see the owning opaque component change. Semantic JSON uses the same adapter: save projects the semantic value and writes it through reflected metadata; load projects a mutable semantic value, fills it from JSON, and commits the projection.
+Mutable cursor writes commit every active adapter along the current cursor path from innermost to outermost (calling `commit` on opaque adapters and `commitElement` on sequence adapters when provided), then finish the root component write so `OnSet` observers see the owning component change. Semantic JSON uses the same adapter: save projects the semantic value and writes it through reflected metadata; load projects a mutable semantic value, fills it from JSON, and commits the projection.
 
 ### Dynamic vectors
 
@@ -4495,7 +4495,7 @@ if (count && count.value > 0 && cursor.elem(0) && cursor.field("x")) {
 }
 ```
 
-Mutable cursor writes call `commitElement` when the adapter provides it, then finish the root component write so `OnSet` observers see the owning component change. Semantic JSON uses the same adapter: save calls `count` and `element`; load requires `resize` before per-element loading. Without `resize`, vector JSON load is treated as a best-effort failure rather than guessing ownership or allocation policy.
+Mutable cursor writes commit every active adapter along the current cursor path from innermost to outermost (calling `commitElement` on sequence adapters and `commit` on opaque adapters when provided), then finish the root component write so `OnSet` observers see the owning component change. Semantic JSON uses the same adapter: save calls `count` and `element`; load requires `resize` before per-element loading. Without `resize`, vector JSON load is treated as a best-effort failure rather than guessing ownership or allocation policy.
 
 Set `jsonEncoding = ecs::RuntimeJsonEncoding::Utf8String` on a vector with `ecs::Char8` elements to save it as one JSON string instead of an array of characters. Provide the sequence adapter's `resize` callback if the string also needs to be loaded from JSON.
 

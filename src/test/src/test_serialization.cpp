@@ -5470,6 +5470,227 @@ TEST_CASE("Serialization - BUG-075 pointers, ComponentCursor adapters, vector an
 		CHECK(((const OpaqueVecWrap*)rawOv.data)->len == 1U);
 	}
 
+	SUBCASE("ComponentCursor commits full nested adapter chain in inner-to-outer order with projected scopes") {
+		ecs::World w;
+
+		struct InnerStruct {
+			float x = 0.0f;
+			float y = 0.0f;
+		};
+		struct OuterVecRaw {
+			InnerStruct items[2]{{1.0f, 2.0f}, {3.0f, 4.0f}};
+			uint32_t len = 2U;
+		};
+		struct ChainState {
+			OuterVecRaw outerStaging{};
+			InnerStruct innerStaging{};
+			ecs::Entity midVecType = ecs::EntityBad;
+			cnt::darray<uint32_t> order;
+			bool midSeqSawProjectedScope = false;
+		} st{};
+
+		const ecs::RuntimeFieldInit innerFields[] = {
+				{util::str_view("x"), ecs::F32, offsetof(InnerStruct, x), 0},
+				{util::str_view("y"), ecs::F32, offsetof(InnerStruct, y), 0}};
+		ecs::ComponentDesc innerSemDesc{};
+		innerSemDesc.name = util::str_view("Chain_InnerSem");
+		innerSemDesc.size = (uint32_t)sizeof(InnerStruct);
+		innerSemDesc.alig = (uint32_t)alignof(InnerStruct);
+		innerSemDesc.runtimeType.fields = innerFields;
+		innerSemDesc.runtimeType.fieldCount = 2;
+		const auto& innerSemType = w.add(innerSemDesc);
+
+		ecs::RuntimeOpaqueAdapter innerOpqAdapter{};
+		innerOpqAdapter.ctx = &st;
+		innerOpqAdapter.project = [](void* ctx, const ecs::RuntimeOpaqueScope& scope, ecs::RuntimeOpaqueValue& out) {
+			auto& s = *(ChainState*)ctx;
+			s.innerStaging = *(const InnerStruct*)scope.data;
+			out.data = &s.innerStaging;
+			out.mutData = scope.mutData != nullptr ? &s.innerStaging : nullptr;
+			out.size = (uint32_t)sizeof(InnerStruct);
+			return true;
+		};
+		innerOpqAdapter.commit = [](void* ctx, ecs::RuntimeOpaqueScope& scope, ecs::RuntimeOpaqueValue& val) {
+			auto& s = *(ChainState*)ctx;
+			s.order.push_back(1U);
+			*(InnerStruct*)scope.mutData = *(const InnerStruct*)val.data;
+			return true;
+		};
+
+		ecs::ComponentDesc innerOpqDesc{};
+		innerOpqDesc.name = util::str_view("Chain_InnerOpq");
+		innerOpqDesc.size = (uint32_t)sizeof(InnerStruct);
+		innerOpqDesc.alig = (uint32_t)alignof(InnerStruct);
+		innerOpqDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Opaque;
+		innerOpqDesc.runtimeType.opaqueAsType = innerSemType.entity;
+		innerOpqDesc.runtimeType.opaqueAdapter = &innerOpqAdapter;
+		const auto& innerOpqType = w.add(innerOpqDesc);
+
+		ecs::RuntimeSequenceAdapter midSeqAdapter{};
+		midSeqAdapter.ctx = &st;
+		midSeqAdapter.count = [](void*, const ecs::RuntimeSequenceScope& scope, uint32_t& outCount) {
+			outCount = ((const OuterVecRaw*)scope.data)->len;
+			return true;
+		};
+		midSeqAdapter.element = [](void*, const ecs::RuntimeSequenceScope& scope, uint32_t index,
+															 ecs::RuntimeSequenceElement& out) {
+			const auto* pC = (const OuterVecRaw*)scope.data;
+			auto* pM = (OuterVecRaw*)scope.mutData;
+			if (pC == nullptr || index >= pC->len)
+				return false;
+			out.data = &pC->items[index];
+			out.mutData = pM != nullptr ? &pM->items[index] : nullptr;
+			out.size = (uint32_t)sizeof(InnerStruct);
+			return true;
+		};
+		midSeqAdapter.commitElement = [](void* ctx, ecs::RuntimeSequenceScope& scope, ecs::RuntimeSequenceElement&) {
+			auto& s = *(ChainState*)ctx;
+			s.order.push_back(2U);
+			s.midSeqSawProjectedScope = (scope.type == s.midVecType && scope.data == &s.outerStaging);
+			return true;
+		};
+
+		ecs::ComponentDesc midVecDesc{};
+		midVecDesc.name = util::str_view("Chain_MidVec");
+		midVecDesc.size = (uint32_t)sizeof(OuterVecRaw);
+		midVecDesc.alig = (uint32_t)alignof(OuterVecRaw);
+		midVecDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Vector;
+		midVecDesc.runtimeType.elementType = innerOpqType.entity;
+		midVecDesc.runtimeType.sequenceAdapter = &midSeqAdapter;
+		const auto& midVecType = w.add(midVecDesc);
+		st.midVecType = midVecType.entity;
+
+		ecs::RuntimeOpaqueAdapter outerOpqAdapter{};
+		outerOpqAdapter.ctx = &st;
+		outerOpqAdapter.project = [](void* ctx, const ecs::RuntimeOpaqueScope& scope, ecs::RuntimeOpaqueValue& out) {
+			auto& s = *(ChainState*)ctx;
+			s.outerStaging = *(const OuterVecRaw*)scope.data;
+			out.data = &s.outerStaging;
+			out.mutData = scope.mutData != nullptr ? &s.outerStaging : nullptr;
+			out.size = (uint32_t)sizeof(OuterVecRaw);
+			return true;
+		};
+		outerOpqAdapter.commit = [](void* ctx, ecs::RuntimeOpaqueScope& scope, ecs::RuntimeOpaqueValue& val) {
+			auto& s = *(ChainState*)ctx;
+			s.order.push_back(3U);
+			*(OuterVecRaw*)scope.mutData = *(const OuterVecRaw*)val.data;
+			return true;
+		};
+
+		ecs::ComponentDesc outerOpqDesc{};
+		outerOpqDesc.name = util::str_view("Chain_OuterOpq");
+		outerOpqDesc.size = (uint32_t)sizeof(OuterVecRaw);
+		outerOpqDesc.alig = (uint32_t)alignof(OuterVecRaw);
+		outerOpqDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Opaque;
+		outerOpqDesc.runtimeType.opaqueAsType = midVecType.entity;
+		outerOpqDesc.runtimeType.opaqueAdapter = &outerOpqAdapter;
+		const auto& outerOpqType = w.add(outerOpqDesc);
+
+		const auto e = w.add();
+		OuterVecRaw init{};
+		w.add_raw(e, outerOpqType.entity, &init, sizeof(init));
+
+		auto cur = w.cursor_mut(e, outerOpqType.entity);
+		CHECK(cur.elem(1U));
+		CHECK(cur.depth() == 1U);
+		CHECK(cur.field(util::str_view("x")));
+		CHECK(cur.depth() == 2U);
+		CHECK(cur.f32(123.0f).ok());
+
+		CHECK(st.midSeqSawProjectedScope);
+		CHECK(st.order.size() == 3U);
+		if (st.order.size() == 3U) {
+			CHECK(st.order[0] == 1U);
+			CHECK(st.order[1] == 2U);
+			CHECK(st.order[2] == 3U);
+		}
+
+		const auto rawAfter = w.get_raw(e, outerOpqType.entity);
+		CHECK(((const OuterVecRaw*)rawAfter.data)->items[1].x == doctest::Approx(123.0f));
+		CHECK(((const OuterVecRaw*)rawAfter.data)->items[1].y == doctest::Approx(4.0f));
+
+		// Also verify nested Vector -> Vector commits inner then outer sequence adapter
+		struct NestedVecState {
+			float grid[2][2]{{1.0f, 2.0f}, {3.0f, 4.0f}};
+			cnt::darray<uint32_t> order;
+		} nv{};
+
+		ecs::RuntimeSequenceAdapter innerVecAdp{};
+		innerVecAdp.ctx = &nv;
+		innerVecAdp.count = [](void*, const ecs::RuntimeSequenceScope&, uint32_t& outCount) {
+			outCount = 2U;
+			return true;
+		};
+		innerVecAdp.element = [](void*, const ecs::RuntimeSequenceScope& scope, uint32_t index,
+														 ecs::RuntimeSequenceElement& out) {
+			if (index >= 2U)
+				return false;
+			const auto* pRowC = (const float*)scope.data;
+			auto* pRowM = (float*)scope.mutData;
+			out.data = &pRowC[index];
+			out.mutData = pRowM != nullptr ? &pRowM[index] : nullptr;
+			out.size = sizeof(float);
+			return true;
+		};
+		innerVecAdp.commitElement = [](void* ctx, ecs::RuntimeSequenceScope&, ecs::RuntimeSequenceElement&) {
+			((NestedVecState*)ctx)->order.push_back(10U);
+			return true;
+		};
+
+		ecs::ComponentDesc innerVecDesc{};
+		innerVecDesc.name = util::str_view("Chain_InnerVec");
+		innerVecDesc.size = sizeof(float) * 2U;
+		innerVecDesc.alig = alignof(float);
+		innerVecDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Vector;
+		innerVecDesc.runtimeType.elementType = ecs::F32;
+		innerVecDesc.runtimeType.sequenceAdapter = &innerVecAdp;
+		const auto& innerVecType = w.add(innerVecDesc);
+
+		ecs::RuntimeSequenceAdapter outerVecAdp{};
+		outerVecAdp.ctx = &nv;
+		outerVecAdp.count = [](void*, const ecs::RuntimeSequenceScope&, uint32_t& outCount) {
+			outCount = 2U;
+			return true;
+		};
+		outerVecAdp.element = [](void* ctx, const ecs::RuntimeSequenceScope&, uint32_t index,
+														 ecs::RuntimeSequenceElement& out) {
+			auto& s = *(NestedVecState*)ctx;
+			if (index >= 2U)
+				return false;
+			out.data = s.grid[index];
+			out.mutData = s.grid[index];
+			out.size = sizeof(float) * 2U;
+			return true;
+		};
+		outerVecAdp.commitElement = [](void* ctx, ecs::RuntimeSequenceScope&, ecs::RuntimeSequenceElement&) {
+			((NestedVecState*)ctx)->order.push_back(20U);
+			return true;
+		};
+
+		ecs::ComponentDesc outerVecDesc{};
+		outerVecDesc.name = util::str_view("Chain_OuterVec");
+		outerVecDesc.size = 1U;
+		outerVecDesc.alig = 1U;
+		outerVecDesc.runtimeType.typeKind = ecs::RuntimeTypeKind::Vector;
+		outerVecDesc.runtimeType.elementType = innerVecType.entity;
+		outerVecDesc.runtimeType.sequenceAdapter = &outerVecAdp;
+		const auto& outerVecType = w.add(outerVecDesc);
+
+		const auto eVec = w.add();
+		uint8_t dummy = 0;
+		w.add_raw(eVec, outerVecType.entity, &dummy, sizeof(dummy));
+		auto vCur = w.cursor_mut(eVec, outerVecType.entity);
+		CHECK(vCur.elem(1U));
+		CHECK(vCur.elem(0U));
+		CHECK(vCur.f32(88.0f).ok());
+		CHECK(nv.order.size() == 2U);
+		if (nv.order.size() == 2U) {
+			CHECK(nv.order[0] == 10U);
+			CHECK(nv.order[1] == 20U);
+		}
+		CHECK(nv.grid[1][0] == doctest::Approx(88.0f));
+	}
+
 	SUBCASE(
 			"read_runtime_json_vector commits elements, consumes tail on error, and read_runtime_json_opaque isolates ok") {
 		ecs::World w;
