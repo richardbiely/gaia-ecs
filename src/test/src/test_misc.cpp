@@ -2615,10 +2615,121 @@ TEST_CASE("Component cache - runtime registration") {
 
 		auto q = wld.query().all<Position>();
 		q.each([&](ecs::Iter& it) {
+			CHECK(it.view_raw_any_mut(runtimeComp.entity).empty());
 			CHECK(it.view_raw_any_mut(runtimeComp.entity).size() == 0);
 			CHECK_FALSE(it.modify_raw(runtimeComp.entity));
 		});
 		CHECK_FALSE(wld.mut_raw(entityB, runtimeComp.entity).valid());
+	}
+
+	SUBCASE("entity-resolved read-only raw views validate component support instead of row 0") {
+		TestWorld twld;
+
+		auto& runtimeComp = add_runtime_component_with_fields(
+				wld, "Runtime_Component_Query_Iter_Partial_Order_View", RuntimePayloadSize, ecs::DataStorageType::Sparse,
+				RuntimePayloadAlign, RuntimeXYZFields, RuntimeXYZFieldCount);
+		wld.add(runtimeComp.entity, ecs::DontFragment);
+		auto& neverAddedSparse = add_runtime_component_with_fields(
+				wld, "Runtime_Component_Query_Iter_Unallocated_Sparse_View", RuntimePayloadSize, ecs::DataStorageType::Sparse,
+				RuntimePayloadAlign, RuntimeXYZFields, RuntimeXYZFieldCount);
+		wld.add(neverAddedSparse.entity, ecs::DontFragment);
+		const auto soaId = wld.add<PositionSoA>().entity;
+		const auto plainEntity = wld.add();
+		const auto absentTableId = wld.add<Acceleration>().entity;
+		const auto parentEntity = wld.add();
+		const auto parentPair = ecs::Pair(ecs::Parent, parentEntity);
+
+		uint8_t payloadA[RuntimePayloadSize]{};
+		write_xyz(payloadA, 11.0f, 12.0f, 13.0f);
+
+		// Order 1: row 0 lacks the DontFragment component while row 1 owns it
+		const auto lackedFirst = wld.add();
+		const auto ownedSecond = wld.add();
+		wld.add<Position>(lackedFirst);
+		wld.add<Position>(ownedSecond);
+		wld.parent(ownedSecond, parentEntity);
+		CHECK(wld.add_raw(ownedSecond, runtimeComp.entity, payloadA, RuntimePayloadSize));
+
+		// Recycle an entity slot into a registered component to verify stale handles are rejected.
+		const auto staleHandle = wld.add();
+		wld.del(staleHandle);
+		twld.update();
+		const auto& recycledComp = add_runtime_component(
+				wld, "Runtime_Component_Query_Iter_Recycled_Slot_View", sizeof(uint32_t), ecs::DataStorageType::Table,
+				alignof(uint32_t));
+		CHECK(staleHandle.id() == recycledComp.entity.id());
+		CHECK(staleHandle != recycledComp.entity);
+
+		struct PartialChunkExpect {
+			ecs::Entity owner;
+			ecs::Entity absent;
+		};
+
+		auto checkPartialChunk = [&](PartialChunkExpect expect) {
+			uint32_t seenOwner = 0;
+			uint32_t seenAbsent = 0;
+			auto q = wld.query().all<Position>();
+			q.each([&](ecs::Iter& it) {
+				const auto entities = it.view<ecs::Entity>();
+				const auto raw = it.view_raw_any(runtimeComp.entity);
+				CHECK_FALSE(raw.empty());
+				CHECK(raw.size() == it.size());
+
+				const auto rawUnallocated = it.view_raw_any(neverAddedSparse.entity);
+				CHECK_FALSE(rawUnallocated.empty());
+				CHECK(rawUnallocated.size() == it.size());
+
+				const auto rawAbsentTable = it.view_raw_any(absentTableId);
+				CHECK_FALSE(rawAbsentTable.empty());
+				CHECK(rawAbsentTable.size() == it.size());
+
+				const auto rawParentPair = it.view_raw_any(parentPair);
+				CHECK_FALSE(rawParentPair.empty());
+				CHECK(rawParentPair.size() == it.size());
+
+				// Unsupported or stale components return an empty view
+				CHECK(it.view_raw_any(ecs::EntityBad).empty());
+				CHECK(it.view_raw_any(ecs::All).empty());
+				CHECK(it.view_raw_any(ecs::Var0).empty());
+				CHECK(it.view_raw_any(plainEntity).empty());
+				CHECK(it.view_raw_any(staleHandle).empty());
+				CHECK_FALSE(it.view_raw_any(recycledComp.entity).empty());
+				CHECK(it.view_raw_any(soaId).empty());
+				CHECK(it.view_raw_any(ecs::Pair(ecs::All, runtimeComp.entity)).empty());
+				CHECK(it.view_raw_any(ecs::Pair(runtimeComp.entity, ecs::All)).empty());
+				CHECK(it.view_raw_any(ecs::Pair(ecs::Var0, runtimeComp.entity)).empty());
+				CHECK(it.view_raw_any(ecs::Pair(runtimeComp.entity, ecs::Var0)).empty());
+
+				GAIA_FOR(it.size()) {
+					CHECK_FALSE(rawUnallocated[i].valid());
+					CHECK_FALSE(rawAbsentTable[i].valid());
+					if (entities[i] == ownedSecond) {
+						CHECK(rawParentPair[i].valid());
+						CHECK(rawParentPair[i].data == nullptr);
+						CHECK(rawParentPair[i].size == 0);
+					} else {
+						CHECK_FALSE(rawParentPair[i].valid());
+					}
+					if (entities[i] == expect.owner) {
+						++seenOwner;
+						CHECK(raw[i].valid());
+						CHECK(read_f32(raw[i].data, RuntimeXOffset) == doctest::Approx(11.0f));
+					} else if (entities[i] == expect.absent) {
+						++seenAbsent;
+						CHECK_FALSE(raw[i].valid());
+					}
+				}
+			});
+			CHECK(seenOwner == 1U);
+			CHECK(seenAbsent == 1U);
+		};
+
+		checkPartialChunk({ownedSecond, lackedFirst});
+
+		// Order 2: swap ownership so row 0 owns the DontFragment component while row 1 lacks it
+		wld.del(ownedSecond, runtimeComp.entity);
+		CHECK(wld.add_raw(lackedFirst, runtimeComp.entity, payloadA, RuntimePayloadSize));
+		checkPartialChunk({lackedFirst, ownedSecond});
 	}
 
 	SUBCASE("entity-resolved mutable raw views cap tracked sparse components safely") {

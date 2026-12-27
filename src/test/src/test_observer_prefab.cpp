@@ -1425,6 +1425,7 @@ TEST_CASE("Observer - deleting entity fires monitor and filtered OnDel for Is, i
 		CHECK(mappedArmorHits == 1U);
 
 		// Now check monitor OnDel single-entity override after d0 is swapped out of its chunk by d1
+		const auto posId = wld.add<Position>().entity;
 		const auto realDfId = wld.add<DelOrderRealDf>().entity;
 		const auto d0 = wld.add();
 		wld.add<Position>(d0, {1.0f, 0.0f, 0.0f});
@@ -1442,8 +1443,13 @@ TEST_CASE("Observer - deleting entity fires monitor and filtered OnDel for Is, i
 			++delHits;
 			CHECK(it.view<ecs::Entity>()[0] == d0);
 			const auto rawDf = it.view_raw_any(realDfId);
+			CHECK_FALSE(rawDf.empty());
 			CHECK(rawDf.size() == 1U);
 			CHECK_FALSE(rawDf[0].valid());
+			const auto rawPos = it.view_raw_any(posId);
+			CHECK_FALSE(rawPos.empty());
+			CHECK(rawPos.size() == 1U);
+			CHECK_FALSE(rawPos[0].valid());
 		});
 
 		wld.del(d0);

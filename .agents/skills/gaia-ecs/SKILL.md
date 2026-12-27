@@ -96,6 +96,7 @@ If unsure, start with **`ecs::Parent`**.
 - Define components dynamically at runtime via `ecs::ComponentDesc` + `ecs::RuntimeFieldInit` passed to `w.add(desc)`, or attach reflection metadata to an existing C++ type with `w.add<T>(runtimeTypeDesc)`.
 - Register the schema once before first use; re-registering returns the existing metadata without replacing the schema.
 - Tools and serializers can inspect/edit runtime values generically via cursors (`include/gaia/ecs/component_cursor.h`), `w.save_runtime_schema_json(...)`, `w.runtime_schema_hash()`, and validated `w.patch_comp_json(...)`.
+- Inside iterator callbacks, use `view_raw(termIdx)` for directly chunk-backed AoS terms, `view_raw_field(termIdx, fieldIdx)` for table SoA fields, and `view_raw_any(component)` for sparse or inherited AoS payloads (unsupported components such as SoA, wildcards, variables, or unregistered entities return an empty view, while absent rows on supported components return `!raw[i].valid()`).
 
 ## Multithreading and External Schedulers
 

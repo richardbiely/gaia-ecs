@@ -39,6 +39,7 @@ namespace gaia {
 			uint32_t elemSize = 0;
 		};
 
+		bool world_prepare_raw_view_any(const World& world, Entity component, RawSparseStoreOps& ops);
 		bool world_bind_raw_sparse_store(const World& world, Entity component, RawSparseStoreOps& ops);
 		void world_notify_on_set_entity(World& world, Entity term, Entity entity);
 		template <typename T>
@@ -149,6 +150,10 @@ namespace gaia {
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
 					return cnt;
 				}
+
+				GAIA_NODISCARD constexpr bool empty() const noexcept {
+					return cnt == 0;
+				}
 			};
 
 			//! Mutable raw byte view for a directly chunk-backed AoS iterator term.
@@ -173,6 +178,10 @@ namespace gaia {
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
 					return cnt;
+				}
+
+				GAIA_NODISCARD constexpr bool empty() const noexcept {
+					return cnt == 0;
 				}
 			};
 
@@ -202,6 +211,10 @@ namespace gaia {
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
 					return cnt;
 				}
+
+				GAIA_NODISCARD constexpr bool empty() const noexcept {
+					return cnt == 0;
+				}
 			};
 
 			//! Mutable raw byte view resolved by entity id.
@@ -228,6 +241,10 @@ namespace gaia {
 
 				GAIA_NODISCARD constexpr size_t size() const noexcept {
 					return cnt;
+				}
+
+				GAIA_NODISCARD constexpr bool empty() const noexcept {
+					return cnt == 0;
 				}
 			};
 
@@ -1735,9 +1752,11 @@ namespace gaia {
 
 				//! Returns a read-only raw byte view resolved separately for each iterated entity.
 				//! Use this for sparse or inherited AoS runtime payloads that are not contiguous in the current chunk.
-				//! \warning \a component must be present on every iterated entity when dereferencing payload data.
+				//! Returns an empty view when the iterator range is empty or \a component is unsupported (for example,
+				//! SoA, wildcards, variables, or unregistered entities). Otherwise returns a view of length size() whose
+				//! per-row entries report valid() == false for entities that do not currently have \a component.
 				//! \param component Runtime component entity or exact relationship pair.
-				//! \return Entity-resolved raw view. Rows return invalid payloads when unsupported or absent.
+				//! \return Entity-resolved raw view, or an empty view when unsupported.
 				GAIA_NODISCARD RawTermViewGetEntity view_raw_any(Entity component) const {
 #if GAIA_ASSERT_ENABLED
 					assert_term_access(component);
@@ -1745,13 +1764,11 @@ namespace gaia {
 					if (component == EntityBad || m_pChunk == nullptr || size() == 0)
 						return {};
 
-					const auto* pEntities = entity_rows().data();
 					RawSparseStoreOps sparse{};
-					if (!world_bind_raw_sparse_store(*world(), component, sparse) &&
-							!world_get_raw(*world(), pEntities[0], component).valid())
+					if (!world_prepare_raw_view_any(*world(), component, sparse))
 						return {};
 
-					return {pEntities, world(), component, size(), sparse};
+					return {entity_rows().data(), world(), component, size(), sparse};
 				}
 
 				//! Returns a mutable raw byte view resolved separately for each iterated entity.

@@ -4664,7 +4664,10 @@ q.each([&](ecs::Entity ent) {
 
 Iterator callbacks can use `view_raw(termIdx)` for directly chunk-backed AoS payloads. Use
 `view_raw_any(component)` when sparse or inherited runtime payloads must be resolved separately for each entity.
-Each indexed access performs a world lookup, and the returned entity-resolved view is valid only during the callback.
+Bound sparse components read directly from the bound store on hits, while fallback or inherited rows resolve through
+the world. The returned entity-resolved view is valid only during the callback. Unsupported components (such as SoA,
+wildcards, variables, or unregistered entities) return an empty view, while absent rows on supported components return
+an invalid payload (`raw[i].valid() == false`).
 The mutable `view_raw_any_mut(component)` path emits normal write notifications after the callback.
 `sview_raw_any_mut(component)` stays silent until `modify_raw(component)` returns true. Both mutable paths require
 every iterated entity to own the component directly. A callback can track up to 32 distinct sparse components. A

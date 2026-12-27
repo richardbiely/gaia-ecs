@@ -18948,6 +18948,27 @@ namespace gaia {
 			return world.get_raw(entity, component);
 		}
 
+		//! Validates AoS metadata for view_raw_any() and binds any backing sparse store in one lookup.
+		//! \param world World owning the component metadata and sparse stores.
+		//! \param component Runtime component entity or exact relationship pair.
+		//! \param[out] ops Bound sparse-store operations when \a component has a sparse store.
+		//! \return True when \a component resolves to a supported non-SoA component cache item.
+		inline bool world_prepare_raw_view_any(const World& world, Entity component, RawSparseStoreOps& ops) {
+			if (component == EntityBad || component == All || is_wildcard(component) || is_variable(component.id()) ||
+					(component.pair() && is_variable(component.gen())))
+				return false;
+
+			const auto* pItem =
+					component.pair() ? world.comp_cache().find_pair_payload(component) : world.comp_cache().find(component);
+			if (pItem == nullptr || (!component.pair() && pItem->entity != component) || pItem->comp.soa() != 0)
+				return false;
+
+			if (const auto* pStore = world.sparse_component_store_erased(component); pStore != nullptr)
+				ops = {pStore->pStore, pStore->func_get, pStore->func_mut, pStore->func_has, pItem->comp.size()};
+
+			return true;
+		}
+
 		//! Binds one runtime sparse component store for repeated iterator-row access.
 		//! \param world World owning the sparse store.
 		//! \param component Runtime component entity.
