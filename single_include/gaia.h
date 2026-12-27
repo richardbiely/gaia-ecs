@@ -99854,7 +99854,7 @@ namespace gaia {
 		//! \param world World owning the queries.
 		//! \param entity Changed entity.
 		GAIA_FORCEINLINE void world_invalidate_sorted_queries_for_entity(World& world, Entity entity) {
-			// Sorting is rarely used; one predictable branch keeps the hot write path free of the
+			// Sorting is rarely used, so one predictable branch keeps the hot write path free of the
 			// invalidation machinery for both serial and parallel writes.
 			if GAIA_LIKELY (!world.has_sorted_queries())
 				return;
