@@ -5870,8 +5870,8 @@ namespace gaia {
 			void parent_direct(Entity entity, Entity parentEntity) {
 				GAIA_ASSERT(valid(entity));
 				GAIA_ASSERT(valid(parentEntity));
-				auto& parentStore = nonfragmenting_relation_store_mut(Parent);
-				const auto oldParentEntity = parentStore.target(entity);
+				auto* pParentStore = &nonfragmenting_relation_store_mut(Parent);
+				const auto oldParentEntity = pParentStore->target(entity);
 
 				if (oldParentEntity == parentEntity)
 					return;
@@ -5880,8 +5880,8 @@ namespace gaia {
 				const bool hasOnDelObservers = oldParentEntity != EntityBad && m_observers.has_on_del_observers();
 				const bool hasOnAddObservers = m_observers.has_on_add_observers();
 				if (!hasOnDelObservers && !hasOnAddObservers) {
-					prepare_parent_batch(parentEntity, parentStore);
-					nonfragmenting_relation_set(parentStore, entity, Parent, parentEntity);
+					prepare_parent_batch(parentEntity, *pParentStore);
+					nonfragmenting_relation_set(*pParentStore, entity, Parent, parentEntity);
 					return;
 				}
 
@@ -5895,24 +5895,26 @@ namespace gaia {
 															? ObserverRegistry::DiffDispatchCtx{}
 															: m_observers.prepare_diff(
 																		*this, ObserverEvent::OnAdd, EntitySpan{&parentPair, 1}, EntitySpan{&entity, 1});
-				prepare_parent_batch(parentEntity, parentStore);
+				prepare_parent_batch(parentEntity, *pParentStore);
 #else
-				prepare_parent_batch(parentEntity, parentStore);
+				prepare_parent_batch(parentEntity, *pParentStore);
 #endif
 #if GAIA_OBSERVERS_ENABLED
-				const auto& ec = fetch(entity);
+				auto* pArchetype = fetch(entity).pArchetype;
 				if (hasOnDelObservers) {
 					lock();
-					m_observers.on_del(*this, *ec.pArchetype, EntitySpan{&oldParentPair, 1}, EntitySpan{&entity, 1});
+					m_observers.on_del(*this, *pArchetype, EntitySpan{&oldParentPair, 1}, EntitySpan{&entity, 1});
 					unlock();
+					// OnDel callbacks may add or remove non-fragmenting relations and rehash the map.
+					pParentStore = &nonfragmenting_relation_store_mut(Parent);
 				}
 #endif
-				nonfragmenting_relation_set(parentStore, entity, Parent, parentEntity);
+				nonfragmenting_relation_set(*pParentStore, entity, Parent, parentEntity);
 
 #if GAIA_OBSERVERS_ENABLED
 				lock();
 				if (hasOnAddObservers)
-					m_observers.on_add(*this, *ec.pArchetype, EntitySpan{&parentPair, 1}, EntitySpan{&entity, 1});
+					m_observers.on_add(*this, *pArchetype, EntitySpan{&parentPair, 1}, EntitySpan{&entity, 1});
 				if (hasOnDelObservers)
 					m_observers.finish_diff(*this, GAIA_MOV(delDiffCtx));
 				if (hasOnAddObservers)

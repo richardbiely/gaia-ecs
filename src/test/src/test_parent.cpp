@@ -1794,3 +1794,47 @@ TEST_CASE("DontFragment - wildcard relation queries refresh across non-fragmenti
 	CHECK(fragInfo.cache_archetype_view().size() == 1U);
 	CHECK(qFragWild.count() == 1U);
 }
+
+#if GAIA_OBSERVERS_ENABLED
+TEST_CASE("Parent - parent_direct survives m_nonFragmentingRelationsByRel rehash during OnDel") {
+	TestWorld twld;
+
+	cnt::darray<ecs::Entity> extraRels;
+	extraRels.reserve(48U);
+	GAIA_FOR(48U) {
+		const auto rel = wld.add();
+		wld.add(rel, ecs::Exclusive);
+		wld.add(rel, ecs::DontFragment);
+		extraRels.push_back(rel);
+	}
+
+	const auto p0 = wld.add();
+	const auto p1 = wld.add();
+	const auto child = wld.add();
+	const auto other = wld.add();
+	const auto tgt = wld.add();
+
+	// Pre-create the pair records while unlocked, then remove the links so the stores are erased
+	// from m_nonFragmentingRelationsByRel before OnDel repopulates them under lock.
+	for (const auto rel: extraRels) {
+		wld.add(other, ecs::Pair(rel, tgt));
+		wld.del(other, ecs::Pair(rel, tgt));
+	}
+
+	wld.parent(child, p0);
+
+	uint32_t delHits = 0;
+	wld.observer().event(ecs::ObserverEvent::OnDel).all(ecs::Pair(ecs::Parent, p0)).on_each([&](ecs::Entity e) {
+		++delHits;
+		CHECK(e == child);
+		// Populate enough non-fragmenting relation stores to force m_nonFragmentingRelationsByRel to rehash
+		for (const auto rel: extraRels)
+			wld.add(other, ecs::Pair(rel, tgt));
+	});
+
+	wld.parent(child, p1);
+	CHECK(delHits == 1U);
+	CHECK(wld.is_parent(child, p1));
+	CHECK_FALSE(wld.is_parent(child, p0));
+}
+#endif
