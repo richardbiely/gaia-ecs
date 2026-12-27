@@ -6397,12 +6397,12 @@ namespace gaia {
 				const bool notifyParent = parentInstance != EntityBad && m_observers.has_on_add_observers();
 #endif
 
-				// Collect eligible sparse stores for the source entity once so copy_n_inter does not
-				// scan every sparse store in the world for each created copy.
-				cnt::darray_ext<const SparseComponentStoreErased*, 8> srcSparseStores;
+				// Collect eligible sparse stores for the source entity once by value so copy_n_inter does not
+				// scan every sparse store in the world or dangle if callbacks rehash m_sparseComponentsByComp.
+				cnt::darray_ext<detail::SparseComponentStoreErased, 8> srcSparseStores;
 				for (const auto& [compKey, store]: m_sparseComponentsByComp) {
 					if (copies_sparse_payload_inter(compKey.entity(), entity, store))
-						srcSparseStores.push_back(&store);
+						srcSparseStores.push_back(store);
 				}
 
 				const bool hasEntityCb = !std::is_invocable_v<Func, CopyIter&> && !is_noop_entity_callback(func);
@@ -6443,8 +6443,8 @@ namespace gaia {
 							Chunk::copy_foreign_entity_data(pSrcChunk, srcRow, pDstChunk, ecNew.row);
 						}
 
-						for (const auto* pStore: srcSparseStores)
-							(void)pStore->copy_entity(detail::SparseCopyDesc{entityNew, entity});
+						for (const auto& store: srcSparseStores)
+							(void)store.copy_entity(detail::SparseCopyDesc{entityNew, entity});
 						copy_nonfragmenting_relation_pairs(entityNew, nonfragmentingPairs);
 					}
 

@@ -3767,3 +3767,57 @@ TEST_CASE("Iter entity snapshot spills to heap cleanly across chunk sizes, nesti
 		GAIA_FOR(N) CHECK(wld.get<SnapshotTestSparseA>(ents[i]).value == i + 3U);
 	}
 }
+
+namespace {
+	struct CopyRehashPad {
+		uint64_t words[64]{};
+	};
+
+	struct CopyRehashDf {
+		GAIA_STORAGE(DontFragment);
+		uint32_t value = 0;
+	};
+} // namespace
+
+TEST_CASE("Storage - copy_n survives m_sparseComponentsByComp rehash across chunks") {
+	TestWorld twld;
+
+	cnt::darray<ecs::Entity> extraComps;
+	extraComps.reserve(48U);
+	GAIA_FOR(48U) {
+		char nameBuf[32];
+		std::snprintf(nameBuf, sizeof(nameBuf), "CopyRehashDfComp_%u", i);
+		ecs::ComponentDesc desc{};
+		desc.name = util::str_view(nameBuf);
+		desc.size = sizeof(uint32_t);
+		desc.alig = alignof(uint32_t);
+		desc.storageType = ecs::DataStorageType::DontFragment;
+		extraComps.push_back(wld.add(desc).entity);
+	}
+
+	const auto src = wld.add();
+	wld.add<CopyRehashPad>(src);
+	wld.add<CopyRehashDf>(src, {77U});
+	const auto other = wld.add();
+
+	bool rehashed = false;
+	cnt::darray<ecs::Entity> clones;
+	constexpr uint32_t CloneCnt = 300U;
+	clones.reserve(CloneCnt);
+	wld.copy_n(src, CloneCnt, [&](ecs::Entity e) {
+		clones.push_back(e);
+		if (!rehashed) {
+			rehashed = true;
+			GAIA_EACH(extraComps) {
+				const uint32_t v = i + 1U;
+				wld.add_raw(other, extraComps[i], &v, sizeof(v));
+			}
+		}
+	});
+
+	CHECK(clones.size() == CloneCnt);
+	for (const auto e: clones) {
+		CHECK(wld.has<CopyRehashDf>(e));
+		CHECK(wld.get<CopyRehashDf>(e).value == 77U);
+	}
+}
