@@ -9,6 +9,7 @@
 #include "gaia/cnt/darray_ext.h"
 #include "gaia/core/algorithm.h"
 #include "gaia/core/bit_utils.h"
+#include "gaia/core/utility.h"
 
 #include "gaia/mem/data_layout_policy.h"
 
@@ -1007,7 +1008,10 @@ namespace gaia {
 				uint8_t m_touchedCompIndices[ChunkHeader::MAX_COMPONENTS];
 				uint8_t m_touchedCompCnt = 0;
 				//! Entity-backed terms that were exposed as mutable during the current callback.
-				Entity m_touchedTerms[ChunkHeader::MAX_COMPONENTS];
+				//! The union keeps the array uninitialized because Entity has a non-trivial default constructor.
+				union {
+					Entity m_touchedTerms[ChunkHeader::MAX_COMPONENTS];
+				};
 				uint8_t m_touchedTermCnt = 0;
 				//! Stable copy of the currently iterated entity rows for mutable world-resolved views.
 				//! Keeps single-entity overrides and small chunks inline, spilling to heap only for larger chunks.
@@ -1036,7 +1040,7 @@ namespace gaia {
 				}
 
 			public:
-				ChunkIterImpl() = default;
+				ChunkIterImpl() {}
 				~ChunkIterImpl() = default;
 				ChunkIterImpl(ChunkIterImpl&&) noexcept = default;
 				ChunkIterImpl& operator=(ChunkIterImpl&&) noexcept = default;
@@ -1480,7 +1484,7 @@ namespace gaia {
 					if (m_touchedTermCnt >= ChunkHeader::MAX_COMPONENTS)
 						return false;
 
-					m_touchedTerms[m_touchedTermCnt++] = term;
+					core::call_ctor(&m_touchedTerms[m_touchedTermCnt++], term);
 					return true;
 				}
 
