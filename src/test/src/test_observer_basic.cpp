@@ -3984,6 +3984,93 @@ TEST_CASE("Observer - diff observers stay out of direct indexes and keep IsObser
 		CHECK_FALSE(wld.observers().has_direct_observers(posId));
 		CHECK_FALSE(wld.observers().has_observers(posId));
 	}
+
+	SUBCASE("add_n with one direct mutating observer and one monitor runs single-observer direct path safely") {
+		TestWorld twld;
+
+		(void)wld.add<RehashVictimDf>();
+		const auto src = wld.add();
+		wld.add<Position>(src, {1.0f, 2.0f, 3.0f});
+
+		cnt::darr<ecs::Entity> directSeen;
+		cnt::darr<ecs::Entity> monitorSeen;
+
+		const auto obsDirect =
+				wld.observer()
+						.event(ecs::ObserverEvent::OnAdd)
+						.all<Position>()
+						.on_each([&](ecs::Entity e, const Position&) {
+							directSeen.push_back(e);
+							wld.add<RehashVictimDf>(e, {9U});
+						})
+						.entity();
+		const auto obsMonitor =
+				wld.observer()
+						.monitor()
+						.all<Position>()
+						.on_each([&](ecs::Iter& it) {
+							if (it.event() != ecs::ObserverEvent::OnAdd)
+								return;
+							const auto ents = it.view<ecs::Entity>();
+							GAIA_EACH(it) monitorSeen.push_back(ents[i]);
+						})
+						.entity();
+
+		CHECK(wld.observers().has_direct_on_add_observers());
+		CHECK_FALSE(wld.observers().has_direct_on_del_observers());
+
+		cnt::darr<ecs::Entity> created;
+		wld.add_n(src, 6U, [&](ecs::Entity e) {
+			created.push_back(e);
+			if (created.size() == 1U)
+				wld.del(e);
+			else if (created.size() == 2U)
+				wld.del<Position>(e);
+			else if (created.size() == 3U)
+				wld.add<Acceleration>(e, {1.0f, 2.0f, 3.0f});
+		});
+
+		CHECK(created.size() == 6U);
+		CHECK(directSeen.size() == 4U);
+		CHECK(monitorSeen.size() == 4U);
+		for (const auto e: directSeen)
+			CHECK(wld.has<RehashVictimDf>(e));
+
+		wld.del(obsDirect);
+		wld.del(obsMonitor);
+	}
+
+	SUBCASE("Switching a queued direct observer to monitor during dispatch skips direct execution") {
+		TestWorld twld;
+
+		uint32_t firstHits = 0;
+		uint32_t secondHits = 0;
+		ecs::ObserverBuilder* pSecondBuilder = nullptr;
+
+		const auto firstObs =
+				wld.observer()
+						.event(ecs::ObserverEvent::OnAdd)
+						.all<Position>()
+						.on_each([&](ecs::Iter& it) {
+							firstHits += it.size();
+							if (pSecondBuilder != nullptr)
+								pSecondBuilder->monitor();
+						})
+						.entity();
+		auto secondBuilder = wld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([&](ecs::Iter& it) {
+			secondHits += it.size();
+		});
+		pSecondBuilder = &secondBuilder;
+
+		const auto e = wld.add();
+		wld.add<Position>(e, {1.0f, 0.0f, 0.0f});
+
+		CHECK(firstHits == 1U);
+		CHECK(secondHits == 0U);
+
+		wld.del(firstObs);
+		wld.del(secondBuilder.entity());
+	}
 }
 
 #endif

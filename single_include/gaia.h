@@ -69387,6 +69387,12 @@ namespace gaia {
 				return !index_map(ObserverIndexKind::Add).empty() || !index_map(ObserverIndexKind::AddIs).empty();
 			}
 
+			//! Returns whether any direct OnDel observer can be dispatched.
+			//! \return True if at least one direct OnDel observer is registered.
+			GAIA_NODISCARD bool has_direct_on_del_observers() const {
+				return !index_map(ObserverIndexKind::Del).empty() || !index_map(ObserverIndexKind::DelIs).empty();
+			}
+
 			//! Returns whether any diff-dispatched OnAdd observer is registered.
 			//! \return True if at least one diff OnAdd observer is registered.
 			GAIA_NODISCARD bool has_diff_on_add_observers() const {
@@ -73829,7 +73835,7 @@ namespace gaia {
 
 	#if GAIA_OBSERVERS_ENABLED
 					// Trigger observers second
-					if (m_world.m_observers.has_on_add_observers())
+					if (m_world.m_observers.has_direct_on_add_observers())
 						m_world.m_observers.on_add(m_world, newArchetype, EntitySpan{obsAdded}, {&m_entity, 1});
 	#else
 					(void)newArchetype;
@@ -73868,7 +73874,7 @@ namespace gaia {
 
 	#if GAIA_OBSERVERS_ENABLED
 					// Trigger observers first
-					if (m_world.m_observers.has_on_del_observers())
+					if (m_world.m_observers.has_direct_on_del_observers())
 						m_world.m_observers.on_del(m_world, newArchetype, EntitySpan{obsRemoved}, {&m_entity, 1});
 	#else
 					(void)newArchetype;
@@ -77069,14 +77075,13 @@ namespace gaia {
 				if GAIA_UNLIKELY (tearing_down())
 					return;
 
-	#if GAIA_OBSERVERS_ENABLED
-				const auto& ec = fetch(entity);
-	#endif
-
 				lock();
 
 	#if GAIA_OBSERVERS_ENABLED
-				m_observers.on_del(*this, *ec.pArchetype, EntitySpan{&object, 1}, EntitySpan{&entity, 1});
+				if GAIA_UNLIKELY (m_observers.has_direct_on_del_observers()) {
+					const auto& ec = fetch(entity);
+					m_observers.on_del(*this, *ec.pArchetype, EntitySpan{&object, 1}, EntitySpan{&entity, 1});
+				}
 	#endif
 
 	#if GAIA_ENABLE_ADD_DEL_HOOKS
@@ -77104,7 +77109,7 @@ namespace gaia {
 					return true;
 #endif
 #if GAIA_OBSERVERS_ENABLED
-				return m_observers.has_on_del_observers() &&
+				return m_observers.has_direct_on_del_observers() &&
 							 (archetype.has_observed_terms() || !m_sparseComponentsByComp.empty());
 #else
 				(void)archetype;
@@ -77124,8 +77129,8 @@ namespace gaia {
 					return;
 
 	#if GAIA_OBSERVERS_ENABLED
-				const bool inspectObserverTerms =
-						m_observers.has_on_del_observers() && (archetype.has_observed_terms() || !m_sparseComponentsByComp.empty());
+				const bool inspectObserverTerms = m_observers.has_direct_on_del_observers() &&
+																					(archetype.has_observed_terms() || !m_sparseComponentsByComp.empty());
 	#endif
 	#if GAIA_ENABLE_ADD_DEL_HOOKS
 				const bool inspectHookTerms = m_compCache.hooks_accessed();
@@ -90869,9 +90874,10 @@ namespace gaia {
 			if GAIA_UNLIKELY (world.tearing_down())
 				return;
 
-			// Most mutations have no observers. Archetype and registry flags make that
-			// common path return without building a candidate list.
-			if (!archetype.has_observed_terms() && map.empty() && isMap.empty())
+			// Most mutations have no direct observers for this event. Returning when both
+			// direct maps are empty skips archetype and hash-map checks even if OnSet or
+			// opposite-event observers marked the archetype.
+			if (map.empty() && isMap.empty())
 				return;
 
 			if (!archetype.has_observed_terms() && !SharedDispatch::has_terms(map, terms) &&
@@ -91926,7 +91932,7 @@ namespace gaia {
 		}
 
 		inline void ObserverRegistry::try_mark_term_observed(World& world, Entity term) {
-			if (!has_on_add_observers() && !has_on_del_observers() && !m_hasOnSetObservers)
+			if (!has_direct_on_add_observers() && !has_direct_on_del_observers() && !m_hasOnSetObservers)
 				return;
 			if (!can_mark_term_observed(world, term))
 				return;

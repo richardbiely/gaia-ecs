@@ -587,9 +587,10 @@ namespace gaia {
 			if GAIA_UNLIKELY (world.tearing_down())
 				return;
 
-			// Most mutations have no observers. Archetype and registry flags make that
-			// common path return without building a candidate list.
-			if (!archetype.has_observed_terms() && map.empty() && isMap.empty())
+			// Most mutations have no direct observers for this event. Returning when both
+			// direct maps are empty skips archetype and hash-map checks even if OnSet or
+			// opposite-event observers marked the archetype.
+			if (map.empty() && isMap.empty())
 				return;
 
 			if (!archetype.has_observed_terms() && !SharedDispatch::has_terms(map, terms) &&
@@ -1646,7 +1647,7 @@ namespace gaia {
 		}
 
 		inline void ObserverRegistry::try_mark_term_observed(World& world, Entity term) {
-			if (!has_on_add_observers() && !has_on_del_observers() && !m_hasOnSetObservers)
+			if (!has_direct_on_add_observers() && !has_direct_on_del_observers() && !m_hasOnSetObservers)
 				return;
 			if (!can_mark_term_observed(world, term))
 				return;

@@ -900,6 +900,12 @@ namespace gaia {
 				return !index_map(ObserverIndexKind::Add).empty() || !index_map(ObserverIndexKind::AddIs).empty();
 			}
 
+			//! Returns whether any direct OnDel observer can be dispatched.
+			//! \return True if at least one direct OnDel observer is registered.
+			GAIA_NODISCARD bool has_direct_on_del_observers() const {
+				return !index_map(ObserverIndexKind::Del).empty() || !index_map(ObserverIndexKind::DelIs).empty();
+			}
+
 			//! Returns whether any diff-dispatched OnAdd observer is registered.
 			//! \return True if at least one diff OnAdd observer is registered.
 			GAIA_NODISCARD bool has_diff_on_add_observers() const {
