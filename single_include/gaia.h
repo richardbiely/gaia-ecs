@@ -54633,6 +54633,7 @@ namespace gaia {
 				GAIA_ASSERT(archetypeLastId >= m_state.lastArchetypeId);
 				if (!m_state.needs_refresh() && m_state.lastArchetypeId == archetypeLastId &&
 						(!hasDynamicTerms || canReuseDynamicCache)) {
+					sort_cache_groups();
 					// Sort entities if necessary
 					sort_entities();
 					return;

@@ -6043,6 +6043,59 @@ TEST_CASE("Query depth_order DependsOn updates after dependency rewiring") {
 	CHECK(ents[3] == depB);
 }
 
+TEST_CASE("Query depth_order DependsOn keeps depth order after middle archetype expires") {
+	TestWorld twld;
+
+	const auto branchTag = wld.add();
+	const auto root = wld.add();
+	const auto branch = wld.add();
+	const auto depA = wld.add();
+	const auto depB = wld.add();
+	const auto leaf = wld.add();
+
+	wld.add(depA, ecs::Pair(ecs::DependsOn, root));
+	wld.add(depB, ecs::Pair(ecs::DependsOn, depA));
+	wld.add(leaf, ecs::Pair(ecs::DependsOn, depB));
+
+	wld.add<Position>(root, {0, 0, 0});
+	wld.add<Position>(branch, {0, 0, 0});
+	wld.add(branch, branchTag);
+	wld.add<Position>(depA, {0, 0, 0});
+	wld.add<Position>(depB, {0, 0, 0});
+	wld.add<Position>(leaf, {0, 0, 0});
+
+	auto q = wld.query().all<Position>().depth_order(ecs::DependsOn);
+	cnt::darr<ecs::Entity> ents;
+	q.each([&](ecs::Entity e) {
+		ents.push_back(e);
+	});
+	CHECK(ents.size() == 5U);
+	CHECK(ents[2] == depA);
+	CHECK(ents[3] == depB);
+	CHECK(ents[4] == leaf);
+
+	// Expire the depth-0 branch archetype without touching DependsOn or creating any new archetype
+	// so QueryInfo::remove() swap-erases leaf into slot 1 and match() takes its early-out.
+	wld.set_max_lifespan(branch, 1);
+	wld.del(branch);
+	GAIA_FOR(64U) {
+		if (q.fetch().cache_archetype_view().size() == 4U)
+			break;
+		wld.update();
+	}
+	CHECK(q.fetch().cache_archetype_view().size() == 4U);
+
+	ents.clear();
+	q.each([&](ecs::Entity e) {
+		ents.push_back(e);
+	});
+	CHECK(ents.size() == 4U);
+	CHECK(ents[0] == root);
+	CHECK(ents[1] == depA);
+	CHECK(ents[2] == depB);
+	CHECK(ents[3] == leaf);
+}
+
 TEST_CASE("Query depth_order handles non-adjacent relation pairs") {
 	TestWorld twld;
 
