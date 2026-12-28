@@ -758,6 +758,7 @@ namespace gaia {
 				validate();
 
 				auto& ctx = runtime_data();
+				ObserverRegistry::DispatchScope dispatchScope(m_world.observers());
 				ctx.on_each_func = [func](Iter& it) {
 					func(it);
 				};

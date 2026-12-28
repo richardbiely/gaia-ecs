@@ -110,6 +110,7 @@ If unsure, start with **`ecs::Parent`**.
 
 - **Use `-Og` for Debug builds on GCC/Clang** (`-DCMAKE_CXX_FLAGS_DEBUG="-g -Og"`). At `-O0`, header-only accessors (`has`, `get`, `set`, views) do not inline and Debug runs become dramatically slower while `-Og` keeps asserts (`GAIA_DEBUG`) and debug info intact.
 - **FetchContent / `add_subdirectory` consumers:** keep `-DGAIA_GENERATE_SINGLE_HEADER=OFF` (the default when Gaia is not the top-level project) so configuring does not rewrite `single_include/gaia.h` inside the fetched source tree.
+- Binary `World::load()` retires pre-load observers and systems (re-register them after load), clears world command buffers (`World::teardown()` and `World::cleanup()` do the same), invalidates external `ecs::SafeEntity` handles (release them before calling `load()`), and requires calling `cleanup()` first if `teardown()` has already run. Unlike `teardown()` and `cleanup()` (which join already-submitted `System_::job_handle()` jobs first), `load()` is nonblocking and rejects when submitted system jobs are active. Call `load()` only on an idle world (outside locks, `ExecScope`, observer dispatch, system execution, or another `load()`).
 - **Single-header usage:** `single_include/gaia.h` is self-contained and regenerated in the Gaia-ECS repository via `./make_single_header.sh` (or `make_single_header.bat`).
 
 ## Common Pitfalls

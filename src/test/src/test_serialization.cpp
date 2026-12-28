@@ -9667,3 +9667,552 @@ TEST_CASE("JSON - trailing commas, stableId formatting, and range/missing diagno
 	}
 }
 #endif
+
+namespace {
+	struct LoadTeardownReentrantCtx {
+		ecs::World* pWorld = nullptr;
+		ser::bin_stream* pBuf = nullptr;
+		uint32_t attempts = 0;
+		bool lastResult = true;
+	};
+	static LoadTeardownReentrantCtx g_loadTeardownReentrantCtx{};
+
+	struct LoadTeardownComp {
+		uint32_t value = 0;
+
+		template <typename Serializer>
+		void save(Serializer& s) const {
+			s.save(value);
+		}
+		template <typename Serializer>
+		void load(Serializer& s) {
+			s.load(value);
+			if (g_loadTeardownReentrantCtx.pWorld != nullptr && g_loadTeardownReentrantCtx.pBuf != nullptr) {
+				++g_loadTeardownReentrantCtx.attempts;
+				g_loadTeardownReentrantCtx.lastResult = g_loadTeardownReentrantCtx.pWorld->load(*g_loadTeardownReentrantCtx.pBuf);
+			}
+		}
+	};
+
+	struct LoadTeardownCmdDtorState {
+		ecs::World* pWorld = nullptr;
+		uint32_t dtorCalls = 0;
+		bool armed = false;
+	};
+
+	struct LoadTeardownCmdDtorComp {
+		LoadTeardownCmdDtorState* pState = nullptr;
+
+		LoadTeardownCmdDtorComp() = default;
+		explicit LoadTeardownCmdDtorComp(LoadTeardownCmdDtorState* s) noexcept: pState(s) {}
+		LoadTeardownCmdDtorComp(const LoadTeardownCmdDtorComp&) = default;
+		LoadTeardownCmdDtorComp& operator=(const LoadTeardownCmdDtorComp&) = default;
+		LoadTeardownCmdDtorComp(LoadTeardownCmdDtorComp&& o) noexcept: pState(o.pState) {
+			o.pState = nullptr;
+		}
+		LoadTeardownCmdDtorComp& operator=(LoadTeardownCmdDtorComp&& o) noexcept {
+			if (this != &o) {
+				pState = o.pState;
+				o.pState = nullptr;
+			}
+			return *this;
+		}
+		~LoadTeardownCmdDtorComp() {
+			if (pState != nullptr && pState->armed) {
+				pState->armed = false;
+				++pState->dtorCalls;
+				const auto eSt = pState->pWorld->cmd_buffer_st().add();
+				pState->pWorld->cmd_buffer_st().add<Position>(eSt, {1.0f, 2.0f, 3.0f});
+				const auto eMt = pState->pWorld->cmd_buffer_mt().add();
+				pState->pWorld->cmd_buffer_mt().add<Position>(eMt, {4.0f, 5.0f, 6.0f});
+			}
+		}
+		template <typename Serializer>
+		void save(Serializer&) const {}
+		template <typename Serializer>
+		void load(Serializer&) {}
+	};
+
+	struct LoadTeardownLateComp {
+		uint32_t tag = 0;
+	};
+} // namespace
+
+TEST_CASE("Serialization - World::load tears down registries, clears flags/buffers, and guards reentry") {
+	ser::bin_stream validBuf;
+	ecs::Entity savedEnt = ecs::EntityBad;
+	{
+		ecs::World src;
+		(void)src.add<Position>();
+		(void)src.add<LoadTeardownComp>();
+#if GAIA_OBSERVERS_ENABLED
+		// Register an observer before saving so the observed component entity carries IsObserved in the stream.
+		(void)src.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().on_each([](ecs::Entity) {});
+		CHECK((src.fetch(src.get<Position>()).flags & ecs::EntityContainerFlags::IsObserved) != 0);
+#endif
+		savedEnt = src.add();
+		src.add<Position>(savedEnt, {1.0f, 2.0f, 3.0f});
+		src.add<LoadTeardownComp>(savedEnt, {42U});
+		src.set_serializer(validBuf);
+		src.save();
+	}
+
+	SUBCASE("World::load retires observers/systems, masks IsObserved, and leaves target intact on mismatch") {
+		TestWorld twld;
+		(void)wld.add<Position>();
+		(void)wld.add<LoadTeardownComp>();
+
+		uint32_t obsHits = 0;
+		uint32_t sysHits = 0;
+#if GAIA_OBSERVERS_ENABLED
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.on_each([&](ecs::Entity) {
+					++obsHits;
+				});
+		// Also populate propagated target cache via traversed observer.
+		const auto root = wld.add();
+		const auto child = wld.add();
+		wld.add(child, ecs::Pair(ecs::ChildOf, root));
+		wld.add<Position>(root, {9.0f, 9.0f, 9.0f});
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnSet)
+				.all<Position>(ecs::QueryTermOptions{}.trav(ecs::ChildOf))
+				.on_each([&](ecs::Entity) {
+					++obsHits;
+				});
+		wld.set<Position>(root) = {10.0f, 10.0f, 10.0f};
+#endif
+#if GAIA_SYSTEMS_ENABLED
+		(void)wld.system()
+				.all<Position>()
+				.mode(ecs::QueryExecType::Serial)
+				.on_each([&](const Position&) {
+					++sysHits;
+				});
+#endif
+
+		// Incompatible snapshot leaves existing observers and systems alive.
+		ser::bin_stream badBuf;
+		badBuf.save((uint32_t)0U);
+		CHECK_FALSE(wld.load(badBuf));
+#if GAIA_OBSERVERS_ENABLED
+		CHECK(wld.observers().has_runtime_entries());
+#endif
+#if GAIA_SYSTEMS_ENABLED
+		CHECK(wld.systems().has_runtime_entries());
+#endif
+
+		const uint32_t obsBefore = obsHits;
+		const uint32_t sysBefore = sysHits;
+		CHECK(wld.load(validBuf));
+		CHECK(wld.valid(savedEnt));
+		CHECK(wld.get<LoadTeardownComp>(savedEnt).value == 42U);
+
+#if GAIA_OBSERVERS_ENABLED
+		CHECK_FALSE(wld.observers().has_runtime_entries());
+		// Loaded observed component record and archetype must not retain stale observation state.
+		CHECK((wld.fetch(wld.get<Position>()).flags & ecs::EntityContainerFlags::IsObserved) == 0);
+		CHECK_FALSE(wld.fetch(savedEnt).pArchetype->has_observed_terms());
+		const auto ePost = wld.add();
+		wld.add<Position>(ePost, {7.0f, 8.0f, 9.0f});
+		CHECK(obsHits == obsBefore);
+#endif
+#if GAIA_SYSTEMS_ENABLED
+		CHECK_FALSE(wld.systems().has_runtime_entries());
+		wld.systems_run();
+		CHECK(sysHits == sysBefore);
+#endif
+
+		// Capture destructor that registers a new component during World::load() aborts before reset.
+#if GAIA_OBSERVERS_ENABLED
+		struct LayoutMutGuard {
+			ecs::World* pWorld = nullptr;
+			bool* pArmed = nullptr;
+			~LayoutMutGuard() {
+				if (pWorld != nullptr && pArmed != nullptr && *pArmed) {
+					*pArmed = false;
+					(void)pWorld->add<LoadTeardownLateComp>();
+				}
+			}
+		};
+		bool armedLayout = false;
+		LayoutMutGuard layoutGuard{&wld, &armedLayout};
+		(void)wld.observer()
+				.event(ecs::ObserverEvent::OnAdd)
+				.all<Position>()
+				.on_each([layoutGuard](ecs::Entity) {
+					(void)layoutGuard;
+				});
+		armedLayout = true;
+		CHECK_FALSE(wld.load(validBuf));
+		CHECK_FALSE(armedLayout);
+		CHECK(wld.valid(savedEnt));
+#endif
+	}
+
+	SUBCASE("Teardown detaches registries safely, drains lifespans, clears command buffers, and avoids stale system aliasing") {
+		// Stale System_ entity after direct systems().teardown() must not execute a newly created system twice.
+#if GAIA_SYSTEMS_ENABLED
+		{
+			ecs::World aliasWld;
+			(void)aliasWld.add<Position>();
+			const auto e = aliasWld.add();
+			aliasWld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+
+			const auto sys1 = aliasWld.system()
+														.all<Position>()
+														.mode(ecs::QueryExecType::Serial)
+														.on_each([](const Position&) {})
+														.entity();
+			aliasWld.systems().teardown();
+			CHECK_FALSE(aliasWld.systems().has_runtime_entries());
+
+			uint32_t sys2Runs = 0;
+			(void)aliasWld.system()
+					.all<Position>()
+					.mode(ecs::QueryExecType::Serial)
+					.on_each([&](const Position&) {
+						++sys2Runs;
+					});
+
+			// Direct exec on stale sys1 and full systems_run() must run sys2 only once.
+			aliasWld.acc_mut(sys1).smut<ecs::System_>().exec(aliasWld);
+			CHECK(sys2Runs == 0U);
+			aliasWld.systems_run();
+			CHECK(sys2Runs == 1U);
+		}
+
+		// World::teardown() joins already-submitted System_::job_handle() jobs before tearing down.
+		{
+			auto& tp = mt::ThreadPool::get();
+			tp.set_max_workers(2, 1);
+
+			ecs::World joinWld;
+			(void)joinWld.add<Position>();
+			const auto e = joinWld.add();
+			joinWld.add<Position>(e, {1.0f, 2.0f, 3.0f});
+
+			std::atomic<bool> started{false};
+			std::atomic<bool> release{false};
+			std::atomic<uint32_t> completed{0};
+			const auto sys = joinWld.system()
+													 .all<Position>()
+													 .mode(ecs::QueryExecType::Serial)
+													 .on_each([&](const Position&) {
+														 started.store(true, std::memory_order_release);
+														 while (!release.load(std::memory_order_acquire))
+															 std::this_thread::yield();
+														 completed.fetch_add(1U, std::memory_order_release);
+													 })
+													 .entity();
+			const auto hJob = joinWld.acc_mut(sys).smut<ecs::System_>().job_handle(joinWld);
+			joinWld.enable(sys, false);
+			tp.submit(hJob);
+
+			while (!started.load(std::memory_order_acquire))
+				std::this_thread::yield();
+			std::thread releaser([&]() {
+				std::this_thread::sleep_for(std::chrono::milliseconds(5));
+				release.store(true, std::memory_order_release);
+			});
+
+			joinWld.teardown();
+			releaser.join();
+			CHECK(completed.load(std::memory_order_acquire) == 1U);
+			CHECK(joinWld.tearing_down());
+			CHECK_FALSE(joinWld.systems().has_runtime_entries());
+		}
+#endif
+
+		// Replacing ObserverBuilder::on_each() whose old capture deletes its own observer stays safe under DispatchScope.
+#if GAIA_OBSERVERS_ENABLED
+		{
+			ecs::World replWld;
+			(void)replWld.add<Position>();
+			struct SelfDelObsState {
+				ecs::World* pWorld = nullptr;
+				ecs::Entity obs = ecs::EntityBad;
+				bool armed = false;
+			};
+			struct SelfDelObsGuard {
+				SelfDelObsState* pState = nullptr;
+				~SelfDelObsGuard() {
+					if (pState != nullptr && pState->armed) {
+						pState->armed = false;
+						pState->pWorld->del(pState->obs);
+					}
+				}
+			};
+			const auto obsEnt = replWld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().entity();
+			SelfDelObsState st{&replWld, obsEnt, false};
+			SelfDelObsGuard g{&st};
+			ecs::ObserverBuilder(replWld, obsEnt).on_each([g](ecs::Entity) {
+				(void)g;
+			});
+			st.armed = true;
+			ecs::ObserverBuilder(replWld, obsEnt).on_each([](ecs::Entity) {});
+			CHECK_FALSE(st.armed);
+			CHECK_FALSE(replWld.valid(obsEnt));
+			CHECK_FALSE(replWld.observers().has_runtime_entries());
+
+			// Reentrant on_each() replacement from the old capture destructor preserves the reentrant callback
+			// across both inline and spilled observer callbacks.
+			struct ReentrantObsReplaceState {
+				ecs::World* pWorld = nullptr;
+				ecs::Entity obs = ecs::EntityBad;
+				uint32_t* pHits = nullptr;
+				bool armed = false;
+			};
+			struct ReentrantObsReplaceGuard {
+				ReentrantObsReplaceState* pState = nullptr;
+				ReentrantObsReplaceGuard(ReentrantObsReplaceState* state): pState(state) {}
+				ReentrantObsReplaceGuard(const ReentrantObsReplaceGuard& other): pState(other.pState) {}
+				ReentrantObsReplaceGuard(ReentrantObsReplaceGuard&& other) noexcept: pState(other.pState) {
+					other.pState = nullptr;
+				}
+				ReentrantObsReplaceGuard& operator=(const ReentrantObsReplaceGuard&) = default;
+				ReentrantObsReplaceGuard& operator=(ReentrantObsReplaceGuard&&) = default;
+				~ReentrantObsReplaceGuard() {
+					if (pState != nullptr && pState->armed) {
+						pState->armed = false;
+						uint32_t* pHits = pState->pHits;
+						ecs::ObserverBuilder(*pState->pWorld, pState->obs).on_each([pHits](ecs::Iter&) {
+							*pHits += 100U;
+						});
+					}
+				}
+			};
+			for (uint32_t pass = 0; pass < 3U; ++pass) {
+				uint32_t hits = 0;
+				const auto obsReent = replWld.observer().event(ecs::ObserverEvent::OnAdd).all<Position>().entity();
+				ReentrantObsReplaceState rst{&replWld, obsReent, &hits, false};
+				ReentrantObsReplaceGuard rg(&rst);
+				if (pass == 0U) {
+					ecs::ObserverBuilder(replWld, obsReent).on_each([rg](ecs::Iter&) {
+						(void)rg;
+					});
+				} else if (pass == 1U) {
+					struct SmallBlockPad {
+						uint64_t words[16]{};
+					};
+					SmallBlockPad pad{};
+					ecs::ObserverBuilder(replWld, obsReent).on_each([rg, pad](ecs::Iter&) {
+						(void)rg;
+						(void)pad;
+					});
+				} else {
+					struct HeapPad {
+						uint64_t words[160]{};
+					};
+					HeapPad pad{};
+					ecs::ObserverBuilder(replWld, obsReent).on_each([rg, pad](ecs::Iter&) {
+						(void)rg;
+						(void)pad;
+					});
+				}
+				rst.armed = true;
+				ecs::ObserverBuilder(replWld, obsReent).on_each([&hits](ecs::Iter&) {
+					hits += 1U;
+				});
+				CHECK_FALSE(rst.armed);
+				const auto eTrigger = replWld.add();
+				replWld.add<Position>(eTrigger, {1.0f, 2.0f, 3.0f});
+				CHECK(hits == 100U);
+				replWld.del(obsReent);
+			}
+		}
+#endif
+
+		// World::teardown() drains multi-tick mortal lifespans, SafeEntity releases, and clears ST/MT command buffers.
+		{
+			ecs::World drainWld;
+			(void)drainWld.add<Position>();
+			(void)drainWld.add<Acceleration>();
+			drainWld.set_default_max_lifespan(4);
+
+			uint32_t baseArchs = 0;
+			uint32_t baseChunks = 0;
+			uint32_t baseEnts = 0;
+			uint32_t baseActive = 0;
+			drainWld.runtime_counters(baseArchs, baseChunks, baseEnts, baseActive);
+
+			const auto eLifespan = drainWld.add();
+			drainWld.add<Acceleration>(eLifespan, {1.0f, 2.0f, 3.0f});
+			drainWld.del(eLifespan);
+
+			const auto staleSt = drainWld.cmd_buffer_st().add();
+			drainWld.cmd_buffer_st().add<Position>(staleSt, {9.0f, 9.0f, 9.0f});
+			const auto staleMt = drainWld.cmd_buffer_mt().add();
+			drainWld.cmd_buffer_mt().add<Position>(staleMt, {8.0f, 8.0f, 8.0f});
+
+			drainWld.teardown();
+			CHECK(drainWld.tearing_down());
+			CHECK(drainWld.cmd_buffer_st().op_cnt() == 0U);
+			CHECK(drainWld.cmd_buffer_mt().op_cnt() == 0U);
+
+			uint32_t afterArchs = 0;
+			uint32_t afterChunks = 0;
+			uint32_t afterEnts = 0;
+			uint32_t afterActive = 0;
+			drainWld.runtime_counters(afterArchs, afterChunks, afterEnts, afterActive);
+			CHECK(afterArchs == baseArchs);
+			CHECK(afterChunks == baseChunks);
+		}
+
+		// World::cleanup() drops both pre-queued and dtor-queued ST/MT commands.
+		{
+			ecs::World cleanCmdWld;
+			(void)cleanCmdWld.add<Position>();
+			(void)cleanCmdWld.add<LoadTeardownCmdDtorComp>();
+			LoadTeardownCmdDtorState dtorSt{&cleanCmdWld, 0U, false};
+			const auto eDtor = cleanCmdWld.add();
+			cleanCmdWld.add<LoadTeardownCmdDtorComp>(eDtor, LoadTeardownCmdDtorComp(&dtorSt));
+			const auto preSt = cleanCmdWld.cmd_buffer_st().add();
+			cleanCmdWld.cmd_buffer_st().add<Position>(preSt, {1.0f, 0.0f, 0.0f});
+			const auto preMt = cleanCmdWld.cmd_buffer_mt().add();
+			cleanCmdWld.cmd_buffer_mt().add<Position>(preMt, {2.0f, 0.0f, 0.0f});
+			dtorSt.armed = true;
+
+			cleanCmdWld.cleanup();
+			CHECK(dtorSt.dtorCalls == 1U);
+			CHECK(cleanCmdWld.cmd_buffer_st().op_cnt() == 0U);
+			CHECK(cleanCmdWld.cmd_buffer_mt().op_cnt() == 0U);
+			(void)cleanCmdWld.add<Position>();
+			cleanCmdWld.cmd_buffer_st().commit();
+			cleanCmdWld.cmd_buffer_mt().commit();
+			CHECK(cleanCmdWld.query().all<Position>().count() == 0U);
+		}
+
+		// World::load() drops both pre-queued and dtor-queued ST/MT commands.
+		{
+			ser::bin_stream cmdBuf;
+			{
+				ecs::World src;
+				(void)src.add<Position>();
+				(void)src.add<LoadTeardownCmdDtorComp>();
+				src.set_serializer(cmdBuf);
+				src.save();
+			}
+			ecs::World loadCmdWld;
+			(void)loadCmdWld.add<Position>();
+			(void)loadCmdWld.add<LoadTeardownCmdDtorComp>();
+			LoadTeardownCmdDtorState dtorSt{&loadCmdWld, 0U, false};
+			const auto eDtor = loadCmdWld.add();
+			loadCmdWld.add<LoadTeardownCmdDtorComp>(eDtor, LoadTeardownCmdDtorComp(&dtorSt));
+			const auto preSt = loadCmdWld.cmd_buffer_st().add();
+			loadCmdWld.cmd_buffer_st().add<Position>(preSt, {1.0f, 0.0f, 0.0f});
+			const auto preMt = loadCmdWld.cmd_buffer_mt().add();
+			loadCmdWld.cmd_buffer_mt().add<Position>(preMt, {2.0f, 0.0f, 0.0f});
+			dtorSt.armed = true;
+
+			CHECK(loadCmdWld.load(cmdBuf));
+			CHECK(dtorSt.dtorCalls == 1U);
+			loadCmdWld.cmd_buffer_st().commit();
+			loadCmdWld.cmd_buffer_mt().commit();
+			CHECK(loadCmdWld.query().all<Position>().count() == 0U);
+		}
+	}
+
+#if !GAIA_ASSERT_ENABLED
+	SUBCASE("World::load rejects reentry while locked, in ExecScope, dispatching, executing, submitted, or torn down") {
+		TestWorld twld;
+		(void)wld.add<Position>();
+		(void)wld.add<LoadTeardownComp>();
+
+		ecs::lock(wld);
+		CHECK_FALSE(wld.load(validBuf));
+		ecs::unlock(wld);
+
+		{
+			ecs::ExecScope scope(wld);
+			CHECK_FALSE(wld.load(validBuf));
+			CHECK(scope.commit());
+		}
+
+		const auto eTrig = wld.add();
+	#if GAIA_OBSERVERS_ENABLED
+		bool obsTried = false;
+		bool obsLoadRes = true;
+		const auto obs = wld.observer()
+												 .event(ecs::ObserverEvent::OnAdd)
+												 .all<Position>()
+												 .on_each([&](ecs::Entity) {
+													 obsTried = true;
+													 obsLoadRes = wld.load(validBuf);
+												 })
+												 .entity();
+	#endif
+		wld.add<Position>(eTrig, {1.0f, 2.0f, 3.0f});
+	#if GAIA_OBSERVERS_ENABLED
+		CHECK(obsTried);
+		CHECK_FALSE(obsLoadRes);
+		wld.del(obs);
+	#endif
+
+	#if GAIA_SYSTEMS_ENABLED
+		bool sysTried = false;
+		bool sysLoadRes = true;
+		const auto sys = wld.system()
+												 .all<Position>()
+												 .mode(ecs::QueryExecType::Serial)
+												 .on_each([&](const Position&) {
+													 sysTried = true;
+													 sysLoadRes = wld.load(validBuf);
+												 })
+												 .entity();
+		wld.systems_run();
+		CHECK(sysTried);
+		CHECK_FALSE(sysLoadRes);
+		wld.del(sys);
+		wld.frame_cleanup();
+
+		// Reject nonblockingly while a submitted-but-not-yet-started System_::job_handle() is pending
+		// (0 spawned frame workers isolates has_submitted_jobs() without systems().is_executing()).
+		auto& tp = mt::ThreadPool::get();
+		const uint32_t prevFrameTotal = tp.workers() + 1U;
+		const uint32_t prevBg = tp.background_workers();
+		tp.set_background_workers(0);
+		tp.set_max_workers(1, 0);
+		std::atomic<uint32_t> jobRuns{0};
+		const auto jobSys = wld.system()
+														.all<Position>()
+														.mode(ecs::QueryExecType::Serial)
+														.on_each([&](const Position&) {
+															jobRuns.fetch_add(1U, std::memory_order_release);
+														})
+														.entity();
+		const auto hJob = wld.acc_mut(jobSys).smut<ecs::System_>().job_handle(wld);
+		wld.enable(jobSys, false);
+		tp.submit(hJob);
+		CHECK(jobRuns.load(std::memory_order_acquire) == 0U);
+		CHECK_FALSE(wld.systems().is_executing());
+		CHECK(wld.systems().has_submitted_jobs());
+		CHECK_FALSE(wld.load(validBuf));
+		tp.wait(hJob);
+		CHECK(jobRuns.load(std::memory_order_acquire) == 1U);
+		CHECK_FALSE(wld.systems().has_submitted_jobs());
+		tp.set_background_workers(prevBg);
+		tp.set_max_workers(prevFrameTotal, prevFrameTotal > 1U ? prevFrameTotal - 1U : 0U);
+	#endif
+
+		// Reject recursive World::load() from custom component deserialization.
+		ser::bin_stream nestedBuf = validBuf;
+		g_loadTeardownReentrantCtx = {&wld, &nestedBuf, 0U, true};
+		CHECK(wld.load(validBuf));
+		CHECK(g_loadTeardownReentrantCtx.attempts == 1U);
+		CHECK_FALSE(g_loadTeardownReentrantCtx.lastResult);
+		g_loadTeardownReentrantCtx = {};
+
+		// Reject load while torn down, then succeed after cleanup().
+		wld.teardown();
+		CHECK_FALSE(wld.load(validBuf));
+		wld.cleanup();
+		(void)wld.add<Position>();
+		(void)wld.add<LoadTeardownComp>();
+		CHECK(wld.load(validBuf));
+		CHECK(wld.valid(savedEnt));
+	}
+#endif
+}

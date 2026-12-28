@@ -1523,6 +1523,12 @@ namespace gaia {
 			cmdBuffer.clear_buffer();
 		}
 
+		//! Clears all queued operations from \a cmdBuffer.
+		//! \param cmdBuffer Multi-threaded command buffer to clear.
+		inline void cmd_buffer_clear(CommandBufferMT& cmdBuffer) {
+			cmdBuffer.clear_buffer();
+		}
+
 		//! Creates a heap-allocated multi-threaded command buffer.
 		//! \param world World that receives the recorded operations on commit.
 		//! \return Pointer to the new command buffer. Destroy it with cmd_buffer_destroy.

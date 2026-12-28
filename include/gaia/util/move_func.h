@@ -35,7 +35,7 @@ namespace gaia {
 			};
 
 			using InvokeFn = R (*)(Storage&, Args&&...);
-			using DestroyFn = void (*)(Storage&);
+			using DestroyFn = void (*)(MoveFunc&);
 			using MoveFn = void (*)(MoveFunc&, MoveFunc&) noexcept;
 
 			struct Ops {
@@ -46,6 +46,32 @@ namespace gaia {
 
 			mutable Storage m_storage;
 			const Ops* m_ops = nullptr;
+
+			static bool is_destroying(const Ops* pOps) noexcept {
+				return (reinterpret_cast<uintptr_t>(pOps) & uintptr_t(1)) != 0;
+			}
+
+			static MoveFunc* destroying_staged(const Ops* pOps) noexcept {
+				return reinterpret_cast<MoveFunc*>(reinterpret_cast<uintptr_t>(pOps) & ~uintptr_t(1));
+			}
+
+			static const Ops* make_destroying_ops(MoveFunc* pStaged) noexcept {
+				return reinterpret_cast<const Ops*>(reinterpret_cast<uintptr_t>(pStaged) | uintptr_t(1));
+			}
+
+			MoveFunc& resolve_live() noexcept {
+				auto* pCur = this;
+				while GAIA_UNLIKELY (is_destroying(pCur->m_ops))
+					pCur = destroying_staged(pCur->m_ops);
+				return *pCur;
+			}
+
+			const MoveFunc& resolve_live() const noexcept {
+				const auto* pCur = this;
+				while GAIA_UNLIKELY (is_destroying(pCur->m_ops))
+					pCur = destroying_staged(pCur->m_ops);
+				return *pCur;
+			}
 
 			template <typename Fn>
 			static Fn* inline_ptr(Storage& storage) {
@@ -63,20 +89,48 @@ namespace gaia {
 			}
 
 			template <typename Fn>
-			static void destroy_inline(Storage& storage) {
-				auto* pFn = inline_ptr<Fn>(storage);
-				if constexpr (!std::is_trivially_destructible_v<Fn>)
+			static void destroy_inline(MoveFunc& self) {
+				auto* pFn = inline_ptr<Fn>(self.m_storage);
+				if constexpr (!std::is_trivially_destructible_v<Fn>) {
+					// Stage any reentrant installs outside m_storage until Fn and all its member destructors finish.
+					MoveFunc staged;
+					self.m_ops = make_destroying_ops(&staged);
 					pFn->~Fn();
+					self.m_ops = nullptr;
+					if GAIA_UNLIKELY (staged.m_ops != nullptr)
+						staged.m_ops->move(self, staged);
+				}
 			}
 
 			template <typename Fn>
 			static void move_inline(MoveFunc& dst, MoveFunc& src) noexcept {
+				const auto* pOps = src.m_ops;
 				auto* pSrcFn = inline_ptr<Fn>(src.m_storage);
-				new (dst.m_storage.inlineData) Fn(GAIA_MOV(*pSrcFn));
-				if constexpr (!std::is_trivially_destructible_v<Fn>)
-					pSrcFn->~Fn();
-				dst.m_ops = src.m_ops;
-				src.m_ops = nullptr;
+				if constexpr (!std::is_trivially_move_constructible_v<Fn> || !std::is_trivially_destructible_v<Fn>) {
+					// Stage reentrant installs outside inline storage across move construction and source destruction.
+					MoveFunc srcStaged;
+					src.m_ops = make_destroying_ops(&srcStaged);
+					if constexpr (!std::is_trivially_move_constructible_v<Fn>) {
+						MoveFunc dstStaged;
+						dst.m_ops = make_destroying_ops(&dstStaged);
+						new (dst.m_storage.inlineData) Fn(GAIA_MOV(*pSrcFn));
+						dst.m_ops = pOps;
+						if GAIA_UNLIKELY (dstStaged.m_ops != nullptr)
+							dst = GAIA_MOV(dstStaged);
+					} else {
+						new (dst.m_storage.inlineData) Fn(GAIA_MOV(*pSrcFn));
+						dst.m_ops = pOps;
+					}
+					if constexpr (!std::is_trivially_destructible_v<Fn>)
+						pSrcFn->~Fn();
+					src.m_ops = nullptr;
+					if GAIA_UNLIKELY (srcStaged.m_ops != nullptr)
+						srcStaged.m_ops->move(src, srcStaged);
+				} else {
+					src.m_ops = nullptr;
+					new (dst.m_storage.inlineData) Fn(GAIA_MOV(*pSrcFn));
+					dst.m_ops = pOps;
+				}
 			}
 
 			template <typename Fn>
@@ -91,24 +145,24 @@ namespace gaia {
 			}
 
 			template <typename Fn>
-			static void destroy_heap(Storage& storage) {
-				auto* pFn = static_cast<Fn*>(storage.pHeap);
+			static void destroy_heap(MoveFunc& self) {
+				auto* pFn = static_cast<Fn*>(self.m_storage.pHeap);
 				GAIA_ASSERT(pFn != nullptr);
+				self.m_storage.pHeap = nullptr;
 				if constexpr (!std::is_trivially_destructible_v<Fn>)
 					pFn->~Fn();
 				mem::AllocHelper::free(pFn);
-				storage.pHeap = nullptr;
 			}
 
 #if GAIA_FUNC_WRAPPER_SMALLBLOCK
 			template <typename Fn>
-			static void destroy_smallblock(Storage& storage) {
-				auto* pFn = static_cast<Fn*>(storage.pHeap);
+			static void destroy_smallblock(MoveFunc& self) {
+				auto* pFn = static_cast<Fn*>(self.m_storage.pHeap);
 				GAIA_ASSERT(pFn != nullptr);
+				self.m_storage.pHeap = nullptr;
 				if constexpr (!std::is_trivially_destructible_v<Fn>)
 					pFn->~Fn();
 				mem::SmallBlockAllocator::get().free(pFn);
-				storage.pHeap = nullptr;
 			}
 #endif
 
@@ -141,9 +195,11 @@ namespace gaia {
 			}
 
 			void destroy() {
-				if (m_ops != nullptr) {
-					m_ops->destroy(m_storage);
-					m_ops = nullptr;
+				auto& live = resolve_live();
+				if (live.m_ops != nullptr) {
+					const auto* pOps = live.m_ops;
+					live.m_ops = nullptr;
+					pOps->destroy(live);
 				}
 			}
 
@@ -156,13 +212,28 @@ namespace gaia {
 						alignof(Fn) <= alignof(std::max_align_t), "Over-aligned callables are not supported for MoveFunc");
 
 				if constexpr (sizeof(Fn) <= BufferSize) {
-					new (m_storage.inlineData) Fn(GAIA_FWD(f));
-					m_ops = &inline_ops<Fn>();
+					if constexpr (!std::is_trivially_constructible_v<Fn, F&&>) {
+						MoveFunc staged;
+						m_ops = make_destroying_ops(&staged);
+						new (m_storage.inlineData) Fn(GAIA_FWD(f));
+						m_ops = &inline_ops<Fn>();
+						if GAIA_UNLIKELY (staged.m_ops != nullptr)
+							*this = GAIA_MOV(staged);
+					} else {
+						new (m_storage.inlineData) Fn(GAIA_FWD(f));
+						m_ops = &inline_ops<Fn>();
+					}
 #if GAIA_FUNC_WRAPPER_SMALLBLOCK
 				} else if constexpr (sizeof(Fn) <= mem::SmallBlockMaxSize) {
 					auto* pStorage = mem::SmallBlockAllocator::get().alloc((uint32_t)sizeof(Fn));
 					GAIA_ASSERT((uintptr_t)pStorage % alignof(Fn) == 0);
 					auto* pFunc = new (pStorage) Fn(GAIA_FWD(f));
+					if GAIA_UNLIKELY (m_ops != nullptr) {
+						if constexpr (!std::is_trivially_destructible_v<Fn>)
+							pFunc->~Fn();
+						mem::SmallBlockAllocator::get().free(pFunc);
+						return;
+					}
 					m_storage.pHeap = pFunc;
 					m_ops = &smallblock_ops<Fn>();
 #endif
@@ -170,6 +241,12 @@ namespace gaia {
 					auto* pStorage = mem::AllocHelper::alloc<Fn>();
 					GAIA_ASSERT((uintptr_t)pStorage % alignof(Fn) == 0);
 					auto* pFunc = new (pStorage) Fn(GAIA_FWD(f));
+					if GAIA_UNLIKELY (m_ops != nullptr) {
+						if constexpr (!std::is_trivially_destructible_v<Fn>)
+							pFunc->~Fn();
+						mem::AllocHelper::free(pFunc);
+						return;
+					}
 					m_storage.pHeap = pFunc;
 					m_ops = &heap_ops<Fn>();
 				}
@@ -183,7 +260,9 @@ namespace gaia {
 
 			//! Destroys the stored callable, if any.
 			~MoveFunc() {
-				destroy();
+				GAIA_ASSERT(!is_destroying(m_ops));
+				while (m_ops != nullptr)
+					destroy();
 			}
 
 			MoveFunc(const MoveFunc&) = delete;
@@ -192,18 +271,24 @@ namespace gaia {
 			//! Move-constructs the wrapper.
 			//! \param other Source wrapper.
 			MoveFunc(MoveFunc&& other) noexcept {
-				if (other.m_ops != nullptr)
-					other.m_ops->move(*this, other);
+				auto& src = other.resolve_live();
+				if (src.m_ops != nullptr)
+					src.m_ops->move(*this, src);
 			}
 
 			//! Move-assigns the wrapper.
 			//! \param other Source wrapper.
 			//! \return Reference to this wrapper.
 			MoveFunc& operator=(MoveFunc&& other) noexcept {
-				if (this != &other) {
-					destroy();
-					if (other.m_ops != nullptr)
-						other.m_ops->move(*this, other);
+				auto& dst = resolve_live();
+				auto& src = other.resolve_live();
+				if (&dst != &src) {
+					MoveFunc old(GAIA_MOV(dst));
+					while GAIA_UNLIKELY (dst.m_ops != nullptr)
+						dst.destroy();
+					auto& liveSrc = other.resolve_live();
+					if (&dst != &liveSrc && liveSrc.m_ops != nullptr)
+						liveSrc.m_ops->move(dst, liveSrc);
 				}
 				return *this;
 			}
@@ -229,8 +314,11 @@ namespace gaia {
 			//! \return Reference to this wrapper.
 			template <typename F, typename = std::enable_if_t<!std::is_same_v<std::decay_t<F>, MoveFunc>>>
 			MoveFunc& operator=(F&& f) {
-				destroy();
-				init(GAIA_FWD(f));
+				auto& dst = resolve_live();
+				MoveFunc old(GAIA_MOV(dst));
+				while GAIA_UNLIKELY (dst.m_ops != nullptr)
+					dst.destroy();
+				dst.init(GAIA_FWD(f));
 				return *this;
 			}
 
@@ -255,12 +343,13 @@ namespace gaia {
 			//! \param args Arguments forwarded to the callable.
 			//! \return Callable result, or no value when R is void.
 			R exec(Args... args) const {
-				GAIA_ASSERT(m_ops != nullptr);
+				const auto& live = resolve_live();
+				GAIA_ASSERT(live.m_ops != nullptr);
 				if constexpr (std::is_void_v<R>) {
-					m_ops->invoke(m_storage, GAIA_FWD(args)...);
+					live.m_ops->invoke(live.m_storage, GAIA_FWD(args)...);
 					return;
 				} else
-					return m_ops->invoke(m_storage, GAIA_FWD(args)...);
+					return live.m_ops->invoke(live.m_storage, GAIA_FWD(args)...);
 			}
 
 			//! Executes the stored callable.
@@ -281,7 +370,7 @@ namespace gaia {
 
 			//! Returns true when a callable is stored.
 			explicit operator bool() const {
-				return m_ops != nullptr;
+				return resolve_live().m_ops != nullptr;
 			}
 		};
 

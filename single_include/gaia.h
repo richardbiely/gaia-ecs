@@ -25249,7 +25249,7 @@ namespace gaia {
 			};
 
 			using InvokeFn = R (*)(Storage&, Args&&...);
-			using DestroyFn = void (*)(Storage&);
+			using DestroyFn = void (*)(MoveFunc&);
 			using MoveFn = void (*)(MoveFunc&, MoveFunc&) noexcept;
 
 			struct Ops {
@@ -25260,6 +25260,34 @@ namespace gaia {
 
 			mutable Storage m_storage;
 			const Ops* m_ops = nullptr;
+
+			static bool is_destroying(const Ops* pOps) noexcept {
+				return (reinterpret_cast<uintptr_t>(pOps) & uintptr_t(1)) != 0;
+			}
+
+			static MoveFunc* destroying_staged(const Ops* pOps) noexcept {
+				return reinterpret_cast<MoveFunc*>(reinterpret_cast<uintptr_t>(pOps) & ~uintptr_t(1));
+			}
+
+			static const Ops* make_destroying_ops(MoveFunc* pStaged) noexcept {
+				return reinterpret_cast<const Ops*>(reinterpret_cast<uintptr_t>(pStaged) | uintptr_t(1));
+			}
+
+			MoveFunc& resolve_live() noexcept {
+				auto* pCur = this;
+				while
+					GAIA_UNLIKELY(is_destroying(pCur->m_ops))
+				pCur = destroying_staged(pCur->m_ops);
+				return *pCur;
+			}
+
+			const MoveFunc& resolve_live() const noexcept {
+				const auto* pCur = this;
+				while
+					GAIA_UNLIKELY(is_destroying(pCur->m_ops))
+				pCur = destroying_staged(pCur->m_ops);
+				return *pCur;
+			}
 
 			template <typename Fn>
 			static Fn* inline_ptr(Storage& storage) {
@@ -25277,20 +25305,48 @@ namespace gaia {
 			}
 
 			template <typename Fn>
-			static void destroy_inline(Storage& storage) {
-				auto* pFn = inline_ptr<Fn>(storage);
-				if constexpr (!std::is_trivially_destructible_v<Fn>)
+			static void destroy_inline(MoveFunc& self) {
+				auto* pFn = inline_ptr<Fn>(self.m_storage);
+				if constexpr (!std::is_trivially_destructible_v<Fn>) {
+					// Stage any reentrant installs outside m_storage until Fn and all its member destructors finish.
+					MoveFunc staged;
+					self.m_ops = make_destroying_ops(&staged);
 					pFn->~Fn();
+					self.m_ops = nullptr;
+					if GAIA_UNLIKELY (staged.m_ops != nullptr)
+						staged.m_ops->move(self, staged);
+				}
 			}
 
 			template <typename Fn>
 			static void move_inline(MoveFunc& dst, MoveFunc& src) noexcept {
+				const auto* pOps = src.m_ops;
 				auto* pSrcFn = inline_ptr<Fn>(src.m_storage);
-				new (dst.m_storage.inlineData) Fn(GAIA_MOV(*pSrcFn));
-				if constexpr (!std::is_trivially_destructible_v<Fn>)
-					pSrcFn->~Fn();
-				dst.m_ops = src.m_ops;
-				src.m_ops = nullptr;
+				if constexpr (!std::is_trivially_move_constructible_v<Fn> || !std::is_trivially_destructible_v<Fn>) {
+					// Stage reentrant installs outside inline storage across move construction and source destruction.
+					MoveFunc srcStaged;
+					src.m_ops = make_destroying_ops(&srcStaged);
+					if constexpr (!std::is_trivially_move_constructible_v<Fn>) {
+						MoveFunc dstStaged;
+						dst.m_ops = make_destroying_ops(&dstStaged);
+						new (dst.m_storage.inlineData) Fn(GAIA_MOV(*pSrcFn));
+						dst.m_ops = pOps;
+						if GAIA_UNLIKELY (dstStaged.m_ops != nullptr)
+							dst = GAIA_MOV(dstStaged);
+					} else {
+						new (dst.m_storage.inlineData) Fn(GAIA_MOV(*pSrcFn));
+						dst.m_ops = pOps;
+					}
+					if constexpr (!std::is_trivially_destructible_v<Fn>)
+						pSrcFn->~Fn();
+					src.m_ops = nullptr;
+					if GAIA_UNLIKELY (srcStaged.m_ops != nullptr)
+						srcStaged.m_ops->move(src, srcStaged);
+				} else {
+					src.m_ops = nullptr;
+					new (dst.m_storage.inlineData) Fn(GAIA_MOV(*pSrcFn));
+					dst.m_ops = pOps;
+				}
 			}
 
 			template <typename Fn>
@@ -25305,24 +25361,24 @@ namespace gaia {
 			}
 
 			template <typename Fn>
-			static void destroy_heap(Storage& storage) {
-				auto* pFn = static_cast<Fn*>(storage.pHeap);
+			static void destroy_heap(MoveFunc& self) {
+				auto* pFn = static_cast<Fn*>(self.m_storage.pHeap);
 				GAIA_ASSERT(pFn != nullptr);
+				self.m_storage.pHeap = nullptr;
 				if constexpr (!std::is_trivially_destructible_v<Fn>)
 					pFn->~Fn();
 				mem::AllocHelper::free(pFn);
-				storage.pHeap = nullptr;
 			}
 
 #if GAIA_FUNC_WRAPPER_SMALLBLOCK
 			template <typename Fn>
-			static void destroy_smallblock(Storage& storage) {
-				auto* pFn = static_cast<Fn*>(storage.pHeap);
+			static void destroy_smallblock(MoveFunc& self) {
+				auto* pFn = static_cast<Fn*>(self.m_storage.pHeap);
 				GAIA_ASSERT(pFn != nullptr);
+				self.m_storage.pHeap = nullptr;
 				if constexpr (!std::is_trivially_destructible_v<Fn>)
 					pFn->~Fn();
 				mem::SmallBlockAllocator::get().free(pFn);
-				storage.pHeap = nullptr;
 			}
 #endif
 
@@ -25355,9 +25411,11 @@ namespace gaia {
 			}
 
 			void destroy() {
-				if (m_ops != nullptr) {
-					m_ops->destroy(m_storage);
-					m_ops = nullptr;
+				auto& live = resolve_live();
+				if (live.m_ops != nullptr) {
+					const auto* pOps = live.m_ops;
+					live.m_ops = nullptr;
+					pOps->destroy(live);
 				}
 			}
 
@@ -25370,13 +25428,28 @@ namespace gaia {
 						alignof(Fn) <= alignof(std::max_align_t), "Over-aligned callables are not supported for MoveFunc");
 
 				if constexpr (sizeof(Fn) <= BufferSize) {
-					new (m_storage.inlineData) Fn(GAIA_FWD(f));
-					m_ops = &inline_ops<Fn>();
+					if constexpr (!std::is_trivially_constructible_v<Fn, F&&>) {
+						MoveFunc staged;
+						m_ops = make_destroying_ops(&staged);
+						new (m_storage.inlineData) Fn(GAIA_FWD(f));
+						m_ops = &inline_ops<Fn>();
+						if GAIA_UNLIKELY (staged.m_ops != nullptr)
+							*this = GAIA_MOV(staged);
+					} else {
+						new (m_storage.inlineData) Fn(GAIA_FWD(f));
+						m_ops = &inline_ops<Fn>();
+					}
 #if GAIA_FUNC_WRAPPER_SMALLBLOCK
 				} else if constexpr (sizeof(Fn) <= mem::SmallBlockMaxSize) {
 					auto* pStorage = mem::SmallBlockAllocator::get().alloc((uint32_t)sizeof(Fn));
 					GAIA_ASSERT((uintptr_t)pStorage % alignof(Fn) == 0);
 					auto* pFunc = new (pStorage) Fn(GAIA_FWD(f));
+					if GAIA_UNLIKELY (m_ops != nullptr) {
+						if constexpr (!std::is_trivially_destructible_v<Fn>)
+							pFunc->~Fn();
+						mem::SmallBlockAllocator::get().free(pFunc);
+						return;
+					}
 					m_storage.pHeap = pFunc;
 					m_ops = &smallblock_ops<Fn>();
 #endif
@@ -25384,6 +25457,12 @@ namespace gaia {
 					auto* pStorage = mem::AllocHelper::alloc<Fn>();
 					GAIA_ASSERT((uintptr_t)pStorage % alignof(Fn) == 0);
 					auto* pFunc = new (pStorage) Fn(GAIA_FWD(f));
+					if GAIA_UNLIKELY (m_ops != nullptr) {
+						if constexpr (!std::is_trivially_destructible_v<Fn>)
+							pFunc->~Fn();
+						mem::AllocHelper::free(pFunc);
+						return;
+					}
 					m_storage.pHeap = pFunc;
 					m_ops = &heap_ops<Fn>();
 				}
@@ -25397,7 +25476,9 @@ namespace gaia {
 
 			//! Destroys the stored callable, if any.
 			~MoveFunc() {
-				destroy();
+				GAIA_ASSERT(!is_destroying(m_ops));
+				while (m_ops != nullptr)
+					destroy();
 			}
 
 			MoveFunc(const MoveFunc&) = delete;
@@ -25406,18 +25487,25 @@ namespace gaia {
 			//! Move-constructs the wrapper.
 			//! \param other Source wrapper.
 			MoveFunc(MoveFunc&& other) noexcept {
-				if (other.m_ops != nullptr)
-					other.m_ops->move(*this, other);
+				auto& src = other.resolve_live();
+				if (src.m_ops != nullptr)
+					src.m_ops->move(*this, src);
 			}
 
 			//! Move-assigns the wrapper.
 			//! \param other Source wrapper.
 			//! \return Reference to this wrapper.
 			MoveFunc& operator=(MoveFunc&& other) noexcept {
-				if (this != &other) {
-					destroy();
-					if (other.m_ops != nullptr)
-						other.m_ops->move(*this, other);
+				auto& dst = resolve_live();
+				auto& src = other.resolve_live();
+				if (&dst != &src) {
+					MoveFunc old(GAIA_MOV(dst));
+					while
+						GAIA_UNLIKELY(dst.m_ops != nullptr)
+					dst.destroy();
+					auto& liveSrc = other.resolve_live();
+					if (&dst != &liveSrc && liveSrc.m_ops != nullptr)
+						liveSrc.m_ops->move(dst, liveSrc);
 				}
 				return *this;
 			}
@@ -25443,8 +25531,12 @@ namespace gaia {
 			//! \return Reference to this wrapper.
 			template <typename F, typename = std::enable_if_t<!std::is_same_v<std::decay_t<F>, MoveFunc>>>
 			MoveFunc& operator=(F&& f) {
-				destroy();
-				init(GAIA_FWD(f));
+				auto& dst = resolve_live();
+				MoveFunc old(GAIA_MOV(dst));
+				while
+					GAIA_UNLIKELY(dst.m_ops != nullptr)
+				dst.destroy();
+				dst.init(GAIA_FWD(f));
 				return *this;
 			}
 
@@ -25469,12 +25561,13 @@ namespace gaia {
 			//! \param args Arguments forwarded to the callable.
 			//! \return Callable result, or no value when R is void.
 			R exec(Args... args) const {
-				GAIA_ASSERT(m_ops != nullptr);
+				const auto& live = resolve_live();
+				GAIA_ASSERT(live.m_ops != nullptr);
 				if constexpr (std::is_void_v<R>) {
-					m_ops->invoke(m_storage, GAIA_FWD(args)...);
+					live.m_ops->invoke(live.m_storage, GAIA_FWD(args)...);
 					return;
 				} else
-					return m_ops->invoke(m_storage, GAIA_FWD(args)...);
+					return live.m_ops->invoke(live.m_storage, GAIA_FWD(args)...);
 			}
 
 			//! Executes the stored callable.
@@ -25495,7 +25588,7 @@ namespace gaia {
 
 			//! Returns true when a callable is stored.
 			explicit operator bool() const {
-				return m_ops != nullptr;
+				return resolve_live().m_ops != nullptr;
 			}
 		};
 
@@ -31947,24 +32040,31 @@ namespace gaia {
 				return JobManager::done(jobData);
 			}
 
-			//! Waits for \a jobHandle only if it is still live and has been submitted.
+			//! Returns true when \a jobHandle is still live and has been submitted without finishing yet.
 			//! Safe for ManualDelete jobs that were created or reset without submission.
-			//! \param jobHandle Job handle to inspect and optionally wait on.
-			void wait_if_submitted(JobHandle jobHandle) {
+			//! \param jobHandle Job handle to inspect.
+			//! \return True when \a jobHandle is currently submitted or running.
+			GAIA_NODISCARD bool is_submitted(JobHandle jobHandle) const {
 				if (jobHandle == (JobHandle)JobNull_t{})
-					return;
+					return false;
 
 				const auto& jobData = m_jobManager.data(jobHandle);
 				const auto expectedGen = jobHandle.gen();
 				if (jobData.generation() != expectedGen)
-					return;
+					return false;
 
 				const auto stateBits = jobData.state.load(std::memory_order_acquire) & JobState::STATE_BITS_MASK;
-				// Re-check the generation so a recycled slot cannot leak state from another job.
 				if (jobData.generation() != expectedGen)
-					return;
+					return false;
 
-				if (stateBits >= JobState::Submitted && stateBits < JobState::Done)
+				return stateBits >= JobState::Submitted && stateBits < JobState::Done;
+			}
+
+			//! Waits for \a jobHandle only if it is still live and has been submitted.
+			//! Safe for ManualDelete jobs that were created or reset without submission.
+			//! \param jobHandle Job handle to inspect and optionally wait on.
+			void wait_if_submitted(JobHandle jobHandle) {
+				if (is_submitted(jobHandle))
 					wait(jobHandle);
 			}
 
@@ -32976,6 +33076,7 @@ namespace gaia {
 		uint32_t cmd_buffer_temp_cnt(const CommandBufferST& cmdBuffer);
 		void cmd_buffer_commit_slice(CommandBufferST& cmdBuffer, CommandBufferSlice slice);
 		void cmd_buffer_clear(CommandBufferST& cmdBuffer);
+		void cmd_buffer_clear(CommandBufferMT& cmdBuffer);
 
 		CommandBufferMT* cmd_buffer_mt_create(World& world);
 		void cmd_buffer_destroy(CommandBufferMT& cmdBuffer);
@@ -41862,6 +41963,11 @@ namespace gaia {
 			//! \return True when the observed-term counter is non-zero.
 			GAIA_NODISCARD bool has_observed_terms() const {
 				return m_runtime.observedTermCnt != 0;
+			}
+
+			//! Clears all tracked observed-term references on this archetype.
+			void observed_terms_clear() {
+				m_runtime.observedTermCnt = 0;
 			}
 
 			//! Checks if component \a T is present in the chunk.
@@ -69051,8 +69157,12 @@ namespace gaia {
 			cnt::map<EntityLookupKey, Entity> m_observer_data;
 			//! Runtime slots removed by a callback and released after the outermost dispatch returns.
 			cnt::darray<Entity> m_retired_observer_data;
+			//! Owning world used to clear IsObserved flags and archetype observed-term counters on teardown.
+			World* m_pWorld = nullptr;
 			//! Number of active, possibly nested observer dispatches.
 			uint32_t m_dispatch_depth = 0;
+			//! True while teardown() is actively draining this registry.
+			bool m_teardown_in_progress = false;
 			//! Enum-indexed dispatch maps covering direct, semantic-Is, and diff observer buckets.
 			cnt::sarray<ObserverEntityMap, ObserverIndexKindCount> m_index_maps;
 			//! True when any OnSet observer is registered. Avoids a map probe on the common no-observer write path.
@@ -69119,8 +69229,9 @@ namespace gaia {
 				//! Finishes a nested observer dispatch and releases deferred runtime records when possible.
 				~DispatchScope() {
 					GAIA_ASSERT(m_registry.m_dispatch_depth > 0);
-					if (--m_registry.m_dispatch_depth == 0)
+					if (m_registry.m_dispatch_depth == 1 && !m_registry.m_teardown_in_progress)
 						m_registry.release_retired_observer_data();
+					--m_registry.m_dispatch_depth;
 				}
 
 				DispatchScope(DispatchScope&&) = delete;
@@ -69129,22 +69240,48 @@ namespace gaia {
 				DispatchScope& operator=(const DispatchScope&) = delete;
 			};
 
+			//! Clears IsObserved flags and archetype observed-term counters on the owning World.
+			inline void clear_world_observed_flags();
+
 			//! Releases runtime records removed during observer dispatch.
 			void release_retired_observer_data() {
-				for (auto handle: m_retired_observer_data)
-					m_observer_runtime_slots.free(handle);
-				m_retired_observer_data.clear();
+				// Drain through a local batch in a loop so a capture destructor retiring another
+				// observer cannot invalidate iteration or leave handles behind.
+				while (!m_retired_observer_data.empty()) {
+					auto retired = GAIA_MOV(m_retired_observer_data);
+					m_retired_observer_data.clear();
+					for (auto handle: retired) {
+						if (!m_observer_runtime_slots.has(handle))
+							continue;
+						auto& obs = m_observer_runtime_slots[handle.id()].runtime;
+						obs.entity = EntityBad;
+						obs.plan = {};
+						obs.lastMatchStamp = 0;
+						obs.query = {};
+						obs.on_each_func = {};
+						m_observer_runtime_slots.free(handle);
+					}
+				}
 			}
 
 			//! Deletes a runtime record immediately or defers it while a callback may still use it.
 			//! \param handle Runtime slot removed from the live lookup map.
 			void retire_observer_data(Entity handle) {
 				GAIA_ASSERT(m_observer_runtime_slots.has(handle));
-				m_observer_runtime_slots[handle.id()].runtime.entity = EntityBad;
-				if (m_dispatch_depth == 0)
+				auto& obs = m_observer_runtime_slots[handle.id()].runtime;
+				obs.entity = EntityBad;
+				if (m_dispatch_depth == 0) {
+					// Hold DispatchScope around capture destruction so is_dispatching() stays true and any
+					// nested observer deletion defers cleanly without allocating on ordinary single deletes.
+					DispatchScope dispatchScope(*this);
+					obs.plan = {};
+					obs.lastMatchStamp = 0;
+					obs.query = {};
+					obs.on_each_func = {};
 					m_observer_runtime_slots.free(handle);
-				else
+				} else {
 					m_retired_observer_data.push_back(handle);
+				}
 			}
 
 			//! Returns the mutable dispatch index map for \a kind.
@@ -69517,31 +69654,76 @@ namespace gaia {
 			//! \param ctx Context returned by a prepare_diff function.
 			void finish_diff(World& world, DiffDispatchCtx&& ctx);
 
+			//! Binds the owning World so direct teardown() clears World observed-term flags.
+			//! \param world Owning World instance.
+			void bind_world(World& world) noexcept {
+				m_pWorld = &world;
+			}
+
+			//! Returns true while any observer dispatch, capture destruction, or teardown scope is active.
+			//! \return True when m_dispatch_depth is nonzero.
+			GAIA_NODISCARD bool is_dispatching() const noexcept {
+				return m_dispatch_depth != 0;
+			}
+
+			//! Returns true when live or retired observer runtime entries currently exist.
+			//! \return True when any observer runtime entry is present.
+			GAIA_NODISCARD bool has_runtime_entries() const noexcept {
+				return !m_observer_data.empty() || !m_retired_observer_data.empty() ||
+							 m_observer_runtime_slots.item_count() != 0;
+			}
+
 			//! Releases observer callbacks, queries, indexes, and cached dispatch data.
 			void teardown() {
-				for (auto& slot: m_observer_runtime_slots) {
-					auto& obs = slot.runtime;
-					obs.on_each_func = {};
-					obs.query = {};
-					obs.plan = {};
-					obs.lastMatchStamp = 0;
+				if (m_teardown_in_progress)
+					return;
+
+				GAIA_ASSERT(m_dispatch_depth == 0 && m_candidate_depth == 0);
+				struct TeardownGuard {
+					bool& flag;
+					explicit TeardownGuard(bool& f) noexcept: flag(f) {
+						flag = true;
+					}
+					~TeardownGuard() {
+						flag = false;
+					}
+				} teardownGuard(m_teardown_in_progress);
+				DispatchScope dispatchScope(*this);
+
+				for (;;) {
+					for (auto& map: m_index_maps)
+						map = {};
+					m_hasOnSetObservers = false;
+					m_diff_lists_add = {};
+					m_diff_lists_del = {};
+					m_propagated_target_cache = {};
+					m_candidate_observers = {};
+					for (auto* pCandidates: m_nested_candidate_observers)
+						delete pCandidates;
+					m_nested_candidate_observers = {};
+					m_candidate_depth = 0;
+
+					auto observerData = GAIA_MOV(m_observer_data);
+					m_observer_data = {};
+					auto retiredData = GAIA_MOV(m_retired_observer_data);
+					m_retired_observer_data = {};
+					auto runtimeSlots = GAIA_MOV(m_observer_runtime_slots);
+					m_observer_runtime_slots = {};
+
+					if (runtimeSlots.item_count() == 0 && observerData.empty() && retiredData.empty())
+						break;
+
+					for (auto& slot: runtimeSlots) {
+						auto& obs = slot.runtime;
+						obs.entity = EntityBad;
+						obs.plan = {};
+						obs.lastMatchStamp = 0;
+						obs.query = {};
+						obs.on_each_func = {};
+					}
 				}
 
-				m_observer_data = {};
-				m_observer_runtime_slots = {};
-				m_retired_observer_data = {};
-				m_dispatch_depth = 0;
-				m_candidate_observers = {};
-				for (auto* pCandidates: m_nested_candidate_observers)
-					delete pCandidates;
-				m_nested_candidate_observers = {};
-				m_candidate_depth = 0;
-				for (auto& map: m_index_maps)
-					map = {};
-				m_hasOnSetObservers = false;
-				m_diff_lists_add = {};
-				m_diff_lists_del = {};
-				m_propagated_target_cache = {};
+				clear_world_observed_flags();
 			}
 
 			//! Returns writable runtime storage for an observer, creating it when needed.
@@ -70608,6 +70790,8 @@ namespace gaia {
 			cnt::darray<Entity> m_retired_system_data;
 			//! Number of active, possibly nested or concurrent system executions.
 			std::atomic<uint32_t> m_exec_depth{0};
+			//! True while teardown() is actively draining this registry.
+			bool m_teardown_in_progress = false;
 
 		public:
 			//! Tracks an active system execution so retired slots are not freed mid-execution.
@@ -70640,11 +70824,38 @@ namespace gaia {
 				return m_exec_depth.load(std::memory_order_acquire) != 0U;
 			}
 
+			//! Returns true when live or retired system runtime entries currently exist.
+			//! \return True when any system runtime entry is present.
+			GAIA_NODISCARD bool has_runtime_entries() const noexcept {
+				return !m_system_data.empty() || !m_retired_system_data.empty() || m_system_runtime_slots.item_count() != 0;
+			}
+
+			//! Returns true when any live or retired system owns a currently submitted or running job handle.
+			//! \return True when at least one owned system job is still active.
+			GAIA_NODISCARD bool has_submitted_jobs() const {
+				const auto& tp = mt::ThreadPool::get();
+				for (const auto& slot: m_system_runtime_slots) {
+					if (slot.runtime.jobHandle != (mt::JobHandle)mt::JobNull_t{} && tp.is_submitted(slot.runtime.jobHandle))
+						return true;
+				}
+				return false;
+			}
+
+			//! Waits for every submitted system job without mutating runtime state.
+			void wait_jobs() {
+				auto& tp = mt::ThreadPool::get();
+				for (auto& slot: m_system_runtime_slots) {
+					if (slot.runtime.jobHandle != (mt::JobHandle)mt::JobNull_t{})
+						tp.wait_if_submitted(slot.runtime.jobHandle);
+				}
+			}
+
 			//! Releases retired system slots when no system is actively executing.
 			void release_retired() {
 				if (m_retired_system_data.empty() || is_executing())
 					return;
 
+				ExecScope execScope(*this);
 				auto& tp = mt::ThreadPool::get();
 				// Drain into a local copy in a loop so reentrant system deletions triggered by
 				// destroying a callback cannot invalidate iteration or leave handles behind.
@@ -70669,9 +70880,9 @@ namespace gaia {
 							tp.del(runtime.jobHandle);
 							runtime.jobHandle = mt::JobNull;
 						}
-						runtime.on_each_func = {};
-						runtime.query = {};
 						runtime.entity = EntityBad;
+						runtime.query = {};
+						runtime.on_each_func = {};
 						m_system_runtime_slots.free(handle);
 					}
 				}
@@ -70682,28 +70893,53 @@ namespace gaia {
 			//! Existing system entities/components are not removed from the world by this call. Only the runtime
 			//! payload outside ECS component storage is released.
 			void teardown() {
-				auto& tp = mt::ThreadPool::get();
-				// Wait for every outstanding system job before mutating any system runtime state.
-				// This keeps dependency chains intact while jobs are still live.
-				for (auto& slot: m_system_runtime_slots) {
-					if (slot.runtime.jobHandle != (mt::JobHandle)mt::JobNull_t{})
-						tp.wait_if_submitted(slot.runtime.jobHandle);
-				}
+				if (m_teardown_in_progress)
+					return;
 
-				for (auto& slot: m_system_runtime_slots) {
-					if (slot.runtime.jobHandle != (mt::JobHandle)mt::JobNull_t{}) {
-						tp.del(slot.runtime.jobHandle);
-						slot.runtime.jobHandle = mt::JobNull;
+				// Join submitted jobs before asserting idle state or detaching runtime slots.
+				wait_jobs();
+				GAIA_ASSERT(!is_executing());
+
+				struct TeardownGuard {
+					bool& flag;
+					explicit TeardownGuard(bool& f) noexcept: flag(f) {
+						flag = true;
 					}
-					slot.runtime.on_each_func = {};
-					slot.runtime.query = {};
-					slot.runtime.entity = EntityBad;
-				}
+					~TeardownGuard() {
+						flag = false;
+					}
+				} teardownGuard(m_teardown_in_progress);
+				ExecScope execScope(*this);
 
-				m_system_data = {};
-				m_retired_system_data = {};
-				m_system_runtime_slots = {};
-				m_exec_depth.store(0U, std::memory_order_relaxed);
+				auto& tp = mt::ThreadPool::get();
+				for (;;) {
+					auto systemData = GAIA_MOV(m_system_data);
+					m_system_data = {};
+					auto retiredData = GAIA_MOV(m_retired_system_data);
+					m_retired_system_data = {};
+					auto runtimeSlots = GAIA_MOV(m_system_runtime_slots);
+					m_system_runtime_slots = {};
+
+					if (runtimeSlots.item_count() == 0 && systemData.empty() && retiredData.empty())
+						break;
+
+					// Wait for and delete every job handle before destroying any user callback capture.
+					for (auto& slot: runtimeSlots) {
+						if (slot.runtime.jobHandle != (mt::JobHandle)mt::JobNull_t{})
+							tp.wait_if_submitted(slot.runtime.jobHandle);
+					}
+					for (auto& slot: runtimeSlots) {
+						if (slot.runtime.jobHandle != (mt::JobHandle)mt::JobNull_t{}) {
+							tp.del(slot.runtime.jobHandle);
+							slot.runtime.jobHandle = mt::JobNull;
+						}
+						slot.runtime.entity = EntityBad;
+					}
+					for (auto& slot: runtimeSlots) {
+						slot.runtime.query = {};
+						slot.runtime.on_each_func = {};
+					}
+				}
 			}
 
 			//! Creates or returns runtime data for a system entity.
@@ -71859,6 +72095,8 @@ namespace gaia {
 			CommandBufferMT* m_pCmdBufferMT;
 			//! Runtime callbacks have been shut down and must not execute anymore.
 			bool m_teardownActive = false;
+			//! True while World::load() is actively validating, resetting, or deserializing this world.
+			bool m_loading = false;
 			//! Scheduler used by ECS parallel query/system runtime paths (always resolved).
 			Sched m_sched = sched_def();
 			//! Per-thread entity-visit stamp scratch so concurrent wildcard traversals never race on World.
@@ -72033,6 +72271,9 @@ namespace gaia {
 					m_pCmdBufferST(cmd_buffer_st_create(*this)),
 					// Command buffer safe for concurrent access
 					m_pCmdBufferMT(cmd_buffer_mt_create(*this)) {
+#if GAIA_OBSERVERS_ENABLED
+				m_observers.bind_world(*this);
+#endif
 				init();
 			}
 
@@ -83315,53 +83556,70 @@ namespace gaia {
 			}
 
 			//! Performs world shutdown maintenance without running systems or observers.
-			//! Runtime callbacks are shut down in-place first, then deferred entity/chunk/archetype
-			//! cleanup is drained until no more pending teardown work remains.
+			//!
+			//! Joins already-submitted System_::job_handle() jobs first, shuts down system and observer runtime
+			//! callbacks, drains deferred entity, chunk, and archetype cleanup until only pinned records remain,
+			//! and clears world command buffers. Leaves the world in the torn-down state (tearing_down() == true).
+			//! Call cleanup() before reusing the world or calling load().
+			//! \warning Must be called on an idle world on the coordinator thread (outside locks, ExecScope,
+			//!          observer dispatch, system execution, and World::load()).
 			void teardown() {
 				if GAIA_UNLIKELY (m_teardownActive)
 					return;
+
+#if GAIA_SYSTEMS_ENABLED
+				// Join externally submitted system jobs before setting m_teardownActive or tearing down state.
+				m_systems.wait_jobs();
+#endif
+
+				GAIA_ASSERT(!m_loading && "World::teardown cannot be called during World::load");
+				GAIA_ASSERT(!locked() && "World::teardown cannot be called while the world is locked");
+				GAIA_ASSERT(m_execScope == nullptr && "World::teardown cannot be called inside ExecScope");
+#if GAIA_OBSERVERS_ENABLED
+				GAIA_ASSERT(!m_observers.is_dispatching() && "World::teardown cannot be called during observer dispatch");
+#endif
+#if GAIA_SYSTEMS_ENABLED
+				GAIA_ASSERT(!m_systems.is_executing() && "World::teardown cannot be called during system execution");
+#endif
+
 				m_teardownActive = true;
 
 				GAIA_PROF_SCOPE(World::teardown);
 
-#if GAIA_SYSTEMS_ENABLED
-				systems_done();
-				m_systems.teardown();
-#endif
-
-#if GAIA_OBSERVERS_ENABLED
-				m_observers.teardown();
-#endif
-
-				for (;;) {
-					const auto prevReqArchetypes = m_reqArchetypesToDel.size();
-					const auto prevReqEntities = m_reqEntitiesToDel.size();
-					const auto prevChunks = m_chunksToDel.size();
-					const auto prevArchetypes = m_archetypesToDel.size();
-
-					del_finalize();
-					gc();
-
-					if (m_reqArchetypesToDel.empty() && m_reqEntitiesToDel.empty() && m_chunksToDel.empty() &&
-							m_archetypesToDel.empty())
-						break;
-
-					const bool madeProgress = m_reqArchetypesToDel.size() != prevReqArchetypes ||
-																		m_reqEntitiesToDel.size() != prevReqEntities ||
-																		m_chunksToDel.size() != prevChunks || m_archetypesToDel.size() != prevArchetypes;
-					if (!madeProgress)
-						break;
-				}
+				teardown_systems_and_observers(true);
+				drain_teardown_queues();
+				cmd_buffer_clear(*m_pCmdBufferST);
+				cmd_buffer_clear(*m_pCmdBufferMT);
 
 				util::log_flush();
 			}
 
 			//! Clears the world so that all its entities and components are released.
-			//! Invalidates retained queries, including uncached plans and pending builder commands.
-			//! Retained queries become empty builders. Reauthor their terms using the new world's ids.
+			//! Joins already-submitted System_::job_handle() jobs, tears down observers and systems, clears world
+			//! command buffers, and invalidates retained queries, including uncached plans and pending builder
+			//! commands. Retained queries become empty builders. Reauthor their terms using the new world's ids.
 			//! Cache settings, user context and main-thread requirements are preserved.
+			//! \warning Must be called on an idle world on the coordinator thread (outside locks, ExecScope,
+			//!          observer dispatch, system execution, and World::load()).
 			void cleanup() {
-				cleanup_inter();
+#if GAIA_SYSTEMS_ENABLED
+				// Join externally submitted system jobs before asserting idle state or clearing storage.
+				m_systems.wait_jobs();
+#endif
+
+				GAIA_ASSERT(!m_loading && "World::cleanup cannot be called during World::load");
+				GAIA_ASSERT(!locked() && "World::cleanup cannot be called while the world is locked");
+				GAIA_ASSERT(m_execScope == nullptr && "World::cleanup cannot be called inside ExecScope");
+#if GAIA_OBSERVERS_ENABLED
+				GAIA_ASSERT(!m_observers.is_dispatching() && "World::cleanup cannot be called during observer dispatch");
+#endif
+#if GAIA_SYSTEMS_ENABLED
+				GAIA_ASSERT(!m_systems.is_executing() && "World::cleanup cannot be called during system execution");
+#endif
+
+				const bool wasTearingDown = m_teardownActive;
+				m_teardownActive = true;
+				cleanup_inter(wasTearingDown);
 
 				// Reinit
 				m_teardownActive = false;
@@ -83430,19 +83688,97 @@ namespace gaia {
 			}
 
 		private:
-			//! Clears the world so that all its entities and components are released
-			void cleanup_inter() {
-				GAIA_PROF_SCOPE(World::cleanup_inter);
+#if GAIA_OBSERVERS_ENABLED
+			//! Clears IsObserved flags on all entity and pair records and resets every archetype's observed-term counter.
+			void clear_observed_flags() {
+				for (auto& ec: m_recs.entities)
+					ec.flags &= (EntityContainerFlagsType)(~(EntityContainerFlagsType)EntityContainerFlags::IsObserved);
+				for (auto it = m_recs.pair_record_begin(); it != m_recs.pair_record_end(); ++it)
+					it->second.flags &= (EntityContainerFlagsType)(~(EntityContainerFlagsType)EntityContainerFlags::IsObserved);
+				for (auto* pArchetype: m_archetypes)
+					pArchetype->observed_terms_clear();
+			}
+#endif
 
+			//! Returns true when either registry currently holds runtime entries.
+			//! \return True when observers or systems have non-empty runtime state.
+			GAIA_NODISCARD bool has_registry_runtime_entries() const noexcept {
+				bool any = false;
 #if GAIA_SYSTEMS_ENABLED
-				if (!m_teardownActive)
-					systems_done();
-				m_systems.teardown();
-				m_systemsQuery = {};
-				m_systemScheduleScratch = {};
+				any = any || m_systems.has_runtime_entries();
 #endif
 #if GAIA_OBSERVERS_ENABLED
-				m_observers.teardown();
+				any = any || m_observers.has_runtime_entries();
+#endif
+				return any;
+			}
+
+			//! Tears down observers and systems in a fixed-point loop so capture destructors in one
+			//! registry cannot leave newly created entries behind in the other.
+			//! \param clearScheduleQuery True to release m_systemsQuery alongside system teardown.
+			void teardown_systems_and_observers(bool clearScheduleQuery) {
+#if GAIA_SYSTEMS_ENABLED || GAIA_OBSERVERS_ENABLED
+	#if GAIA_SYSTEMS_ENABLED
+				if (clearScheduleQuery)
+					m_systemsQuery = {};
+	#else
+				(void)clearScheduleQuery;
+	#endif
+				do {
+	#if GAIA_OBSERVERS_ENABLED
+					m_observers.teardown();
+	#endif
+	#if GAIA_SYSTEMS_ENABLED
+					m_systems.teardown();
+	#endif
+				} while (has_registry_runtime_entries());
+	#if GAIA_OBSERVERS_ENABLED
+				clear_observed_flags();
+	#endif
+#else
+				(void)clearScheduleQuery;
+#endif
+			}
+
+			//! Drains shutdown deletion queues, lifespan countdowns, and any newly created registry entries
+			//! without running chunk defragmentation, stopping once only pinned records remain.
+			void drain_teardown_queues() {
+				for (;;) {
+					bool madeProgress = false;
+#if GAIA_USE_SAFE_ENTITY
+					if (!m_safeEntityDels.empty()) {
+						del_released_safe_entities();
+						madeProgress = true;
+					}
+#endif
+					madeProgress |= del_finalize_archetypes();
+					madeProgress |= del_finalize_entities();
+					madeProgress |= del_empty_chunks();
+					madeProgress |= del_empty_archetypes();
+#if GAIA_USE_SAFE_ENTITY
+					if (!m_safeEntityDels.empty())
+						madeProgress = true;
+#endif
+					if (has_registry_runtime_entries()) {
+						teardown_systems_and_observers(false);
+						madeProgress = true;
+					}
+					if (!madeProgress)
+						break;
+				}
+			}
+
+			//! Clears the world so that all its entities and components are released.
+			//! \param wasTearingDown True when teardown() already cleared the system schedule query.
+			void cleanup_inter(bool wasTearingDown) {
+				GAIA_PROF_SCOPE(World::cleanup_inter);
+
+				teardown_systems_and_observers(!wasTearingDown);
+				cmd_buffer_clear(*m_pCmdBufferST);
+				cmd_buffer_clear(*m_pCmdBufferMT);
+#if GAIA_SYSTEMS_ENABLED
+				m_systemsQuery = {};
+				m_systemScheduleScratch = {};
 #endif
 
 				// Shutdown bypasses the regular GC path, so clear raw-pointer tracking first.
@@ -83569,6 +83905,10 @@ namespace gaia {
 
 				// Clear component cache
 				m_compCache.clear();
+
+				// Drop any commands queued by component destructors while clearing archetypes or sparse stores.
+				cmd_buffer_clear(*m_pCmdBufferST);
+				cmd_buffer_clear(*m_pCmdBufferMT);
 			}
 
 			//! Checks a record against the complete entity expected in its slot.
@@ -83755,6 +84095,12 @@ namespace gaia {
 				return m_teardownActive;
 			}
 
+			//! Returns true while World::load() is actively validating, resetting, or deserializing this world.
+			//! \return True during World::load(). False otherwise.
+			GAIA_NODISCARD bool loading() const {
+				return m_loading;
+			}
+
 		private:
 			static constexpr uint32_t WorldSerializerVersion = 7;
 #if GAIA_JSON_ENABLED
@@ -83891,6 +84237,21 @@ namespace gaia {
 				}
 			}
 
+			//! Marks World::load() active for the current scope so recursive loads fail safely.
+			class LoadScope {
+				World& m_world;
+
+			public:
+				explicit LoadScope(World& world) noexcept: m_world(world) {
+					m_world.m_loading = true;
+				}
+				~LoadScope() {
+					m_world.m_loading = false;
+				}
+				LoadScope(const LoadScope&) = delete;
+				LoadScope& operator=(const LoadScope&) = delete;
+			};
+
 #if GAIA_USE_SAFE_ENTITY
 			//! Suppresses SafeEntity reference releases while World::load() destroys pre-load components.
 			class LoadSafeRefScope {
@@ -83991,6 +84352,9 @@ namespace gaia {
 			//! Clears pre-existing user state while preserving core entities absent from older snapshots.
 			//! \param header Snapshot header parameters.
 			void reset_state_for_load(const LoadWorldHeader& header) {
+				cmd_buffer_clear(*m_pCmdBufferST);
+				cmd_buffer_clear(*m_pCmdBufferMT);
+
 				// Revive any queued chunks/archetypes so dying flags do not survive across load.
 				for (const auto& chunkItem: m_chunksToDel) {
 					if (chunkItem.pChunk != nullptr && !chunkItem.pChunk->dead())
@@ -84196,10 +84560,15 @@ namespace gaia {
 				m_hasOnDeleteTargetPolicy = false;
 				m_hasCantCombinePolicy = false;
 				m_hasRequiresPolicy = false;
+#if GAIA_OBSERVERS_ENABLED
+				clear_observed_flags();
+#endif
 				m_queryCache.invalidate_all();
 #if GAIA_USE_SAFE_ENTITY
 				m_safeEntityDels.clear();
 #endif
+				cmd_buffer_clear(*m_pCmdBufferST);
+				cmd_buffer_clear(*m_pCmdBufferMT);
 #if GAIA_ASSERT_ENABLED
 				++m_structuralEpoch;
 #endif
@@ -84886,11 +85255,41 @@ namespace gaia {
 			//! \note Register the same user components in the target world, in the same order, with the same
 			//!       names and storage. If that does not match, load() returns false and leaves the target world
 			//!       unchanged. Gaia's built-in component ids are remapped.
-			//! \note External SafeEntity handles pointing into this world do not survive load() and must be
-			//!       released before calling load().
+			//! \note Pre-load observers and systems are retired during load(), world command buffers are cleared, and
+			//!       observers and systems must be re-registered afterward. External SafeEntity handles pointing into this
+			//!       world do not survive load() and must be released before calling load(). After teardown(), call
+			//!       cleanup() before load(). Unlike teardown() and cleanup(), load() is nonblocking and rejects when
+			//!       submitted system jobs are active. Do not call load() while the world is locked, inside ExecScope,
+			//!       during observer dispatch or system execution, or recursively during another load().
 			//! \param inputSerializer Serializer to read from, or an invalid handle to use the world's bound serializer.
 			//! \return True when the snapshot version is supported and all world data loads successfully. False otherwise.
 			bool load(ser::serializer inputSerializer = {}) {
+				GAIA_ASSERT(!m_loading && "World::load cannot be called recursively");
+				if (m_loading)
+					return false;
+				GAIA_ASSERT(!m_teardownActive && "World::load cannot be called after World::teardown without World::cleanup");
+				if (m_teardownActive)
+					return false;
+				GAIA_ASSERT(!locked() && "World::load cannot be called while the world is locked");
+				if (locked())
+					return false;
+				GAIA_ASSERT(m_execScope == nullptr && "World::load cannot be called inside ExecScope");
+				if (m_execScope != nullptr)
+					return false;
+#if GAIA_OBSERVERS_ENABLED
+				GAIA_ASSERT(!m_observers.is_dispatching() && "World::load cannot be called during observer dispatch");
+				if (m_observers.is_dispatching())
+					return false;
+#endif
+#if GAIA_SYSTEMS_ENABLED
+				GAIA_ASSERT(
+						!m_systems.is_executing() && !m_systems.has_submitted_jobs() &&
+						"World::load cannot be called while systems are executing or submitted");
+				if (m_systems.is_executing() || m_systems.has_submitted_jobs())
+					return false;
+#endif
+				LoadScope loadScope(*this);
+
 				auto s = inputSerializer.valid() ? inputSerializer : m_serializer;
 				GAIA_ASSERT(s.valid());
 				if (!s.valid())
@@ -84934,7 +85333,31 @@ namespace gaia {
 					return false;
 				}
 
-				// Validation succeeded. Clear stale user state before deserializing records and archetypes.
+				// Snapshot the validated component layout before tearing down observers and systems so a
+				// capture destructor registering a component aborts cleanly before entity records change.
+				cnt::darray<Component> preTeardownComps;
+				preTeardownComps.reserve((uint32_t)m_compCache.m_items.size());
+				for (const auto* pItem: m_compCache.m_items)
+					preTeardownComps.push_back(pItem->comp);
+
+				teardown_systems_and_observers(false);
+
+				bool layoutChanged = m_compCache.m_items.size() != preTeardownComps.size();
+				if (!layoutChanged) {
+					GAIA_FOR_(preTeardownComps.size(), idx) {
+						if (m_compCache.m_items[idx]->comp != preTeardownComps[idx]) {
+							layoutChanged = true;
+							break;
+						}
+					}
+				}
+				if (layoutChanged) {
+					GAIA_LOG_E("World component layout changed during observer or system teardown in World::load().");
+					s.fail();
+					return false;
+				}
+
+				// Validation and runtime teardown succeeded. Clear stale user state before deserializing.
 				{
 #if GAIA_USE_SAFE_ENTITY
 					LoadSafeRefScope safeRefScope(*this);
@@ -84995,6 +85418,9 @@ namespace gaia {
 						if (s.failed())
 							return false;
 
+#if GAIA_OBSERVERS_ENABLED
+						ec.flags &= (EntityContainerFlagsType)(~(EntityContainerFlagsType)EntityContainerFlags::IsObserved);
+#endif
 						if ((ec.flags & EntityContainerFlags::HasCantCombine) != 0)
 							m_hasCantCombinePolicy = true;
 						if ((ec.flags & (EntityContainerFlags::OnDeleteTarget_Delete | EntityContainerFlags::OnDeleteTarget_Remove |
@@ -85699,9 +86125,11 @@ namespace gaia {
 				try_enqueue_chunk_for_deletion(archetype, chunk);
 			}
 
-			//! Delete all chunks which are empty (have no entities) and have not been used in a while
-			void del_empty_chunks() {
+			//! Delete all chunks which are empty (have no entities) and have not been used in a while.
+			//! \return True when any queued chunk was revived, ticked down its lifespan, or deleted.
+			bool del_empty_chunks() {
 				GAIA_PROF_SCOPE(World::del_empty_chunks);
+				bool madeProgress = false;
 
 				for (uint32_t i = 0; i < m_chunksToDel.size();) {
 					auto* pArchetype = m_chunksToDel[i].pArchetype;
@@ -85712,11 +86140,13 @@ namespace gaia {
 						pChunk->revive();
 						revive_archetype(*pArchetype);
 						remove_chunk_from_delete_queue(i);
+						madeProgress = true;
 						continue;
 					}
 
 					// Skip chunks which still have some lifespan left
 					if (pChunk->progress_death()) {
+						madeProgress = true;
 						++i;
 						continue;
 					}
@@ -85724,7 +86154,9 @@ namespace gaia {
 					// Delete unused chunks that are past their lifespan
 					remove_chunk_from_delete_queue(i);
 					remove_chunk(*pArchetype, *pChunk);
+					madeProgress = true;
 				}
+				return madeProgress;
 			}
 
 			//! Delete an archetype from the world.
@@ -85740,9 +86172,11 @@ namespace gaia {
 				Archetype::destroy(pArchetype);
 			}
 
-			//! Delete all archetypes which are empty (have no used chunks) and have not been used in a while
-			void del_empty_archetypes() {
+			//! Delete all archetypes which are empty (have no used chunks) and have not been used in a while.
+			//! \return True when any queued archetype was revived, ticked down its lifespan, or deleted.
+			bool del_empty_archetypes() {
 				GAIA_PROF_SCOPE(World::del_empty_archetypes);
+				bool madeProgress = false;
 
 				cnt::sarray_ext<Archetype*, 512> tmp;
 
@@ -85770,17 +86204,20 @@ namespace gaia {
 					if (!pArchetype->empty() || pArchetype->max_lifespan() == 0) {
 						revive_archetype(*pArchetype);
 						core::swap_erase(m_archetypesToDel, i);
+						madeProgress = true;
 						continue;
 					}
 
 					// Skip archetypes which still have some lifespan left unless
 					// they are force-deleted.
 					if (!pArchetype->is_req_del() && pArchetype->progress_death()) {
+						madeProgress = true;
 						++i;
 						continue;
 					}
 
 					tmp.push_back(pArchetype);
+					madeProgress = true;
 
 					// Remove the unused archetypes
 					core::swap_erase(m_archetypesToDel, i);
@@ -85791,6 +86228,7 @@ namespace gaia {
 				}
 
 				remove_from_queries();
+				return madeProgress;
 			}
 
 			//! Cancels pending deletion for an archetype that became live again.
@@ -86906,8 +87344,10 @@ namespace gaia {
 			}
 
 			//! Force-deletes entities in requested archetypes and schedules the emptied archetypes for deletion.
-			void del_finalize_archetypes() {
+			//! \return True when at least one requested archetype was processed.
+			bool del_finalize_archetypes() {
 				GAIA_PROF_SCOPE(World::del_finalize_archetypes);
+				const bool madeProgress = !m_reqArchetypesToDel.empty();
 
 				// Deleting rows that joined late can request more archetypes, so take them one at a time.
 				while (!m_reqArchetypesToDel.empty()) {
@@ -86924,11 +87364,14 @@ namespace gaia {
 					// delete list and picked up by del_empty_archetypes. No need to call deletion from here.
 					// > del_empty_archetype(pArchetype);
 				}
+				return madeProgress;
 			}
 
-			//! Try to delete all requested entities
-			void del_finalize_entities() {
+			//! Try to delete all requested entities.
+			//! \return True when at least one requested entity was finalized.
+			bool del_finalize_entities() {
 				GAIA_PROF_SCOPE(World::del_finalize_entities);
+				bool madeProgress = false;
 
 				for (auto it = m_reqEntitiesToDel.begin(); it != m_reqEntitiesToDel.end();) {
 					const auto e = it->entity();
@@ -86952,7 +87395,9 @@ namespace gaia {
 					invalidate_entity(e);
 
 					it = m_reqEntitiesToDel.erase(it);
+					madeProgress = true;
 				}
+				return madeProgress;
 			}
 
 			//! Finalize all queued delete operations
@@ -89499,7 +89944,9 @@ namespace gaia {
 
 			//! Releases world-owned resources.
 			void done() {
-				cleanup_inter();
+				const bool wasTearingDown = m_teardownActive;
+				m_teardownActive = true;
+				cleanup_inter(wasTearingDown);
 
 				GAIA_ASSERT(m_deferredExecCount == 0);
 				m_pendingCmdSlices.clear();
@@ -92481,6 +92928,11 @@ namespace gaia {
 			DirectDispatcher::on_del(*this, world, archetype, entsRemoved, targets);
 		}
 
+		inline void ObserverRegistry::clear_world_observed_flags() {
+			if (m_pWorld != nullptr)
+				m_pWorld->clear_observed_flags();
+		}
+
 		inline void ObserverRegistry::on_set(World& world, Entity term, EntitySpan targets) {
 			DispatchScope dispatchScope(*this);
 			DirectDispatcher::on_set(*this, world, term, targets);
@@ -93245,6 +93697,7 @@ namespace gaia {
 				validate();
 
 				auto& ctx = runtime_data();
+				ObserverRegistry::DispatchScope dispatchScope(m_world.observers());
 				ctx.on_each_func = [func](Iter& it) {
 					func(it);
 				};
@@ -93365,6 +93818,7 @@ namespace gaia {
 			GAIA_ASSERT(typed_query_args_match_query(queryInfo, InputArgs{}));
 		#endif
 
+			ObserverRegistry::DispatchScope dispatchScope(m_world.observers());
 			ctx.on_each_func = [pQuery = &ctx.query, func, execState, runDirectChunk, runMappedChunk,
 													invokeInherited](Iter& it) mutable {
 				auto& world = *it.world();
@@ -93550,6 +94004,8 @@ namespace gaia {
 			//! \see SystemBuilder::on_each(Func)
 			//! \see QueryImpl::each_runtime_erased(QueryExecType, void*, detail::TQueryInvokeFunc, Constraints)
 			void exec(World& world) {
+				if GAIA_UNLIKELY (world.tearing_down() || world.loading())
+					return;
 				auto* pRuntime = world.systems().data_try_by_handle(runtimeHandle);
 				if (pRuntime == nullptr || pRuntime->entity != entity || !pRuntime->on_each_func)
 					return;
@@ -93566,6 +94022,8 @@ namespace gaia {
 			//! \return Job handle for the system execution job.
 			//! \see exec(World&)
 			GAIA_NODISCARD mt::JobHandle job_handle(World& world) {
+				if GAIA_UNLIKELY (world.tearing_down() || world.loading())
+					return mt::JobNull;
 				auto* pRuntime = world.systems().data_try_by_handle(runtimeHandle);
 				if (pRuntime == nullptr || pRuntime->entity != entity)
 					return mt::JobNull;
@@ -93600,6 +94058,11 @@ namespace gaia {
 			//! \see QueryImpl::job(Func, QueryExecType, QueryJobStatus*)
 			//! \see SchedJob
 			GAIA_NODISCARD SchedJob job(World& world, QueryJobStatus* pStatus = nullptr) {
+				if GAIA_UNLIKELY (world.tearing_down() || world.loading()) {
+					if (pStatus != nullptr)
+						*pStatus = QueryJobStatus::Empty;
+					return {};
+				}
 				auto* pRuntime = world.systems().data_try_by_handle(runtimeHandle);
 				if (pRuntime == nullptr || pRuntime->entity != entity) {
 					if (pStatus != nullptr)
@@ -93619,6 +94082,8 @@ namespace gaia {
 				binding.pInvokeCtx = nullptr;
 				binding.runRange = nullptr;
 
+				if GAIA_UNLIKELY (world.tearing_down() || world.loading())
+					return QueryJobStatus::Empty;
 				auto* pRuntime = world.systems().data_try_by_handle(runtimeHandle);
 				if (pRuntime == nullptr || pRuntime->entity != entity || !pRuntime->on_each_func)
 					return QueryJobStatus::Empty;
@@ -94169,6 +94634,7 @@ namespace gaia {
 				validate();
 
 				auto& runtime = runtime_data();
+				SystemRegistry::ExecScope execScope(m_world.systems());
 				runtime.on_each_func = [func](const SystemRuntimeData::RunArgs& args) mutable {
 					if GAIA_UNLIKELY (args.mode != SystemRuntimeData::RunMode::Immediate)
 						return detail::system_run_deferred(func, args);
@@ -94409,6 +94875,7 @@ namespace gaia {
 			ops.invokeInherited = invokeInherited;
 			ops.needsInheritedArgIds = execState.needsInheritedArgIds;
 
+			SystemRegistry::ExecScope execScope(m_world.systems());
 			runtime.on_each_func = [func, execState, ops](const SystemRuntimeData::RunArgs& args) mutable {
 				if GAIA_UNLIKELY (args.mode != SystemRuntimeData::RunMode::Immediate)
 					return detail::system_run_deferred(func, args);
@@ -98762,6 +99229,16 @@ namespace gaia {
 							 type == QueryExecType::ParallelEff;
 			}
 
+			//! Resolves live system runtime data for \a item, verifying that the slot still belongs to \a item.entity.
+			//! \param world World containing the system registry.
+			//! \param item Scheduling item holding the system entity and cached runtime handle.
+			//! \return Mutable runtime data, or nullptr when unbound, retired, or owned by another system.
+			GAIA_NODISCARD GAIA_FORCEINLINE SystemRuntimeData*
+			try_schedule_system_runtime(World& world, const SystemScheduleItem& item) {
+				auto* pRuntime = world.systems().data_try_by_handle(item.runtimeHandle);
+				return (pRuntime != nullptr && pRuntime->entity == item.entity) ? pRuntime : nullptr;
+			}
+
 			//! Prepares one compatible system inside the current query-job completion scope.
 			//! \param ctx World, pending jobs, and current scheduling key.
 			//! \param item Precomputed scheduling key for the system to prepare.
@@ -98781,9 +99258,10 @@ namespace gaia {
 															 system_schedule_has_pred_in_batch(ctx.pMaxPredPos, ctx.batchStart, itemIdx)))
 					return false;
 
-				auto* pRuntime = world.systems().data_try_by_handle(item.runtimeHandle);
-				if (pRuntime == nullptr || !system_exec_uses_scheduler(pRuntime->execType) ||
-						pRuntime->query.main_thread_required())
+				auto* pRuntime = try_schedule_system_runtime(world, item);
+				if (pRuntime == nullptr)
+					return true;
+				if (!system_exec_uses_scheduler(pRuntime->execType) || pRuntime->query.main_thread_required())
 					return false;
 
 				// Visibility conflicts (structural mutations, changed() filters, unmatched custom writes) require the
@@ -98876,7 +99354,7 @@ namespace gaia {
 
 					// Serial callbacks must run outside the scope, with all earlier effects already committed.
 					{
-						auto* pRuntime = world.systems().data_try_by_handle(item.runtimeHandle);
+						auto* pRuntime = try_schedule_system_runtime(world, item);
 						if (pRuntime == nullptr) {
 							++next;
 							continue;
@@ -98905,9 +99383,10 @@ namespace gaia {
 																	system_schedule_has_pred_in_batch(ctx.pMaxPredPos, batchStart, probe)))
 							break;
 
-						auto* pProbeRuntime = world.systems().data_try_by_handle(items[probe].runtimeHandle);
-						if (pProbeRuntime == nullptr || !system_exec_uses_scheduler(pProbeRuntime->execType) ||
-								pProbeRuntime->query.main_thread_required())
+						auto* pProbeRuntime = try_schedule_system_runtime(world, items[probe]);
+						if (pProbeRuntime == nullptr)
+							continue;
+						if (!system_exec_uses_scheduler(pProbeRuntime->execType) || pProbeRuntime->query.main_thread_required())
 							break;
 
 						const bool probeHasSortBy = pProbeRuntime->query.has_sort_by();
@@ -98918,7 +99397,7 @@ namespace gaia {
 								if (!world.valid(prevEntity) || !world.has(prevEntity, System) ||
 										!world.enabled_hierarchy(prevEntity, ChildOf))
 									continue;
-								auto* pPrevRuntime = world.systems().data_try_by_handle(items[prev].runtimeHandle);
+								auto* pPrevRuntime = try_schedule_system_runtime(world, items[prev]);
 								if (pPrevRuntime != nullptr && pPrevRuntime->query.conflicts_for_visibility(pProbeRuntime->query)) {
 									conflicts = true;
 									break;
@@ -98943,7 +99422,7 @@ namespace gaia {
 							if (!world.valid(probeEntity) || !world.has(probeEntity, System) ||
 									!world.enabled_hierarchy(probeEntity, ChildOf))
 								continue;
-							auto* pProbeRuntime = world.systems().data_try_by_handle(items[probe].runtimeHandle);
+							auto* pProbeRuntime = try_schedule_system_runtime(world, items[probe]);
 							if (pProbeRuntime != nullptr && pProbeRuntime->query.has_sort_by())
 								pProbeRuntime->query.match_all(pProbeRuntime->query.fetch());
 						}
@@ -99023,7 +99502,7 @@ namespace gaia {
 		}
 
 		inline void World::systems_run() {
-			if GAIA_UNLIKELY (tearing_down())
+			if GAIA_UNLIKELY (tearing_down() || m_loading)
 				return;
 
 			detail::run_with_system_schedule_scratch(
@@ -99036,7 +99515,7 @@ namespace gaia {
 		}
 
 		inline void World::systems_run(Entity phase) {
-			if GAIA_UNLIKELY (tearing_down())
+			if GAIA_UNLIKELY (tearing_down() || m_loading)
 				return;
 
 			GAIA_ASSERT(valid(phase));
@@ -105173,6 +105652,12 @@ namespace gaia {
 		//! Clears all queued operations from \a cmdBuffer after slice commits finish.
 		//! \param cmdBuffer Single-threaded command buffer to clear.
 		inline void cmd_buffer_clear(CommandBufferST& cmdBuffer) {
+			cmdBuffer.clear_buffer();
+		}
+
+		//! Clears all queued operations from \a cmdBuffer.
+		//! \param cmdBuffer Multi-threaded command buffer to clear.
+		inline void cmd_buffer_clear(CommandBufferMT& cmdBuffer) {
 			cmdBuffer.clear_buffer();
 		}
 

@@ -122,6 +122,8 @@ namespace gaia {
 			cnt::darray<Entity> m_retired_system_data;
 			//! Number of active, possibly nested or concurrent system executions.
 			std::atomic<uint32_t> m_exec_depth{0};
+			//! True while teardown() is actively draining this registry.
+			bool m_teardown_in_progress = false;
 
 		public:
 			//! Tracks an active system execution so retired slots are not freed mid-execution.
@@ -154,11 +156,38 @@ namespace gaia {
 				return m_exec_depth.load(std::memory_order_acquire) != 0U;
 			}
 
+			//! Returns true when live or retired system runtime entries currently exist.
+			//! \return True when any system runtime entry is present.
+			GAIA_NODISCARD bool has_runtime_entries() const noexcept {
+				return !m_system_data.empty() || !m_retired_system_data.empty() || m_system_runtime_slots.item_count() != 0;
+			}
+
+			//! Returns true when any live or retired system owns a currently submitted or running job handle.
+			//! \return True when at least one owned system job is still active.
+			GAIA_NODISCARD bool has_submitted_jobs() const {
+				const auto& tp = mt::ThreadPool::get();
+				for (const auto& slot: m_system_runtime_slots) {
+					if (slot.runtime.jobHandle != (mt::JobHandle)mt::JobNull_t{} && tp.is_submitted(slot.runtime.jobHandle))
+						return true;
+				}
+				return false;
+			}
+
+			//! Waits for every submitted system job without mutating runtime state.
+			void wait_jobs() {
+				auto& tp = mt::ThreadPool::get();
+				for (auto& slot: m_system_runtime_slots) {
+					if (slot.runtime.jobHandle != (mt::JobHandle)mt::JobNull_t{})
+						tp.wait_if_submitted(slot.runtime.jobHandle);
+				}
+			}
+
 			//! Releases retired system slots when no system is actively executing.
 			void release_retired() {
 				if (m_retired_system_data.empty() || is_executing())
 					return;
 
+				ExecScope execScope(*this);
 				auto& tp = mt::ThreadPool::get();
 				// Drain into a local copy in a loop so reentrant system deletions triggered by
 				// destroying a callback cannot invalidate iteration or leave handles behind.
@@ -183,9 +212,9 @@ namespace gaia {
 							tp.del(runtime.jobHandle);
 							runtime.jobHandle = mt::JobNull;
 						}
-						runtime.on_each_func = {};
-						runtime.query = {};
 						runtime.entity = EntityBad;
+						runtime.query = {};
+						runtime.on_each_func = {};
 						m_system_runtime_slots.free(handle);
 					}
 				}
@@ -196,28 +225,53 @@ namespace gaia {
 			//! Existing system entities/components are not removed from the world by this call. Only the runtime
 			//! payload outside ECS component storage is released.
 			void teardown() {
-				auto& tp = mt::ThreadPool::get();
-				// Wait for every outstanding system job before mutating any system runtime state.
-				// This keeps dependency chains intact while jobs are still live.
-				for (auto& slot: m_system_runtime_slots) {
-					if (slot.runtime.jobHandle != (mt::JobHandle)mt::JobNull_t{})
-						tp.wait_if_submitted(slot.runtime.jobHandle);
-				}
+				if (m_teardown_in_progress)
+					return;
 
-				for (auto& slot: m_system_runtime_slots) {
-					if (slot.runtime.jobHandle != (mt::JobHandle)mt::JobNull_t{}) {
-						tp.del(slot.runtime.jobHandle);
-						slot.runtime.jobHandle = mt::JobNull;
+				// Join submitted jobs before asserting idle state or detaching runtime slots.
+				wait_jobs();
+				GAIA_ASSERT(!is_executing());
+
+				struct TeardownGuard {
+					bool& flag;
+					explicit TeardownGuard(bool& f) noexcept: flag(f) {
+						flag = true;
 					}
-					slot.runtime.on_each_func = {};
-					slot.runtime.query = {};
-					slot.runtime.entity = EntityBad;
-				}
+					~TeardownGuard() {
+						flag = false;
+					}
+				} teardownGuard(m_teardown_in_progress);
+				ExecScope execScope(*this);
 
-				m_system_data = {};
-				m_retired_system_data = {};
-				m_system_runtime_slots = {};
-				m_exec_depth.store(0U, std::memory_order_relaxed);
+				auto& tp = mt::ThreadPool::get();
+				for (;;) {
+					auto systemData = GAIA_MOV(m_system_data);
+					m_system_data = {};
+					auto retiredData = GAIA_MOV(m_retired_system_data);
+					m_retired_system_data = {};
+					auto runtimeSlots = GAIA_MOV(m_system_runtime_slots);
+					m_system_runtime_slots = {};
+
+					if (runtimeSlots.item_count() == 0 && systemData.empty() && retiredData.empty())
+						break;
+
+					// Wait for and delete every job handle before destroying any user callback capture.
+					for (auto& slot: runtimeSlots) {
+						if (slot.runtime.jobHandle != (mt::JobHandle)mt::JobNull_t{})
+							tp.wait_if_submitted(slot.runtime.jobHandle);
+					}
+					for (auto& slot: runtimeSlots) {
+						if (slot.runtime.jobHandle != (mt::JobHandle)mt::JobNull_t{}) {
+							tp.del(slot.runtime.jobHandle);
+							slot.runtime.jobHandle = mt::JobNull;
+						}
+						slot.runtime.entity = EntityBad;
+					}
+					for (auto& slot: runtimeSlots) {
+						slot.runtime.query = {};
+						slot.runtime.on_each_func = {};
+					}
+				}
 			}
 
 			//! Creates or returns runtime data for a system entity.

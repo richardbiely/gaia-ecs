@@ -521,8 +521,12 @@ namespace gaia {
 			cnt::map<EntityLookupKey, Entity> m_observer_data;
 			//! Runtime slots removed by a callback and released after the outermost dispatch returns.
 			cnt::darray<Entity> m_retired_observer_data;
+			//! Owning world used to clear IsObserved flags and archetype observed-term counters on teardown.
+			World* m_pWorld = nullptr;
 			//! Number of active, possibly nested observer dispatches.
 			uint32_t m_dispatch_depth = 0;
+			//! True while teardown() is actively draining this registry.
+			bool m_teardown_in_progress = false;
 			//! Enum-indexed dispatch maps covering direct, semantic-Is, and diff observer buckets.
 			cnt::sarray<ObserverEntityMap, ObserverIndexKindCount> m_index_maps;
 			//! True when any OnSet observer is registered. Avoids a map probe on the common no-observer write path.
@@ -589,8 +593,9 @@ namespace gaia {
 				//! Finishes a nested observer dispatch and releases deferred runtime records when possible.
 				~DispatchScope() {
 					GAIA_ASSERT(m_registry.m_dispatch_depth > 0);
-					if (--m_registry.m_dispatch_depth == 0)
+					if (m_registry.m_dispatch_depth == 1 && !m_registry.m_teardown_in_progress)
 						m_registry.release_retired_observer_data();
+					--m_registry.m_dispatch_depth;
 				}
 
 				DispatchScope(DispatchScope&&) = delete;
@@ -599,22 +604,48 @@ namespace gaia {
 				DispatchScope& operator=(const DispatchScope&) = delete;
 			};
 
+			//! Clears IsObserved flags and archetype observed-term counters on the owning World.
+			inline void clear_world_observed_flags();
+
 			//! Releases runtime records removed during observer dispatch.
 			void release_retired_observer_data() {
-				for (auto handle: m_retired_observer_data)
-					m_observer_runtime_slots.free(handle);
-				m_retired_observer_data.clear();
+				// Drain through a local batch in a loop so a capture destructor retiring another
+				// observer cannot invalidate iteration or leave handles behind.
+				while (!m_retired_observer_data.empty()) {
+					auto retired = GAIA_MOV(m_retired_observer_data);
+					m_retired_observer_data.clear();
+					for (auto handle: retired) {
+						if (!m_observer_runtime_slots.has(handle))
+							continue;
+						auto& obs = m_observer_runtime_slots[handle.id()].runtime;
+						obs.entity = EntityBad;
+						obs.plan = {};
+						obs.lastMatchStamp = 0;
+						obs.query = {};
+						obs.on_each_func = {};
+						m_observer_runtime_slots.free(handle);
+					}
+				}
 			}
 
 			//! Deletes a runtime record immediately or defers it while a callback may still use it.
 			//! \param handle Runtime slot removed from the live lookup map.
 			void retire_observer_data(Entity handle) {
 				GAIA_ASSERT(m_observer_runtime_slots.has(handle));
-				m_observer_runtime_slots[handle.id()].runtime.entity = EntityBad;
-				if (m_dispatch_depth == 0)
+				auto& obs = m_observer_runtime_slots[handle.id()].runtime;
+				obs.entity = EntityBad;
+				if (m_dispatch_depth == 0) {
+					// Hold DispatchScope around capture destruction so is_dispatching() stays true and any
+					// nested observer deletion defers cleanly without allocating on ordinary single deletes.
+					DispatchScope dispatchScope(*this);
+					obs.plan = {};
+					obs.lastMatchStamp = 0;
+					obs.query = {};
+					obs.on_each_func = {};
 					m_observer_runtime_slots.free(handle);
-				else
+				} else {
 					m_retired_observer_data.push_back(handle);
+				}
 			}
 
 			//! Returns the mutable dispatch index map for \a kind.
@@ -987,31 +1018,75 @@ namespace gaia {
 			//! \param ctx Context returned by a prepare_diff function.
 			void finish_diff(World& world, DiffDispatchCtx&& ctx);
 
+			//! Binds the owning World so direct teardown() clears World observed-term flags.
+			//! \param world Owning World instance.
+			void bind_world(World& world) noexcept {
+				m_pWorld = &world;
+			}
+
+			//! Returns true while any observer dispatch, capture destruction, or teardown scope is active.
+			//! \return True when m_dispatch_depth is nonzero.
+			GAIA_NODISCARD bool is_dispatching() const noexcept {
+				return m_dispatch_depth != 0;
+			}
+
+			//! Returns true when live or retired observer runtime entries currently exist.
+			//! \return True when any observer runtime entry is present.
+			GAIA_NODISCARD bool has_runtime_entries() const noexcept {
+				return !m_observer_data.empty() || !m_retired_observer_data.empty() || m_observer_runtime_slots.item_count() != 0;
+			}
+
 			//! Releases observer callbacks, queries, indexes, and cached dispatch data.
 			void teardown() {
-				for (auto& slot: m_observer_runtime_slots) {
-					auto& obs = slot.runtime;
-					obs.on_each_func = {};
-					obs.query = {};
-					obs.plan = {};
-					obs.lastMatchStamp = 0;
+				if (m_teardown_in_progress)
+					return;
+
+				GAIA_ASSERT(m_dispatch_depth == 0 && m_candidate_depth == 0);
+				struct TeardownGuard {
+					bool& flag;
+					explicit TeardownGuard(bool& f) noexcept: flag(f) {
+						flag = true;
+					}
+					~TeardownGuard() {
+						flag = false;
+					}
+				} teardownGuard(m_teardown_in_progress);
+				DispatchScope dispatchScope(*this);
+
+				for (;;) {
+					for (auto& map: m_index_maps)
+						map = {};
+					m_hasOnSetObservers = false;
+					m_diff_lists_add = {};
+					m_diff_lists_del = {};
+					m_propagated_target_cache = {};
+					m_candidate_observers = {};
+					for (auto* pCandidates: m_nested_candidate_observers)
+						delete pCandidates;
+					m_nested_candidate_observers = {};
+					m_candidate_depth = 0;
+
+					auto observerData = GAIA_MOV(m_observer_data);
+					m_observer_data = {};
+					auto retiredData = GAIA_MOV(m_retired_observer_data);
+					m_retired_observer_data = {};
+					auto runtimeSlots = GAIA_MOV(m_observer_runtime_slots);
+					m_observer_runtime_slots = {};
+
+					if (runtimeSlots.item_count() == 0 && observerData.empty() && retiredData.empty())
+						break;
+
+					for (auto& slot: runtimeSlots) {
+						auto& obs = slot.runtime;
+						obs.entity = EntityBad;
+						obs.plan = {};
+						obs.lastMatchStamp = 0;
+						obs.query = {};
+						obs.on_each_func = {};
+					}
 				}
 
-				m_observer_data = {};
-				m_observer_runtime_slots = {};
-				m_retired_observer_data = {};
-				m_dispatch_depth = 0;
-				m_candidate_observers = {};
-				for (auto* pCandidates: m_nested_candidate_observers)
-					delete pCandidates;
-				m_nested_candidate_observers = {};
-				m_candidate_depth = 0;
-				for (auto& map: m_index_maps)
-					map = {};
-				m_hasOnSetObservers = false;
-				m_diff_lists_add = {};
-				m_diff_lists_del = {};
-				m_propagated_target_cache = {};
+				clear_world_observed_flags();
 			}
 
 			//! Returns writable runtime storage for an observer, creating it when needed.

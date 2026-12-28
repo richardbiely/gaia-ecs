@@ -974,24 +974,31 @@ namespace gaia {
 				return JobManager::done(jobData);
 			}
 
-			//! Waits for \a jobHandle only if it is still live and has been submitted.
+			//! Returns true when \a jobHandle is still live and has been submitted without finishing yet.
 			//! Safe for ManualDelete jobs that were created or reset without submission.
-			//! \param jobHandle Job handle to inspect and optionally wait on.
-			void wait_if_submitted(JobHandle jobHandle) {
+			//! \param jobHandle Job handle to inspect.
+			//! \return True when \a jobHandle is currently submitted or running.
+			GAIA_NODISCARD bool is_submitted(JobHandle jobHandle) const {
 				if (jobHandle == (JobHandle)JobNull_t{})
-					return;
+					return false;
 
 				const auto& jobData = m_jobManager.data(jobHandle);
 				const auto expectedGen = jobHandle.gen();
 				if (jobData.generation() != expectedGen)
-					return;
+					return false;
 
 				const auto stateBits = jobData.state.load(std::memory_order_acquire) & JobState::STATE_BITS_MASK;
-				// Re-check the generation so a recycled slot cannot leak state from another job.
 				if (jobData.generation() != expectedGen)
-					return;
+					return false;
 
-				if (stateBits >= JobState::Submitted && stateBits < JobState::Done)
+				return stateBits >= JobState::Submitted && stateBits < JobState::Done;
+			}
+
+			//! Waits for \a jobHandle only if it is still live and has been submitted.
+			//! Safe for ManualDelete jobs that were created or reset without submission.
+			//! \param jobHandle Job handle to inspect and optionally wait on.
+			void wait_if_submitted(JobHandle jobHandle) {
+				if (is_submitted(jobHandle))
 					wait(jobHandle);
 			}
 

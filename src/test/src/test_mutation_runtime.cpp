@@ -1784,6 +1784,411 @@ TEST_CASE("MoveFunc") {
 		CHECK(heapMutable(3) == 1003);
 		CHECK(heapMutable(9) == 1012);
 	}
+
+	SUBCASE("reentrant reset and replacement stay safe across inline, small-block, and heap storage") {
+		using Fn = util::MoveFunc<int32_t()>;
+		constexpr size_t InlineBufferSize = 24;
+
+		// Inline moved-from destructor reentering reset() on the source must not double-destroy.
+		{
+			struct MovedFromCtx {
+				Fn* pOwner = nullptr;
+				int32_t* pDtors = nullptr;
+				bool armed = false;
+			};
+			struct ReentrantMovedFromReset {
+				MovedFromCtx* pCtx = nullptr;
+				bool movedFrom = false;
+				ReentrantMovedFromReset(MovedFromCtx* ctx): pCtx(ctx) {}
+				ReentrantMovedFromReset(ReentrantMovedFromReset&& other) noexcept: pCtx(other.pCtx), movedFrom(false) {
+					other.movedFrom = true;
+				}
+				ReentrantMovedFromReset(const ReentrantMovedFromReset&) = delete;
+				ReentrantMovedFromReset& operator=(const ReentrantMovedFromReset&) = delete;
+				ReentrantMovedFromReset& operator=(ReentrantMovedFromReset&&) = delete;
+				~ReentrantMovedFromReset() {
+					if (pCtx != nullptr && pCtx->armed) {
+						++(*pCtx->pDtors);
+						if (movedFrom)
+							pCtx->pOwner->reset();
+					}
+				}
+				int32_t operator()() const {
+					return 11;
+				}
+			};
+			static_assert(sizeof(ReentrantMovedFromReset) <= InlineBufferSize);
+
+			int32_t dtors = 0;
+			Fn src;
+			MovedFromCtx ctx{&src, &dtors, false};
+			src = ReentrantMovedFromReset(&ctx);
+			ctx.armed = true;
+			Fn dst;
+			dst = GAIA_MOV(src);
+			CHECK(!(bool)src);
+			CHECK((bool)dst);
+			CHECK(dtors == 1);
+			CHECK(dst() == 11);
+			dst.reset();
+			CHECK(dtors == 2);
+		}
+
+		// Reentrant templated assignment from the old callable's destructor must destroy the
+		// outer replacement and keep the reentrantly installed callable across all storage tiers.
+		auto runReentrantReplace = [](auto tagSize) {
+			constexpr size_t PadBytes = decltype(tagSize)::value;
+			struct ReplaceCtx {
+				Fn* pOwner = nullptr;
+				int32_t* pOldDtors = nullptr;
+				int32_t* pInnerDtors = nullptr;
+			};
+			struct OuterTracker {
+				int32_t* pDtors = nullptr;
+				OuterTracker(int32_t* dtors): pDtors(dtors) {}
+				OuterTracker(OuterTracker&& other) noexcept: pDtors(other.pDtors) {
+					other.pDtors = nullptr;
+				}
+				OuterTracker(const OuterTracker&) = delete;
+				OuterTracker& operator=(const OuterTracker&) = delete;
+				OuterTracker& operator=(OuterTracker&&) = delete;
+				~OuterTracker() {
+					if (pDtors != nullptr)
+						++(*pDtors);
+				}
+				int32_t operator()() const {
+					return 22;
+				}
+			};
+			struct InnerTracker {
+				int32_t* pDtors = nullptr;
+				InnerTracker(int32_t* dtors): pDtors(dtors) {}
+				InnerTracker(InnerTracker&& other) noexcept: pDtors(other.pDtors) {
+					other.pDtors = nullptr;
+				}
+				InnerTracker(const InnerTracker&) = delete;
+				InnerTracker& operator=(const InnerTracker&) = delete;
+				InnerTracker& operator=(InnerTracker&&) = delete;
+				~InnerTracker() {
+					if (pDtors != nullptr)
+						++(*pDtors);
+				}
+				int32_t operator()() const {
+					return 33;
+				}
+			};
+			struct ReentrantReplaceCallable {
+				ReplaceCtx* pCtx = nullptr;
+				uint8_t pad[PadBytes]{};
+				ReentrantReplaceCallable(ReplaceCtx* ctx): pCtx(ctx) {}
+				ReentrantReplaceCallable(ReentrantReplaceCallable&& other) noexcept: pCtx(other.pCtx) {
+					other.pCtx = nullptr;
+				}
+				ReentrantReplaceCallable(const ReentrantReplaceCallable&) = delete;
+				ReentrantReplaceCallable& operator=(const ReentrantReplaceCallable&) = delete;
+				ReentrantReplaceCallable& operator=(ReentrantReplaceCallable&&) = delete;
+				~ReentrantReplaceCallable() {
+					if (pCtx != nullptr) {
+						++(*pCtx->pOldDtors);
+						*pCtx->pOwner = InnerTracker(pCtx->pInnerDtors);
+					}
+				}
+				int32_t operator()() const {
+					return 10;
+				}
+			};
+			if constexpr (PadBytes == 1)
+				static_assert(sizeof(ReentrantReplaceCallable) <= InlineBufferSize);
+#if GAIA_FUNC_WRAPPER_SMALLBLOCK
+			else if constexpr (PadBytes == 64)
+				static_assert(
+						sizeof(ReentrantReplaceCallable) > InlineBufferSize &&
+						sizeof(ReentrantReplaceCallable) <= mem::SmallBlockMaxSize);
+			else
+				static_assert(sizeof(ReentrantReplaceCallable) > mem::SmallBlockMaxSize);
+#else
+			else
+				static_assert(sizeof(ReentrantReplaceCallable) > InlineBufferSize);
+#endif
+
+			int32_t oldDtors = 0;
+			int32_t outerDtors = 0;
+			int32_t innerDtors = 0;
+			{
+				Fn func;
+				ReplaceCtx ctx{&func, &oldDtors, &innerDtors};
+				func = ReentrantReplaceCallable(&ctx);
+				func = OuterTracker(&outerDtors);
+				CHECK(oldDtors == 1);
+				CHECK(outerDtors == 1);
+				CHECK(innerDtors == 0);
+				CHECK((bool)func);
+				CHECK(func() == 33);
+			}
+			CHECK(innerDtors == 1);
+		};
+
+		// Inline (pad 1B fits in 24B inline storage), SmallBlock (pad 64B), and Heap (pad 1024B).
+		runReentrantReplace(std::integral_constant<size_t, 1>{});
+		runReentrantReplace(std::integral_constant<size_t, 64>{});
+		runReentrantReplace(std::integral_constant<size_t, 1024>{});
+
+		// destroy_heap / destroy_smallblock must clear pHeap before running the user destructor
+		// so reentrant reset -> install during destroy() never clobbers the newly installed callable.
+		auto runReentrantDestroyInstall = [](auto tagSize) {
+			constexpr size_t PadBytes = decltype(tagSize)::value;
+			struct ReentrantDestroyInstall {
+				Fn* pOwner = nullptr;
+				int32_t* pDtors = nullptr;
+				uint8_t pad[PadBytes]{};
+				ReentrantDestroyInstall(Fn* owner, int32_t* dtors): pOwner(owner), pDtors(dtors) {}
+				ReentrantDestroyInstall(ReentrantDestroyInstall&& other) noexcept:
+						pOwner(other.pOwner), pDtors(other.pDtors) {
+					other.pOwner = nullptr;
+					other.pDtors = nullptr;
+				}
+				ReentrantDestroyInstall(const ReentrantDestroyInstall&) = delete;
+				ReentrantDestroyInstall& operator=(const ReentrantDestroyInstall&) = delete;
+				ReentrantDestroyInstall& operator=(ReentrantDestroyInstall&&) = delete;
+				~ReentrantDestroyInstall() {
+					if (pDtors != nullptr) {
+						++(*pDtors);
+						struct ReinstalledSpilled {
+							uint64_t pad[10]{};
+							int32_t val = 77;
+						};
+						ReinstalledSpilled s{};
+						*pOwner = [s]() {
+							return s.val;
+						};
+					}
+				}
+				int32_t operator()() const {
+					return 1;
+				}
+			};
+
+			int32_t dtors = 0;
+			Fn func;
+			func = ReentrantDestroyInstall(&func, &dtors);
+			func.reset();
+			CHECK(dtors == 1);
+			CHECK((bool)func);
+			CHECK(func() == 77);
+		};
+		runReentrantDestroyInstall(std::integral_constant<size_t, 64>{});
+		runReentrantDestroyInstall(std::integral_constant<size_t, 1024>{});
+
+		// Inline callable with an owning RAII member whose destructor reentrantly installs a new
+		// inline callable into its owner must not corrupt the RAII member before member teardown runs.
+		{
+			struct OwnedRaiiMember {
+				std::unique_ptr<int32_t> ptr;
+				int32_t* pDestroyedSum = nullptr;
+				OwnedRaiiMember(int32_t value, int32_t* sum): ptr(std::make_unique<int32_t>(value)), pDestroyedSum(sum) {}
+				OwnedRaiiMember(OwnedRaiiMember&& other) noexcept:
+						ptr(GAIA_MOV(other.ptr)), pDestroyedSum(other.pDestroyedSum) {
+					other.pDestroyedSum = nullptr;
+				}
+				OwnedRaiiMember(const OwnedRaiiMember&) = delete;
+				OwnedRaiiMember& operator=(const OwnedRaiiMember&) = delete;
+				OwnedRaiiMember& operator=(OwnedRaiiMember&&) = delete;
+				~OwnedRaiiMember() {
+					if (ptr != nullptr && pDestroyedSum != nullptr)
+						*pDestroyedSum += *ptr;
+				}
+			};
+			struct InlineRaiiReinstallCtx {
+				Fn* pOwner = nullptr;
+				int32_t* pMemberSum = nullptr;
+				int32_t inDtorCallResult = 0;
+				bool armed = false;
+			};
+			struct InlineRaiiReinstall {
+				OwnedRaiiMember member;
+				InlineRaiiReinstallCtx* pCtx = nullptr;
+				InlineRaiiReinstall(int32_t val, InlineRaiiReinstallCtx* ctx): member(val, ctx->pMemberSum), pCtx(ctx) {}
+				InlineRaiiReinstall(InlineRaiiReinstall&& other) noexcept: member(GAIA_MOV(other.member)), pCtx(other.pCtx) {}
+				InlineRaiiReinstall(const InlineRaiiReinstall&) = delete;
+				InlineRaiiReinstall& operator=(const InlineRaiiReinstall&) = delete;
+				InlineRaiiReinstall& operator=(InlineRaiiReinstall&&) = delete;
+				~InlineRaiiReinstall() {
+					if (pCtx != nullptr && pCtx->armed) {
+						pCtx->armed = false;
+						// Overwrites all 24 inline bytes if not staged outside m_storage.
+						uint64_t a = 0x1111111111111111ULL;
+						uint64_t b = 0x2222222222222222ULL;
+						uint64_t c = 0x3333333333333333ULL;
+						*pCtx->pOwner = [a, b, c]() {
+							return (int32_t)((a & 0xFFU) + (b & 0xFFU) + (c & 0xFFU));
+						};
+						pCtx->inDtorCallResult = (*pCtx->pOwner)();
+					}
+				}
+				int32_t operator()() const {
+					return member.ptr != nullptr ? *member.ptr : 0;
+				}
+			};
+			static_assert(sizeof(InlineRaiiReinstall) <= InlineBufferSize);
+
+			// 1. Direct reset() on inline callable with owning RAII member.
+			{
+				int32_t memberSum = 0;
+				Fn func;
+				InlineRaiiReinstallCtx ctx{&func, &memberSum, 0, false};
+				func = InlineRaiiReinstall(42, &ctx);
+				ctx.armed = true;
+				func.reset();
+				CHECK(memberSum == 42);
+				CHECK(ctx.inDtorCallResult == 0x66);
+				CHECK((bool)func);
+				CHECK(func() == 0x66);
+			}
+
+			// 2. Move-assignment where the moved-from inline destructor still fires while a non-trivial
+			//    member's destructor is pending on the moved-from object.
+			{
+				struct NonNullingMember {
+					uint64_t sentinel = 0xCAFEBABE12345678ULL;
+					int32_t* pIntactCount = nullptr;
+					NonNullingMember(int32_t* cnt): pIntactCount(cnt) {}
+					NonNullingMember(NonNullingMember&& other) noexcept:
+							sentinel(other.sentinel), pIntactCount(other.pIntactCount) {}
+					NonNullingMember(const NonNullingMember&) = delete;
+					NonNullingMember& operator=(const NonNullingMember&) = delete;
+					NonNullingMember& operator=(NonNullingMember&&) = delete;
+					~NonNullingMember() {
+						if (pIntactCount != nullptr && sentinel == 0xCAFEBABE12345678ULL)
+							++(*pIntactCount);
+					}
+				};
+				struct MovedFromRaiiReinstall {
+					NonNullingMember member;
+					InlineRaiiReinstallCtx* pCtx = nullptr;
+					MovedFromRaiiReinstall(InlineRaiiReinstallCtx* ctx): member(ctx->pMemberSum), pCtx(ctx) {}
+					MovedFromRaiiReinstall(MovedFromRaiiReinstall&& other) noexcept:
+							member(GAIA_MOV(other.member)), pCtx(other.pCtx) {}
+					MovedFromRaiiReinstall(const MovedFromRaiiReinstall&) = delete;
+					MovedFromRaiiReinstall& operator=(const MovedFromRaiiReinstall&) = delete;
+					MovedFromRaiiReinstall& operator=(MovedFromRaiiReinstall&&) = delete;
+					~MovedFromRaiiReinstall() {
+						if (pCtx != nullptr && pCtx->armed) {
+							pCtx->armed = false;
+							uint64_t a = 0xAAAAAAAAAAAAAAAAULL;
+							uint64_t b = 0xBBBBBBBBBBBBBBBBULL;
+							uint64_t c = 0xCCCCCCCCCCCCCCCCULL;
+							*pCtx->pOwner = [a, b, c]() {
+								return (int32_t)((a & 0xFU) + (b & 0xFU) + (c & 0xFU));
+							};
+						}
+					}
+					int32_t operator()() const {
+						return 5;
+					}
+				};
+				static_assert(sizeof(MovedFromRaiiReinstall) <= InlineBufferSize);
+
+				int32_t intactCount = 0;
+				Fn func;
+				InlineRaiiReinstallCtx ctx{&func, &intactCount, 0, false};
+				func = MovedFromRaiiReinstall(&ctx);
+				intactCount = 0;
+				ctx.armed = true;
+				func = []() {
+					return 99;
+				};
+				// Both moved-from and moved-to NonNullingMember saw their intact sentinel.
+				CHECK(intactCount == 2);
+				CHECK((bool)func);
+				CHECK(func() == 99);
+			}
+
+			// 3. One-shot reentrant install from an inline move constructor while an owning
+			//    std::unique_ptr member is still live in the moved-from source storage.
+			{
+				struct ReentrantMoveCtor {
+					std::unique_ptr<int32_t> ptr;
+					int32_t* pDestroyedSum = nullptr;
+					InlineRaiiReinstallCtx* pCtx = nullptr;
+					ReentrantMoveCtor(int32_t val, InlineRaiiReinstallCtx* ctx):
+							ptr(std::make_unique<int32_t>(val)), pDestroyedSum(ctx->pMemberSum), pCtx(ctx) {}
+					ReentrantMoveCtor(ReentrantMoveCtor&& other) noexcept: pDestroyedSum(other.pDestroyedSum), pCtx(other.pCtx) {
+						if (pCtx != nullptr && pCtx->armed) {
+							pCtx->armed = false;
+							uint64_t a = 0x1111111111111111ULL;
+							uint64_t b = 0x2222222222222222ULL;
+							uint64_t c = 0x3333333333333333ULL;
+							*pCtx->pOwner = [a, b, c]() {
+								return (int32_t)((a & 0xFFU) + (b & 0xFFU) + (c & 0xFFU));
+							};
+							pCtx->inDtorCallResult = (*pCtx->pOwner)();
+						}
+						ptr = GAIA_MOV(other.ptr);
+						other.pDestroyedSum = nullptr;
+					}
+					ReentrantMoveCtor(const ReentrantMoveCtor&) = delete;
+					ReentrantMoveCtor& operator=(const ReentrantMoveCtor&) = delete;
+					ReentrantMoveCtor& operator=(ReentrantMoveCtor&&) = delete;
+					~ReentrantMoveCtor() {
+						if (ptr != nullptr && pDestroyedSum != nullptr)
+							*pDestroyedSum += *ptr;
+					}
+					int32_t operator()() const {
+						return ptr != nullptr ? *ptr : 0;
+					}
+				};
+				static_assert(sizeof(ReentrantMoveCtor) <= InlineBufferSize);
+
+				int32_t memberSum = 0;
+				Fn src;
+				InlineRaiiReinstallCtx ctx{&src, &memberSum, 0, false};
+				src = ReentrantMoveCtor(77, &ctx);
+				ctx.armed = true;
+				{
+					Fn dst(GAIA_MOV(src));
+					CHECK((bool)dst);
+					CHECK(dst() == 77);
+					CHECK(ctx.inDtorCallResult == 0x66);
+					CHECK((bool)src);
+					CHECK(src() == 0x66);
+					CHECK(memberSum == 0);
+				}
+				CHECK(memberSum == 77);
+
+				// Destination variant of move assignment: move ctor reentrantly installs into dst.
+				{
+					int32_t dstMemberSum = 0;
+					Fn moveSrc;
+					Fn moveDst;
+					InlineRaiiReinstallCtx dstCtx{&moveDst, &dstMemberSum, 0, false};
+					moveSrc = ReentrantMoveCtor(88, &dstCtx);
+					dstCtx.armed = true;
+					moveDst = GAIA_MOV(moveSrc);
+					CHECK_FALSE(dstCtx.armed);
+					CHECK(dstCtx.inDtorCallResult == 0x66);
+					CHECK(dstMemberSum == 88);
+					CHECK(!(bool)moveSrc);
+					CHECK((bool)moveDst);
+					CHECK(moveDst() == 0x66);
+				}
+
+				// Destination variant of templated assignment (init()): move ctor reentrantly installs into dst.
+				{
+					int32_t assignMemberSum = 0;
+					Fn assignDst;
+					InlineRaiiReinstallCtx assignCtx{&assignDst, &assignMemberSum, 0, false};
+					ReentrantMoveCtor callable(99, &assignCtx);
+					assignCtx.armed = true;
+					assignDst = GAIA_MOV(callable);
+					CHECK_FALSE(assignCtx.armed);
+					CHECK(assignCtx.inDtorCallResult == 0x66);
+					CHECK(assignMemberSum == 99);
+					CHECK((bool)assignDst);
+					CHECK(assignDst() == 0x66);
+				}
+			}
+		}
+	}
 }
 
 TEST_CASE("JobArgsFunc") {

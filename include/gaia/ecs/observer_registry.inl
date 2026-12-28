@@ -1782,6 +1782,11 @@ namespace gaia {
 			DirectDispatcher::on_del(*this, world, archetype, entsRemoved, targets);
 		}
 
+		inline void ObserverRegistry::clear_world_observed_flags() {
+			if (m_pWorld != nullptr)
+				m_pWorld->clear_observed_flags();
+		}
+
 		inline void ObserverRegistry::on_set(World& world, Entity term, EntitySpan targets) {
 			DispatchScope dispatchScope(*this);
 			DirectDispatcher::on_set(*this, world, term, targets);

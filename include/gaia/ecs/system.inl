@@ -157,6 +157,8 @@ namespace gaia {
 			//! \see SystemBuilder::on_each(Func)
 			//! \see QueryImpl::each_runtime_erased(QueryExecType, void*, detail::TQueryInvokeFunc, Constraints)
 			void exec(World& world) {
+				if GAIA_UNLIKELY (world.tearing_down() || world.loading())
+					return;
 				auto* pRuntime = world.systems().data_try_by_handle(runtimeHandle);
 				if (pRuntime == nullptr || pRuntime->entity != entity || !pRuntime->on_each_func)
 					return;
@@ -173,6 +175,8 @@ namespace gaia {
 			//! \return Job handle for the system execution job.
 			//! \see exec(World&)
 			GAIA_NODISCARD mt::JobHandle job_handle(World& world) {
+				if GAIA_UNLIKELY (world.tearing_down() || world.loading())
+					return mt::JobNull;
 				auto* pRuntime = world.systems().data_try_by_handle(runtimeHandle);
 				if (pRuntime == nullptr || pRuntime->entity != entity)
 					return mt::JobNull;
@@ -207,6 +211,11 @@ namespace gaia {
 			//! \see QueryImpl::job(Func, QueryExecType, QueryJobStatus*)
 			//! \see SchedJob
 			GAIA_NODISCARD SchedJob job(World& world, QueryJobStatus* pStatus = nullptr) {
+				if GAIA_UNLIKELY (world.tearing_down() || world.loading()) {
+					if (pStatus != nullptr)
+						*pStatus = QueryJobStatus::Empty;
+					return {};
+				}
 				auto* pRuntime = world.systems().data_try_by_handle(runtimeHandle);
 				if (pRuntime == nullptr || pRuntime->entity != entity) {
 					if (pStatus != nullptr)
@@ -226,6 +235,8 @@ namespace gaia {
 				binding.pInvokeCtx = nullptr;
 				binding.runRange = nullptr;
 
+				if GAIA_UNLIKELY (world.tearing_down() || world.loading())
+					return QueryJobStatus::Empty;
 				auto* pRuntime = world.systems().data_try_by_handle(runtimeHandle);
 				if (pRuntime == nullptr || pRuntime->entity != entity || !pRuntime->on_each_func)
 					return QueryJobStatus::Empty;
@@ -776,6 +787,7 @@ namespace gaia {
 				validate();
 
 				auto& runtime = runtime_data();
+				SystemRegistry::ExecScope execScope(m_world.systems());
 				runtime.on_each_func = [func](const SystemRuntimeData::RunArgs& args) mutable {
 					if GAIA_UNLIKELY (args.mode != SystemRuntimeData::RunMode::Immediate)
 						return detail::system_run_deferred(func, args);

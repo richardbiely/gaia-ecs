@@ -35,6 +35,7 @@ namespace gaia {
 		uint32_t cmd_buffer_temp_cnt(const CommandBufferST& cmdBuffer);
 		void cmd_buffer_commit_slice(CommandBufferST& cmdBuffer, CommandBufferSlice slice);
 		void cmd_buffer_clear(CommandBufferST& cmdBuffer);
+		void cmd_buffer_clear(CommandBufferMT& cmdBuffer);
 
 		CommandBufferMT* cmd_buffer_mt_create(World& world);
 		void cmd_buffer_destroy(CommandBufferMT& cmdBuffer);

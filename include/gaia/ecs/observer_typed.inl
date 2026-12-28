@@ -95,6 +95,7 @@ namespace gaia {
 			GAIA_ASSERT(typed_query_args_match_query(queryInfo, InputArgs{}));
 	#endif
 
+			ObserverRegistry::DispatchScope dispatchScope(m_world.observers());
 			ctx.on_each_func = [pQuery = &ctx.query, func, execState, runDirectChunk, runMappedChunk,
 													invokeInherited](Iter& it) mutable {
 				auto& world = *it.world();

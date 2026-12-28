@@ -181,6 +181,7 @@ namespace gaia {
 			ops.invokeInherited = invokeInherited;
 			ops.needsInheritedArgIds = execState.needsInheritedArgIds;
 
+			SystemRegistry::ExecScope execScope(m_world.systems());
 			runtime.on_each_func = [func, execState, ops](const SystemRuntimeData::RunArgs& args) mutable {
 				if GAIA_UNLIKELY (args.mode != SystemRuntimeData::RunMode::Immediate)
 					return detail::system_run_deferred(func, args);

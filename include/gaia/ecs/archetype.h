@@ -1218,6 +1218,11 @@ namespace gaia {
 				return m_runtime.observedTermCnt != 0;
 			}
 
+			//! Clears all tracked observed-term references on this archetype.
+			void observed_terms_clear() {
+				m_runtime.observedTermCnt = 0;
+			}
+
 			//! Checks if component \a T is present in the chunk.
 			//! \tparam T Component or pair
 			//! \return True if the component is present. False otherwise.
