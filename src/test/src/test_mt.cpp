@@ -685,7 +685,7 @@ TEST_CASE("ECS - Default scheduler routes background flags outside frame update"
 	blockingDesc.pCtx = &ctx;
 	blockingDesc.invoke = [](void* pCtx) {
 		auto& ctx = *(BackgroundSchedCtx*)pCtx;
-		auto* workerCtx = mt::detail::tl_workerCtx;
+		auto* workerCtx = mt::detail::tl_workerCtx.pCtx;
 		ctx.blockingCtxOk.store(workerCtx != nullptr && workerCtx->background, std::memory_order_release);
 		ctx.blockingStarted.store(true, std::memory_order_release);
 		while (!ctx.release.load(std::memory_order_acquire))
@@ -708,7 +708,7 @@ TEST_CASE("ECS - Default scheduler routes background flags outside frame update"
 	queuedDesc.pCtx = &ctx;
 	queuedDesc.invoke = [](void* pCtx) {
 		auto& ctx = *(BackgroundSchedCtx*)pCtx;
-		auto* workerCtx = mt::detail::tl_workerCtx;
+		auto* workerCtx = mt::detail::tl_workerCtx.pCtx;
 		ctx.queuedCtxOk.store(workerCtx != nullptr && workerCtx->background, std::memory_order_release);
 		ctx.queuedRan.store(true, std::memory_order_release);
 	};
@@ -1924,7 +1924,7 @@ TEST_CASE("Multithreading - Priority dependent jobs keep queue ownership") {
 	highJob.flags = mt::JobCreationFlags::ManualDelete;
 	highJob.priority = mt::JobPriority::High;
 	highJob.func = [&]() {
-		auto* ctx = mt::detail::tl_workerCtx;
+		auto* ctx = mt::detail::tl_workerCtx.pCtx;
 		highRanOnHighWorker.store(
 				ctx != nullptr && ctx->workerIdx != 0 && ctx->prio == mt::JobPriority::High, std::memory_order_release);
 	};
@@ -1933,7 +1933,7 @@ TEST_CASE("Multithreading - Priority dependent jobs keep queue ownership") {
 	lowJob.flags = mt::JobCreationFlags::ManualDelete;
 	lowJob.priority = mt::JobPriority::Low;
 	lowJob.func = [&]() {
-		auto* ctx = mt::detail::tl_workerCtx;
+		auto* ctx = mt::detail::tl_workerCtx.pCtx;
 		lowRanOnLowWorker.store(
 				ctx != nullptr && ctx->workerIdx != 0 && ctx->prio == mt::JobPriority::Low, std::memory_order_release);
 		lowDone.store(true, std::memory_order_release);
@@ -1983,7 +1983,7 @@ TEST_CASE("Multithreading - Priority overflow does not inline cross-priority wor
 		lowJob.flags = mt::JobCreationFlags::ManualDelete;
 		lowJob.priority = mt::JobPriority::Low;
 		lowJob.func = [&]() {
-			auto* ctx = mt::detail::tl_workerCtx;
+			auto* ctx = mt::detail::tl_workerCtx.pCtx;
 			if (ctx != nullptr && ctx->workerIdx != 0 && ctx->prio == mt::JobPriority::High)
 				lowRanOnHighWorker.store(true, std::memory_order_release);
 
@@ -2038,7 +2038,7 @@ TEST_CASE("Multithreading - Background jobs are isolated from frame update") {
 	mt::Job backgroundJob;
 	backgroundJob.flags = mt::JobCreationFlags::ManualDelete;
 	backgroundJob.func = [&]() {
-		auto* ctx = mt::detail::tl_workerCtx;
+		auto* ctx = mt::detail::tl_workerCtx.pCtx;
 		backgroundCtxOk.store(ctx != nullptr && ctx->background, std::memory_order_release);
 		backgroundStarted.store(true, std::memory_order_release);
 		while (!releaseBackground.load(std::memory_order_acquire))
@@ -2058,7 +2058,7 @@ TEST_CASE("Multithreading - Background jobs are isolated from frame update") {
 	mt::Job queuedBackgroundJob;
 	queuedBackgroundJob.flags = mt::JobCreationFlags::ManualDelete;
 	queuedBackgroundJob.func = [&]() {
-		auto* ctx = mt::detail::tl_workerCtx;
+		auto* ctx = mt::detail::tl_workerCtx.pCtx;
 		queuedBackgroundCtxOk.store(ctx != nullptr && ctx->background, std::memory_order_release);
 		queuedBackgroundRan.store(true, std::memory_order_release);
 	};
@@ -2068,7 +2068,7 @@ TEST_CASE("Multithreading - Background jobs are isolated from frame update") {
 	mt::Job frameJob;
 	frameJob.flags = mt::JobCreationFlags::ManualDelete;
 	frameJob.func = [&]() {
-		auto* ctx = mt::detail::tl_workerCtx;
+		auto* ctx = mt::detail::tl_workerCtx.pCtx;
 		frameCtxOk.store(ctx != nullptr && !ctx->background, std::memory_order_release);
 		frameDone.store(true, std::memory_order_release);
 	};
@@ -2745,7 +2745,7 @@ TEST_CASE("Multithreading - Reset handles missing TLS worker context") {
 	CHECK(tp.workers() == 1);
 
 	// Simulate shutdown from a thread that has no TLS worker context bound.
-	mt::detail::tl_workerCtx = nullptr;
+	mt::detail::tl_workerCtx = {};
 
 	// set_max_workers() calls reset() internally, which used to dereference null TLS context.
 	tp.set_max_workers(2, 2);
@@ -7709,3 +7709,303 @@ TEST_CASE("Exec - relation query invalidation advances structural epoch for Quer
 	CHECK(wld.structural_epoch() != epochBefore);
 }
 #endif
+
+TEST_CASE("Multithreading - former main thread refreshes stale worker context after make_main_thread") {
+	auto& tp = mt::ThreadPool::get();
+	const uint32_t prevFrameTotal = tp.workers() + 1U;
+	const uint32_t prevBg = tp.background_workers();
+
+	// Pass 0 leaves worker storage untouched (exercises the slot-0 main_thread() guard).
+	// Pass 1 reallocates worker storage (exercises the m_workerStorageGen guard without dangling reads).
+	for (uint32_t pass = 0; pass < 2U; ++pass) {
+		const bool reallocateStorage = pass == 1U;
+		tp.set_background_workers(0);
+		tp.set_max_workers(2, 0);
+
+		std::atomic<bool> handedOff{false};
+		std::atomic<bool> doneChecking{false};
+		std::thread newMain([&]() {
+			tp.make_main_thread();
+			if (reallocateStorage) {
+				tp.set_max_workers(3, 0);
+				tp.set_max_workers(2, 0);
+			}
+			handedOff.store(true, std::memory_order_release);
+			while (!doneChecking.load(std::memory_order_acquire))
+				std::this_thread::yield();
+		});
+
+		while (!handedOff.load(std::memory_order_acquire))
+			std::this_thread::yield();
+
+		CHECK_FALSE(tp.is_main_thread());
+		CHECK_FALSE(tp.is_worker_thread());
+		CHECK(tp.worker_idx() == mt::BadWorkerIdx);
+
+		// Former main thread waiting on an unstaffed High job executes it as an external thread (BadWorkerIdx).
+		std::atomic<uint32_t> highWorkerIdx{0U};
+		std::atomic<uint32_t> highRuns{0U};
+		mt::Job highJob;
+		highJob.priority = mt::JobPriority::High;
+		highJob.flags = mt::JobCreationFlags::ManualDelete;
+		highJob.func = [&]() {
+			highWorkerIdx.store(tp.worker_idx(), std::memory_order_release);
+			highRuns.fetch_add(1U, std::memory_order_release);
+		};
+		const auto hHigh = tp.add(GAIA_MOV(highJob));
+		tp.submit(hHigh);
+		tp.wait(hHigh);
+		tp.del(hHigh);
+		CHECK(highRuns.load(std::memory_order_acquire) == 1U);
+		CHECK(highWorkerIdx.load(std::memory_order_acquire) == mt::BadWorkerIdx);
+
+		// Former main thread waiting on a staffed Low job lets the Low worker run it without touching slot 0.
+		std::atomic<uint32_t> lowWorkerIdx{0U};
+		std::atomic<uint32_t> lowRuns{0U};
+		mt::Job lowJob;
+		lowJob.priority = mt::JobPriority::Low;
+		lowJob.flags = mt::JobCreationFlags::ManualDelete;
+		lowJob.func = [&]() {
+			lowWorkerIdx.store(tp.worker_idx(), std::memory_order_release);
+			lowRuns.fetch_add(1U, std::memory_order_release);
+		};
+		const auto hLow = tp.add(GAIA_MOV(lowJob));
+		tp.submit(hLow);
+		tp.wait(hLow);
+		tp.del(hLow);
+		CHECK(lowRuns.load(std::memory_order_acquire) == 1U);
+		CHECK(lowWorkerIdx.load(std::memory_order_acquire) != 0U);
+		CHECK(lowWorkerIdx.load(std::memory_order_acquire) != mt::BadWorkerIdx);
+
+		doneChecking.store(true, std::memory_order_release);
+		newMain.join();
+		tp.make_main_thread();
+		CHECK(tp.is_main_thread());
+		CHECK(tp.worker_idx() == 0U);
+	}
+
+	// Serialized former-main reconfiguration (both reuse via set_workers_high_prio and reallocation via set_max_workers)
+	// must not bind slot 0 on the non-main caller, while the true main thread refreshes its slot-0 context cleanly.
+	{
+		tp.set_background_workers(0);
+		tp.set_max_workers(2, 0);
+
+		std::atomic<bool> handedOff{false};
+		std::atomic<bool> reconfigured{false};
+		std::atomic<bool> newMainOk{false};
+		std::thread newMain([&]() {
+			tp.make_main_thread();
+			handedOff.store(true, std::memory_order_release);
+			while (!reconfigured.load(std::memory_order_acquire))
+				std::this_thread::yield();
+
+			const bool isMain = tp.is_main_thread();
+			const uint32_t idx = tp.worker_idx();
+			std::atomic<uint32_t> mainJobRan{0U};
+			mt::Job mainJob;
+			mainJob.priority = mt::JobPriority::High;
+			mainJob.flags = mt::JobCreationFlags::ManualDelete;
+			mainJob.func = [&]() {
+				mainJobRan.fetch_add(1U, std::memory_order_release);
+			};
+			const auto hMain = tp.add(GAIA_MOV(mainJob));
+			tp.submit(hMain);
+			tp.update();
+			tp.wait(hMain);
+			tp.del(hMain);
+			newMainOk.store(
+					isMain && idx == 0U && mainJobRan.load(std::memory_order_acquire) == 1U, std::memory_order_release);
+		});
+
+		while (!handedOff.load(std::memory_order_acquire))
+			std::this_thread::yield();
+
+		tp.set_workers_high_prio(1);
+		CHECK_FALSE(tp.is_main_thread());
+		CHECK_FALSE(tp.is_worker_thread());
+		CHECK(tp.worker_idx() == mt::BadWorkerIdx);
+
+		tp.set_max_workers(2, 0);
+		CHECK_FALSE(tp.is_main_thread());
+		CHECK_FALSE(tp.is_worker_thread());
+		CHECK(tp.worker_idx() == mt::BadWorkerIdx);
+
+		reconfigured.store(true, std::memory_order_release);
+		newMain.join();
+		CHECK(newMainOk.load(std::memory_order_acquire));
+
+		tp.make_main_thread();
+		CHECK(tp.is_main_thread());
+		CHECK(tp.worker_idx() == 0U);
+	}
+
+	// Non-main reset() draining a High job P that calls wait(C) on a Low job after the Low worker has exited
+	// must complete without deadlocking and without exposing slot 0 through worker_idx().
+	{
+		tp.set_background_workers(0);
+		tp.set_max_workers(2, 0);
+
+		std::atomic<bool> lowExited{false};
+		mt::WorkerHooks hooks{};
+		hooks.pCtx = &lowExited;
+		hooks.onExit = [](void* ctx, uint32_t idx) {
+			if (idx == 1U)
+				((std::atomic<bool>*)ctx)->store(true, std::memory_order_release);
+		};
+		tp.set_worker_hooks(hooks);
+
+		std::atomic<bool> handedOff{false};
+		std::atomic<bool> done{false};
+		std::thread newMain([&]() {
+			tp.make_main_thread();
+			handedOff.store(true, std::memory_order_release);
+			while (!done.load(std::memory_order_acquire))
+				std::this_thread::yield();
+		});
+		while (!handedOff.load(std::memory_order_acquire))
+			std::this_thread::yield();
+
+		std::atomic<uint32_t> cRuns{0U};
+		std::atomic<uint32_t> pRuns{0U};
+		std::atomic<uint32_t> pWorkerIdx{0U};
+		std::atomic<bool> pSawMain{true};
+
+		mt::Job childJob;
+		childJob.priority = mt::JobPriority::Low;
+		childJob.flags = mt::JobCreationFlags::ManualDelete;
+		childJob.func = [&]() {
+			cRuns.fetch_add(1U, std::memory_order_release);
+		};
+		const auto hChild = tp.add(GAIA_MOV(childJob));
+
+		mt::Job parentJob;
+		parentJob.priority = mt::JobPriority::High;
+		parentJob.flags = mt::JobCreationFlags::ManualDelete;
+		parentJob.func = [&]() {
+			pWorkerIdx.store(tp.worker_idx(), std::memory_order_release);
+			pSawMain.store(tp.is_main_thread(), std::memory_order_release);
+			tp.wait(hChild);
+			pRuns.fetch_add(1U, std::memory_order_release);
+		};
+		const auto hParent = tp.add(GAIA_MOV(parentJob));
+
+		mt::Job prereqJob;
+		prereqJob.priority = mt::JobPriority::High;
+		prereqJob.flags = mt::JobCreationFlags::ManualDelete;
+		prereqJob.func = [&]() {
+			while (!lowExited.load(std::memory_order_acquire))
+				std::this_thread::yield();
+		};
+		const auto hPrereq = tp.add(GAIA_MOV(prereqJob));
+
+		tp.dep(hPrereq, hParent);
+		tp.dep(hPrereq, hChild);
+		tp.submit(hChild);
+		tp.submit(hParent);
+		tp.submit(hPrereq);
+
+		// Reconfigure from the non-main thread: triggers reset() which drains H -> P -> wait(C) after Low exits.
+		tp.set_workers_high_prio(1);
+		tp.del(hPrereq);
+		tp.del(hParent);
+		tp.del(hChild);
+
+		CHECK(cRuns.load(std::memory_order_acquire) == 1U);
+		CHECK(pRuns.load(std::memory_order_acquire) == 1U);
+		CHECK(pWorkerIdx.load(std::memory_order_acquire) == mt::BadWorkerIdx);
+		CHECK_FALSE(pSawMain.load(std::memory_order_acquire));
+		CHECK_FALSE(tp.is_main_thread());
+		CHECK(tp.worker_idx() == mt::BadWorkerIdx);
+
+		done.store(true, std::memory_order_release);
+		newMain.join();
+		tp.make_main_thread();
+		tp.set_worker_hooks({});
+	}
+
+	// Non-main reset() draining High P that waits on already-executing Low C must not pick up
+	// unrelated queued background job B waiting on P.
+	{
+		tp.set_background_workers(0);
+		tp.set_max_workers(2, 0);
+
+		std::atomic<bool> handedOff{false};
+		std::atomic<bool> done{false};
+		std::thread newMain([&]() {
+			tp.make_main_thread();
+			handedOff.store(true, std::memory_order_release);
+			while (!done.load(std::memory_order_acquire))
+				std::this_thread::yield();
+		});
+		while (!handedOff.load(std::memory_order_acquire))
+			std::this_thread::yield();
+
+		std::atomic<bool> childStarted{false};
+		std::atomic<bool> pEnteringWait{false};
+		std::atomic<bool> releaseChild{false};
+		std::atomic<uint32_t> cRuns{0U};
+		std::atomic<uint32_t> pRuns{0U};
+		std::atomic<uint32_t> bRuns{0U};
+
+		mt::Job childJob;
+		childJob.priority = mt::JobPriority::Low;
+		childJob.flags = mt::JobCreationFlags::ManualDelete;
+		childJob.func = [&]() {
+			childStarted.store(true, std::memory_order_release);
+			while (!releaseChild.load(std::memory_order_acquire))
+				std::this_thread::yield();
+			cRuns.fetch_add(1U, std::memory_order_release);
+		};
+		const auto hChild = tp.add(GAIA_MOV(childJob));
+
+		mt::Job parentJob;
+		parentJob.priority = mt::JobPriority::High;
+		parentJob.flags = mt::JobCreationFlags::ManualDelete;
+		parentJob.func = [&]() {
+			pEnteringWait.store(true, std::memory_order_release);
+			tp.wait(hChild);
+			pRuns.fetch_add(1U, std::memory_order_release);
+		};
+		const auto hParent = tp.add(GAIA_MOV(parentJob));
+
+		mt::Job bgJob;
+		bgJob.priority = mt::JobPriority::Low;
+		bgJob.flags = (mt::JobCreationFlags)((uint8_t)mt::JobCreationFlags::ManualDelete |
+																				 (uint8_t)mt::JobCreationFlags::Background);
+		bgJob.func = [&]() {
+			tp.wait(hParent);
+			bRuns.fetch_add(1U, std::memory_order_release);
+		};
+		const auto hBg = tp.add(GAIA_MOV(bgJob));
+
+		std::thread releaser([&]() {
+			while (!pEnteringWait.load(std::memory_order_acquire))
+				std::this_thread::yield();
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			releaseChild.store(true, std::memory_order_release);
+		});
+
+		tp.submit(hChild);
+		while (!childStarted.load(std::memory_order_acquire))
+			std::this_thread::yield();
+		tp.submit(hBg);
+		tp.submit(hParent);
+
+		tp.set_workers_high_prio(1);
+		releaser.join();
+		tp.del(hBg);
+		tp.del(hParent);
+		tp.del(hChild);
+
+		CHECK(cRuns.load(std::memory_order_acquire) == 1U);
+		CHECK(pRuns.load(std::memory_order_acquire) == 1U);
+		CHECK(bRuns.load(std::memory_order_acquire) == 1U);
+
+		done.store(true, std::memory_order_release);
+		newMain.join();
+		tp.make_main_thread();
+	}
+
+	tp.set_background_workers(prevBg);
+	tp.set_max_workers(prevFrameTotal, prevFrameTotal > 1U ? prevFrameTotal - 1U : 0U);
+}
