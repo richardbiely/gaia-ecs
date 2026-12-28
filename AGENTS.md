@@ -47,6 +47,7 @@ This repository is Gaia-ECS. All changes, examples, benchmarks, tests, documenta
 
 - Compilation times should improve or remain unchanged. Code simplification alone does not justify a reproducible compile-time regression. Do not introduce template-heavy, macro-heavy, or abstraction-heavy code without strong justification.
 - Runtime performance should improve or remain unchanged. Code simplification alone does not justify a reproducible runtime regression. Prefer predictable, low-overhead code in hot paths.
+- When iterating a `[from, to)` subrange of a contiguous view or span, slice the view once (`view.subspan(from, cnt)` or `data + from`) and iterate `0..cnt` with `GAIA_FOR` or a range-`for` over the subspan instead of a `from..to` loop or narrow induction variables.
 - Changes must consider both compile-time cost and runtime cost, not just one of them.
 
 ## Testing requirements
