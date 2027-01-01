@@ -183,6 +183,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>make_main_thread</b> 
 <tr class="memdesc:a104b8eb7b657174c0e4a721b63a34f42"><td class="mdescLeft">&#160;</td><td class="mdescRight">Schedules a non-owning parallel job descriptor on worker threads. May be called from the main thread, a pool worker thread, or an external thread.  <br /></td></tr>
 <tr class="memitem:ad9024adc7e01356464b3111a549261b8" id="r_ad9024adc7e01356464b3111a549261b8"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad9024adc7e01356464b3111a549261b8">done</a> (<a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a> jobHandle) const</td></tr>
 <tr class="memdesc:ad9024adc7e01356464b3111a549261b8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks whether <em class="arg">jobHandle</em> finished executing, without waiting and without running any job. Once it returns true, everything the job wrote is visible to the calling thread.  <br /></td></tr>
+<tr class="memitem:a0e322ddf209c0a3cd2438b9cab8d36d4" id="r_a0e322ddf209c0a3cd2438b9cab8d36d4"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0e322ddf209c0a3cd2438b9cab8d36d4">is_submitted</a> (<a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a> jobHandle) const</td></tr>
+<tr class="memdesc:a0e322ddf209c0a3cd2438b9cab8d36d4"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns true when <em class="arg">jobHandle</em> is still live and has been submitted without finishing yet. Safe for ManualDelete jobs that were created or reset without submission.  <br /></td></tr>
 <tr class="memitem:a0167ca148f0a06e1933ec0ea57bf992d" id="r_a0167ca148f0a06e1933ec0ea57bf992d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0167ca148f0a06e1933ec0ea57bf992d">wait_if_submitted</a> (<a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a> jobHandle)</td></tr>
 <tr class="memdesc:a0167ca148f0a06e1933ec0ea57bf992d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Waits for <em class="arg">jobHandle</em> only if it is still live and has been submitted. Safe for ManualDelete jobs that were created or reset without submission.  <br /></td></tr>
 <tr class="memitem:abae2dc1ab79367b708af43dfa2cae810" id="r_abae2dc1ab79367b708af43dfa2cae810"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abae2dc1ab79367b708af43dfa2cae810">wait</a> (<a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a> jobHandle)</td></tr>
@@ -612,7 +614,41 @@ template&lt;typename TJob&gt; </div>
 </div><div class="memdoc">
 
 <p>Returns whether the calling thread is the effective main thread of this pool. </p>
-<dl class="section return"><dt>Returns</dt><dd>True on the effective main thread; false otherwise. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>True on the effective main thread. False otherwise. </dd></dl>
+
+</div>
+</div>
+<a id="a0e322ddf209c0a3cd2438b9cab8d36d4" name="a0e322ddf209c0a3cd2438b9cab8d36d4"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0e322ddf209c0a3cd2438b9cab8d36d4">&#9670;&#160;</a></span>is_submitted()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::mt::ThreadPool::is_submitted </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1mt_1_1JobHandle.html">JobHandle</a></td>          <td class="paramname"><span class="paramname"><em>jobHandle</em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns true when <em class="arg">jobHandle</em> is still live and has been submitted without finishing yet. Safe for ManualDelete jobs that were created or reset without submission. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">jobHandle</td><td><a class="el" href="structgaia_1_1mt_1_1Job.html" title="Callable and scheduling options for a single job.">Job</a> handle to inspect. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>True when <em class="arg">jobHandle</em> is currently submitted or running. </dd></dl>
 
 </div>
 </div>
@@ -640,7 +676,7 @@ template&lt;typename TJob&gt; </div>
 </div><div class="memdoc">
 
 <p>Returns whether the calling thread is a spawned worker thread of this pool. </p>
-<dl class="section return"><dt>Returns</dt><dd>True on a spawned pool worker thread; false on the main thread or external threads. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>True on a spawned pool worker thread. False on the main thread or external threads. </dd></dl>
 
 </div>
 </div>
@@ -1018,7 +1054,8 @@ Dependencies can't be modified for this job. </dd></dl>
   </table>
   </dd>
 </dl>
-<dl class="section warning"><dt>Warning</dt><dd>All jobs are finished first before threads are recreated. </dd></dl>
+<dl class="section note"><dt>Note</dt><dd>No-op when the pool is already initialized with the resulting background worker count. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>When the count changes, all jobs finish first before worker threads are recreated. </dd></dl>
 
 </div>
 </div>
@@ -1057,7 +1094,8 @@ Dependencies can't be modified for this job. </dd></dl>
   </table>
   </dd>
 </dl>
-<dl class="section warning"><dt>Warning</dt><dd>All jobs are finished first before threads are recreated. </dd></dl>
+<dl class="section note"><dt>Note</dt><dd>No-op when the pool is already initialized with the resulting frame and high-priority worker counts. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>When counts change, all jobs finish first before worker threads are recreated. </dd></dl>
 
 </div>
 </div>
@@ -1119,7 +1157,14 @@ Dependencies can't be modified for this job. </dd></dl>
 </div><div class="memdoc">
 
 <p>Updates the number of worker threads participating at high priority workloads. </p>
-<dl class="section warning"><dt>Warning</dt><dd>All jobs are finished first before threads are recreated. </dd></dl>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">count</td><td>Requested number of high-priority frame worker threads. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section note"><dt>Note</dt><dd>No-op when the pool is already initialized with the resulting high-priority worker count. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>When the count changes, all jobs finish first before worker threads are recreated. </dd></dl>
 
 </div>
 </div>
@@ -1186,7 +1231,14 @@ Dependencies can't be modified for this job. </dd></dl>
 </div><div class="memdoc">
 
 <p>Updates the number of worker threads participating at low priority workloads. </p>
-<dl class="section warning"><dt>Warning</dt><dd>All jobs are finished first before threads are recreated. </dd></dl>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">count</td><td>Requested number of low-priority frame worker threads. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section note"><dt>Note</dt><dd>No-op when the pool is already initialized with the resulting low-priority worker count. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>When the count changes, all jobs finish first before worker threads are recreated. </dd></dl>
 
 </div>
 </div>

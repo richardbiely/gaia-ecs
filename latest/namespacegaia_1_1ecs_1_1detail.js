@@ -6,15 +6,16 @@ var namespacegaia_1_1ecs_1_1detail =
     [ "PrefabChildEdge", "structgaia_1_1ecs_1_1detail_1_1PrefabChildEdge.html", "structgaia_1_1ecs_1_1detail_1_1PrefabChildEdge" ],
     [ "PrefabInstantiatePlanNode", "structgaia_1_1ecs_1_1detail_1_1PrefabInstantiatePlanNode.html", "structgaia_1_1ecs_1_1detail_1_1PrefabInstantiatePlanNode" ],
     [ "ComponentIdPair", "structgaia_1_1ecs_1_1detail_1_1ComponentIdPair.html", null ],
+    [ "ThreadQueryMatchScratch", "structgaia_1_1ecs_1_1detail_1_1ThreadQueryMatchScratch.html", null ],
     [ "NonFragmentingRelationStore", "structgaia_1_1ecs_1_1detail_1_1NonFragmentingRelationStore.html", "structgaia_1_1ecs_1_1detail_1_1NonFragmentingRelationStore" ],
     [ "QueryImpl", "classgaia_1_1ecs_1_1detail_1_1QueryImpl.html", "classgaia_1_1ecs_1_1detail_1_1QueryImpl" ],
     [ "ThreadLocalScratch", "structgaia_1_1ecs_1_1detail_1_1ThreadLocalScratch.html", "structgaia_1_1ecs_1_1detail_1_1ThreadLocalScratch" ],
-    [ "ThreadQueryMatchScratch", "structgaia_1_1ecs_1_1detail_1_1ThreadQueryMatchScratch.html", null ],
     [ "RelationMutationPath", "namespacegaia_1_1ecs_1_1detail.html#ab60ef8c185ca4a1dc31a98ad67007f14", [
       [ "Fragmenting", "namespacegaia_1_1ecs_1_1detail.html#ab60ef8c185ca4a1dc31a98ad67007f14a1f583ad6f875335c6b5506cd9766b492", null ],
       [ "NonFragmentingExclusive", "namespacegaia_1_1ecs_1_1detail.html#ab60ef8c185ca4a1dc31a98ad67007f14ae77683c08ac5d8819132f9c97ab19173", null ],
       [ "NonFragmentingArchetypePair", "namespacegaia_1_1ecs_1_1detail.html#ab60ef8c185ca4a1dc31a98ad67007f14af00a0bec2512ad5c044e058190aa74a5", null ]
     ] ],
+    [ "as_relations_trav_cache", "namespacegaia_1_1ecs_1_1detail.html#aa3080814d45aff4a54bf84a0b4ebe0e8", null ],
     [ "query_buffer_clone", "namespacegaia_1_1ecs_1_1detail.html#a4028e7622be4f38b4bcc6d10a8861655", null ],
     [ "query_buffer_reset_frozen", "namespacegaia_1_1ecs_1_1detail.html#a989774125b308ff14902a7b66932cb68", null ],
     [ "thread_query_match_scratch", "namespacegaia_1_1ecs_1_1detail.html#a994cbcb6ee9f04eed90632ba09b2596b", null ],

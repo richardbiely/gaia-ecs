@@ -50,6 +50,7 @@ var classgaia_1_1ecs_1_1Archetype =
     [ "lookup_hash", "classgaia_1_1ecs_1_1Archetype.html#a7b5811187ccb6bc9755c7dc92b82a467", null ],
     [ "match_ids_view", "classgaia_1_1ecs_1_1Archetype.html#abb2ebc86b8c3d9cb9f13eb57b424a561", null ],
     [ "max_lifespan", "classgaia_1_1ecs_1_1Archetype.html#af79924a02cce5881068dda184e129076", null ],
+    [ "observed_terms_clear", "classgaia_1_1ecs_1_1Archetype.html#a7c175055c8bc4978b5957e3ab35fda2f", null ],
     [ "observed_terms_dec", "classgaia_1_1ecs_1_1Archetype.html#a01d5503ba54ed4b96cd96ceb23f6e972", null ],
     [ "observed_terms_inc", "classgaia_1_1ecs_1_1Archetype.html#a19a5827a40e6b23647702f63ffdda924", null ],
     [ "pair_indices", "classgaia_1_1ecs_1_1Archetype.html#aec9b8516802777ade995da7a08861eeb", null ],

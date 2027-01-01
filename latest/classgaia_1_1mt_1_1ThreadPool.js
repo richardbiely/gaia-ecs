@@ -12,6 +12,7 @@ var classgaia_1_1mt_1_1ThreadPool =
     [ "hw_efficiency_cores_cnt", "classgaia_1_1mt_1_1ThreadPool.html#ab247efbd1d071cf8788803558cd23e28", null ],
     [ "hw_thread_cnt", "classgaia_1_1mt_1_1ThreadPool.html#af6c4d24769c05292c533b2827f024cfe", null ],
     [ "is_main_thread", "classgaia_1_1mt_1_1ThreadPool.html#a8d38083c9619be5620d755b4aac121bc", null ],
+    [ "is_submitted", "classgaia_1_1mt_1_1ThreadPool.html#a0e322ddf209c0a3cd2438b9cab8d36d4", null ],
     [ "is_worker_thread", "classgaia_1_1mt_1_1ThreadPool.html#a06b33d00c33b371391a9954d22064de1", null ],
     [ "make_main_thread", "classgaia_1_1mt_1_1ThreadPool.html#ab8f242ce7bce79ca45c5bb9d5af8ee3d", null ],
     [ "reset", "classgaia_1_1mt_1_1ThreadPool.html#aca7cd3e7684cfc8ff483a8b0efe93901", null ],

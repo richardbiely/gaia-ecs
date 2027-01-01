@@ -1,5 +1,10 @@
 var NAVTREEINDEX34 =
 {
+"structgaia_1_1util_1_1str__view.html#a7ad00caf27a7b54ca81962f0cb75303b":[9,0,0,2,9,26],
+"structgaia_1_1util_1_1str__view.html#a7ad00caf27a7b54ca81962f0cb75303b":[10,0,0,2,9,26],
+"structgaia_1_1util_1_1str__view.html#a7c6585b805567406fbe14573329a44a9":[9,0,0,2,9,15],
+"structgaia_1_1util_1_1str__view.html#a7c6585b805567406fbe14573329a44a9":[10,0,0,2,9,15],
+"structgaia_1_1util_1_1str__view.html#a8088a791d82ed40bf57fb16342977ebf":[9,0,0,2,9,16],
 "structgaia_1_1util_1_1str__view.html#a8088a791d82ed40bf57fb16342977ebf":[10,0,0,2,9,16],
 "structgaia_1_1util_1_1str__view.html#a9b3a65413708982f86658ccea2742d5d":[9,0,0,2,9,14],
 "structgaia_1_1util_1_1str__view.html#a9b3a65413708982f86658ccea2742d5d":[10,0,0,2,9,14],
@@ -33,7 +38,10 @@ var NAVTREEINDEX34 =
 "vm_8h_source.html":[11,0,0,0,3,51],
 "win32_8h_source.html":[11,0,0,0,6,10],
 "world_8h_source.html":[11,0,0,0,3,52],
-"world__json_8h_source.html":[11,0,0,0,3,0,0],
-"world__json__patch_8h_source.html":[11,0,0,0,3,0,1],
-"world__schema__json_8h_source.html":[11,0,0,0,3,0,2]
+"world__api__bridge_8h_source.html":[11,0,0,0,3,0,0],
+"world__json_8h_source.html":[11,0,0,0,3,0,1],
+"world__json__patch_8h_source.html":[11,0,0,0,3,0,2],
+"world__schema__json_8h_source.html":[11,0,0,0,3,0,3],
+"world__serialization_8h_source.html":[11,0,0,0,3,0,4],
+"world__system__schedule_8h_source.html":[11,0,0,0,3,0,5]
 };

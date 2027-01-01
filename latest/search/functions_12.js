@@ -161,6 +161,5 @@ var searchData=
   ['sync_158',['sync',['../classgaia_1_1ecs_1_1World.html#a37e11cbe63800bf64486259c9de3f5d8',1,'gaia::ecs::World']]],
   ['sync_5fcomponent_5frecord_159',['sync_component_record',['../classgaia_1_1ecs_1_1World.html#a0d2437c803eca9c87c8e17c9329bb606',1,'gaia::ecs::World']]],
   ['sync_5fqueries_160',['sync_queries',['../classgaia_1_1ecs_1_1World.html#ab1476980c44eecd1f465440098402bcb',1,'gaia::ecs::World']]],
-  ['sync_5fresult_5fcache_5ffrom_5fseed_5fcache_161',['sync_result_cache_from_seed_cache',['../classgaia_1_1ecs_1_1QueryInfo.html#a9461017f71e740826c7337cc53215ede',1,'gaia::ecs::QueryInfo']]],
-  ['sync_5funcached_5fcaches_162',['sync_uncached_caches',['../classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a7bbf3f8f451b224605bc8d306fcd8adf',1,'gaia::ecs::detail::QueryImpl']]]
+  ['sync_5funcached_5fcaches_161',['sync_uncached_caches',['../classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a7bbf3f8f451b224605bc8d306fcd8adf',1,'gaia::ecs::detail::QueryImpl']]]
 ];

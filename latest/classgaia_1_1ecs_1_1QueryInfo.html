@@ -121,6 +121,8 @@ Classes</h2></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Scope guard that releases the world-owned temporary VM matching frame.  <a href="structgaia_1_1ecs_1_1QueryInfo_1_1CleanUpTmpArchetypeMatches.html#details">More...</a><br /></td></tr>
 <tr class="memitem:SingleArchetypeMatchDesc" id="r_SingleArchetypeMatchDesc"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html">SingleArchetypeMatchDesc</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Inputs for evaluating one candidate archetype against this query.  <a href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html#details">More...</a><br /></td></tr>
+<tr class="memitem:GroupSortKey" id="r_GroupSortKey"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1GroupSortKey.html">GroupSortKey</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sort key ordering grouped archetypes by (groupId, archetypeId) while preserving initial cache index.  <a href="structgaia_1_1ecs_1_1QueryInfo_1_1GroupSortKey.html#details">More...</a><br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-types" class="groupheader"><a id="pub-types" name="pub-types"></a>
 Public Types</h2></td></tr>
@@ -154,10 +156,10 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>reset</b> ()</td></tr
 <tr class="memdesc:aeb3d99cc6e5e4b488818c4221304ede7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Marks cached query results stale.  <br /></td></tr>
 <tr class="memitem:ad85ca146adc897b014d63e543623743c" id="r_ad85ca146adc897b014d63e543623743c"><td class="memItemLeft" align="right" valign="top"><a id="ad85ca146adc897b014d63e543623743c" name="ad85ca146adc897b014d63e543623743c"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>invalidate_seed</b> ()</td></tr>
-<tr class="memdesc:ad85ca146adc897b014d63e543623743c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Marks structural seed matches stale. <br /></td></tr>
+<tr class="memdesc:ad85ca146adc897b014d63e543623743c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Marks structural archetype membership stale. <br /></td></tr>
 <tr class="memitem:a9cded3400cb1983af934bfbad3059167" id="r_a9cded3400cb1983af934bfbad3059167"><td class="memItemLeft" align="right" valign="top"><a id="a9cded3400cb1983af934bfbad3059167" name="a9cded3400cb1983af934bfbad3059167"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>invalidate_result</b> ()</td></tr>
-<tr class="memdesc:a9cded3400cb1983af934bfbad3059167"><td class="mdescLeft">&#160;</td><td class="mdescRight">Marks final result matches stale while preserving structural seed matches. <br /></td></tr>
+<tr class="memdesc:a9cded3400cb1983af934bfbad3059167"><td class="mdescLeft">&#160;</td><td class="mdescRight">Marks derived result payloads stale. Queries without dynamic terms reuse cached archetype membership, while dynamic queries are rematched. <br /></td></tr>
 <tr class="memitem:a5573c36133977320354b4f1fdb582293" id="r_a5573c36133977320354b4f1fdb582293"><td class="memItemLeft" align="right" valign="top"><a id="a5573c36133977320354b4f1fdb582293" name="a5573c36133977320354b4f1fdb582293"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>invalidate_sort</b> ()</td></tr>
 <tr class="memdesc:a5573c36133977320354b4f1fdb582293"><td class="mdescLeft">&#160;</td><td class="mdescRight">Marks the cached sorted slices dirty without invalidating query membership. <br /></td></tr>
@@ -203,7 +205,7 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>recompile</b> ()</td>
 <tr class="memitem:a231d6de795fa3177dff4bede43085263" id="r_a231d6de795fa3177dff4bede43085263"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a231d6de795fa3177dff4bede43085263">ensure_matches</a> (const <a class="el" href="namespacegaia_1_1ecs.html#a41eb52add14a03240dedb5c7f7be0878">EntityToArchetypeMap</a> &amp;entityToArchetypeMap, std::span&lt; const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> * &gt; allArchetypes, const <a class="el" href="namespacegaia_1_1ecs.html#a4a7f8c886e3c21f47f6b5307e28aa950">EntityToArchetypeVersionMap</a> &amp;entityToArchetypeMapVersions, ArchetypeId archetypeLastId, const <a class="el" href="namespacegaia_1_1cnt.html#a6e1c4106e35325b56919d629b095356f">cnt::sarray</a>&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>, MaxVarCnt &gt; &amp;runtimeVarBindings, uint8_t runtimeVarBindingMask)</td></tr>
 <tr class="memdesc:a231d6de795fa3177dff4bede43085263"><td class="mdescLeft">&#160;</td><td class="mdescRight">Refreshes persistent query matches when cache state or world archetypes changed.  <br /></td></tr>
 <tr class="memitem:ad1e749a3315789b7507674b8f6416be9" id="r_ad1e749a3315789b7507674b8f6416be9"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad1e749a3315789b7507674b8f6416be9">ensure_matches_transient</a> (const <a class="el" href="namespacegaia_1_1ecs.html#a41eb52add14a03240dedb5c7f7be0878">EntityToArchetypeMap</a> &amp;entityToArchetypeMap, std::span&lt; const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> * &gt; allArchetypes, const <a class="el" href="namespacegaia_1_1ecs.html#a4a7f8c886e3c21f47f6b5307e28aa950">EntityToArchetypeVersionMap</a> &amp;entityToArchetypeMapVersions, const <a class="el" href="namespacegaia_1_1cnt.html#a6e1c4106e35325b56919d629b095356f">cnt::sarray</a>&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>, MaxVarCnt &gt; &amp;runtimeVarBindings, uint8_t runtimeVarBindingMask)</td></tr>
-<tr class="memdesc:ad1e749a3315789b7507674b8f6416be9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Rebuilds transient result membership without retaining persistent seed-cache state.  <br /></td></tr>
+<tr class="memdesc:ad1e749a3315789b7507674b8f6416be9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Rebuilds transient result membership without retaining persistent cache state.  <br /></td></tr>
 <tr class="memitem:a20a174ce3f809b986874468e469589c3" id="r_a20a174ce3f809b986874468e469589c3"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a20a174ce3f809b986874468e469589c3">ensure_matches_one</a> (const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> &amp;archetype, EntitySpan targetEntities, const <a class="el" href="namespacegaia_1_1cnt.html#a6e1c4106e35325b56919d629b095356f">cnt::sarray</a>&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>, MaxVarCnt &gt; &amp;runtimeVarBindings, uint8_t runtimeVarBindingMask)</td></tr>
 <tr class="memdesc:a20a174ce3f809b986874468e469589c3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Ensures persistent result membership for one target archetype. This legacy positional overload omits world-wide source archetype lookups, so unbound source variables search only <em class="arg">archetype</em>. Prefer the <a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html" title="Inputs for evaluating one candidate archetype against this query.">SingleArchetypeMatchDesc</a> overload when matching queries with unbound source variables.  <br /></td></tr>
 <tr class="memitem:a8509798face30124d29223e383cc52ee" id="r_a8509798face30124d29223e383cc52ee"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8509798face30124d29223e383cc52ee">ensure_matches_one</a> (const <a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html">SingleArchetypeMatchDesc</a> &amp;desc)</td></tr>
@@ -235,8 +237,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>ensure_comp_indices</
 <tr class="memitem:a010b52bd97f749df8fb139eb1d8d935e" id="r_a010b52bd97f749df8fb139eb1d8d935e"><td class="memItemLeft" align="right" valign="top"><a id="a010b52bd97f749df8fb139eb1d8d935e" name="a010b52bd97f749df8fb139eb1d8d935e"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>ensure_inherited_data</b> ()</td></tr>
 <tr class="memdesc:a010b52bd97f749df8fb139eb1d8d935e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Rebuilds inherited-data payloads for matched archetypes when query terms require them. Rebuilds cached inherited-term data pointers for matched archetypes when pending or structurally stale. <br /></td></tr>
-<tr class="memitem:a0e9baa65fd6deb3ba9b76286da0b661a" id="r_a0e9baa65fd6deb3ba9b76286da0b661a"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0e9baa65fd6deb3ba9b76286da0b661a">apply_archetype_cache_order</a> (std::span&lt; const uint64_t &gt; sortedKeys)</td></tr>
-<tr class="memdesc:a0e9baa65fd6deb3ba9b76286da0b661a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Reorders the archetype cache so position i holds the entry whose initial cache index is stored in the low 32 bits of <em class="arg">sortedKeys</em>[i]. Moves every entry at most once, with one <a class="el" href="#a11c81653b108687b6d1ba5956cf46005" title="Swaps two result-cache entries and every parallel payload array that mirrors cache order.">swap_archetype_cache_entry()</a> each.  <br /></td></tr>
+<tr class="memitem:a0ef1b08f92954d22808fbcf4a7e0208a" id="r_a0ef1b08f92954d22808fbcf4a7e0208a"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0ef1b08f92954d22808fbcf4a7e0208a">apply_archetype_cache_order</a> (std::span&lt; const <a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1GroupSortKey.html">GroupSortKey</a> &gt; sortedKeys)</td></tr>
+<tr class="memdesc:a0ef1b08f92954d22808fbcf4a7e0208a"><td class="mdescLeft">&#160;</td><td class="mdescRight">Reorders the archetype cache so position i holds the entry whose initial cache index is <em class="arg">sortedKeys</em>[i].cacheIdx. Moves every entry at most once, with one <a class="el" href="#a11c81653b108687b6d1ba5956cf46005" title="Swaps two result-cache entries and every parallel payload array that mirrors cache order.">swap_archetype_cache_entry()</a> each.  <br /></td></tr>
 <tr class="memitem:aec23c572ae4b9788e31c45ee1bb7bc56" id="r_aec23c572ae4b9788e31c45ee1bb7bc56"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aec23c572ae4b9788e31c45ee1bb7bc56">ensure_group_data</a> (bool orderGroups)</td></tr>
 <tr class="memdesc:aec23c572ae4b9788e31c45ee1bb7bc56"><td class="mdescLeft">&#160;</td><td class="mdescRight">Rebuilds grouped archetype ranges when a caller needs ordered group data.  <br /></td></tr>
 <tr class="memitem:a8cbd84b148d2822ead95c16c2a359ca2" id="r_a8cbd84b148d2822ead95c16c2a359ca2"><td class="memItemLeft" align="right" valign="top"><a id="a8cbd84b148d2822ead95c16c2a359ca2" name="a8cbd84b148d2822ead95c16c2a359ca2"></a>
@@ -250,10 +252,6 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>ensure_depth_order_hi
 <tr class="memdesc:aed7a5b3b6c4b079f72363513c8682639"><td class="mdescLeft">&#160;</td><td class="mdescRight">Records whether <em class="arg">pArchetype</em> requires the default prefab filter during result-cache iteration.  <br /></td></tr>
 <tr class="memitem:afc3796f79ff1f2020d935e99972768a6" id="r_afc3796f79ff1f2020d935e99972768a6"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#afc3796f79ff1f2020d935e99972768a6">add_archetype_to_cache_no_grouping</a> (const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> *pArchetype, bool trackMembershipChange, bool assumeAbsent=false)</td></tr>
 <tr class="memdesc:afc3796f79ff1f2020d935e99972768a6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Adds an archetype to the final result cache for ungrouped queries.  <br /></td></tr>
-<tr class="memitem:a5da0837248fd8ca79f189bcccac8951b" id="r_a5da0837248fd8ca79f189bcccac8951b"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5da0837248fd8ca79f189bcccac8951b">add_archetype_to_seed_cache</a> (const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> *pArchetype, bool assumeAbsent=false)</td></tr>
-<tr class="memdesc:a5da0837248fd8ca79f189bcccac8951b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Adds an archetype to the structural seed cache.  <br /></td></tr>
-<tr class="memitem:a08935085964f20981e43a262f80937ed" id="r_a08935085964f20981e43a262f80937ed"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a08935085964f20981e43a262f80937ed">add_new_archetype_to_immediate_caches</a> (const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> *pArchetype, bool trackMembershipChange)</td></tr>
-<tr class="memdesc:a08935085964f20981e43a262f80937ed"><td class="mdescLeft">&#160;</td><td class="mdescRight">Adds a newly matched archetype to both immediate caches while reusing one computed index mapping.  <br /></td></tr>
 <tr class="memitem:aee87ac30d7843a968532a468b7134ed2" id="r_aee87ac30d7843a968532a468b7134ed2"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aee87ac30d7843a968532a468b7134ed2">add_archetype_to_cache_w_grouping</a> (const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> *pArchetype, bool trackMembershipChange, bool assumeAbsent=false)</td></tr>
 <tr class="memdesc:aee87ac30d7843a968532a468b7134ed2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Adds an archetype to the final result cache and records its group id.  <br /></td></tr>
 <tr class="memitem:abbcb42c08bde68f9e5f03d099cd72f01" id="r_abbcb42c08bde68f9e5f03d099cd72f01"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abbcb42c08bde68f9e5f03d099cd72f01">add_archetype_to_cache</a> (const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> *pArchetype, bool trackMembershipChange, bool assumeAbsent)</td></tr>
@@ -262,17 +260,13 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>ensure_depth_order_hi
 <tr class="memdesc:afc079fc1d768ccc06b63ce3651260303"><td class="mdescLeft">&#160;</td><td class="mdescRight">Adds an archetype to the transient result cache used by non-persistent matching paths.  <br /></td></tr>
 <tr class="memitem:afb72aba97ba08c2f5526070ff4798210" id="r_afb72aba97ba08c2f5526070ff4798210"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD const GroupData *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#afb72aba97ba08c2f5526070ff4798210">selected_group_data</a> (<a class="el" href="namespacegaia_1_1ecs.html#ad0cd461c602518ee0897e754d6eb3fce">GroupId</a> runtimeGroupId) const</td></tr>
 <tr class="memdesc:afb72aba97ba08c2f5526070ff4798210"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns cached group bounds for the currently selected group filter. The cached range is invalidated whenever group layout changes or the selected group id changes.  <br /></td></tr>
-<tr class="memitem:ae0b39791177041ed7967493b381d2d81" id="r_ae0b39791177041ed7967493b381d2d81"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ae0b39791177041ed7967493b381d2d81">has_same_result_membership_as_seed_cache</a> () const</td></tr>
-<tr class="memdesc:ae0b39791177041ed7967493b381d2d81"><td class="mdescLeft">&#160;</td><td class="mdescRight">Compares final result-cache membership with the structural seed cache.  <br /></td></tr>
 <tr class="memitem:ab5dca686297406a5d1a47e52bedb1e00" id="r_ab5dca686297406a5d1a47e52bedb1e00"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab5dca686297406a5d1a47e52bedb1e00">has_same_result_membership_as</a> (const CArchetypeDArray &amp;archetypeCache) const</td></tr>
 <tr class="memdesc:ab5dca686297406a5d1a47e52bedb1e00"><td class="mdescLeft">&#160;</td><td class="mdescRight">Compares final result-cache membership with another archetype array.  <br /></td></tr>
-<tr class="memitem:a9461017f71e740826c7337cc53215ede" id="r_a9461017f71e740826c7337cc53215ede"><td class="memItemLeft" align="right" valign="top"><a id="a9461017f71e740826c7337cc53215ede" name="a9461017f71e740826c7337cc53215ede"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>sync_result_cache_from_seed_cache</b> ()</td></tr>
-<tr class="memdesc:a9461017f71e740826c7337cc53215ede"><td class="mdescLeft">&#160;</td><td class="mdescRight">Rebuilds the final result cache from structural seed matches. Bumps result membership revision only when the final membership actually changes. <br /></td></tr>
+<tr class="memitem:a4436ddc69af7051022422498d9a30d50" id="r_a4436ddc69af7051022422498d9a30d50"><td class="memItemLeft" align="right" valign="top"><a id="a4436ddc69af7051022422498d9a30d50" name="a4436ddc69af7051022422498d9a30d50"></a>
+void&#160;</td><td class="memItemRight" valign="bottom"><b>refresh_result_cache</b> ()</td></tr>
+<tr class="memdesc:a4436ddc69af7051022422498d9a30d50"><td class="mdescLeft">&#160;</td><td class="mdescRight">Refreshes derived result payloads in place without rebuilding matched archetype membership. <br /></td></tr>
 <tr class="memitem:a482a88343542eecfb37544ee956fe996" id="r_a482a88343542eecfb37544ee956fe996"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a482a88343542eecfb37544ee956fe996">del_archetype_from_cache</a> (const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> *pArchetype)</td></tr>
 <tr class="memdesc:a482a88343542eecfb37544ee956fe996"><td class="mdescLeft">&#160;</td><td class="mdescRight">Removes an archetype from the final result cache and mirrored payload arrays.  <br /></td></tr>
-<tr class="memitem:a5d88f5729a6aa81242a92d082ba8ec45" id="r_a5d88f5729a6aa81242a92d082ba8ec45"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5d88f5729a6aa81242a92d082ba8ec45">del_archetype_from_seed_cache</a> (const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> *pArchetype)</td></tr>
-<tr class="memdesc:a5d88f5729a6aa81242a92d082ba8ec45"><td class="mdescLeft">&#160;</td><td class="mdescRight">Removes an archetype from the structural seed cache.  <br /></td></tr>
 <tr class="memitem:a8edef3206af1fbbd3dfdf64f74768165" id="r_a8edef3206af1fbbd3dfdf64f74768165"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8edef3206af1fbbd3dfdf64f74768165">world</a> ()</td></tr>
 <tr class="memdesc:a8edef3206af1fbbd3dfdf64f74768165"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the mutable world owning this query.  <br /></td></tr>
 <tr class="memitem:a2179ca716028d3a39adb0c34ff301b8b" id="r_a2179ca716028d3a39adb0c34ff301b8b"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2179ca716028d3a39adb0c34ff301b8b">world</a> () const</td></tr>
@@ -413,9 +407,9 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>gen</b> = 0</td><
 
 <p>Cache layer invalidated after query inputs or world state change. </p>
 <table class="fieldtable">
-<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="a6083a66405863f8723c6b81f6904bc28a8eea62084ca7e541d918e823422bd82e" name="a6083a66405863f8723c6b81f6904bc28a8eea62084ca7e541d918e823422bd82e"></a>Result&#160;</td><td class="fielddoc"><p>Only the final result cache is stale. Structural seed matches remain valid and can be reused. </p>
+<tr><th colspan="2">Enumerator</th></tr><tr><td class="fieldname"><a id="a6083a66405863f8723c6b81f6904bc28a8eea62084ca7e541d918e823422bd82e" name="a6083a66405863f8723c6b81f6904bc28a8eea62084ca7e541d918e823422bd82e"></a>Result&#160;</td><td class="fielddoc"><p>Derived result payloads are stale. Queries without dynamic terms keep their archetype membership, while queries with dynamic terms are rematched. </p>
 </td></tr>
-<tr><td class="fieldname"><a id="a6083a66405863f8723c6b81f6904bc28adba005190e58b252f9b5375cdf5655d9" name="a6083a66405863f8723c6b81f6904bc28adba005190e58b252f9b5375cdf5655d9"></a>Seed&#160;</td><td class="fielddoc"><p>Structural seed matches are stale. This also implies the final result cache must be rebuilt. </p>
+<tr><td class="fieldname"><a id="a6083a66405863f8723c6b81f6904bc28adba005190e58b252f9b5375cdf5655d9" name="a6083a66405863f8723c6b81f6904bc28adba005190e58b252f9b5375cdf5655d9"></a>Seed&#160;</td><td class="fielddoc"><p>Structural archetype membership is stale and must be rematched from the world. </p>
 </td></tr>
 <tr><td class="fieldname"><a id="a6083a66405863f8723c6b81f6904bc28ab1c94ca2fbc3e78fc30069c8d0f01680" name="a6083a66405863f8723c6b81f6904bc28ab1c94ca2fbc3e78fc30069c8d0f01680"></a>All&#160;</td><td class="fielddoc"><p>Full invalidation of all query cache state. </p>
 </td></tr>
@@ -588,44 +582,6 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>gen</b> = 0</td><
 
 </div>
 </div>
-<a id="a5da0837248fd8ca79f189bcccac8951b" name="a5da0837248fd8ca79f189bcccac8951b"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a5da0837248fd8ca79f189bcccac8951b">&#9670;&#160;</a></span>add_archetype_to_seed_cache()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">void gaia::ecs::QueryInfo::add_archetype_to_seed_cache </td>
-          <td>(</td>
-          <td class="paramtype">const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> *</td>          <td class="paramname"><span class="paramname"><em>pArchetype</em></span>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>assumeAbsent</em></span><span class="paramdefsep"> = </span><span class="paramdefval">false</span>&#160;)</td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Adds an archetype to the structural seed cache. </p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">pArchetype</td><td>Structurally matched archetype to cache. </td></tr>
-    <tr><td class="paramname">assumeAbsent</td><td>True when the caller already proved the archetype is not cached. </td></tr>
-  </table>
-  </dd>
-</dl>
-
-</div>
-</div>
 <a id="afc079fc1d768ccc06b63ce3651260303" name="afc079fc1d768ccc06b63ce3651260303"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#afc079fc1d768ccc06b63ce3651260303">&#9670;&#160;</a></span>add_archetype_to_transient_cache()</h2>
 
@@ -659,46 +615,8 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>gen</b> = 0</td><
 
 </div>
 </div>
-<a id="a08935085964f20981e43a262f80937ed" name="a08935085964f20981e43a262f80937ed"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a08935085964f20981e43a262f80937ed">&#9670;&#160;</a></span>add_new_archetype_to_immediate_caches()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">void gaia::ecs::QueryInfo::add_new_archetype_to_immediate_caches </td>
-          <td>(</td>
-          <td class="paramtype">const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> *</td>          <td class="paramname"><span class="paramname"><em>pArchetype</em></span>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>trackMembershipChange</em></span>&#160;)</td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Adds a newly matched archetype to both immediate caches while reusing one computed index mapping. </p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">pArchetype</td><td>Newly matched archetype to cache. </td></tr>
-    <tr><td class="paramname">trackMembershipChange</td><td>True to bump result membership revision after insertion. </td></tr>
-  </table>
-  </dd>
-</dl>
-
-</div>
-</div>
-<a id="a0e9baa65fd6deb3ba9b76286da0b661a" name="a0e9baa65fd6deb3ba9b76286da0b661a"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a0e9baa65fd6deb3ba9b76286da0b661a">&#9670;&#160;</a></span>apply_archetype_cache_order()</h2>
+<a id="a0ef1b08f92954d22808fbcf4a7e0208a" name="a0ef1b08f92954d22808fbcf4a7e0208a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0ef1b08f92954d22808fbcf4a7e0208a">&#9670;&#160;</a></span>apply_archetype_cache_order()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -709,7 +627,7 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>gen</b> = 0</td><
         <tr>
           <td class="memname">void gaia::ecs::QueryInfo::apply_archetype_cache_order </td>
           <td>(</td>
-          <td class="paramtype">std::span&lt; const uint64_t &gt;</td>          <td class="paramname"><span class="paramname"><em>sortedKeys</em></span></td><td>)</td>
+          <td class="paramtype">std::span&lt; const <a class="el" href="structgaia_1_1ecs_1_1QueryInfo_1_1GroupSortKey.html">GroupSortKey</a> &gt;</td>          <td class="paramname"><span class="paramname"><em>sortedKeys</em></span></td><td>)</td>
           <td></td>
         </tr>
       </table>
@@ -720,10 +638,10 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>gen</b> = 0</td><
 </table>
 </div><div class="memdoc">
 
-<p>Reorders the archetype cache so position i holds the entry whose initial cache index is stored in the low 32 bits of <em class="arg">sortedKeys</em>[i]. Moves every entry at most once, with one <a class="el" href="#a11c81653b108687b6d1ba5956cf46005" title="Swaps two result-cache entries and every parallel payload array that mirrors cache order.">swap_archetype_cache_entry()</a> each. </p>
+<p>Reorders the archetype cache so position i holds the entry whose initial cache index is <em class="arg">sortedKeys</em>[i].cacheIdx. Moves every entry at most once, with one <a class="el" href="#a11c81653b108687b6d1ba5956cf46005" title="Swaps two result-cache entries and every parallel payload array that mirrors cache order.">swap_archetype_cache_entry()</a> each. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
-    <tr><td class="paramname">sortedKeys</td><td>Sorted keys. Their low 32 bits are distinct initial cache indices. </td></tr>
+    <tr><td class="paramname">sortedKeys</td><td>Sorted keys with distinct initial cache indices. </td></tr>
   </table>
   </dd>
 </dl>
@@ -1420,40 +1338,6 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>gen</b> = 0</td><
 
 </div>
 </div>
-<a id="a5d88f5729a6aa81242a92d082ba8ec45" name="a5d88f5729a6aa81242a92d082ba8ec45"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a5d88f5729a6aa81242a92d082ba8ec45">&#9670;&#160;</a></span>del_archetype_from_seed_cache()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">bool gaia::ecs::QueryInfo::del_archetype_from_seed_cache </td>
-          <td>(</td>
-          <td class="paramtype">const <a class="el" href="classgaia_1_1ecs_1_1Archetype.html">Archetype</a> *</td>          <td class="paramname"><span class="paramname"><em>pArchetype</em></span></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Removes an archetype from the structural seed cache. </p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramname">pArchetype</td><td><a class="el" href="classgaia_1_1ecs_1_1Archetype.html" title="Fixed-shape group of chunks storing entities that share the same component layout....">Archetype</a> to remove. </td></tr>
-  </table>
-  </dd>
-</dl>
-<dl class="section return"><dt>Returns</dt><dd>True if the archetype was present or its set entry was removed. </dd></dl>
-
-</div>
-</div>
 <a id="a6793fa4acab96d6b6091809a1c1c88f9" name="a6793fa4acab96d6b6091809a1c1c88f9"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a6793fa4acab96d6b6091809a1c1c88f9">&#9670;&#160;</a></span>direct_chunk_data_view()</h2>
 
@@ -2034,7 +1918,7 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>gen</b> = 0</td><
 </table>
 </div><div class="memdoc">
 
-<p>Rebuilds transient result membership without retaining persistent seed-cache state. </p>
+<p>Rebuilds transient result membership without retaining persistent cache state. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">entityToArchetypeMap</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> reverse index used to seed matching. </td></tr>
@@ -2533,34 +2417,6 @@ template&lt;typename... T&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>True when both collections contain the same archetypes. </dd></dl>
-
-</div>
-</div>
-<a id="ae0b39791177041ed7967493b381d2d81" name="ae0b39791177041ed7967493b381d2d81"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ae0b39791177041ed7967493b381d2d81">&#9670;&#160;</a></span>has_same_result_membership_as_seed_cache()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">GAIA_NODISCARD bool gaia::ecs::QueryInfo::has_same_result_membership_as_seed_cache </td>
-          <td>(</td>
-          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
-          <td> const</td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Compares final result-cache membership with the structural seed cache. </p>
-<dl class="section return"><dt>Returns</dt><dd>True when both caches contain the same archetypes. </dd></dl>
 
 </div>
 </div>

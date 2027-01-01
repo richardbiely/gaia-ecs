@@ -1,5 +1,6 @@
 var NAVTREEINDEX28 =
 {
+"structgaia_1_1ecs_1_1QueryInfoCreationCtx.html":[9,0,0,3,106],
 "structgaia_1_1ecs_1_1QueryInfoCreationCtx.html":[10,0,0,3,106],
 "structgaia_1_1ecs_1_1QueryInfoCreationCtx.html#a2614849947681f764ce708f279cd1f39":[9,0,0,3,106,1],
 "structgaia_1_1ecs_1_1QueryInfoCreationCtx.html#a2614849947681f764ce708f279cd1f39":[10,0,0,3,106,1],
@@ -15,6 +16,8 @@ var NAVTREEINDEX28 =
 "structgaia_1_1ecs_1_1QueryInfo_1_1CleanUpTmpArchetypeMatches.html#a90a468e0520d2389aeb949cff0fa3fe7":[10,0,0,3,107,0,0],
 "structgaia_1_1ecs_1_1QueryInfo_1_1CleanUpTmpArchetypeMatches.html#aaf12843cb59f21f8b88f102c7b7d1bdf":[9,0,0,3,107,0,2],
 "structgaia_1_1ecs_1_1QueryInfo_1_1CleanUpTmpArchetypeMatches.html#aaf12843cb59f21f8b88f102c7b7d1bdf":[10,0,0,3,107,0,2],
+"structgaia_1_1ecs_1_1QueryInfo_1_1GroupSortKey.html":[9,0,0,3,107,2],
+"structgaia_1_1ecs_1_1QueryInfo_1_1GroupSortKey.html":[10,0,0,3,107,2],
 "structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html":[9,0,0,3,107,1],
 "structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html":[10,0,0,3,107,1],
 "structgaia_1_1ecs_1_1QueryInfo_1_1SingleArchetypeMatchDesc.html#a150597bb9885c1cb60f7937242927da0":[9,0,0,3,107,1,2],
@@ -246,8 +249,5 @@ var NAVTREEINDEX28 =
 "structgaia_1_1ecs_1_1RuntimeSequenceAdapter.html#a855d6de7f7a2a38d65ad873f3dd7674a":[9,0,0,3,29,0],
 "structgaia_1_1ecs_1_1RuntimeSequenceAdapter.html#a855d6de7f7a2a38d65ad873f3dd7674a":[10,0,0,3,29,0],
 "structgaia_1_1ecs_1_1RuntimeSequenceAdapter.html#aa204a828e169031af9d9d9c22ee8ebb2":[9,0,0,3,29,3],
-"structgaia_1_1ecs_1_1RuntimeSequenceAdapter.html#aa204a828e169031af9d9d9c22ee8ebb2":[10,0,0,3,29,3],
-"structgaia_1_1ecs_1_1RuntimeSequenceAdapter.html#af367fdbd2003d1ab90d55405210b7477":[9,0,0,3,29,4],
-"structgaia_1_1ecs_1_1RuntimeSequenceAdapter.html#af367fdbd2003d1ab90d55405210b7477":[10,0,0,3,29,4],
-"structgaia_1_1ecs_1_1RuntimeSequenceAdapter.html#af8a8b7488b7f70959cb5b2896b749a92":[9,0,0,3,29,2]
+"structgaia_1_1ecs_1_1RuntimeSequenceAdapter.html#aa204a828e169031af9d9d9c22ee8ebb2":[10,0,0,3,29,3]
 };

@@ -1,7 +1,5 @@
 var NAVTREEINDEX17 =
 {
-"functions_type_f.html":[10,3,3,5],
-"functions_type_i.html":[10,3,3,6],
 "functions_type_j.html":[10,3,3,7],
 "functions_type_l.html":[10,3,3,8],
 "functions_type_p.html":[10,3,3,9],
@@ -249,5 +247,7 @@ var NAVTREEINDEX17 =
 "namespacegaia_1_1core.html#a20d0add30f406d7a8231b3434935cbd3":[9,0,0,1,123],
 "namespacegaia_1_1core.html#a282cfebb703ebbe76d8d8c1e740906b4":[9,0,0,1,137],
 "namespacegaia_1_1core.html#a295df67d6d1d214c7f1ba4811653908f":[9,0,0,1,59],
-"namespacegaia_1_1core.html#a2a51917fa9823ba346fdc3e633a8545c":[9,0,0,1,128]
+"namespacegaia_1_1core.html#a2a51917fa9823ba346fdc3e633a8545c":[9,0,0,1,128],
+"namespacegaia_1_1core.html#a3056f14f7605521d16eae443392f4b78":[9,0,0,1,97],
+"namespacegaia_1_1core.html#a33f45fa68687ed956606ef9b2b471e65":[9,0,0,1,105]
 };

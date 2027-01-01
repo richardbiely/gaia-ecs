@@ -414,7 +414,7 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>reset</b> ()</td></tr
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd><a class="el" href="namespacegaia_1_1ecs.html#a3ff9b86b941ed266d274a7f27dd8e0caae7d31fc0602fb2ede144d18cdffd816b" title="Matching rows were prepared and are ready to execute.">QueryJobStatus::Ready</a> when batches matched, or <a class="el" href="namespacegaia_1_1ecs.html#a3ff9b86b941ed266d274a7f27dd8e0caace2c8aed9c2fa0cfbed56cbda4d8bf07" title="No rows matched the query; no work needs to be scheduled.">QueryJobStatus::Empty</a> when none matched. </dd></dl>
-<dl class="section warning"><dt>Warning</dt><dd>Coordinator-only. Keep <em class="arg">query</em> and its <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> structurally unchanged until workers finish. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>Coordinator-only. Keep <em class="arg">query</em> and its <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> structurally and relationally unchanged until workers finish. </dd></dl>
 
 </div>
 </div>
@@ -462,7 +462,7 @@ template&lt;typename Func&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd><a class="el" href="namespacegaia_1_1ecs.html#a3ff9b86b941ed266d274a7f27dd8e0caae7d31fc0602fb2ede144d18cdffd816b" title="Matching rows were prepared and are ready to execute.">QueryJobStatus::Ready</a>, <a class="el" href="namespacegaia_1_1ecs.html#a3ff9b86b941ed266d274a7f27dd8e0caace2c8aed9c2fa0cfbed56cbda4d8bf07" title="No rows matched the query; no work needs to be scheduled.">QueryJobStatus::Empty</a>, or <a class="el" href="namespacegaia_1_1ecs.html#a3ff9b86b941ed266d274a7f27dd8e0caa84ec267a4a78992beb2bb5d50155e336" title="A writable typed inherited component lacked a preexisting local override.">QueryJobStatus::MissingOverride</a>. </dd></dl>
-<dl class="section warning"><dt>Warning</dt><dd>Coordinator-only. Keep <em class="arg">query</em> and its <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> structurally unchanged until workers finish. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>Coordinator-only. Keep <em class="arg">query</em> and its <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> structurally and relationally unchanged until workers finish. </dd></dl>
 
 </div>
 </div>

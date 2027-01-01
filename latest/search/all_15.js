@@ -308,14 +308,13 @@ var searchData=
   ['sync_305',['sync',['../classgaia_1_1ecs_1_1World.html#a37e11cbe63800bf64486259c9de3f5d8',1,'gaia::ecs::World']]],
   ['sync_5fcomponent_5frecord_306',['sync_component_record',['../classgaia_1_1ecs_1_1World.html#a0d2437c803eca9c87c8e17c9329bb606',1,'gaia::ecs::World']]],
   ['sync_5fqueries_307',['sync_queries',['../classgaia_1_1ecs_1_1World.html#ab1476980c44eecd1f465440098402bcb',1,'gaia::ecs::World']]],
-  ['sync_5fresult_5fcache_5ffrom_5fseed_5fcache_308',['sync_result_cache_from_seed_cache',['../classgaia_1_1ecs_1_1QueryInfo.html#a9461017f71e740826c7337cc53215ede',1,'gaia::ecs::QueryInfo']]],
-  ['sync_5funcached_5fcaches_309',['sync_uncached_caches',['../classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a7bbf3f8f451b224605bc8d306fcd8adf',1,'gaia::ecs::detail::QueryImpl']]],
-  ['syncqueries_310',['syncQueries',['../structgaia_1_1ecs_1_1ExecScopeDesc.html#a112522e9b3f494449150851d10e39365',1,'gaia::ecs::ExecScopeDesc']]],
-  ['system_311',['System',['../namespacegaia_1_1ecs.html#a17a55ec7a50edd73715106cd5d5d0896aa45da96d0bf6575970f2d27af22be28a',1,'gaia::ecs']]],
-  ['system_20basics_312',['System basics',['../index.html#system-basics',1,'']]],
-  ['system_20callbacks_20and_20command_20buffers_313',['System callbacks and command buffers',['../index.html#system-callbacks-and-command-buffers',1,'']]],
-  ['system_20dependencies_314',['System dependencies',['../index.html#system-dependencies',1,'']]],
-  ['system_20jobs_315',['System jobs',['../index.html#system-jobs',1,'']]],
-  ['system_5f_316',['System_',['../structgaia_1_1ecs_1_1System__.html',1,'gaia::ecs']]],
-  ['systems_317',['Systems',['../index.html#systems',1,'']]]
+  ['sync_5funcached_5fcaches_308',['sync_uncached_caches',['../classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a7bbf3f8f451b224605bc8d306fcd8adf',1,'gaia::ecs::detail::QueryImpl']]],
+  ['syncqueries_309',['syncQueries',['../structgaia_1_1ecs_1_1ExecScopeDesc.html#a112522e9b3f494449150851d10e39365',1,'gaia::ecs::ExecScopeDesc']]],
+  ['system_310',['System',['../namespacegaia_1_1ecs.html#a17a55ec7a50edd73715106cd5d5d0896aa45da96d0bf6575970f2d27af22be28a',1,'gaia::ecs']]],
+  ['system_20basics_311',['System basics',['../index.html#system-basics',1,'']]],
+  ['system_20callbacks_20and_20command_20buffers_312',['System callbacks and command buffers',['../index.html#system-callbacks-and-command-buffers',1,'']]],
+  ['system_20dependencies_313',['System dependencies',['../index.html#system-dependencies',1,'']]],
+  ['system_20jobs_314',['System jobs',['../index.html#system-jobs',1,'']]],
+  ['system_5f_315',['System_',['../structgaia_1_1ecs_1_1System__.html',1,'gaia::ecs']]],
+  ['systems_316',['Systems',['../index.html#systems',1,'']]]
 ];

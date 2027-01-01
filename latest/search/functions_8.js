@@ -56,9 +56,10 @@ var searchData=
   ['is_5fsemi_53',['is_semi',['../classgaia_1_1ecs_1_1Chunk.html#a56188531a8fb9de52eb0caa990d3ca3c',1,'gaia::ecs::Chunk']]],
   ['is_5fset_54',['is_set',['../classgaia_1_1mt_1_1Event.html#aec01bfc2d370dd6fa35783c5c1fe477d',1,'gaia::mt::Event']]],
   ['is_5fstructural_55',['is_structural',['../classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a7e732d55be093f6388c3a318cca563e8',1,'gaia::ecs::detail::QueryImpl']]],
-  ['is_5fwhitespace_56',['is_whitespace',['../namespacegaia_1_1util.html#a4aad256367926a1cd57d273243d7e833',1,'gaia::util']]],
-  ['is_5fworker_5fthread_57',['is_worker_thread',['../classgaia_1_1mt_1_1ThreadPool.html#a06b33d00c33b371391a9954d22064de1',1,'gaia::mt::ThreadPool']]],
-  ['item_5fcount_58',['item_count',['../structgaia_1_1cnt_1_1ilist.html#abe9eba634c0754ac8c3c159f81ed4c09',1,'gaia::cnt::ilist::item_count()'],['../structgaia_1_1cnt_1_1paged__ilist.html#a2365bfc373090375f41f778c6b5cd878',1,'gaia::cnt::paged_ilist::item_count()']]],
-  ['items_59',['items',['../classgaia_1_1cnt_1_1bitset.html#ad48d7be1ef6dddf4b86ee178464ba7aa',1,'gaia::cnt::bitset']]],
-  ['iter_5fmode_5fconstraints_60',['iter_mode_constraints',['../classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a417851145f11d503093031fade3719ac',1,'gaia::ecs::detail::QueryImpl']]]
+  ['is_5fsubmitted_56',['is_submitted',['../classgaia_1_1mt_1_1ThreadPool.html#a0e322ddf209c0a3cd2438b9cab8d36d4',1,'gaia::mt::ThreadPool']]],
+  ['is_5fwhitespace_57',['is_whitespace',['../namespacegaia_1_1util.html#a4aad256367926a1cd57d273243d7e833',1,'gaia::util']]],
+  ['is_5fworker_5fthread_58',['is_worker_thread',['../classgaia_1_1mt_1_1ThreadPool.html#a06b33d00c33b371391a9954d22064de1',1,'gaia::mt::ThreadPool']]],
+  ['item_5fcount_59',['item_count',['../structgaia_1_1cnt_1_1ilist.html#abe9eba634c0754ac8c3c159f81ed4c09',1,'gaia::cnt::ilist::item_count()'],['../structgaia_1_1cnt_1_1paged__ilist.html#a2365bfc373090375f41f778c6b5cd878',1,'gaia::cnt::paged_ilist::item_count()']]],
+  ['items_60',['items',['../classgaia_1_1cnt_1_1bitset.html#ad48d7be1ef6dddf4b86ee178464ba7aa',1,'gaia::cnt::bitset']]],
+  ['iter_5fmode_5fconstraints_61',['iter_mode_constraints',['../classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#a417851145f11d503093031fade3719ac',1,'gaia::ecs::detail::QueryImpl']]]
 ];

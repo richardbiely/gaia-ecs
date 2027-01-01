@@ -127,14 +127,14 @@ Classes</h2></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">One node in a prefab instantiation or synchronization plan.  <a href="structgaia_1_1ecs_1_1detail_1_1PrefabInstantiatePlanNode.html#details">More...</a><br /></td></tr>
 <tr class="memitem:ComponentIdPair" id="r_ComponentIdPair"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1ComponentIdPair.html">ComponentIdPair</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Two entity/component ids grouped into a struct for conflict/aliasing helpers.  <a href="structgaia_1_1ecs_1_1detail_1_1ComponentIdPair.html#details">More...</a><br /></td></tr>
+<tr class="memitem:ThreadQueryMatchScratch" id="r_ThreadQueryMatchScratch"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1ThreadQueryMatchScratch.html">ThreadQueryMatchScratch</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Thread-local reentrant stack of <a class="el" href="structgaia_1_1ecs_1_1QueryMatchScratch.html" title="Temporary VM matching buffer meant to be owned by an ECS World. QueryInfo only acquires a frame while...">QueryMatchScratch</a> frames.  <a href="structgaia_1_1ecs_1_1detail_1_1ThreadQueryMatchScratch.html#details">More...</a><br /></td></tr>
 <tr class="memitem:NonFragmentingRelationStore" id="r_NonFragmentingRelationStore"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1NonFragmentingRelationStore.html">NonFragmentingRelationStore</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Storage for exclusive relation pairs that do not fragment archetypes.  <a href="structgaia_1_1ecs_1_1detail_1_1NonFragmentingRelationStore.html#details">More...</a><br /></td></tr>
 <tr class="memitem:QueryImpl" id="r_QueryImpl"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classgaia_1_1ecs_1_1detail_1_1QueryImpl.html">QueryImpl</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Builds, caches, and executes a Gaia-ECS query.  <a href="classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#details">More...</a><br /></td></tr>
 <tr class="memitem:ThreadLocalScratch" id="r_ThreadLocalScratch"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1ThreadLocalScratch.html">ThreadLocalScratch</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Manages a thread-local scratch instance with a teardown guard for post-TLS fallback.  <a href="structgaia_1_1ecs_1_1detail_1_1ThreadLocalScratch.html#details">More...</a><br /></td></tr>
-<tr class="memitem:ThreadQueryMatchScratch" id="r_ThreadQueryMatchScratch"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structgaia_1_1ecs_1_1detail_1_1ThreadQueryMatchScratch.html">ThreadQueryMatchScratch</a></td></tr>
-<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Thread-local reentrant stack of <a class="el" href="structgaia_1_1ecs_1_1QueryMatchScratch.html" title="Temporary VM matching buffer meant to be owned by an ECS World. QueryInfo only acquires a frame while...">QueryMatchScratch</a> frames.  <a href="structgaia_1_1ecs_1_1detail_1_1ThreadQueryMatchScratch.html#details">More...</a><br /></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-typedef-members" class="groupheader"><a id="typedef-members" name="typedef-members"></a>
 Typedefs</h2></td></tr>
@@ -151,6 +151,8 @@ Enumerations</h2></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-func-members" class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
+<tr class="memitem:aa3080814d45aff4a54bf84a0b4ebe0e8" id="r_aa3080814d45aff4a54bf84a0b4ebe0e8"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD const <a class="el" href="namespacegaia_1_1cnt.html#a72928113c241ed2d555ca5c448158dd5">cnt::darray</a>&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> &gt; &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa3080814d45aff4a54bf84a0b4ebe0e8">as_relations_trav_cache</a> (const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> target)</td></tr>
+<tr class="memdesc:aa3080814d45aff4a54bf84a0b4ebe0e8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns a borrowed reference to <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a>'s transitive <span class="tt">Is</span> descendant cache for internal VM matching.  <br /></td></tr>
 <tr class="memitem:a4028e7622be4f38b4bcc6d10a8861655" id="r_a4028e7622be4f38b4bcc6d10a8861655"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="namespacegaia_1_1ecs.html#a874229be4580ee3016ebe89d31a4a707">QueryId</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4028e7622be4f38b4bcc6d10a8861655">query_buffer_clone</a> (<a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;world, <a class="el" href="namespacegaia_1_1ecs.html#a874229be4580ee3016ebe89d31a4a707">QueryId</a> srcSerId)</td></tr>
 <tr class="memdesc:a4028e7622be4f38b4bcc6d10a8861655"><td class="mdescLeft">&#160;</td><td class="mdescRight">Clones the temporary serialization buffer identified by <em class="arg">srcSerId</em> into a fresh slot on <em class="arg">world</em>.  <br /></td></tr>
 <tr class="memitem:a989774125b308ff14902a7b66932cb68" id="r_a989774125b308ff14902a7b66932cb68"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a989774125b308ff14902a7b66932cb68">query_buffer_reset_frozen</a> (<a class="el" href="namespacegaia_1_1ecs.html#a874229be4580ee3016ebe89d31a4a707">QueryId</a> &amp;serId)</td></tr>
@@ -218,6 +220,38 @@ bool&#160;</td><td class="memItemRight" valign="bottom"><b>world_component_ids_a
 </div>
 </div>
 <a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Function Documentation</h2>
+<a id="aa3080814d45aff4a54bf84a0b4ebe0e8" name="aa3080814d45aff4a54bf84a0b4ebe0e8"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa3080814d45aff4a54bf84a0b4ebe0e8">&#9670;&#160;</a></span>as_relations_trav_cache()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD const <a class="el" href="namespacegaia_1_1cnt.html#a72928113c241ed2d555ca5c448158dd5">cnt::darray</a>&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> &gt; &amp; gaia::ecs::detail::as_relations_trav_cache </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="classgaia_1_1ecs_1_1World.html">World</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>world</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a></td>          <td class="paramname"><span class="paramname"><em>target</em></span>&#160;)</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns a borrowed reference to <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a>'s transitive <span class="tt">Is</span> descendant cache for internal VM matching. </p>
+<dl class="section warning"><dt>Warning</dt><dd>Invalidated by subsequent cache population, <span class="tt">Is</span> mutations, or repeated frozen-world calls. </dd></dl>
+
+</div>
+</div>
 <a id="a4028e7622be4f38b4bcc6d10a8861655" name="a4028e7622be4f38b4bcc6d10a8861655"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a4028e7622be4f38b4bcc6d10a8861655">&#9670;&#160;</a></span>query_buffer_clone()</h2>
 

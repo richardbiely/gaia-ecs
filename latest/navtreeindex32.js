@@ -1,5 +1,8 @@
 var NAVTREEINDEX32 =
 {
+"structgaia_1_1mem_1_1data__view__policy__aos__strided__set.html#a5e0cb65681ef591429dc44ab3f91156b":[9,0,0,5,16,8],
+"structgaia_1_1mem_1_1data__view__policy__aos__strided__set.html#a5e0cb65681ef591429dc44ab3f91156b":[10,0,0,5,16,8],
+"structgaia_1_1mem_1_1data__view__policy__aos__strided__set.html#a60729b3605e2a3e84f5d8708f6459ec3":[9,0,0,5,16,3],
 "structgaia_1_1mem_1_1data__view__policy__aos__strided__set.html#a60729b3605e2a3e84f5d8708f6459ec3":[10,0,0,5,16,3],
 "structgaia_1_1mem_1_1data__view__policy__aos__strided__set.html#a7aecb18475d76c9c95a5b716943dfb33":[9,0,0,5,16,2],
 "structgaia_1_1mem_1_1data__view__policy__aos__strided__set.html#a7aecb18475d76c9c95a5b716943dfb33":[10,0,0,5,16,2],
@@ -246,8 +249,5 @@ var NAVTREEINDEX32 =
 "structgaia_1_1mt_1_1JobNull__t.html":[9,0,0,7,12],
 "structgaia_1_1mt_1_1JobNull__t.html":[10,0,0,7,12],
 "structgaia_1_1mt_1_1JobNull__t.html#ac5fd7f5d2c1e8c5e881002041128bd88":[9,0,0,7,12,0],
-"structgaia_1_1mt_1_1JobNull__t.html#ac5fd7f5d2c1e8c5e881002041128bd88":[10,0,0,7,12,0],
-"structgaia_1_1mt_1_1JobParallel.html":[9,0,0,7,7],
-"structgaia_1_1mt_1_1JobParallel.html":[10,0,0,7,7],
-"structgaia_1_1mt_1_1JobParallel.html#a537fd955153a8474aedea1fbd17928c0":[9,0,0,7,7,1]
+"structgaia_1_1mt_1_1JobNull__t.html#ac5fd7f5d2c1e8c5e881002041128bd88":[10,0,0,7,12,0]
 };

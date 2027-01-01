@@ -575,10 +575,10 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>set_serializer</b> (s
 <tr class="memdesc:ae95487cebd86bb0a206a3275531b3865"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the first relationship relation for the <em class="arg">target</em> entity on <em class="arg">entity</em>.  <br /></td></tr>
 <tr class="memitem:af29860f21d90b028e7e882bd6271f62c" id="r_af29860f21d90b028e7e882bd6271f62c"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
 <tr class="memitem:af29860f21d90b028e7e882bd6271f62c template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af29860f21d90b028e7e882bd6271f62c">relations</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#af0cc1b133f49ebe3c2642b5204d9a227">target</a>, Func func) const</td></tr>
-<tr class="memdesc:af29860f21d90b028e7e882bd6271f62c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the relationship relations for the <em class="arg">target</em> entity on <em class="arg">entity</em>.  <br /></td></tr>
+<tr class="memdesc:af29860f21d90b028e7e882bd6271f62c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the relationship relations for the <em class="arg">target</em> entity on <em class="arg">entity</em>. Collects matching relation ids before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity). The snapshot captures entity ids rather than entity lifetime.  <br /></td></tr>
 <tr class="memitem:ab146051a2ed0c5a2729ec33555315bbd" id="r_ab146051a2ed0c5a2729ec33555315bbd"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
 <tr class="memitem:ab146051a2ed0c5a2729ec33555315bbd template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab146051a2ed0c5a2729ec33555315bbd">relations_if</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#af0cc1b133f49ebe3c2642b5204d9a227">target</a>, Func func) const</td></tr>
-<tr class="memdesc:ab146051a2ed0c5a2729ec33555315bbd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the relationship relations for the <em class="arg">target</em> entity on <em class="arg">entity</em>.  <br /></td></tr>
+<tr class="memdesc:ab146051a2ed0c5a2729ec33555315bbd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the relationship relations for the <em class="arg">target</em> entity on <em class="arg">entity</em>. Collects matching relation ids before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity). The snapshot captures entity ids rather than entity lifetime, and early stop still pays the full collection cost.  <br /></td></tr>
 <tr class="memitem:abe85c69a6e058d8f60b5032c92f2ee03" id="r_abe85c69a6e058d8f60b5032c92f2ee03"><td class="memItemLeft" align="right" valign="top"><a class="el" href="namespacegaia_1_1cnt.html#a72928113c241ed2d555ca5c448158dd5">cnt::darray</a>&lt; <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> &gt; &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abe85c69a6e058d8f60b5032c92f2ee03">frozen_rel_scratch</a> (uint32_t kind) const</td></tr>
 <tr class="memdesc:abe85c69a6e058d8f60b5032c92f2ee03"><td class="mdescLeft">&#160;</td><td class="mdescRight">Thread-local scratch ring used for relation traversal cache misses while the <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> is frozen. Avoids mutating shared <a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> traversal maps from concurrent reader threads.  <br /></td></tr>
 <tr class="memitem:a6c20dddc7573465024ae6c20ec7480fb" id="r_a6c20dddc7573465024ae6c20ec7480fb"><td class="memItemLeft" align="right" valign="top"><a id="a6c20dddc7573465024ae6c20ec7480fb" name="a6c20dddc7573465024ae6c20ec7480fb"></a>
@@ -606,28 +606,28 @@ GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>de
 <tr class="memdesc:a1e6d057df0901ae477e155ee4f5c37af"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the cached fragmenting relation depth used by depth-ordered iteration for <span class="tt">(<a class="el" href="#ae95487cebd86bb0a206a3275531b3865" title="Returns the first relationship relation for the target entity on entity.">relation</a>, <a class="el" href="#af0cc1b133f49ebe3c2642b5204d9a227" title="Returns the first relationship target for the relation entity on entity.">target</a>)</span>. The returned value is <span class="tt">1</span> for direct dependents of a root/source with no further relation targets and grows by one per level. For multi-target relations, the deepest target chain determines the result.  <br /></td></tr>
 <tr class="memitem:ac499876f49b61b651437ce9f6093ef13" id="r_ac499876f49b61b651437ce9f6093ef13"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
 <tr class="memitem:ac499876f49b61b651437ce9f6093ef13 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac499876f49b61b651437ce9f6093ef13">as_relations_trav</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#af0cc1b133f49ebe3c2642b5204d9a227">target</a>, Func func) const</td></tr>
-<tr class="memdesc:ac499876f49b61b651437ce9f6093ef13"><td class="mdescLeft">&#160;</td><td class="mdescRight">Traverses transitive <span class="tt">Is</span> descendants of <em class="arg">target</em>. The traversal uses the cached closure built by <a class="el" href="#a5a90f6ee29879dc71c3d7641cab27165" title="Returns the cached transitive Is descendants for a target entity. The cache is rebuilt lazily and cle...">as_relations_trav_cache()</a>.  <br /></td></tr>
+<tr class="memdesc:ac499876f49b61b651437ce9f6093ef13"><td class="mdescLeft">&#160;</td><td class="mdescRight">Traverses transitive <span class="tt">Is</span> descendants of <em class="arg">target</em>. Snapshots the cached closure built by <a class="el" href="#a5a90f6ee29879dc71c3d7641cab27165" title="Returns the cached transitive Is descendants for a target entity. The cache is rebuilt lazily and cle...">as_relations_trav_cache()</a> before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity), so nested read-only traversals (including under <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> freeze) cannot invalidate iteration. The snapshot captures entity ids rather than lifetime.  <br /></td></tr>
 <tr class="memitem:afe837d196eff0dfe5d4f0d847c09cfbd" id="r_afe837d196eff0dfe5d4f0d847c09cfbd"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
 <tr class="memitem:afe837d196eff0dfe5d4f0d847c09cfbd template"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#afe837d196eff0dfe5d4f0d847c09cfbd">as_relations_trav_if</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#af0cc1b133f49ebe3c2642b5204d9a227">target</a>, Func func) const</td></tr>
-<tr class="memdesc:afe837d196eff0dfe5d4f0d847c09cfbd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Traverses transitive <span class="tt">Is</span> descendants of <em class="arg">target</em> until <em class="arg">func</em> returns true.  <br /></td></tr>
+<tr class="memdesc:afe837d196eff0dfe5d4f0d847c09cfbd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Traverses transitive <span class="tt">Is</span> descendants of <em class="arg">target</em> until <em class="arg">func</em> returns true. Snapshots the cached closure built by <a class="el" href="#a5a90f6ee29879dc71c3d7641cab27165" title="Returns the cached transitive Is descendants for a target entity. The cache is rebuilt lazily and cle...">as_relations_trav_cache()</a> before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity), so nested read-only traversals (including under <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> freeze) cannot invalidate iteration. Early stop still pays the snapshot copy cost.  <br /></td></tr>
 <tr class="memitem:a15447ad9aaa47367e4044187ca146d70" id="r_a15447ad9aaa47367e4044187ca146d70"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD const <a class="el" href="namespacegaia_1_1cnt.html#a3235cacd6eae41ff3092f13345ac1bf0">cnt::set</a>&lt; <a class="el" href="structgaia_1_1ecs_1_1EntityLookupKey.html">EntityLookupKey</a> &gt; *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a15447ad9aaa47367e4044187ca146d70">targets</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#ae95487cebd86bb0a206a3275531b3865">relation</a>) const</td></tr>
 <tr class="memdesc:a15447ad9aaa47367e4044187ca146d70"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns targets for <code class="param">relation</code>.  <br /></td></tr>
 <tr class="memitem:af0cc1b133f49ebe3c2642b5204d9a227" id="r_af0cc1b133f49ebe3c2642b5204d9a227"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af0cc1b133f49ebe3c2642b5204d9a227">target</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#ae95487cebd86bb0a206a3275531b3865">relation</a>) const</td></tr>
 <tr class="memdesc:af0cc1b133f49ebe3c2642b5204d9a227"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the first relationship target for the <em class="arg">relation</em> entity on <em class="arg">entity</em>.  <br /></td></tr>
 <tr class="memitem:ad7f5881275613839c00b96b67b55a978" id="r_ad7f5881275613839c00b96b67b55a978"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
 <tr class="memitem:ad7f5881275613839c00b96b67b55a978 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad7f5881275613839c00b96b67b55a978">targets</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#ae95487cebd86bb0a206a3275531b3865">relation</a>, Func func) const</td></tr>
-<tr class="memdesc:ad7f5881275613839c00b96b67b55a978"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the relationship targets for the <em class="arg">relation</em> entity on <em class="arg">entity</em>.  <br /></td></tr>
+<tr class="memdesc:ad7f5881275613839c00b96b67b55a978"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the relationship targets for the <em class="arg">relation</em> entity on <em class="arg">entity</em>. When <em class="arg">relation</em> is All, matching target ids are snapshotted before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity). The snapshot captures entity ids rather than lifetime.  <br /></td></tr>
 <tr class="memitem:a7df1abfef2df0f3f2ccc731d3fe865dd" id="r_a7df1abfef2df0f3f2ccc731d3fe865dd"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
 <tr class="memitem:a7df1abfef2df0f3f2ccc731d3fe865dd template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7df1abfef2df0f3f2ccc731d3fe865dd">targets_if</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#ae95487cebd86bb0a206a3275531b3865">relation</a>, Func func) const</td></tr>
-<tr class="memdesc:a7df1abfef2df0f3f2ccc731d3fe865dd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the relationship targets for the <em class="arg">relation</em> entity on <em class="arg">entity</em>.  <br /></td></tr>
+<tr class="memdesc:a7df1abfef2df0f3f2ccc731d3fe865dd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the relationship targets for the <em class="arg">relation</em> entity on <em class="arg">entity</em>. When <em class="arg">relation</em> is All, matching target ids are snapshotted before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity). The snapshot captures entity ids rather than lifetime, and early stop still pays the full collection cost.  <br /></td></tr>
 <tr class="memitem:a0b2e33f290eb54fa01a7042a9fed5b5d" id="r_a0b2e33f290eb54fa01a7042a9fed5b5d"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0b2e33f290eb54fa01a7042a9fed5b5d">pair_target_if_alive</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="classgaia_1_1ecs_1_1pair.html">pair</a>) const</td></tr>
 <tr class="memdesc:a0b2e33f290eb54fa01a7042a9fed5b5d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Resolves the target of an archetype-stored exact pair id, skipping stale cleanup-time targets.  <br /></td></tr>
 <tr class="memitem:a4fa8be2933bec02a10c38893ad99949e" id="r_a4fa8be2933bec02a10c38893ad99949e"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
 <tr class="memitem:a4fa8be2933bec02a10c38893ad99949e template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4fa8be2933bec02a10c38893ad99949e">sources</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#ae95487cebd86bb0a206a3275531b3865">relation</a>, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#af0cc1b133f49ebe3c2642b5204d9a227">target</a>, Func func) const</td></tr>
-<tr class="memdesc:a4fa8be2933bec02a10c38893ad99949e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns relationship sources for the <em class="arg">relation</em> and <em class="arg">target</em>.  <br /></td></tr>
+<tr class="memdesc:a4fa8be2933bec02a10c38893ad99949e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns relationship sources for the <em class="arg">relation</em> and <em class="arg">target</em>. When <em class="arg">relation</em> is All, matching source ids are snapshotted before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity). The snapshot captures entity ids rather than lifetime.  <br /></td></tr>
 <tr class="memitem:ab86aa14fd2cbd2fc7a8de5546eeda952" id="r_ab86aa14fd2cbd2fc7a8de5546eeda952"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
 <tr class="memitem:ab86aa14fd2cbd2fc7a8de5546eeda952 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab86aa14fd2cbd2fc7a8de5546eeda952">sources_if</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#ae95487cebd86bb0a206a3275531b3865">relation</a>, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#af0cc1b133f49ebe3c2642b5204d9a227">target</a>, Func func) const</td></tr>
-<tr class="memdesc:ab86aa14fd2cbd2fc7a8de5546eeda952"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns relationship sources for the <em class="arg">relation</em> and <em class="arg">target</em>.  <br /></td></tr>
+<tr class="memdesc:ab86aa14fd2cbd2fc7a8de5546eeda952"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns relationship sources for the <em class="arg">relation</em> and <em class="arg">target</em>. When <em class="arg">relation</em> is All, matching source ids are snapshotted before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity). The snapshot captures entity ids rather than lifetime, and early stop still pays the full collection cost.  <br /></td></tr>
 <tr class="memitem:a967d224025893d0b5806ad9f8c61812e" id="r_a967d224025893d0b5806ad9f8c61812e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a967d224025893d0b5806ad9f8c61812e">count_direct_term_entities</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> term) const</td></tr>
 <tr class="memdesc:a967d224025893d0b5806ad9f8c61812e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Counts entities directly matching <em class="arg">term</em>, including semantic <span class="tt">Is</span> inheritance expansion.  <br /></td></tr>
 <tr class="memitem:a09d03b18d2cbded660c563043164330e" id="r_a09d03b18d2cbded660c563043164330e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a09d03b18d2cbded660c563043164330e">count_direct_term_entities_direct</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> term) const</td></tr>
@@ -642,16 +642,16 @@ GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>de
 <tr class="memdesc:ad6db8bf7ccb7d8a92b25a7faf26dc4bb"><td class="mdescLeft">&#160;</td><td class="mdescRight">Visits entities directly matching <em class="arg">term</em> without semantic <span class="tt">Is</span> expansion.  <br /></td></tr>
 <tr class="memitem:a0726759a4b91f70c79e19aab3c1d15ce" id="r_a0726759a4b91f70c79e19aab3c1d15ce"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
 <tr class="memitem:a0726759a4b91f70c79e19aab3c1d15ce template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0726759a4b91f70c79e19aab3c1d15ce">sources_bfs</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#ae95487cebd86bb0a206a3275531b3865">relation</a>, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> rootTarget, Func func) const</td></tr>
-<tr class="memdesc:a0726759a4b91f70c79e19aab3c1d15ce"><td class="mdescLeft">&#160;</td><td class="mdescRight">Traverses relationship sources in breadth-first order. Starting at <em class="arg">rootTarget</em>, this visits all direct sources first and then deeper levels.  <br /></td></tr>
+<tr class="memdesc:a0726759a4b91f70c79e19aab3c1d15ce"><td class="mdescLeft">&#160;</td><td class="mdescRight">Traverses relationship sources in breadth-first order. Starting at <em class="arg">rootTarget</em>, this visits all direct sources first and then deeper levels. The cached fast path snapshots the closure before invoking <em class="arg">func</em> so nested read-only traversals (including under <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> freeze) cannot invalidate iteration.  <br /></td></tr>
 <tr class="memitem:ace93a792edd1e81407b567e446ee80cd" id="r_ace93a792edd1e81407b567e446ee80cd"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
 <tr class="memitem:ace93a792edd1e81407b567e446ee80cd template"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ace93a792edd1e81407b567e446ee80cd">sources_bfs_if</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#ae95487cebd86bb0a206a3275531b3865">relation</a>, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> rootTarget, Func func) const</td></tr>
-<tr class="memdesc:ace93a792edd1e81407b567e446ee80cd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Traverses relationship sources in breadth-first order. Starting at <em class="arg">rootTarget</em>, this visits all direct sources first and then deeper levels.  <br /></td></tr>
+<tr class="memdesc:ace93a792edd1e81407b567e446ee80cd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Traverses relationship sources in breadth-first order. Starting at <em class="arg">rootTarget</em>, this visits all direct sources first and then deeper levels. The cached fast path snapshots the closure before invoking <em class="arg">func</em> so nested read-only traversals (including under <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> freeze) cannot invalidate iteration.  <br /></td></tr>
 <tr class="memitem:abd1baeafe4c6fa150b88013d6bc2c5b0" id="r_abd1baeafe4c6fa150b88013d6bc2c5b0"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
 <tr class="memitem:abd1baeafe4c6fa150b88013d6bc2c5b0 template"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abd1baeafe4c6fa150b88013d6bc2c5b0">as_targets_trav</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#ae95487cebd86bb0a206a3275531b3865">relation</a>, Func func) const</td></tr>
-<tr class="memdesc:abd1baeafe4c6fa150b88013d6bc2c5b0"><td class="mdescLeft">&#160;</td><td class="mdescRight">Traverses transitive <span class="tt">Is</span> targets of <em class="arg">relation</em>. The traversal uses the cached closure built by <a class="el" href="#a772ce90286449f1635100f1b0cde5e83" title="Returns the cached transitive Is targets for a relation entity. The cache is rebuilt lazily and clear...">as_targets_trav_cache()</a>.  <br /></td></tr>
+<tr class="memdesc:abd1baeafe4c6fa150b88013d6bc2c5b0"><td class="mdescLeft">&#160;</td><td class="mdescRight">Traverses transitive <span class="tt">Is</span> targets of <em class="arg">relation</em>. Snapshots the cached closure built by <a class="el" href="#a772ce90286449f1635100f1b0cde5e83" title="Returns the cached transitive Is targets for a relation entity. The cache is rebuilt lazily and clear...">as_targets_trav_cache()</a> before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity), so nested read-only traversals (including under <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> freeze) cannot invalidate iteration. The snapshot captures entity ids rather than lifetime.  <br /></td></tr>
 <tr class="memitem:abb40b0b981abbc49b5d750c93ef16f97" id="r_abb40b0b981abbc49b5d750c93ef16f97"><td class="memTemplParams" colspan="2">template&lt;typename Func&gt; </td></tr>
 <tr class="memitem:abb40b0b981abbc49b5d750c93ef16f97 template"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abb40b0b981abbc49b5d750c93ef16f97">as_targets_trav_if</a> (<a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> <a class="el" href="#ae95487cebd86bb0a206a3275531b3865">relation</a>, Func func) const</td></tr>
-<tr class="memdesc:abb40b0b981abbc49b5d750c93ef16f97"><td class="mdescLeft">&#160;</td><td class="mdescRight">Traverses transitive <span class="tt">Is</span> targets of <em class="arg">relation</em> until <em class="arg">func</em> returns true.  <br /></td></tr>
+<tr class="memdesc:abb40b0b981abbc49b5d750c93ef16f97"><td class="mdescLeft">&#160;</td><td class="mdescRight">Traverses transitive <span class="tt">Is</span> targets of <em class="arg">relation</em> until <em class="arg">func</em> returns true. Snapshots the cached closure built by <a class="el" href="#a772ce90286449f1635100f1b0cde5e83" title="Returns the cached transitive Is targets for a relation entity. The cache is rebuilt lazily and clear...">as_targets_trav_cache()</a> before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity), so nested read-only traversals (including under <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> freeze) cannot invalidate iteration. Early stop still pays the snapshot copy cost.  <br /></td></tr>
 <tr class="memitem:a7fd5ea5a74d605f7b3b3fdb842015c15" id="r_a7fd5ea5a74d605f7b3b3fdb842015c15"><td class="memItemLeft" align="right" valign="top"><a class="el" href="namespacegaia_1_1ecs.html#a508688bb37c4eb375c38ee5b55c0e8b2">CommandBufferST</a> &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7fd5ea5a74d605f7b3b3fdb842015c15">cmd_buffer_st</a> () const</td></tr>
 <tr class="memdesc:a7fd5ea5a74d605f7b3b3fdb842015c15"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the single-threaded deferred command buffer owned by the world.  <br /></td></tr>
 <tr class="memitem:aff0c1e47e21ba37d948d3f06467d5085" id="r_aff0c1e47e21ba37d948d3f06467d5085"><td class="memItemLeft" align="right" valign="top"><a class="el" href="namespacegaia_1_1ecs.html#a89fb1c4ac8e3770cf81a8169b2ea959d">CommandBufferMT</a> &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aff0c1e47e21ba37d948d3f06467d5085">cmd_buffer_mt</a> () const</td></tr>
@@ -716,12 +716,10 @@ GAIA_NODISCARD uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>de
 <tr class="memdesc:ae6a7635089afa3b9ad70bcbdc94ec6a3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Marks the end of the current frame.  <br /></td></tr>
 <tr class="memitem:a6f8f781a63d28b06ac5176b52a6fb1e5" id="r_a6f8f781a63d28b06ac5176b52a6fb1e5"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6f8f781a63d28b06ac5176b52a6fb1e5">update</a> ()</td></tr>
 <tr class="memdesc:a6f8f781a63d28b06ac5176b52a6fb1e5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Runs systems and then finishes the current frame.  <br /></td></tr>
-<tr class="memitem:ac61cf63eefdacc175f9a98cfe83076a4" id="r_ac61cf63eefdacc175f9a98cfe83076a4"><td class="memItemLeft" align="right" valign="top"><a id="ac61cf63eefdacc175f9a98cfe83076a4" name="ac61cf63eefdacc175f9a98cfe83076a4"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>teardown</b> ()</td></tr>
-<tr class="memdesc:ac61cf63eefdacc175f9a98cfe83076a4"><td class="mdescLeft">&#160;</td><td class="mdescRight">Performs world shutdown maintenance without running systems or observers. Runtime callbacks are shut down in-place first, then deferred entity/chunk/archetype cleanup is drained until no more pending teardown work remains. <br /></td></tr>
-<tr class="memitem:aeff6da3b87d75332c1a6c7fbd2adf4ad" id="r_aeff6da3b87d75332c1a6c7fbd2adf4ad"><td class="memItemLeft" align="right" valign="top"><a id="aeff6da3b87d75332c1a6c7fbd2adf4ad" name="aeff6da3b87d75332c1a6c7fbd2adf4ad"></a>
-void&#160;</td><td class="memItemRight" valign="bottom"><b>cleanup</b> ()</td></tr>
-<tr class="memdesc:aeff6da3b87d75332c1a6c7fbd2adf4ad"><td class="mdescLeft">&#160;</td><td class="mdescRight">Clears the world so that all its entities and components are released. Invalidates retained queries, including uncached plans and pending builder commands. Retained queries become empty builders. Reauthor their terms using the new world's ids. Cache settings, user context and main-thread requirements are preserved. <br /></td></tr>
+<tr class="memitem:ac61cf63eefdacc175f9a98cfe83076a4" id="r_ac61cf63eefdacc175f9a98cfe83076a4"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac61cf63eefdacc175f9a98cfe83076a4">teardown</a> ()</td></tr>
+<tr class="memdesc:ac61cf63eefdacc175f9a98cfe83076a4"><td class="mdescLeft">&#160;</td><td class="mdescRight">Performs world shutdown maintenance without running systems or observers.  <br /></td></tr>
+<tr class="memitem:aeff6da3b87d75332c1a6c7fbd2adf4ad" id="r_aeff6da3b87d75332c1a6c7fbd2adf4ad"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aeff6da3b87d75332c1a6c7fbd2adf4ad">cleanup</a> ()</td></tr>
+<tr class="memdesc:aeff6da3b87d75332c1a6c7fbd2adf4ad"><td class="mdescLeft">&#160;</td><td class="mdescRight">Clears the world so that all its entities and components are released. Joins already-submitted System_::job_handle() jobs, tears down observers and systems, clears world command buffers, and invalidates retained queries, including uncached plans and pending builder commands. Retained queries become empty builders. Reauthor their terms using the new world's ids. Cache settings, user context and main-thread requirements are preserved.  <br /></td></tr>
 <tr class="memitem:a0d3a3d44be5b4127c07002d09e221539" id="r_a0d3a3d44be5b4127c07002d09e221539"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0d3a3d44be5b4127c07002d09e221539">defrag_entities_per_tick</a> (uint32_t value)</td></tr>
 <tr class="memdesc:a0d3a3d44be5b4127c07002d09e221539"><td class="mdescLeft">&#160;</td><td class="mdescRight">Sets the maximum number of entities defragmented per world tick.  <br /></td></tr>
 <tr class="memitem:aade28b647dcb9b9d41bcaea764af196d" id="r_aade28b647dcb9b9d41bcaea764af196d"><td class="memItemLeft" align="right" valign="top"><a id="aade28b647dcb9b9d41bcaea764af196d" name="aade28b647dcb9b9d41bcaea764af196d"></a>
@@ -740,6 +738,8 @@ void&#160;</td><td class="memItemRight" valign="bottom"><b>diag</b> () const</td
 <tr class="memdesc:a5a6d9c6d46e7d5dfc80dd66c2952bd48"><td class="mdescLeft">&#160;</td><td class="mdescRight">Checks if the world is locked for structural changes.  <br /></td></tr>
 <tr class="memitem:afaa0ae8aff3ea28fb83daed15a76ff04" id="r_afaa0ae8aff3ea28fb83daed15a76ff04"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#afaa0ae8aff3ea28fb83daed15a76ff04">tearing_down</a> () const</td></tr>
 <tr class="memdesc:afaa0ae8aff3ea28fb83daed15a76ff04"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns true while the world is draining teardown work and normal runtime callbacks must not execute.  <br /></td></tr>
+<tr class="memitem:a1f9813721f6b29d1003393e742a0446e" id="r_a1f9813721f6b29d1003393e742a0446e"><td class="memItemLeft" align="right" valign="top">GAIA_NODISCARD bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1f9813721f6b29d1003393e742a0446e">loading</a> () const</td></tr>
+<tr class="memdesc:a1f9813721f6b29d1003393e742a0446e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns true while <a class="el" href="#ac1a17b23aa7be61e240fd9d68186c8a4" title="Loads a world state from a buffer. The buffer is sought to 0 before any loading happens....">World::load()</a> is actively validating, resetting, or deserializing this world.  <br /></td></tr>
 <tr class="memitem:a8f132200305c56733e0bb939ffecff65" id="r_a8f132200305c56733e0bb939ffecff65"><td class="memItemLeft" align="right" valign="top"><a id="a8f132200305c56733e0bb939ffecff65" name="a8f132200305c56733e0bb939ffecff65"></a>
 void&#160;</td><td class="memItemRight" valign="bottom"><b>save</b> ()</td></tr>
 <tr class="memdesc:a8f132200305c56733e0bb939ffecff65"><td class="mdescLeft">&#160;</td><td class="mdescRight">Saves contents of the world to a buffer. The buffer is reset, not appended. NOTE: In order for custom version of save to be used for a given component, it needs to have either of the following functions defined: 1) member function: "void save(bin_stream&amp; s)" 2) free function in <a class="el" href="namespacegaia_1_1ser.html">gaia::ser</a> namespace: "void tag_invoke(gaia::ser::save_v, bin_stream&amp; s,
@@ -912,7 +912,7 @@ uint32_t&#160;</td><td class="memItemRight" valign="bottom"><b>world_structural_
 <tr class="memitem:a604f2f6b57a16b579f703c89a762089d" id="r_a604f2f6b57a16b579f703c89a762089d"><td class="memItemLeft" align="right" valign="top">uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a604f2f6b57a16b579f703c89a762089d">world_archetype_delete_version</a> (const World &amp;world)</td></tr>
 <tr class="memdesc:a604f2f6b57a16b579f703c89a762089d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the version that changes when an archetype enters or leaves the deletion-request set.  <br /></td></tr>
 <tr class="memitem:a5f5117bfe6572aef53b3862b66d8bf8c" id="r_a5f5117bfe6572aef53b3862b66d8bf8c"><td class="memItemLeft" align="right" valign="top">uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5f5117bfe6572aef53b3862b66d8bf8c">world_entity_archetype_version</a> (const World &amp;world, <a class="el" href="structgaia_1_1ecs_1_1Entity.html">Entity</a> entity)</td></tr>
-<tr class="memdesc:a5f5117bfe6572aef53b3862b66d8bf8c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the per-entity archetype version used for targeted source-query freshness checks.  <br /></td></tr>
+<tr class="memdesc:a5f5117bfe6572aef53b3862b66d8bf8c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the sparse archetype-membership version tracked for a source entity. Invalid source entities report version 0 so cached queries see deletions immediately. Valid entries are created on first use so non-source entities do not pay any extra storage.  <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Owns entities, components, archetypes, queries, observers, and systems. </p>
@@ -2168,7 +2168,7 @@ template&lt;typename Func&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Traverses transitive <span class="tt">Is</span> descendants of <em class="arg">target</em>. The traversal uses the cached closure built by <a class="el" href="#a5a90f6ee29879dc71c3d7641cab27165" title="Returns the cached transitive Is descendants for a target entity. The cache is rebuilt lazily and cle...">as_relations_trav_cache()</a>. </p>
+<p>Traverses transitive <span class="tt">Is</span> descendants of <em class="arg">target</em>. Snapshots the cached closure built by <a class="el" href="#a5a90f6ee29879dc71c3d7641cab27165" title="Returns the cached transitive Is descendants for a target entity. The cache is rebuilt lazily and cle...">as_relations_trav_cache()</a> before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity), so nested read-only traversals (including under <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> freeze) cannot invalidate iteration. The snapshot captures entity ids rather than lifetime. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">target</td><td>Target entity </td></tr>
@@ -2176,6 +2176,7 @@ template&lt;typename Func&gt; </div>
   </table>
   </dd>
 </dl>
+<dl class="section warning"><dt>Warning</dt><dd>Structural mutations inside <em class="arg">func</em> remain subject to normal world locking and <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> frozen-execution rules. </dd></dl>
 
 </div>
 </div>
@@ -2203,13 +2204,14 @@ template&lt;typename Func&gt; </div>
 </div><div class="memdoc">
 
 <p>Returns the cached transitive <span class="tt">Is</span> descendants for a target entity. The cache is rebuilt lazily and cleared whenever an <span class="tt">Is</span> edge changes. </p>
+<dl class="section warning"><dt>Warning</dt><dd>The returned reference is borrowed and invalidated by subsequent cache population, <span class="tt">Is</span> mutations, or repeated frozen-world calls. Snapshot before invoking user callbacks. </dd></dl>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">target</td><td>Base entity whose derived entities are requested. </td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>Cached transitive descendants of <code class="param">target</code>. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>Borrowed view of cached transitive descendants of <code class="param">target</code>. </dd></dl>
 
 </div>
 </div>
@@ -2242,7 +2244,7 @@ template&lt;typename Func&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Traverses transitive <span class="tt">Is</span> descendants of <em class="arg">target</em> until <em class="arg">func</em> returns true. </p>
+<p>Traverses transitive <span class="tt">Is</span> descendants of <em class="arg">target</em> until <em class="arg">func</em> returns true. Snapshots the cached closure built by <a class="el" href="#a5a90f6ee29879dc71c3d7641cab27165" title="Returns the cached transitive Is descendants for a target entity. The cache is rebuilt lazily and cle...">as_relations_trav_cache()</a> before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity), so nested read-only traversals (including under <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> freeze) cannot invalidate iteration. Early stop still pays the snapshot copy cost. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">target</td><td>Target entity </td></tr>
@@ -2251,6 +2253,7 @@ template&lt;typename Func&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>True when traversal stopped early. False otherwise. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>Structural mutations inside <em class="arg">func</em> remain subject to normal world locking and <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> frozen-execution rules. </dd></dl>
 
 </div>
 </div>
@@ -2283,7 +2286,7 @@ template&lt;typename Func&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Traverses transitive <span class="tt">Is</span> targets of <em class="arg">relation</em>. The traversal uses the cached closure built by <a class="el" href="#a772ce90286449f1635100f1b0cde5e83" title="Returns the cached transitive Is targets for a relation entity. The cache is rebuilt lazily and clear...">as_targets_trav_cache()</a>. </p>
+<p>Traverses transitive <span class="tt">Is</span> targets of <em class="arg">relation</em>. Snapshots the cached closure built by <a class="el" href="#a772ce90286449f1635100f1b0cde5e83" title="Returns the cached transitive Is targets for a relation entity. The cache is rebuilt lazily and clear...">as_targets_trav_cache()</a> before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity), so nested read-only traversals (including under <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> freeze) cannot invalidate iteration. The snapshot captures entity ids rather than lifetime. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">relation</td><td>Relation entity </td></tr>
@@ -2291,6 +2294,7 @@ template&lt;typename Func&gt; </div>
   </table>
   </dd>
 </dl>
+<dl class="section warning"><dt>Warning</dt><dd>Structural mutations inside <em class="arg">func</em> remain subject to normal world locking and <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> frozen-execution rules. </dd></dl>
 
 </div>
 </div>
@@ -2357,7 +2361,7 @@ template&lt;typename Func&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Traverses transitive <span class="tt">Is</span> targets of <em class="arg">relation</em> until <em class="arg">func</em> returns true. </p>
+<p>Traverses transitive <span class="tt">Is</span> targets of <em class="arg">relation</em> until <em class="arg">func</em> returns true. Snapshots the cached closure built by <a class="el" href="#a772ce90286449f1635100f1b0cde5e83" title="Returns the cached transitive Is targets for a relation entity. The cache is rebuilt lazily and clear...">as_targets_trav_cache()</a> before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity), so nested read-only traversals (including under <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> freeze) cannot invalidate iteration. Early stop still pays the snapshot copy cost. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">relation</td><td>Relation entity </td></tr>
@@ -2366,6 +2370,7 @@ template&lt;typename Func&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>True when traversal stopped early. False otherwise. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>Structural mutations inside <em class="arg">func</em> remain subject to normal world locking and <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> frozen-execution rules. </dd></dl>
 
 </div>
 </div>
@@ -2591,6 +2596,34 @@ template&lt;typename T&gt; </div>
   </table>
   </dd>
 </dl>
+
+</div>
+</div>
+<a id="aeff6da3b87d75332c1a6c7fbd2adf4ad" name="aeff6da3b87d75332c1a6c7fbd2adf4ad"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aeff6da3b87d75332c1a6c7fbd2adf4ad">&#9670;&#160;</a></span>cleanup()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::World::cleanup </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Clears the world so that all its entities and components are released. Joins already-submitted System_::job_handle() jobs, tears down observers and systems, clears world command buffers, and invalidates retained queries, including uncached plans and pending builder commands. Retained queries become empty builders. Reauthor their terms using the new world's ids. Cache settings, user context and main-thread requirements are preserved. </p>
+<dl class="section warning"><dt>Warning</dt><dd>Must be called on an idle world on the coordinator thread (outside locks, <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a>, observer dispatch, system execution, and <a class="el" href="#ac1a17b23aa7be61e240fd9d68186c8a4" title="Loads a world state from a buffer. The buffer is sought to 0 before any loading happens....">World::load()</a>). </dd></dl>
 
 </div>
 </div>
@@ -6503,7 +6536,9 @@ If <a class="el" href="structgaia_1_1ecs_1_1EntityDesc.html" title="Component us
 
 <p>Loads a world state from a buffer. The buffer is sought to 0 before any loading happens. NOTE: In order for custom version of load to be used for a given component, it needs to have either of the following functions defined: 1) member function: "void load(bin_stream&amp; s)" 2) free function in <a class="el" href="namespacegaia_1_1ser.html">gaia::ser</a> namespace: "void tag_invoke(gaia::ser::load_v, bin_stream&amp; s,
       YourType&amp; data)". </p>
-<dl class="section note"><dt>Note</dt><dd>Register the same user components in the target world, in the same order, with the same names and storage. If that does not match, <a class="el" href="#ac1a17b23aa7be61e240fd9d68186c8a4" title="Loads a world state from a buffer. The buffer is sought to 0 before any loading happens....">load()</a> returns false and leaves the target world unchanged. Gaia's built-in component ids are remapped. </dd></dl>
+<dl class="section note"><dt>Note</dt><dd>Register the same user components in the target world, in the same order, with the same names and storage. If that does not match, <a class="el" href="#ac1a17b23aa7be61e240fd9d68186c8a4" title="Loads a world state from a buffer. The buffer is sought to 0 before any loading happens....">load()</a> returns false and leaves the target world unchanged. Gaia's built-in component ids are remapped. </dd>
+<dd>
+Pre-load observers and systems are retired during <a class="el" href="#ac1a17b23aa7be61e240fd9d68186c8a4" title="Loads a world state from a buffer. The buffer is sought to 0 before any loading happens....">load()</a>, world command buffers are cleared, and observers and systems must be re-registered afterward. External SafeEntity handles pointing into this world do not survive <a class="el" href="#ac1a17b23aa7be61e240fd9d68186c8a4" title="Loads a world state from a buffer. The buffer is sought to 0 before any loading happens....">load()</a> and must be released before calling <a class="el" href="#ac1a17b23aa7be61e240fd9d68186c8a4" title="Loads a world state from a buffer. The buffer is sought to 0 before any loading happens....">load()</a>. After <a class="el" href="#ac61cf63eefdacc175f9a98cfe83076a4" title="Performs world shutdown maintenance without running systems or observers.">teardown()</a>, call <a class="el" href="#aeff6da3b87d75332c1a6c7fbd2adf4ad" title="Clears the world so that all its entities and components are released. Joins already-submitted System...">cleanup()</a> before <a class="el" href="#ac1a17b23aa7be61e240fd9d68186c8a4" title="Loads a world state from a buffer. The buffer is sought to 0 before any loading happens....">load()</a>. Unlike <a class="el" href="#ac61cf63eefdacc175f9a98cfe83076a4" title="Performs world shutdown maintenance without running systems or observers.">teardown()</a> and <a class="el" href="#aeff6da3b87d75332c1a6c7fbd2adf4ad" title="Clears the world so that all its entities and components are released. Joins already-submitted System...">cleanup()</a>, <a class="el" href="#ac1a17b23aa7be61e240fd9d68186c8a4" title="Loads a world state from a buffer. The buffer is sought to 0 before any loading happens....">load()</a> is nonblocking and rejects when submitted system jobs are active. Do not call <a class="el" href="#ac1a17b23aa7be61e240fd9d68186c8a4" title="Loads a world state from a buffer. The buffer is sought to 0 before any loading happens....">load()</a> while the world is locked, inside <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a>, during observer dispatch or system execution, or recursively during another <a class="el" href="#ac1a17b23aa7be61e240fd9d68186c8a4" title="Loads a world state from a buffer. The buffer is sought to 0 before any loading happens....">load()</a>. </dd></dl>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">inputSerializer</td><td>Serializer to read from, or an invalid handle to use the world's bound serializer. </td></tr>
@@ -6547,6 +6582,34 @@ template&lt;typename TSerializer&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>True when loading succeeds. False otherwise. </dd></dl>
+
+</div>
+</div>
+<a id="a1f9813721f6b29d1003393e742a0446e" name="a1f9813721f6b29d1003393e742a0446e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1f9813721f6b29d1003393e742a0446e">&#9670;&#160;</a></span>loading()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">GAIA_NODISCARD bool gaia::ecs::World::loading </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Returns true while <a class="el" href="#ac1a17b23aa7be61e240fd9d68186c8a4" title="Loads a world state from a buffer. The buffer is sought to 0 before any loading happens....">World::load()</a> is actively validating, resetting, or deserializing this world. </p>
+<dl class="section return"><dt>Returns</dt><dd>True during <a class="el" href="#ac1a17b23aa7be61e240fd9d68186c8a4" title="Loads a world state from a buffer. The buffer is sought to 0 before any loading happens....">World::load()</a>. False otherwise. </dd></dl>
 
 </div>
 </div>
@@ -8584,7 +8647,7 @@ template&lt;typename Func&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Returns the relationship relations for the <em class="arg">target</em> entity on <em class="arg">entity</em>. </p>
+<p>Returns the relationship relations for the <em class="arg">target</em> entity on <em class="arg">entity</em>. Collects matching relation ids before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity). The snapshot captures entity ids rather than entity lifetime. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">entity</td><td>Source entity </td></tr>
@@ -8593,7 +8656,7 @@ template&lt;typename Func&gt; </div>
   </table>
   </dd>
 </dl>
-<dl class="section warning"><dt>Warning</dt><dd>It is expected <em class="arg">entity</em> is valid. Undefined behavior otherwise. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>It is expected <em class="arg">entity</em> is valid. Undefined behavior otherwise. Structural mutations inside <em class="arg">func</em> remain subject to normal world locking and <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> frozen-execution rules. </dd></dl>
 
 </div>
 </div>
@@ -8666,7 +8729,7 @@ template&lt;typename Func&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Returns the relationship relations for the <em class="arg">target</em> entity on <em class="arg">entity</em>. </p>
+<p>Returns the relationship relations for the <em class="arg">target</em> entity on <em class="arg">entity</em>. Collects matching relation ids before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity). The snapshot captures entity ids rather than entity lifetime, and early stop still pays the full collection cost. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">entity</td><td>Source entity </td></tr>
@@ -8675,7 +8738,7 @@ template&lt;typename Func&gt; </div>
   </table>
   </dd>
 </dl>
-<dl class="section warning"><dt>Warning</dt><dd>It is expected <em class="arg">entity</em> is valid. Undefined behavior otherwise. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>It is expected <em class="arg">entity</em> is valid. Undefined behavior otherwise. Structural mutations inside <em class="arg">func</em> remain subject to normal world locking and <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> frozen-execution rules. </dd></dl>
 
 </div>
 </div>
@@ -9615,7 +9678,7 @@ template&lt;typename Func&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Returns relationship sources for the <em class="arg">relation</em> and <em class="arg">target</em>. </p>
+<p>Returns relationship sources for the <em class="arg">relation</em> and <em class="arg">target</em>. When <em class="arg">relation</em> is All, matching source ids are snapshotted before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity). The snapshot captures entity ids rather than lifetime. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">relation</td><td>Relation entity </td></tr>
@@ -9624,7 +9687,7 @@ template&lt;typename Func&gt; </div>
   </table>
   </dd>
 </dl>
-<dl class="section warning"><dt>Warning</dt><dd>It is expected <em class="arg">relation</em> and <em class="arg">target</em> are valid. Undefined behavior otherwise. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>It is expected <em class="arg">relation</em> and <em class="arg">target</em> are valid. Undefined behavior otherwise. Structural mutations inside <em class="arg">func</em> remain subject to normal world locking and <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> frozen-execution rules. When <em class="arg">relation</em> is not All, do not structurally mutate the world, modify relationships, or destroy entities inside <em class="arg">func</em>. </dd></dl>
 
 </div>
 </div>
@@ -9696,7 +9759,7 @@ template&lt;typename Func&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Traverses relationship sources in breadth-first order. Starting at <em class="arg">rootTarget</em>, this visits all direct sources first and then deeper levels. </p>
+<p>Traverses relationship sources in breadth-first order. Starting at <em class="arg">rootTarget</em>, this visits all direct sources first and then deeper levels. The cached fast path snapshots the closure before invoking <em class="arg">func</em> so nested read-only traversals (including under <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> freeze) cannot invalidate iteration. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">relation</td><td>Relation entity </td></tr>
@@ -9705,6 +9768,7 @@ template&lt;typename Func&gt; </div>
   </table>
   </dd>
 </dl>
+<dl class="section warning"><dt>Warning</dt><dd>Do not structurally mutate the world, modify relationships, or destroy entities inside <em class="arg">func</em>. </dd></dl>
 
 </div>
 </div>
@@ -9742,7 +9806,7 @@ template&lt;typename Func&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Traverses relationship sources in breadth-first order. Starting at <em class="arg">rootTarget</em>, this visits all direct sources first and then deeper levels. </p>
+<p>Traverses relationship sources in breadth-first order. Starting at <em class="arg">rootTarget</em>, this visits all direct sources first and then deeper levels. The cached fast path snapshots the closure before invoking <em class="arg">func</em> so nested read-only traversals (including under <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> freeze) cannot invalidate iteration. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">relation</td><td>Relation entity </td></tr>
@@ -9752,6 +9816,7 @@ template&lt;typename Func&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>True if traversal was stopped by <em class="arg">func</em>, false otherwise. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>Do not structurally mutate the world, modify relationships, or destroy entities inside <em class="arg">func</em>. </dd></dl>
 
 </div>
 </div>
@@ -9828,7 +9893,7 @@ template&lt;typename Func&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Returns relationship sources for the <em class="arg">relation</em> and <em class="arg">target</em>. </p>
+<p>Returns relationship sources for the <em class="arg">relation</em> and <em class="arg">target</em>. When <em class="arg">relation</em> is All, matching source ids are snapshotted before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity). The snapshot captures entity ids rather than lifetime, and early stop still pays the full collection cost. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">relation</td><td>Relation entity </td></tr>
@@ -9837,7 +9902,7 @@ template&lt;typename Func&gt; </div>
   </table>
   </dd>
 </dl>
-<dl class="section warning"><dt>Warning</dt><dd>It is expected <em class="arg">relation</em> and <em class="arg">target</em> are valid. Undefined behavior otherwise. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>It is expected <em class="arg">relation</em> and <em class="arg">target</em> are valid. Undefined behavior otherwise. Structural mutations inside <em class="arg">func</em> remain subject to normal world locking and <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> frozen-execution rules. When <em class="arg">relation</em> is not All, do not structurally mutate the world, modify relationships, or destroy entities inside <em class="arg">func</em>. </dd></dl>
 
 </div>
 </div>
@@ -10768,7 +10833,7 @@ template&lt;typename Func&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Returns the relationship targets for the <em class="arg">relation</em> entity on <em class="arg">entity</em>. </p>
+<p>Returns the relationship targets for the <em class="arg">relation</em> entity on <em class="arg">entity</em>. When <em class="arg">relation</em> is All, matching target ids are snapshotted before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity). The snapshot captures entity ids rather than lifetime. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">entity</td><td>Source entity </td></tr>
@@ -10777,7 +10842,7 @@ template&lt;typename Func&gt; </div>
   </table>
   </dd>
 </dl>
-<dl class="section warning"><dt>Warning</dt><dd>It is expected <em class="arg">entity</em> is valid. Undefined behavior otherwise. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>It is expected <em class="arg">entity</em> is valid. Undefined behavior otherwise. Structural mutations inside <em class="arg">func</em> remain subject to normal world locking and <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> frozen-execution rules. When <em class="arg">relation</em> is not All, do not destroy entities or expire archetypes inside <em class="arg">func</em>. </dd></dl>
 
 </div>
 </div>
@@ -10884,7 +10949,7 @@ template&lt;typename Func&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Returns the relationship targets for the <em class="arg">relation</em> entity on <em class="arg">entity</em>. </p>
+<p>Returns the relationship targets for the <em class="arg">relation</em> entity on <em class="arg">entity</em>. When <em class="arg">relation</em> is All, matching target ids are snapshotted before invoking <em class="arg">func</em> (stack-backed up to 16 entries, may allocate beyond inline capacity). The snapshot captures entity ids rather than lifetime, and early stop still pays the full collection cost. </p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">entity</td><td>Source entity </td></tr>
@@ -10893,7 +10958,7 @@ template&lt;typename Func&gt; </div>
   </table>
   </dd>
 </dl>
-<dl class="section warning"><dt>Warning</dt><dd>It is expected <em class="arg">entity</em> is valid. Undefined behavior otherwise. </dd></dl>
+<dl class="section warning"><dt>Warning</dt><dd>It is expected <em class="arg">entity</em> is valid. Undefined behavior otherwise. Structural mutations inside <em class="arg">func</em> remain subject to normal world locking and <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a> frozen-execution rules. When <em class="arg">relation</em> is not All, do not destroy entities or expire archetypes inside <em class="arg">func</em>. </dd></dl>
 
 </div>
 </div>
@@ -11038,6 +11103,34 @@ template&lt;typename Func&gt; </div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>True if traversal was stopped by <code class="param">func</code>, false otherwise. </dd></dl>
+
+</div>
+</div>
+<a id="ac61cf63eefdacc175f9a98cfe83076a4" name="ac61cf63eefdacc175f9a98cfe83076a4"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac61cf63eefdacc175f9a98cfe83076a4">&#9670;&#160;</a></span>teardown()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void gaia::ecs::World::teardown </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Performs world shutdown maintenance without running systems or observers. </p>
+<p>Joins already-submitted System_::job_handle() jobs first, shuts down system and observer runtime callbacks, drains deferred entity, chunk, and archetype cleanup until only pinned records remain, and clears world command buffers. Leaves the world in the torn-down state (<a class="el" href="#afaa0ae8aff3ea28fb83daed15a76ff04" title="Returns true while the world is draining teardown work and normal runtime callbacks must not execute.">tearing_down()</a> == true). Call <a class="el" href="#aeff6da3b87d75332c1a6c7fbd2adf4ad" title="Clears the world so that all its entities and components are released. Joins already-submitted System...">cleanup()</a> before reusing the world or calling <a class="el" href="#ac1a17b23aa7be61e240fd9d68186c8a4" title="Loads a world state from a buffer. The buffer is sought to 0 before any loading happens....">load()</a>. </p><dl class="section warning"><dt>Warning</dt><dd>Must be called on an idle world on the coordinator thread (outside locks, <a class="el" href="classgaia_1_1ecs_1_1ExecScope.html" title="Coordinator-owned multi-threaded execution freeze and deterministic commit boundary.">ExecScope</a>, observer dispatch, system execution, and <a class="el" href="#ac1a17b23aa7be61e240fd9d68186c8a4" title="Loads a world state from a buffer. The buffer is sought to 0 before any loading happens....">World::load()</a>). </dd></dl>
 
 </div>
 </div>
@@ -11912,8 +12005,8 @@ template&lt;typename T&gt; </div>
 </table>
 </div><div class="memdoc">
 
-<p>Returns the per-entity archetype version used for targeted source-query freshness checks. </p>
-<p>Returns the sparse archetype-membership version tracked for a source entity. Invalid source entities report version 0 so cached queries see deletions immediately. Valid entries are created on first use so non-source entities do not pay any extra storage.</p>
+<p>Returns the sparse archetype-membership version tracked for a source entity. Invalid source entities report version 0 so cached queries see deletions immediately. Valid entries are created on first use so non-source entities do not pay any extra storage. </p>
+<p>Returns the per-entity archetype version used for targeted source-query freshness checks.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">world</td><td><a class="el" href="classgaia_1_1ecs_1_1World.html" title="Owns entities, components, archetypes, queries, observers, and systems.">World</a> containing the sparse source-version state. </td></tr>
@@ -12576,8 +12669,9 @@ template&lt;typename T&gt; </div>
 
 </div>
 </div>
-<hr/>The documentation for this class was generated from the following file:<ul>
+<hr/>The documentation for this class was generated from the following files:<ul>
 <li>/home/runner/work/gaia-ecs/gaia-ecs/include/gaia/ecs/<a class="el" href="world_8h_source.html">world.h</a></li>
+<li>/home/runner/work/gaia-ecs/gaia-ecs/include/gaia/ecs/impl/<a class="el" href="world__serialization_8h_source.html">world_serialization.h</a></li>
 </ul>
 </div><!-- contents -->
 </div><!-- doc-content -->

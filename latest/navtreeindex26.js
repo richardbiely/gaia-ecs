@@ -1,5 +1,6 @@
 var NAVTREEINDEX26 =
 {
+"structgaia_1_1ecs_1_1EntityIdOptions.html#ab906a8b0f1ccd32b4ca0f23138ea56de":[9,0,0,3,84,6],
 "structgaia_1_1ecs_1_1EntityIdOptions.html#ab906a8b0f1ccd32b4ca0f23138ea56de":[10,0,0,3,84,6],
 "structgaia_1_1ecs_1_1EntityLookupKey.html":[9,0,0,3,49],
 "structgaia_1_1ecs_1_1EntityLookupKey.html":[10,0,0,3,49],
@@ -248,6 +249,5 @@ var NAVTREEINDEX26 =
 "structgaia_1_1ecs_1_1QueryCtx.html#ab8166867f88443ab6730b17e3e3b063cae81c4d5a37f341121c0220f9e998caed":[9,0,0,3,100,4,4],
 "structgaia_1_1ecs_1_1QueryCtx.html#ab8166867f88443ab6730b17e3e3b063cae81c4d5a37f341121c0220f9e998caed":[10,0,0,3,100,4,4],
 "structgaia_1_1ecs_1_1QueryCtx.html#ab8166867f88443ab6730b17e3e3b063cae92c9bdc74c1afc1aadf2a32f369f808":[9,0,0,3,100,4,8],
-"structgaia_1_1ecs_1_1QueryCtx.html#ab8166867f88443ab6730b17e3e3b063cae92c9bdc74c1afc1aadf2a32f369f808":[10,0,0,3,100,4,8],
-"structgaia_1_1ecs_1_1QueryCtx.html#ab8166867f88443ab6730b17e3e3b063caf444b0e1e2aa950729534c1a4df7debb":[9,0,0,3,100,4,3]
+"structgaia_1_1ecs_1_1QueryCtx.html#ab8166867f88443ab6730b17e3e3b063cae92c9bdc74c1afc1aadf2a32f369f808":[10,0,0,3,100,4,8]
 };

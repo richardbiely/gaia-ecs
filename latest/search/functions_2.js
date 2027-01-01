@@ -67,7 +67,7 @@ var searchData=
   ['clear_5fvars_64',['clear_vars',['../classgaia_1_1ecs_1_1detail_1_1QueryImpl.html#ad00a59145bb6d5a3a9e4bb9808227bf2',1,'gaia::ecs::detail::QueryImpl']]],
   ['closest_5fpow2_65',['closest_pow2',['../namespacegaia_1_1core.html#ac293b1948a43c667adc5e8578f04e159',1,'gaia::core']]],
   ['cmd_5fbuffer_66',['cmd_buffer',['../classgaia_1_1ecs_1_1WorkerExecCtx.html#acff7e40aaef141e3a23c8987fbd6febc',1,'gaia::ecs::WorkerExecCtx']]],
-  ['cmd_5fbuffer_5fclear_67',['cmd_buffer_clear',['../namespacegaia_1_1ecs.html#a4d4552f6d8c2b45f2698dfe8c6f71111',1,'gaia::ecs']]],
+  ['cmd_5fbuffer_5fclear_67',['cmd_buffer_clear',['../namespacegaia_1_1ecs.html#a4d4552f6d8c2b45f2698dfe8c6f71111',1,'gaia::ecs::cmd_buffer_clear(CommandBufferST &amp;cmdBuffer)'],['../namespacegaia_1_1ecs.html#a37d294f58ab7bb4067c483285bf0398e',1,'gaia::ecs::cmd_buffer_clear(CommandBufferMT &amp;cmdBuffer)']]],
   ['cmd_5fbuffer_5fcommit_68',['cmd_buffer_commit',['../namespacegaia_1_1ecs.html#a191203dd4f849fac16e1c33366275784',1,'gaia::ecs::cmd_buffer_commit(CommandBufferST &amp;cmdBuffer)'],['../namespacegaia_1_1ecs.html#ab5779c3805a96b30983a61cfda40ae31',1,'gaia::ecs::cmd_buffer_commit(CommandBufferMT &amp;cmdBuffer)']]],
   ['cmd_5fbuffer_5fcommit_5fslice_69',['cmd_buffer_commit_slice',['../namespacegaia_1_1ecs.html#ae491b4573095ab96ab6e7569246d34de',1,'gaia::ecs']]],
   ['cmd_5fbuffer_5fdestroy_70',['cmd_buffer_destroy',['../namespacegaia_1_1ecs.html#a4808a82dd3d4d681d4ddd1803264d7cf',1,'gaia::ecs::cmd_buffer_destroy(CommandBufferST &amp;cmdBuffer)'],['../namespacegaia_1_1ecs.html#a6525fc6af867a94a6711e73a33e8383a',1,'gaia::ecs::cmd_buffer_destroy(CommandBufferMT &amp;cmdBuffer)']]],

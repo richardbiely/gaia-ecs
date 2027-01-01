@@ -163,6 +163,7 @@ var classgaia_1_1ecs_1_1World =
     [ "is_req_del_or_queued", "classgaia_1_1ecs_1_1World.html#a81d2161fd7d44577fdd0d268989e9d75", null ],
     [ "load", "classgaia_1_1ecs_1_1World.html#ac1a17b23aa7be61e240fd9d68186c8a4", null ],
     [ "load", "classgaia_1_1ecs_1_1World.html#afa3df647ce9f4adb27988c184d987889", null ],
+    [ "loading", "classgaia_1_1ecs_1_1World.html#a1f9813721f6b29d1003393e742a0446e", null ],
     [ "locked", "classgaia_1_1ecs_1_1World.html#a5a6d9c6d46e7d5dfc80dd66c2952bd48", null ],
     [ "lookup_path", "classgaia_1_1ecs_1_1World.html#a8f5b06977b8b60942f8accc21cf1d770", null ],
     [ "lookup_path", "classgaia_1_1ecs_1_1World.html#a218403b8accf45e60aac615f1261d7b6", null ],
