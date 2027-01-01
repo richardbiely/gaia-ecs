@@ -57,7 +57,7 @@ namespace gaia {
 
 	#if GAIA_PROFILER_CPU
 			const auto name = entity_name(*queryInfo.world(), obsEntity);
-			const char* pScopeName = !name.empty() ? name.data() : sc_observer_query_func_str;
+			[[maybe_unused]] const char* pScopeName = !name.empty() ? name.data() : sc_observer_query_func_str;
 			GAIA_PROF_SCOPE2(pScopeName);
 	#endif
 

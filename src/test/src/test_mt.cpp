@@ -2747,9 +2747,9 @@ TEST_CASE("Multithreading - Reset handles missing TLS worker context") {
 	// Simulate shutdown from a thread that has no TLS worker context bound.
 	mt::detail::tl_workerCtx = {};
 
-	// set_max_workers() calls reset() internally, which used to dereference null TLS context.
-	tp.set_max_workers(2, 2);
-	CHECK(tp.workers() == 1);
+	// set_max_workers() calls reset() internally when counts change, which used to dereference null TLS context.
+	tp.set_max_workers(1, 1);
+	CHECK(tp.workers() == 0);
 }
 
 TEST_CASE("Multithreading - Update auto-delete job") {
@@ -6904,6 +6904,98 @@ TEST_CASE("Multithreading - set_max_workers priority split") {
 
 	tp.set_background_workers(0);
 	CHECK(tp.background_workers() == 0);
+}
+
+TEST_CASE("Multithreading - worker setters skip recreation when effective counts are unchanged") {
+	auto& tp = mt::ThreadPool::get();
+	const uint32_t prevFrameTotal = tp.workers() + 1U;
+	const uint32_t prevBg = tp.background_workers();
+
+	tp.set_background_workers(1);
+	tp.set_max_workers(4, 2);
+	CHECK(tp.workers() == 3);
+	CHECK(tp.background_workers() == 1);
+
+	struct HookCounts {
+		std::atomic_uint32_t starts{0};
+		std::atomic_uint32_t exits{0};
+	} counts;
+
+	auto waitForStarts = [&](uint32_t expected) {
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+		while (counts.starts.load(std::memory_order_acquire) < expected && std::chrono::steady_clock::now() < deadline)
+			std::this_thread::yield();
+		CHECK(counts.starts.load(std::memory_order_acquire) == expected);
+	};
+
+	mt::WorkerHooks hooks{};
+	hooks.pCtx = &counts;
+	hooks.onStart = [](void* pCtx, uint32_t) {
+		static_cast<HookCounts*>(pCtx)->starts.fetch_add(1U, std::memory_order_release);
+	};
+	hooks.onExit = [](void* pCtx, uint32_t) {
+		static_cast<HookCounts*>(pCtx)->exits.fetch_add(1U, std::memory_order_release);
+	};
+	tp.set_worker_hooks(hooks);
+	waitForStarts(4U);
+	CHECK(counts.exits.load(std::memory_order_acquire) == 0U);
+
+	// Same effective counts do not tear down or recreate worker threads.
+	tp.set_max_workers(4, 2);
+	tp.set_workers_high_prio(2);
+	tp.set_workers_low_prio(1);
+	tp.set_background_workers(1);
+	CHECK(counts.starts.load(std::memory_order_acquire) == 4U);
+	CHECK(counts.exits.load(std::memory_order_acquire) == 0U);
+
+	// Clamped high-priority counts that match the active worker split are also no-ops.
+	tp.set_max_workers(4, 4);
+	CHECK(counts.exits.load(std::memory_order_acquire) == 4U);
+	waitForStarts(8U);
+
+	tp.set_max_workers(4, 3);
+	tp.set_max_workers(4, 99);
+	tp.set_workers_high_prio(3);
+	tp.set_workers_high_prio(99);
+	tp.set_workers_low_prio(0);
+	CHECK(counts.exits.load(std::memory_order_acquire) == 4U);
+	CHECK(counts.starts.load(std::memory_order_acquire) == 8U);
+
+	// Changing any effective count still recreates workers and fires lifecycle hooks.
+	tp.set_workers_low_prio(2);
+	CHECK(counts.exits.load(std::memory_order_acquire) == 8U);
+	waitForStarts(12U);
+
+	tp.set_workers_low_prio(2);
+	tp.set_workers_high_prio(1);
+	CHECK(counts.exits.load(std::memory_order_acquire) == 8U);
+	CHECK(counts.starts.load(std::memory_order_acquire) == 12U);
+
+	tp.set_background_workers(0);
+	CHECK(counts.exits.load(std::memory_order_acquire) == 12U);
+	waitForStarts(15U);
+
+	tp.set_background_workers(0);
+	CHECK(counts.exits.load(std::memory_order_acquire) == 12U);
+	CHECK(counts.starts.load(std::memory_order_acquire) == 15U);
+
+	// Zero-worker configurations (0 or 1 total contexts) are also idempotent.
+	tp.set_max_workers(0, 0);
+	CHECK(tp.workers() == 0U);
+	CHECK(counts.exits.load(std::memory_order_acquire) == 15U);
+	CHECK(counts.starts.load(std::memory_order_acquire) == 15U);
+
+	tp.set_max_workers(0, 0);
+	tp.set_max_workers(1, 0);
+	tp.set_max_workers(1, 1);
+	tp.set_workers_high_prio(0);
+	tp.set_workers_low_prio(0);
+	CHECK(counts.exits.load(std::memory_order_acquire) == 15U);
+	CHECK(counts.starts.load(std::memory_order_acquire) == 15U);
+
+	tp.set_worker_hooks({});
+	tp.set_background_workers(prevBg);
+	tp.set_max_workers(prevFrameTotal, prevFrameTotal > 1U ? prevFrameTotal - 1U : 0U);
 }
 
 TEST_CASE("Multithreading - default scheduler startGate orders fan-in parallel dependencies via submit and submit_n") {

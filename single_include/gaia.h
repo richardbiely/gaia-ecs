@@ -2374,7 +2374,7 @@ namespace gaia {
 	#define GAIA_PROFILER_MEM 0
 #endif
 
-#if GAIA_PROFILER_CPU || GAIA_PROFILER_MEM
+#if (GAIA_PROFILER_CPU || GAIA_PROFILER_MEM) && defined(TRACY_ENABLE)
 // Keep it small on Windows
 // TODO: What if user doesn't want this?
 // #if GAIA_PLATFORM_WINDOWS && !defined(WIN32_LEAN_AND_MEAN)
@@ -2387,7 +2387,7 @@ GAIA_MSVC_WARNING_DISABLE(4668)
 GAIA_MSVC_WARNING_POP()
 #endif
 
-#if GAIA_PROFILER_CPU
+#if GAIA_PROFILER_CPU && defined(TRACY_ENABLE)
 
 namespace tracy {
 	inline constexpr size_t TracyFileMaxLen = 4096;
@@ -2424,18 +2424,50 @@ namespace tracy {
 			}()                                                                                                              \
 		}
 
+	//! Checks whether Tracy should emit profiling events.
+	//! \return True when profiling events should be emitted.
+	inline bool gaia_prof_should_emit() {
+	#if defined(TRACY_ON_DEMAND)
+		return TracyIsStarted && TracyIsConnected;
+	#else
+		return TracyIsStarted;
+	#endif
+	}
+
+	//! Registers a thread name with Tracy when profiling events are active.
+	//! \param name Null-terminated thread name.
+	inline void gaia_set_thread_name(const char* name) {
+		if (gaia_prof_should_emit())
+			SetThreadName(name);
+	}
+
+	//! Source location payload for runtime-named Tracy zones.
+	struct ZoneRTSrcLoc {
+		//! Runtime zone name.
+		const char* name;
+		//! Source file path.
+		const char* file;
+		//! Enclosing function name.
+		const char* function;
+		//! Source line number.
+		uint32_t line;
+	};
+
 	//! Zone used for tracking zones with names first available in run-time
 	struct ZoneRT {
-		TracyCZoneCtx m_ctx;
+		TracyCZoneCtx m_ctx{};
 
 		ZoneRT(const char* name, const char* file, uint32_t line, const char* function) {
+			if (!gaia_prof_should_emit())
+				return;
 			const auto srcloc = ___tracy_alloc_srcloc_name(
 					line, file, GAIA_STRLEN(file, TracyFileMaxLen), function, GAIA_STRLEN(function, TracyFunctionMaxLen), name,
 					GAIA_STRLEN(name, TracyZoneNameMaxLen), 0);
 			m_ctx = ___tracy_emit_zone_begin_alloc(srcloc, 1);
 		}
 		~ZoneRT() {
-			TracyCZoneEnd(m_ctx);
+			if (m_ctx.active)
+				TracyCZoneEnd(m_ctx);
 		}
 	};
 
@@ -2452,6 +2484,10 @@ namespace tracy {
 		auto& stack = t_ScopeStack;
 		const auto pos = stack.count++;
 		if (pos < ScopeStack::StackSize) {
+			if (!gaia_prof_should_emit()) {
+				stack.buffer[pos] = {};
+				return;
+			}
 			stack.buffer[pos] = ___tracy_emit_zone_begin(srcloc, 1);
 		}
 	}
@@ -2459,15 +2495,41 @@ namespace tracy {
 	inline void ZoneRTBegin(uint64_t srcloc) {
 		auto& stack = t_ScopeStack;
 		const auto pos = stack.count++;
-		if (pos < ScopeStack::StackSize)
+		if (pos < ScopeStack::StackSize) {
+			if (!gaia_prof_should_emit()) {
+				if (srcloc != 0)
+					tracy_free((void*)srcloc);
+				stack.buffer[pos] = {};
+				return;
+			}
 			stack.buffer[pos] = ___tracy_emit_zone_begin_alloc(srcloc, 1);
+		} else if (srcloc != 0) {
+			tracy_free((void*)srcloc);
+		}
+	}
+
+	//! Begins a runtime-named Tracy zone without allocating source-location memory when inactive or overflowed.
+	//! \param loc Runtime source location details.
+	inline void ZoneRTBegin(const ZoneRTSrcLoc& loc) {
+		auto& stack = t_ScopeStack;
+		const auto pos = stack.count++;
+		if (pos < ScopeStack::StackSize) {
+			if (!gaia_prof_should_emit()) {
+				stack.buffer[pos] = {};
+				return;
+			}
+			const auto srcloc = ___tracy_alloc_srcloc_name(
+					loc.line, loc.file, GAIA_STRLEN(loc.file, TracyFileMaxLen), loc.function,
+					GAIA_STRLEN(loc.function, TracyFunctionMaxLen), loc.name, GAIA_STRLEN(loc.name, TracyZoneNameMaxLen), 0);
+			stack.buffer[pos] = ___tracy_emit_zone_begin_alloc(srcloc, 1);
+		}
 	}
 
 	inline void ZoneEnd() {
 		auto& stack = t_ScopeStack;
 		GAIA_ASSERT(stack.count > 0);
 		const auto pos = --stack.count;
-		if (pos < ScopeStack::StackSize)
+		if (pos < ScopeStack::StackSize && stack.buffer[pos].active)
 			___tracy_emit_zone_end(stack.buffer[pos]);
 	}
 } // namespace tracy
@@ -2476,9 +2538,7 @@ namespace tracy {
 		tracy::ZoneRT TracyConcat(__tracy_zone_dynamic, __LINE__)(name, __FILE__, __LINE__, function);
 
 	#define TRACY_ZoneNamedRTBegin(name, function)                                                                       \
-		tracy::ZoneRTBegin(___tracy_alloc_srcloc_name(                                                                     \
-				__LINE__, __FILE__, GAIA_STRLEN(__FILE__, tracy::TracyFileMaxLen), function,                                   \
-				GAIA_STRLEN(function, tracy::TracyFunctionMaxLen), name, GAIA_STRLEN(name, tracy::TracyZoneNameMaxLen), 0));
+		tracy::ZoneRTBegin(tracy::ZoneRTSrcLoc{name, __FILE__, function, uint32_t(__LINE__)});
 
 	#define TRACY_ZoneBegin(name, function)                                                                              \
 		static constexpr ___tracy_source_location_data TracyConcat(__tracy_source_location, __LINE__) {                    \
@@ -2534,7 +2594,7 @@ namespace tracy {
 	#endif
 	//! Sets the name of the thread for the profiler
 	#if !defined(GAIA_PROF_THREAD_NAME)
-		#define GAIA_PROF_THREAD_NAME(name) tracy::SetThreadName(name)
+		#define GAIA_PROF_THREAD_NAME(name) tracy::gaia_set_thread_name(name)
 	#endif
 #else
 //! Marks the end of frame
@@ -2576,7 +2636,7 @@ namespace tracy {
 	#endif
 #endif
 
-#if GAIA_PROFILER_MEM
+#if GAIA_PROFILER_MEM && defined(TRACY_ENABLE)
 //! Marks a memory allocation event. The event is named after a unique compile-time string
 	#if !defined(GAIA_PROF_ALLOC)
 		#define GAIA_PROF_ALLOC(ptr, size) TracyAlloc(ptr, size)
@@ -28930,6 +28990,7 @@ namespace gaia {
 #if GAIA_PLATFORM_WINDOWS
 	#include <cstdio>
 	#include <cstdlib>
+	#include <cwchar>
 
 	#if GAIA_PLATFORM_WINDOWS
 
@@ -31517,17 +31578,21 @@ namespace gaia {
 			//!              The number of spawned frame worker threads is one less.
 			//! \param countHighPrio Number of spawned high-priority frame worker threads, excluding the main thread.
 			//!                      Values larger than the spawned frame worker count are clamped.
-			//! \warning All jobs are finished first before threads are recreated.
+			//! \note No-op when the pool is already initialized with the resulting frame and high-priority worker counts.
+			//! \warning When counts change, all jobs finish first before worker threads are recreated.
 			void set_max_workers(uint32_t count, uint32_t countHighPrio) {
 				const auto maxFrameWorkers = MaxWorkers - m_backgroundWorkersCnt;
 				const auto workersCnt = core::get_max(core::get_min(maxFrameWorkers, count), 1U);
-				countHighPrio = core::get_min(countHighPrio, workersCnt);
+				const auto frameWorkersCnt = workersCnt - 1U;
+				const auto highPrioCnt = core::get_min(countHighPrio, frameWorkersCnt);
+				if (m_workersCtxCnt != 0 && m_frameWorkersCnt == frameWorkersCnt && m_workerThreadsCnt[0] == highPrioCnt)
+					return;
 
 				// Stop all threads first
 				reset();
 
-				m_frameWorkersCnt = workersCnt - 1;
-				restart_workers(JobPriority::High, countHighPrio, WorkerStorageAction::Reallocate);
+				m_frameWorkersCnt = frameWorkersCnt;
+				restart_workers(JobPriority::High, highPrioCnt, WorkerStorageAction::Reallocate);
 			}
 
 			//! Updates the number of worker threads participating at high priority workloads.
@@ -31562,30 +31627,45 @@ namespace gaia {
 				create_worker_threads(workerIdx, JobPriority::Low, m_workerThreadsCnt[1]);
 			}
 
-			//! Updates the number of worker threads participating at high priority workloads
-			//! \warning All jobs are finished first before threads are recreated.
+			//! Updates the number of worker threads participating at high priority workloads.
+			//! \param count Requested number of high-priority frame worker threads.
+			//! \note No-op when the pool is already initialized with the resulting high-priority worker count.
+			//! \warning When the count changes, all jobs finish first before worker threads are recreated.
 			void set_workers_high_prio(uint32_t count) {
+				const auto highPrioCnt = core::get_min(count, m_frameWorkersCnt);
+				if (m_workersCtxCnt != 0 && m_workerThreadsCnt[0] == highPrioCnt)
+					return;
+
 				// Stop all threads first
 				reset();
-				restart_workers(JobPriority::High, count, WorkerStorageAction::Reuse);
+				restart_workers(JobPriority::High, highPrioCnt, WorkerStorageAction::Reuse);
 			}
 
-			//! Updates the number of worker threads participating at low priority workloads
-			//! \warning All jobs are finished first before threads are recreated.
+			//! Updates the number of worker threads participating at low priority workloads.
+			//! \param count Requested number of low-priority frame worker threads.
+			//! \note No-op when the pool is already initialized with the resulting low-priority worker count.
+			//! \warning When the count changes, all jobs finish first before worker threads are recreated.
 			void set_workers_low_prio(uint32_t count) {
+				const auto lowPrioCnt = core::get_min(count, m_frameWorkersCnt);
+				if (m_workersCtxCnt != 0 && m_workerThreadsCnt[1] == lowPrioCnt)
+					return;
+
 				// Stop all threads first
 				reset();
-				restart_workers(JobPriority::Low, count, WorkerStorageAction::Reuse);
+				restart_workers(JobPriority::Low, lowPrioCnt, WorkerStorageAction::Reuse);
 			}
 
 			//! Updates the number of worker threads dedicated to background jobs.
 			//! Background workers run jobs submitted through sched_background() and
 			//! are not used by update(). They share the MaxWorkers limit with frame workers.
 			//! \param count Requested number of background worker threads.
-			//! \warning All jobs are finished first before threads are recreated.
+			//! \note No-op when the pool is already initialized with the resulting background worker count.
+			//! \warning When the count changes, all jobs finish first before worker threads are recreated.
 			void set_background_workers(uint32_t count) {
 				const auto maxBackgroundWorkers = MaxWorkers - 1;
 				count = core::get_min(maxBackgroundWorkers, count);
+				if (m_workersCtxCnt != 0 && m_backgroundWorkersCnt == count)
+					return;
 
 				const auto frameWorkersCntOld = m_frameWorkersCnt;
 				const auto highWorkersCntOld = m_workerThreadsCnt[0];
@@ -32588,45 +32668,53 @@ namespace gaia {
 			//! Updates the name of a given thread. It is based on the index and priority of the worker.
 			//! \param workerIdx Index of the worker
 			//! \param prio Worker priority
-			void set_thread_name(uint32_t workerIdx, JobPriority prio) {
-				const bool background = m_workersCtx[workerIdx].background;
-				const char* workerKind = background ? "BG" : prio == JobPriority::High ? "HI" : "LO";
-#if GAIA_PROF_USE_PROFILER_THREAD_NAME
-				char threadName[16]{};
-				GAIA_STRFMT(threadName, 16, "worker_%s_%u", workerKind, workerIdx);
-				GAIA_PROF_THREAD_NAME(threadName);
-#elif GAIA_PLATFORM_WINDOWS
-				void* nativeHandle = ::GetCurrentThread();
-				const wchar_t* workerKindW = background ? L"BG" : prio == JobPriority::High ? L"HI" : L"LO";
+			void set_thread_name([[maybe_unused]] uint32_t workerIdx, [[maybe_unused]] JobPriority prio) {
+				[[maybe_unused]] const bool background = m_workersCtx[workerIdx].background;
+				[[maybe_unused]] const char* workerKind = background ? "BG" : (prio == JobPriority::High ? "HI" : "LO");
+#if GAIA_PLATFORM_WINDOWS
+				{
+					void* nativeHandle = ::GetCurrentThread();
+					const wchar_t* workerKindW = background ? L"BG" : prio == JobPriority::High ? L"HI" : L"LO";
 
-				const auto pSetThreadDescFunc = win32::kernel32_func<win32::SetThreadDescriptionFunc>("SetThreadDescription");
-				if (pSetThreadDescFunc != nullptr) {
-					wchar_t threadName[16]{};
-					swprintf_s(threadName, L"worker_%s_%u", workerKindW, workerIdx);
+					const auto pSetThreadDescFunc = win32::kernel32_func<win32::SetThreadDescriptionFunc>("SetThreadDescription");
+					if (pSetThreadDescFunc != nullptr) {
+						wchar_t threadName[16]{};
+						swprintf_s(threadName, 16, L"worker_%ls_%u", workerKindW, workerIdx);
 
-					const long hr = pSetThreadDescFunc(nativeHandle, threadName);
-					if (hr < 0) {
-						GAIA_LOG_W("Issue setting name for worker %s thread %u!", workerKind, workerIdx);
+						const long hr = pSetThreadDescFunc(nativeHandle, threadName);
+						if (hr < 0) {
+							GAIA_LOG_W("Issue setting name for worker %s thread %u!", workerKind, workerIdx);
+						}
 					}
 				}
 #elif GAIA_PLATFORM_APPLE
-				char threadName[16]{};
-				GAIA_STRFMT(threadName, 16, "worker_%s_%u", workerKind, workerIdx);
-				auto ret = pthread_setname_np(threadName);
-				if (ret != 0)
-					GAIA_LOG_W("Issue setting name for worker %s thread %u!", workerKind, workerIdx);
+				{
+					char threadName[16]{};
+					GAIA_STRFMT(threadName, 16, "worker_%s_%u", workerKind, workerIdx);
+					auto ret = pthread_setname_np(threadName);
+					if (ret != 0)
+						GAIA_LOG_W("Issue setting name for worker %s thread %u!", workerKind, workerIdx);
+				}
 #elif GAIA_PLATFORM_LINUX || GAIA_PLATFORM_FREEBSD
-				auto nativeHandle = pthread_self();
+				{
+					auto nativeHandle = pthread_self();
 
-				// Linux limits thread names to 15 characters plus the terminator. Format the full name
-				// and cut it explicitly, so the limit is not left to a silently truncating snprintf.
-				char threadName[32]{};
-				GAIA_STRFMT(threadName, 32, "worker_%s_%u", workerKind, workerIdx);
-				GAIA_PROF_THREAD_NAME(threadName);
-				threadName[15] = 0;
-				auto ret = pthread_setname_np(nativeHandle, threadName);
-				if (ret != 0)
-					GAIA_LOG_W("Issue setting name for worker %s thread %u!", workerKind, workerIdx);
+					// Linux limits thread names to 15 characters plus the terminator. Format the full name
+					// and cut it explicitly, so the limit is not left to a silently truncating snprintf.
+					char threadName[32]{};
+					GAIA_STRFMT(threadName, 32, "worker_%s_%u", workerKind, workerIdx);
+					threadName[15] = 0;
+					auto ret = pthread_setname_np(nativeHandle, threadName);
+					if (ret != 0)
+						GAIA_LOG_W("Issue setting name for worker %s thread %u!", workerKind, workerIdx);
+				}
+#endif
+#if GAIA_PROF_USE_PROFILER_THREAD_NAME
+				{
+					char threadName[32]{};
+					GAIA_STRFMT(threadName, 32, "worker_%s_%u", workerKind, workerIdx);
+					GAIA_PROF_THREAD_NAME(threadName);
+				}
 #endif
 			}
 
@@ -91586,7 +91674,7 @@ namespace gaia {
 
 	#if GAIA_PROFILER_CPU
 			const auto name = entity_name(*queryInfo.world(), obsEntity);
-			const char* pScopeName = !name.empty() ? name.data() : sc_observer_query_func_str;
+			[[maybe_unused]] const char* pScopeName = !name.empty() ? name.data() : sc_observer_query_func_str;
 			GAIA_PROF_SCOPE2(pScopeName);
 	#endif
 
@@ -92557,7 +92645,7 @@ namespace gaia {
 
 	#if GAIA_PROFILER_CPU
 				const auto name = entity_name(*queryInfo.world(), runtime.entity);
-				const char* pScopeName = !name.empty() ? name.data() : sc_system_query_func_str;
+				[[maybe_unused]] const char* pScopeName = !name.empty() ? name.data() : sc_system_query_func_str;
 				GAIA_PROF_SCOPE2(pScopeName);
 	#endif
 

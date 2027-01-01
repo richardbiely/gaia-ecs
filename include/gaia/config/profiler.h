@@ -9,7 +9,7 @@
 	#define GAIA_PROFILER_MEM 0
 #endif
 
-#if GAIA_PROFILER_CPU || GAIA_PROFILER_MEM
+#if (GAIA_PROFILER_CPU || GAIA_PROFILER_MEM) && defined(TRACY_ENABLE)
 // Keep it small on Windows
 // TODO: What if user doesn't want this?
 // #if GAIA_PLATFORM_WINDOWS && !defined(WIN32_LEAN_AND_MEAN)
@@ -22,7 +22,7 @@ GAIA_MSVC_WARNING_DISABLE(4668)
 GAIA_MSVC_WARNING_POP()
 #endif
 
-#if GAIA_PROFILER_CPU
+#if GAIA_PROFILER_CPU && defined(TRACY_ENABLE)
 
 namespace tracy {
 	inline constexpr size_t TracyFileMaxLen = 4096;
@@ -59,18 +59,50 @@ namespace tracy {
 			}()                                                                                                              \
 		}
 
+	//! Checks whether Tracy should emit profiling events.
+	//! \return True when profiling events should be emitted.
+	inline bool gaia_prof_should_emit() {
+	#if defined(TRACY_ON_DEMAND)
+		return TracyIsStarted && TracyIsConnected;
+	#else
+		return TracyIsStarted;
+	#endif
+	}
+
+	//! Registers a thread name with Tracy when profiling events are active.
+	//! \param name Null-terminated thread name.
+	inline void gaia_set_thread_name(const char* name) {
+		if (gaia_prof_should_emit())
+			SetThreadName(name);
+	}
+
+	//! Source location payload for runtime-named Tracy zones.
+	struct ZoneRTSrcLoc {
+		//! Runtime zone name.
+		const char* name;
+		//! Source file path.
+		const char* file;
+		//! Enclosing function name.
+		const char* function;
+		//! Source line number.
+		uint32_t line;
+	};
+
 	//! Zone used for tracking zones with names first available in run-time
 	struct ZoneRT {
-		TracyCZoneCtx m_ctx;
+		TracyCZoneCtx m_ctx{};
 
 		ZoneRT(const char* name, const char* file, uint32_t line, const char* function) {
+			if (!gaia_prof_should_emit())
+				return;
 			const auto srcloc = ___tracy_alloc_srcloc_name(
 					line, file, GAIA_STRLEN(file, TracyFileMaxLen), function, GAIA_STRLEN(function, TracyFunctionMaxLen), name,
 					GAIA_STRLEN(name, TracyZoneNameMaxLen), 0);
 			m_ctx = ___tracy_emit_zone_begin_alloc(srcloc, 1);
 		}
 		~ZoneRT() {
-			TracyCZoneEnd(m_ctx);
+			if (m_ctx.active)
+				TracyCZoneEnd(m_ctx);
 		}
 	};
 
@@ -87,6 +119,10 @@ namespace tracy {
 		auto& stack = t_ScopeStack;
 		const auto pos = stack.count++;
 		if (pos < ScopeStack::StackSize) {
+			if (!gaia_prof_should_emit()) {
+				stack.buffer[pos] = {};
+				return;
+			}
 			stack.buffer[pos] = ___tracy_emit_zone_begin(srcloc, 1);
 		}
 	}
@@ -94,15 +130,41 @@ namespace tracy {
 	inline void ZoneRTBegin(uint64_t srcloc) {
 		auto& stack = t_ScopeStack;
 		const auto pos = stack.count++;
-		if (pos < ScopeStack::StackSize)
+		if (pos < ScopeStack::StackSize) {
+			if (!gaia_prof_should_emit()) {
+				if (srcloc != 0)
+					tracy_free((void*)srcloc);
+				stack.buffer[pos] = {};
+				return;
+			}
 			stack.buffer[pos] = ___tracy_emit_zone_begin_alloc(srcloc, 1);
+		} else if (srcloc != 0) {
+			tracy_free((void*)srcloc);
+		}
+	}
+
+	//! Begins a runtime-named Tracy zone without allocating source-location memory when inactive or overflowed.
+	//! \param loc Runtime source location details.
+	inline void ZoneRTBegin(const ZoneRTSrcLoc& loc) {
+		auto& stack = t_ScopeStack;
+		const auto pos = stack.count++;
+		if (pos < ScopeStack::StackSize) {
+			if (!gaia_prof_should_emit()) {
+				stack.buffer[pos] = {};
+				return;
+			}
+			const auto srcloc = ___tracy_alloc_srcloc_name(
+					loc.line, loc.file, GAIA_STRLEN(loc.file, TracyFileMaxLen), loc.function,
+					GAIA_STRLEN(loc.function, TracyFunctionMaxLen), loc.name, GAIA_STRLEN(loc.name, TracyZoneNameMaxLen), 0);
+			stack.buffer[pos] = ___tracy_emit_zone_begin_alloc(srcloc, 1);
+		}
 	}
 
 	inline void ZoneEnd() {
 		auto& stack = t_ScopeStack;
 		GAIA_ASSERT(stack.count > 0);
 		const auto pos = --stack.count;
-		if (pos < ScopeStack::StackSize)
+		if (pos < ScopeStack::StackSize && stack.buffer[pos].active)
 			___tracy_emit_zone_end(stack.buffer[pos]);
 	}
 } // namespace tracy
@@ -111,9 +173,7 @@ namespace tracy {
 		tracy::ZoneRT TracyConcat(__tracy_zone_dynamic, __LINE__)(name, __FILE__, __LINE__, function);
 
 	#define TRACY_ZoneNamedRTBegin(name, function)                                                                       \
-		tracy::ZoneRTBegin(___tracy_alloc_srcloc_name(                                                                     \
-				__LINE__, __FILE__, GAIA_STRLEN(__FILE__, tracy::TracyFileMaxLen), function,                                   \
-				GAIA_STRLEN(function, tracy::TracyFunctionMaxLen), name, GAIA_STRLEN(name, tracy::TracyZoneNameMaxLen), 0));
+		tracy::ZoneRTBegin(tracy::ZoneRTSrcLoc{name, __FILE__, function, uint32_t(__LINE__)});
 
 	#define TRACY_ZoneBegin(name, function)                                                                              \
 		static constexpr ___tracy_source_location_data TracyConcat(__tracy_source_location, __LINE__) {                    \
@@ -169,7 +229,7 @@ namespace tracy {
 	#endif
 	//! Sets the name of the thread for the profiler
 	#if !defined(GAIA_PROF_THREAD_NAME)
-		#define GAIA_PROF_THREAD_NAME(name) tracy::SetThreadName(name)
+		#define GAIA_PROF_THREAD_NAME(name) tracy::gaia_set_thread_name(name)
 	#endif
 #else
 //! Marks the end of frame
@@ -211,7 +271,7 @@ namespace tracy {
 	#endif
 #endif
 
-#if GAIA_PROFILER_MEM
+#if GAIA_PROFILER_MEM && defined(TRACY_ENABLE)
 //! Marks a memory allocation event. The event is named after a unique compile-time string
 	#if !defined(GAIA_PROF_ALLOC)
 		#define GAIA_PROF_ALLOC(ptr, size) TracyAlloc(ptr, size)
